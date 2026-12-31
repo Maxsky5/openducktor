@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { buildMessage, buildSession } from "../../test-support/agent-chat-transcript-fixtures";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
+import { buildPendingUserMessage } from "../agent-orchestrator/support/pending-user-message";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 import {
   buildTranscriptModelInChunks,
@@ -93,6 +94,28 @@ test("a transcript build publishes the complete model across timer slices", asyn
 });
 
 describe("updateTranscriptModelAtOnce", () => {
+  test("keeps the row of a sent message when the host gives the message its own ID", () => {
+    const sent = buildPendingUserMessage({
+      submissionId: "send-1",
+      parts: [{ kind: "text", text: "Next" }],
+      model: null,
+      isSteer: false,
+    });
+    const previous = cached(transcript([...base, sent], 1), true);
+    const next = transcript(
+      [...base, { ...sent, id: "native" }, message("assistant", "answer")],
+      2,
+    );
+    const model = updateTranscriptModelAtOnce({
+      session: next,
+      showThinkingMessages: true,
+      previous,
+    });
+    expect(model).not.toBeNull();
+    expect(renderedRows(model!)).toEqual(renderedRows(fullModel(next, true)));
+    expect(model!.rows.map(({ key }) => key)).toContain(previous.rows.at(-1)!.key);
+  });
+
   test.each([
     ["a tool call at the end changes", replaceAt(base, 5)],
     [

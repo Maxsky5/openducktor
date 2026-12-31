@@ -45,10 +45,24 @@ const ids = (layout: SessionPanelLayout, panel: "right" | "bottom", ctx: Session
 const reconciled = (ctx: SessionPanelContext, layout = emptySessionPanelLayout()) =>
   reconcileSessionPanelLayout(layout, ctx);
 
+/** A shown layout in which the user also opened the Files tab, after Artifacts and Diffs. */
+const withFiles = (ctx: SessionPanelContext) =>
+  reconciled(ctx, {
+    ...emptySessionPanelLayout(),
+    panels: {
+      right: [
+        { id: "document", kind: "document" },
+        { id: "diffs", kind: "diffs" },
+        { id: "files", kind: "files" },
+      ],
+      bottom: [],
+    },
+  });
+
 describe("session panel layout", () => {
   test("shows a tool call in its own right panel tab, and gives the selection back when it leaves", () => {
     const ctx = context();
-    const start = selectPanelTab(reconciled(ctx), ctx, "right", "files");
+    const start = selectPanelTab(withFiles(ctx), ctx, "right", "files");
 
     const shown = showUniquePanelTab(start, ctx, "tool_call");
     expect(ids(shown, "right", ctx)).toEqual(["document", "diffs", "files", "tool_call"]);
@@ -70,7 +84,7 @@ describe("session panel layout", () => {
 
   test("hides the tool call tab while the page shows no call", () => {
     const ctx = context();
-    const shown = showUniquePanelTab(reconciled(ctx), ctx, "tool_call");
+    const shown = showUniquePanelTab(withFiles(ctx), ctx, "tool_call");
     const withoutCall = context({ unavailableKinds: new Set(["ci_checks", "tool_call"]) });
 
     expect(ids(shown, "right", withoutCall)).toEqual(["document", "diffs", "files"]);
@@ -83,9 +97,9 @@ describe("session panel layout", () => {
       selectionKey: "chat",
     });
 
-    expect(ids(reconciled(task), "right", task)).toEqual(["document", "diffs", "files"]);
+    expect(ids(reconciled(task), "right", task)).toEqual(["document", "diffs"]);
     expect(ids(reconciled(task), "bottom", task)).toEqual([]);
-    expect(ids(reconciled(chat), "right", chat)).toEqual(["diffs", "files"]);
+    expect(ids(reconciled(chat), "right", chat)).toEqual(["diffs"]);
   });
 
   test("returns the same layout when nothing changes", () => {
@@ -124,14 +138,14 @@ describe("session panel layout", () => {
 
   test("keeps the same layout when the user selects the selected tab", () => {
     const ctx = context();
-    const layout = selectPanelTab(reconciled(ctx), ctx, "right", "files");
+    const layout = selectPanelTab(withFiles(ctx), ctx, "right", "files");
 
     expect(selectPanelTab(layout, ctx, "right", "files")).toBe(layout);
   });
 
   test("remembers the right panel selection of each role and falls back to the first tab", () => {
     const planner = context({ selectionKey: "planner" });
-    let layout = selectPanelTab(reconciled(planner), planner, "right", "files");
+    let layout = selectPanelTab(withFiles(planner), planner, "right", "files");
 
     expect(selectedPanelTabId(layout, "right", planner)).toBe("files");
     expect(selectedPanelTabId(layout, "right", context({ selectionKey: "spec" }))).toBe("document");
@@ -142,35 +156,32 @@ describe("session panel layout", () => {
 
   test("closing the selected tab selects its right neighbor, else its left neighbor", () => {
     const ctx = context();
-    let layout = selectPanelTab(reconciled(ctx), ctx, "right", "diffs");
+    let layout = selectPanelTab(withFiles(ctx), ctx, "right", "diffs");
 
     layout = closePanelTab(layout, ctx, "right", "diffs");
     expect(selectedPanelTabId(layout, "right", ctx)).toBe("files");
 
     layout = closePanelTab(layout, ctx, "right", "files");
     expect(selectedPanelTabId(layout, "right", ctx)).toBe("document");
-    expect(layout.closedKinds).toEqual(["diffs", "files"]);
+    expect(layout.closedKinds).toEqual(["diffs"]);
   });
 
   test("keeps a closed default tab closed until the user opens it from the launcher", () => {
     const ctx = context();
-    const closed = closePanelTab(reconciled(ctx), ctx, "right", "files");
+    const closed = closePanelTab(reconciled(ctx), ctx, "right", "diffs");
 
-    expect(ids(reconcileSessionPanelLayout(closed, ctx), "right", ctx)).toEqual([
-      "document",
-      "diffs",
-    ]);
+    expect(ids(reconcileSessionPanelLayout(closed, ctx), "right", ctx)).toEqual(["document"]);
 
-    const reopened = pickPanelTabKind(closed, ctx, "right", { kind: "files" });
-    expect(ids(reopened, "right", ctx)).toEqual(["document", "diffs", "files"]);
+    const reopened = pickPanelTabKind(closed, ctx, "right", { kind: "diffs" });
+    expect(ids(reopened, "right", ctx)).toEqual(["document", "diffs"]);
     expect(reopened.closedKinds).toEqual([]);
-    expect(selectedPanelTabId(reopened, "right", ctx)).toBe("files");
+    expect(selectedPanelTabId(reopened, "right", ctx)).toBe("diffs");
   });
 
   test("opens CI Checks when it becomes available and gives it back its last position", () => {
     const withCi = context({ unavailableKinds: new Set() });
     const withoutCi = context();
-    const initial = reconciled(withoutCi);
+    const initial = withFiles(withoutCi);
 
     let layout = reconcileSessionPanelLayout(initial, withCi);
     expect(ids(layout, "right", withCi)).toEqual(["document", "diffs", "files", "ci_checks"]);
@@ -195,7 +206,7 @@ describe("session panel layout", () => {
 
   test("keeps one New tab per panel and replaces it with the picked kind", () => {
     const ctx = context();
-    const start = closePanelTab(reconciled(ctx), ctx, "right", "diffs");
+    const start = closePanelTab(withFiles(ctx), ctx, "right", "diffs");
     let layout = addNewPanelTab(start, ctx, "right");
     layout = selectPanelTab(layout, ctx, "right", "document");
     layout = addNewPanelTab(layout, ctx, "right");
@@ -215,7 +226,7 @@ describe("session panel layout", () => {
 
   test("picking a unique kind that is open closes the New tab and selects the open tab", () => {
     const ctx = context();
-    let layout = addNewPanelTab(reconciled(ctx), ctx, "right");
+    let layout = addNewPanelTab(withFiles(ctx), ctx, "right");
 
     layout = pickPanelTabKind(layout, ctx, "right", { kind: "files" });
 
@@ -235,7 +246,7 @@ describe("session panel layout", () => {
       requestState: "creating",
     };
     const ctx = context({ terminal: { tabs: [creating] } });
-    let layout = addNewPanelTab(reconciled(ctx), ctx, "right");
+    let layout = addNewPanelTab(withFiles(ctx), ctx, "right");
 
     layout = pickPanelTabKind(layout, ctx, "right", { kind: "terminal", tabId: "creating:1" });
     expect(ids(layout, "right", ctx)).toEqual([
@@ -308,7 +319,7 @@ describe("session panel layout", () => {
   test("moves a terminal to the other panel and selects it there", () => {
     const tabs = [readyTab("terminal-1"), readyTab("terminal-2")];
     const ctx = context({ terminal: { tabs } });
-    let layout = selectPanelTab(reconciled(ctx), ctx, "bottom", "terminal:tab:terminal-1");
+    let layout = selectPanelTab(withFiles(ctx), ctx, "bottom", "terminal:tab:terminal-1");
 
     layout = movePanelTab(layout, ctx, "terminal:tab:terminal-1", "right", {
       id: "diffs",
@@ -327,7 +338,7 @@ describe("session panel layout", () => {
 
   test("never puts a tab in a panel that its kind does not allow", () => {
     const ctx = context();
-    const layout = reconciled(ctx);
+    const layout = withFiles(ctx);
 
     expect(movePanelTab(layout, ctx, "diffs", "bottom", null)).toBe(layout);
     expect(
@@ -405,7 +416,7 @@ describe("session panel layout", () => {
       defaultRightSelection: roleDefaultPanel("build", specPlanBuildWorkflow),
     });
     const spec = context({ selectionKey: "spec" });
-    let layout = selectPanelTab(reconciled(builder), builder, "right", "files");
+    let layout = selectPanelTab(withFiles(builder), builder, "right", "files");
 
     layout = closePanelTab(layout, spec, "right", "files");
     layout = reconcileSessionPanelLayout(layout, builder);
@@ -449,9 +460,9 @@ const browserEntry = (tabId: string): BrowserTabEntry => ({
 const hostTab = (tabId: string, overrides: Partial<BrowserTabSummary> = {}): BrowserTabSummary =>
   createBrowserTabSummaryFixture({ tabId, ...overrides });
 
-/** A shown task layout with its default tool tabs, then the given entries. */
+/** A shown task layout with its default tool tabs and Files, then the given entries. */
 const withEntries = (right: PanelTabEntry[], bottom: PanelTabEntry[] = []): SessionPanelLayout => {
-  const base = reconciled(context());
+  const base = withFiles(context());
   return { ...base, panels: { right: [...base.panels.right, ...right], bottom } };
 };
 
@@ -495,7 +506,7 @@ describe("browser tabs in the session panel layout", () => {
         tabs: [hostTab(TAB_1, { createdBy: "agent" }), hostTab(TAB_2, { openerTabId: TAB_3 })],
       },
     });
-    const layout = selectPanelTab(reconciled(context()), ctx, "right", "files");
+    const layout = selectPanelTab(withFiles(context()), ctx, "right", "files");
 
     const next = reconcileSessionPanelLayout(layout, ctx);
 

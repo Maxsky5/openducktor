@@ -56,6 +56,7 @@ import {
 } from "./agent-studio-test-utils";
 import { TEST_ROLE_OPTIONS as ROLE_OPTIONS } from "@/components/features/agents/agent-chat/agent-chat-test-fixtures";
 import { buildRoleLabelByRole } from "./agents-page-view-model";
+import { buildWorkflowModelContext } from "./use-agent-studio-page-model-builders";
 import { buildAgentStudioSelectedSessionContext } from "./selected-session/selected-session-context";
 import { useAgentStudioOrchestrationController } from "./use-agent-studio-orchestration-controller";
 
@@ -93,7 +94,13 @@ const createBaseArgs = () => {
         approvalReplyErrorByRequestId: {},
         onReplyApproval: async () => {},
       },
-      roleLabelByRole: buildRoleLabelByRole(ROLE_OPTIONS),
+      workflow: buildWorkflowModelContext({
+        selectedTask: task,
+        sessionsForTask: [sessionSummary],
+        selectedSessionIdentity: toAgentSessionIdentity(session),
+        role: "planner",
+        roleLabelByRole: buildRoleLabelByRole(ROLE_OPTIONS),
+      }),
     }),
     composer: {
       workspaceId: "workspace-repo",

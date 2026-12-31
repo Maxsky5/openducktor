@@ -2,6 +2,7 @@ package com.openducktor.keyboard
 
 import android.content.Context
 import android.view.KeyEvent
+import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.widget.EditText
 import expo.modules.kotlin.AppContext
@@ -20,8 +21,24 @@ import expo.modules.kotlin.views.ExpoView
 class HardwareKeyboardView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   var reportsHardwareEnter = false
   var navigationKeys = "none"
+  var takesOverFocus = false
   private val onHardwareEnter by EventDispatcher<Map<String, Any>>()
   private val onHardwareNavigation by EventDispatcher<Map<String, Any>>()
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    if (takesOverFocus) FieldHandover.takeOver(this)
+  }
+
+  override fun clearChildFocus(child: View?) {
+    super.clearChildFocus(child)
+    FieldHandover.holdRemoved(this)
+  }
+
+  override fun requestChildFocus(child: View?, focused: View?) {
+    super.requestChildFocus(child, focused)
+    if (focused is EditText) FieldHandover.remember(focused)
+  }
 
   override fun dispatchKeyEventPreIme(event: KeyEvent): Boolean {
     if (!reportsHardwareEnter || !isHardwareKey(event)) {

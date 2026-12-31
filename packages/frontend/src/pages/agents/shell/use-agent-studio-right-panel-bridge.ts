@@ -1,5 +1,6 @@
 import type { RunnerId } from "@openducktor/contracts";
 import { useMemo } from "react";
+import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentStudioOrchestrationSelectionContext } from "../use-agent-studio-orchestration-controller";
 import type { UseAgentsPageRightPanelModelArgs } from "../right-panel/use-agents-page-right-panel-model";
 
@@ -12,7 +13,8 @@ export type AgentStudioBuildWorktreeRefreshModel = {
   isPanelOpen: boolean;
   selectedView: {
     role: AgentStudioOrchestrationSelectionContext["view"]["role"];
-    loadedSession: AgentStudioOrchestrationSelectionContext["view"]["selectedSession"]["loadedSession"];
+    /** The panel runtime reads the session, so a new message does not change this model. */
+    sessionIdentity: AgentSessionIdentity | null;
   };
 };
 
@@ -52,6 +54,9 @@ export function useAgentStudioRightPanelBridge({
   const hasTask = Boolean(selection.view.taskId);
   const isPanelOpen = panel.isVisible;
 
+  const { role, taskId, selectedTask } = selection.view;
+  const { identity: sessionIdentity } = selection.view.selectedSession;
+
   const rightPanelBridge = useMemo<AgentStudioRightPanelBridgeModel | null>(() => {
     if (!hasTask) {
       return null;
@@ -60,15 +65,12 @@ export function useAgentStudioRightPanelBridge({
     return {
       buildWorktreeRefresh: {
         isPanelOpen,
-        selectedView: {
-          role: selection.view.role,
-          loadedSession: selection.view.selectedSession.loadedSession,
-        },
+        selectedView: { role, sessionIdentity },
       },
       rightPanel: {
         activeWorkspace,
         buildTools,
-        selectedView: selection.view,
+        selectedView: { taskId, selectedTask, sessionIdentity },
         panel,
         pullRequestReviewUnavailableReason,
         documentsModel,
@@ -95,8 +97,11 @@ export function useAgentStudioRightPanelBridge({
     files,
     panel,
     pullRequestReviewUnavailableReason,
-    selection.view,
+    role,
+    selectedTask,
+    sessionIdentity,
     setTaskTargetBranch,
+    taskId,
   ]);
 
   const rootPaths = files.openRootPaths;
@@ -109,12 +114,9 @@ export function useAgentStudioRightPanelBridge({
     return {
       runnerId,
       rootPaths,
-      selectedView: {
-        role: selection.view.role,
-        loadedSession: selection.view.selectedSession.loadedSession,
-      },
+      selectedView: { role, sessionIdentity },
     };
-  }, [isPanelOpen, rootPaths, runnerId, selection.view]);
+  }, [isPanelOpen, role, rootPaths, runnerId, sessionIdentity]);
 
   return {
     rightPanelBridge,

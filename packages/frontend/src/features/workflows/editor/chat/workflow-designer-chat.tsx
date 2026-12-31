@@ -21,10 +21,9 @@ import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TooltipButton } from "../../tooltip-button";
 import { usePanelShownSession } from "@/features/notifications/panel-shown-sessions";
-import { InlineStartup } from "@/features/session-startup/inline-session-startup";
+import { DraftStartupTranscript } from "@/features/session-startup/draft-startup-transcript";
 import { buildSessionNavigationHref } from "@/features/session-navigation/sessions-route";
 import { WorkspaceSessionChatPane } from "@/pages/workspace-sessions/workspace-session-chat-pane";
-import { DraftSubmittedMessageBubble } from "@/pages/workspace-sessions/workspace-session-draft-view";
 import { useActiveWorkspace } from "@/state/app-state-provider";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { decorateWithOpenWorkflow, useEditorChatStore } from "./editor-chat-store";
@@ -146,16 +145,11 @@ function DesignerNewChat({
     <AgentChatSettingsProvider value={chat.chatSettings.value}>
       <div className="flex h-full min-h-0 flex-col bg-chat-background">
         {chat.showingTranscript ? (
-          <div className="hide-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4">
-            <InlineStartup
-              scope={{
-                kind: "workspace",
-                workspaceId: checkout.workspaceId,
-                draftId: chat.draftId,
-              }}
-            />
-            <DraftSubmittedMessageBubble composer={chat.submittedComposer} />
-          </div>
+          <DraftStartupTranscript
+            workspaceId={checkout.workspaceId}
+            draftId={chat.draftId}
+            submittedComposer={chat.submittedComposer}
+          />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 overflow-y-auto px-6 text-center">
             <Workflow aria-hidden="true" className="size-6 text-muted-foreground" />

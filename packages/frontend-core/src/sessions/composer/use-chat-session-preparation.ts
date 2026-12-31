@@ -132,14 +132,14 @@ export function useChatSessionPreparation({
     if (!needsPreparation) return;
     let active = true;
     const settle = (error: string | null) => {
-      if (!active) {
-        if (error !== null && pendingPreparation.current?.token === token) {
-          pendingPreparation.current = null;
-        }
+      // A failure that no view waits for lets the next visit try again. A success always counts, so
+      // a session that closes later prepares again.
+      if (!active && error !== null) {
+        if (pendingPreparation.current?.token === token) pendingPreparation.current = null;
         return;
       }
       setAttempt((current) => {
-        if (current.token !== token) return current;
+        if (current.token !== token || current.result !== null) return current;
         return { ...current, result: { error } };
       });
     };

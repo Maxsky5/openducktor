@@ -36,7 +36,7 @@ export type ComposerPolicyModel = {
   isSessionWorking: boolean;
   /** True while the session runs a turn in the foreground. */
   foregroundTurnActive?: boolean | undefined;
-  isSending: boolean;
+  /** True while the session of the chat starts. The user can write, and Send waits. */
   isStarting: boolean;
   isInteractionEnabled: boolean;
   isReadOnly: boolean;
@@ -78,7 +78,6 @@ export type ComposerDeliveryModeState = {
 };
 
 export type ComposerPolicy = {
-  isSubmitting: boolean;
   isComposerInputDisabled: boolean;
   placeholder: string;
   /**
@@ -141,7 +140,6 @@ const deriveComposerPolicy = ({
     canSteerForeground: boolean;
     steersTurn: boolean;
   }): ComposerPolicy => {
-  const isSubmitting = composerIsSubmitting(model);
   const isComposerInputDisabled = composerInputDisabledFor(model);
   const speedBlockedReason = blockedSpeedReason(model.speed);
   const turnSpeedBlockedReason = steersTurn ? null : speedBlockedReason;
@@ -151,7 +149,7 @@ const deriveComposerPolicy = ({
     : "Load session settings before sending. Use Retry settings if the read failed.";
 
   // The composer cannot send now, whatever the draft holds.
-  const blockedNow = externalBlockedReason !== null || isSubmitting || isComposerInputDisabled;
+  const blockedNow = externalBlockedReason !== null || model.isStarting || isComposerInputDisabled;
   const inputBlocked = model.canSend === false || blockedNow;
   // Send opens a moment after a settling session shows. A prediction that waits for it would
   // change the height of the composer.
@@ -208,7 +206,6 @@ const deriveComposerPolicy = ({
     isComposerDraftEmpty(draft);
 
   return {
-    isSubmitting,
     isComposerInputDisabled,
     placeholder: placeholder.text,
     placeholderHints: placeholder.hints,
@@ -431,6 +428,3 @@ const composerInputDisabledFor = ({
 }: ComposerPolicyModel): boolean => {
   return !isInteractionEnabled || isReadOnly || isWaitingInput || isResumingSession;
 };
-
-const composerIsSubmitting = (model: ComposerPolicyModel): boolean =>
-  (model.isSending && !hasForegroundTurn(model)) || model.isStarting;

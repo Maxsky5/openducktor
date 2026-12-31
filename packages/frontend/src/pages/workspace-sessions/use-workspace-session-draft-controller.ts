@@ -6,6 +6,7 @@ import { resolveDraftMcpTarget } from "@openducktor/frontend-core/session-mcp/se
 import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/send/agent-chat-send-result";
 import { useWorkspaceSessionDraftCore } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { useWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import { waitForFirstMessage } from "@openducktor/frontend-core/sessions/startup/first-message-outcome";
 import { sessionDraftStartFolder } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
 import { type ReactNode, useCallback, useMemo } from "react";
@@ -126,12 +127,14 @@ export function useWorkspaceSessionDraftController({
     onChangeOverrides: onChangeMcpServerOverrides,
     disabled: !choice.ready || startup.isStarting || startup.showingTranscript,
   };
+  const nextPersistence = useWorkspaceSessionChatDraftPersistence(workspaceId, draft.id);
   const composerModel = useNewDraftComposerModel({
     displayedSessionKey: `workspace-draft:${draft.id}`,
     pullRequestSource,
     startup,
     validation,
     draftPersistence: composerPersistence,
+    nextPersistence,
     onSend: handleSend,
     picker,
     promptInput,

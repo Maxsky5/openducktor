@@ -1,4 +1,7 @@
 import { AgentChatEarlierMessagesBar } from "./agent-chat-earlier-messages-bar";
+import { usePendingMessageGlide } from "./use-pending-message-glide";
+import { AgentChatPendingFirstMessage } from "./agent-chat-pending-first-message";
+import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { AgentChatForkActionsContext } from "./agent-chat-fork-context";
 import type { ToolPartSession } from "@openducktor/frontend-core/queries/agent-session-tool-part";
 import { AgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -21,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { TranscriptSessionsContext } from "@openducktor/frontend-core/sessions/transcript/transcript-session-references";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
+import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import { pendingInputIdentity } from "@openducktor/frontend-core/lib/pending-input-identity";
 import { approvalRejectScope } from "@openducktor/frontend-core/sessions/pending-input/agent-session-approval-card-model";
 import { AgentChatInterruptedTurnResume } from "./agent-chat-interrupted-turn-resume";
@@ -84,13 +88,14 @@ const useEarlierHistoryHandler = ({
 }): (() => void) | null => {
   const operations = use(AgentOperationsContext);
   const loadEarlier = operations?.loadEarlierAgentSessionHistory;
+  const identity = useStableAgentSessionIdentity(session);
   return useMemo<(() => void) | null>(() => {
     let loader: (() => void) | null = null;
     if (onLoadEarlierHistory !== undefined) {
       loader = onLoadEarlierHistory;
-    } else if (session && loadEarlier) {
+    } else if (identity && loadEarlier) {
       loader = () => {
-        void loadEarlier(session);
+        void loadEarlier(identity);
       };
     }
     if (!loader) return null;
@@ -98,7 +103,7 @@ const useEarlierHistoryHandler = ({
       prepareLoadEarlier();
       loader();
     };
-  }, [loadEarlier, onLoadEarlierHistory, prepareLoadEarlier, session]);
+  }, [identity, loadEarlier, onLoadEarlierHistory, prepareLoadEarlier]);
 };
 
 const resolveThreadMeta = (model: AgentChatThreadModel, visitKey: number | string) => {
@@ -141,7 +146,6 @@ export function AgentChatThread({
     isInteractionEnabled,
     modelCatalog,
     isStarting,
-    isSending,
     pendingApprovalRequests,
     pendingQuestionRequests,
     subagentPendingApprovalCountBySessionKey,
@@ -163,6 +167,7 @@ export function AgentChatThread({
     messagesContainerRef,
     scrollToBottomOnSendRef,
     topContent,
+    pendingFirstMessage = null,
     onLoadEarlierHistory,
   } = model;
   const { session, target: transcriptTarget } = transcript;
@@ -199,6 +204,7 @@ export function AgentChatThread({
     messagesContainerRef,
     scrollToBottomOnSendRef,
     toolRunFolds,
+    hasPendingFirstMessage: pendingFirstMessage !== null,
   });
   const handleLoadEarlierHistory = useEarlierHistoryHandler({
     onLoadEarlierHistory,
@@ -239,13 +245,13 @@ export function AgentChatThread({
                           <TranscriptSessionsContext value={transcriptSessions}>
                             <AgentChatTranscript
                               topContent={topContent}
+                              pendingFirstMessage={pendingFirstMessage}
                               windowStart={windowStart}
                               historyPagination={historyPagination}
                               onLoadEarlierHistory={handleLoadEarlierHistory}
                               emptyState={transcriptEmptyState}
                               modelCatalog={modelCatalog}
                               isStarting={isStarting}
-                              isSending={isSending}
                               isInteractionEnabled={isInteractionEnabled}
                               subagentPendingApprovalCountBySessionKey={
                                 subagentPendingApprovalCountBySessionKey
@@ -291,7 +297,7 @@ export function AgentChatThread({
                             sessionKey={sessionKey}
                             collapseResetKey={collapseResetKey}
                             interruptedTurnResume={interruptedTurnResume}
-                            resumeDisabled={!isInteractionEnabled || isSending || isStarting}
+                            resumeDisabled={!isInteractionEnabled || isStarting}
                             pendingQuestions={pendingQuestionRequests}
                             pendingApprovals={pendingApprovalRequests}
                             todos={todos}
@@ -439,13 +445,13 @@ const useTranscriptToolCalls = ({
 
 type AgentChatTranscriptProps = {
   topContent?: AgentChatThreadModel["topContent"];
+  pendingFirstMessage: AgentChatComposerDraft | null;
   windowStart: number;
   historyPagination: SessionHistoryPaginationState | null;
   onLoadEarlierHistory: (() => void) | null;
   emptyState: AgentChatThreadModel["emptyState"];
   modelCatalog: AgentChatThreadModel["modelCatalog"];
   isStarting: boolean;
-  isSending: boolean;
   isInteractionEnabled: boolean;
   transcriptTarget: AgentSessionTranscriptTarget | null;
   subagentPendingApprovalCountBySessionKey: AgentChatThreadModel["subagentPendingApprovalCountBySessionKey"];
@@ -559,6 +565,7 @@ type AgentChatBottomStackProps = {
 
 function AgentChatTranscriptHeader({
   topContent,
+  hidesWait,
   windowStart,
   historyPagination,
   onLoadEarlierHistory,
@@ -567,6 +574,8 @@ function AgentChatTranscriptHeader({
   emptyStateDisabled,
 }: {
   topContent: AgentChatThreadModel["topContent"];
+  /** The pending first message shows, so a loader or an empty note does not take its place. */
+  hidesWait: boolean;
   windowStart: number;
   historyPagination: SessionHistoryPaginationState | null;
   onLoadEarlierHistory: (() => void) | null;
@@ -583,11 +592,15 @@ function AgentChatTranscriptHeader({
           onLoadEarlier={onLoadEarlierHistory}
         />
       ) : null}
-      {view.kind === "content" && view.notice ? (
+      {view.kind === "content" &&
+      view.notice &&
+      !(hidesWait && view.notice.severity === "loading") ? (
         <AgentChatTranscriptNotice notice={view.notice} />
       ) : null}
-      {view.kind === "skeleton" ? <AgentChatTranscriptSkeleton label={view.label} /> : null}
-      {view.kind === "content" && !view.notice && emptyState ? (
+      {view.kind === "skeleton" && !hidesWait ? (
+        <AgentChatTranscriptSkeleton label={view.label} />
+      ) : null}
+      {view.kind === "content" && !view.notice && emptyState && !hidesWait ? (
         <AgentChatTranscriptEmptyState emptyState={emptyState} disabled={emptyStateDisabled} />
       ) : null}
     </>
@@ -596,13 +609,13 @@ function AgentChatTranscriptHeader({
 
 const AgentChatTranscript = memo(function AgentChatTranscript({
   topContent,
+  pendingFirstMessage,
   windowStart,
   historyPagination,
   onLoadEarlierHistory,
   emptyState,
   modelCatalog,
   isStarting,
-  isSending,
   isInteractionEnabled,
   transcriptTarget,
   subagentPendingApprovalCountBySessionKey,
@@ -619,7 +632,17 @@ const AgentChatTranscript = memo(function AgentChatTranscript({
 }: AgentChatTranscriptProps): ReactElement {
   // The frame holds the scroll container and the minimap rail, which stays outside the container.
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
-  const minimapRailMaxHeight = useMinimapRailHeight(frame, userMessageAnchors.length);
+  const showsPendingFirstMessage = pendingFirstMessage !== null && userMessageAnchors.length === 0;
+  const pendingMessageRef = usePendingMessageGlide({
+    pendingMessage: showsPendingFirstMessage ? pendingFirstMessage : null,
+    userRowKey: userMessageAnchors[0]?.rowKey ?? null,
+    turnsRef,
+  });
+  // The pending message already takes the gutter, so nothing moves when the session reports it.
+  const minimapRailMaxHeight = useMinimapRailHeight(
+    frame,
+    showsPendingFirstMessage ? 1 : userMessageAnchors.length,
+  );
 
   return (
     <div ref={setFrame} className="relative flex min-h-0 flex-1 flex-col">
@@ -638,13 +661,19 @@ const AgentChatTranscript = memo(function AgentChatTranscript({
         >
           <AgentChatTranscriptHeader
             topContent={topContent}
+            hidesWait={showsPendingFirstMessage}
             windowStart={windowStart}
             historyPagination={historyPagination}
             onLoadEarlierHistory={onLoadEarlierHistory}
             view={view}
             emptyState={emptyState}
-            emptyStateDisabled={!isInteractionEnabled || isStarting || isSending}
+            emptyStateDisabled={!isInteractionEnabled || isStarting}
           />
+          {showsPendingFirstMessage ? (
+            <div ref={pendingMessageRef}>
+              <AgentChatPendingFirstMessage composer={pendingFirstMessage} />
+            </div>
+          ) : null}
 
           <div ref={turnsClipRef}>
             <div ref={turnsRef}>
@@ -667,7 +696,7 @@ const AgentChatTranscript = memo(function AgentChatTranscript({
           </div>
         </div>
       </div>
-      {minimapRailMaxHeight !== null && frame ? (
+      {minimapRailMaxHeight !== null && frame && !showsPendingFirstMessage ? (
         <ConversationMinimap
           anchors={userMessageAnchors}
           navigation={navigation}

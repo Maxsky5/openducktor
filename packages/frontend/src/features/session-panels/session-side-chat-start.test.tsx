@@ -97,13 +97,13 @@ async function renderStart() {
 test("a side chat opens immediately and finishes in place without stealing another tab's selection", async () => {
   const { current, saved, request, start, unmount } = await renderStart();
   try {
-    act(() => current().right.onSelect("files"));
+    act(() => current().right.onSelect("diffs"));
     await act(async () => {
       request.resolve(child);
       await start;
     });
     await waitFor(() => expect(current().right.tabs.at(-1)).toMatchObject({ sideChatId: "child" }));
-    expect(current().right.selectedTabId).toBe("files");
+    expect(current().right.selectedTabId).toBe("diffs");
     expect(JSON.parse(saved()!).panels.right).toContainEqual({ kind: "side_chat", id: "child" });
   } finally {
     unmount();
@@ -132,7 +132,7 @@ test("a failed start removes only its pending tab and releases the start guard",
       request.reject(new Error("Cannot fork this session"));
       await expect(start).rejects.toThrow("Cannot fork this session");
     });
-    expect(current().right.tabs.map((tab) => tab.kind)).toEqual(["diffs", "files"]);
+    expect(current().right.tabs.map((tab) => tab.kind)).toEqual(["diffs"]);
     expect(current().sideChats.blockedReason).toBeNull();
   } finally {
     unmount();

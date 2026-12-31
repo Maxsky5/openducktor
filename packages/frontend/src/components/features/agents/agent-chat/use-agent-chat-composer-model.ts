@@ -13,6 +13,7 @@ import type {
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
 import type { AgentChatComposerModel } from "./agent-chat.types";
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { useStableCallback } from "@/lib/use-stable-callback";
 import { resolveAgentSessionAccentColor } from "../agent-accent-color";
 import type { AgentChatDraftScope } from "@openducktor/frontend-core/sessions/send/agent-chat-draft-scope";
 
@@ -42,8 +43,8 @@ export type AgentChatComposerConfig = {
   goalRow: AgentChatComposerModel["goalRow"];
   goalRowScope: AgentChatComposerModel["goalRowScope"];
   backgroundTasks: AgentChatComposerModel["backgroundTasks"];
-  isSending: boolean;
   isStarting: boolean;
+  startsFirstMessage?: AgentChatComposerModel["startsFirstMessage"];
   contextUsage: {
     totalTokens: number;
     contextWindow: number;
@@ -101,6 +102,22 @@ export function useAgentChatComposerModel({
   scrollToBottomOnSendRef,
   readConversationMessages,
 }: UseAgentChatComposerModelArgs): AgentChatComposerModel | undefined {
+  // The composer keeps these callbacks through each update of its session.
+  const onSend = useStableCallback(
+    async (
+      draft: AgentChatComposerDraft,
+      mode: AgentMessageSubmitMode,
+    ): Promise<AgentChatSendResult> => {
+      if (!composer) return false;
+      scrollToBottomOnSendRef.current?.();
+      return composer.onSend(draft, mode);
+    },
+  );
+  const onStopSession = useStableCallback((): void => {
+    if (!composer?.selectedSession) return;
+    // The stop operation shows its own error.
+    void composer.stopAgentSession(composer.selectedSession).catch(() => undefined);
+  });
   return useMemo(() => {
     if (!composer) {
       return undefined;
@@ -109,7 +126,8 @@ export function useAgentChatComposerModel({
     const model: AgentChatComposerModel = {
       handoff: composer.handoff,
       displayedSessionKey: composer.displayedSessionKey,
-      isInteractionEnabled: interactionEnabled,
+      // The composer of a session that starts takes text before the session can answer.
+      isInteractionEnabled: interactionEnabled || composer.isStarting,
       isReadOnly: composer.isReadOnly,
       canSend: composer.canSend ?? true,
       readOnlyReason: composer.readOnlyReason,
@@ -117,21 +135,15 @@ export function useAgentChatComposerModel({
       commentOwnerKey: composer.isReadOnly ? null : (composer.commentOwnerKey ?? null),
       draftScope: composer.draftScope,
       typedGoalIsCommand: composer.typedGoalIsCommand,
-      onSend: async (
-        draft: AgentChatComposerDraft,
-        mode: AgentMessageSubmitMode,
-      ): Promise<AgentChatSendResult> => {
-        scrollToBottomOnSendRef.current?.();
-        return composer.onSend(draft, mode);
-      },
+      onSend,
       steerBlockedReason: composer.steerBlockedReason,
       runningTurnModel: composer.runningTurnModel,
       messageQueue: composer.messageQueue,
       goalRow: composer.goalRow,
       goalRowScope: composer.goalRowScope,
       backgroundTasks: composer.backgroundTasks,
-      isSending: composer.isSending,
       isStarting: composer.isStarting,
+      startsFirstMessage: composer.startsFirstMessage ?? false,
       isSessionWorking: composer.isSessionWorking,
       foregroundTurnActive: composer.foregroundTurnActive,
       isWaitingInput: composer.isWaitingInput,
@@ -173,11 +185,7 @@ export function useAgentChatComposerModel({
       }),
       contextUsage: composer.contextUsage,
       canStopSession: composer.canStopSession,
-      onStopSession: () => {
-        if (!composer.selectedSession) return;
-        // The stop operation shows its own error.
-        void composer.stopAgentSession(composer.selectedSession).catch(() => undefined);
-      },
+      onStopSession,
       isResumingSession: composer.isResumingSession,
       composerFormRef,
       composerEditorRef,
@@ -199,6 +207,8 @@ export function useAgentChatComposerModel({
     return model;
   }, [
     composer,
+    onSend,
+    onStopSession,
     interactionEnabled,
     composerEditorRef,
     composerFormRef,

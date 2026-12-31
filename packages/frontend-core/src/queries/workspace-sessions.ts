@@ -38,6 +38,7 @@ export const workspaceSessionListQueryOptions = (workspaceId: string, archived =
         ? connectionHost(client).workspaceSessionListArchived(workspaceId)
         : connectionHost(client).workspaceSessionListActive(workspaceId),
     (records, session) => applyRecord(records, session, archived),
+    ({ id }) => id,
   );
 
 const includeSessionId = (ids: string[], session: WorkspaceSession): string[] =>
@@ -48,6 +49,7 @@ export const workspaceSessionIdsQueryOptions = (workspaceId: string) =>
     workspaceSessionQueryKeys.ids(workspaceId),
     (client) => connectionHost(client).workspaceSessionIdsList(workspaceId),
     includeSessionId,
+    (id) => id,
   );
 
 /**
@@ -100,6 +102,26 @@ export const updateWorkspaceSessionQueries = (
     );
   }
   return previous;
+};
+
+/**
+ * Applies the record that a launch reports, and returns the record of the cached list. The record
+ * stream owns a bound record, because a launch can report the same session again with older data.
+ */
+export const applyLaunchedWorkspaceSession = (
+  queryClient: QueryClient,
+  workspaceId: string,
+  record: WorkspaceSession,
+): WorkspaceSession => {
+  for (const archived of [false, true]) {
+    const cached = queryClient
+      .getQueryData<WorkspaceSession[]>(workspaceSessionQueryKeys.list(workspaceId, archived))
+      ?.find((entry) => entry.id === record.id);
+    // `updatedAt` measures message activity, not edits, so it cannot tell which record is newer.
+    if (cached?.externalSessionId) return cached;
+  }
+  updateWorkspaceSessionQueries(queryClient, workspaceId, record);
+  return record;
 };
 
 export const customAgentRolesQueryOptions = () =>

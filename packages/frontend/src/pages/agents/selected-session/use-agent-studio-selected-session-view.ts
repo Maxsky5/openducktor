@@ -1,3 +1,4 @@
+import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import {
   resolveSessionContinuationLaunchAction,
   type WorkflowLaunchActionId as SessionLaunchActionId,
@@ -176,7 +177,7 @@ export function useAgentStudioSelectedSessionView({
     taskId: selectedTask?.id,
     role: selection.role,
   });
-  const selectedSessionIdentity = pendingLink?.to ?? routeIdentity;
+  const selectedSessionIdentity = useStableAgentSessionIdentity(pendingLink?.to ?? routeIdentity);
   const session = useAgentSession(selectedSessionIdentity);
   const loadedSession = useMemo(
     () => resolveWorkspaceLoadedSession(session, selectedSessionIdentity, workspaceId),

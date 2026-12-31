@@ -22,6 +22,7 @@ import {
   type SessionMessageOwner,
 } from "./messages";
 import { isSessionSystemPromptMessage } from "./session-prompt";
+import { confirmedUserMessageMeta, reportsUnconfirmedMessage } from "./pending-user-message";
 import {
   buildSubagentMessageIndex,
   findCurrentSubagentMessagesForLoadedHistory,
@@ -204,16 +205,9 @@ const appendIndexedMessage = (
   index.set(key, [entry]);
 };
 
-const userMessageMatchKey = (message: AgentChatMessage): string | null => {
-  if (message.meta?.kind !== "user") {
-    return null;
-  }
-  const attachments = (message.meta.parts ?? [])
-    .flatMap((part) => (part.kind === "attachment" ? [part.attachment] : []))
-    .map((attachment) => `${attachment.kind}\u0001${attachment.path}`)
-    .join("\u0002");
-  return `${message.content}\u0000${attachments}`;
-};
+/** Messages with this text can match. `confirmsLocalAcceptedUserMessage` compares the attachments. */
+const userMessageMatchKey = (message: AgentChatMessage): string | null =>
+  message.meta?.kind === "user" ? message.content : null;
 
 const buildCurrentMessageIndex = (currentOwner: SessionMessageOwner): CurrentMessageIndex => {
   const messages = getSessionMessages(currentOwner);
@@ -355,8 +349,10 @@ export const confirmsLocalAcceptedUserMessage = (
     !isUserMessage(currentMessage) ||
     loadedMessage.meta.state !== "read" ||
     currentMessage.meta.state !== "read" ||
-    loadedMessage.content !== currentMessage.content ||
-    !haveSameUserMessageAttachmentIdentity(loadedMessage, currentMessage)
+    !(currentMessage.meta.unconfirmed
+      ? reportsUnconfirmedMessage(currentMessage, loadedMessage)
+      : loadedMessage.content === currentMessage.content &&
+        haveSameUserMessageAttachmentIdentity(loadedMessage, currentMessage))
   ) {
     return null;
   }
@@ -499,6 +495,13 @@ const mergeSameMessageId = (
   }
 
   if (isUserMessage(loadedMessage) && isUserMessage(currentMessage)) {
+    if (currentMessage.meta.unconfirmed) {
+      // History reports the sent message first, so the row takes the ID of its message.
+      return {
+        ...loadedMessage,
+        meta: confirmedUserMessageMeta(currentMessage.meta, loadedMessage.meta),
+      };
+    }
     const parts = currentMessage.meta.parts ?? loadedMessage.meta.parts;
     const meta: Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "user" }> = {
       ...currentMessage.meta,

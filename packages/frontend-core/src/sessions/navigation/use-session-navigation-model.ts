@@ -44,7 +44,7 @@ import {
 } from "./session-navigation-read-model";
 import { sessionNavigationTargetKey } from "./session-navigation-target";
 import { startupIsPending } from "../startup/startup-navigation";
-import { useStartupAttempts } from "../startup/use-startup-attempts";
+import { useStartupNavigationAttempts } from "../startup/use-startup-attempts";
 import {
   loadAgentSessionListsFromQuery,
   normalizeAgentSessionTaskIds,
@@ -93,10 +93,12 @@ export function useSessionNavigationModel(
   const store = subagentLive(connection);
   const runs = useSyncExternalStore(store.subscribe, store.getState, store.getState);
   const supportsSubagents = useHostCapability(REMOTE_SUBAGENTS_CAPABILITY);
-  const subagents = useQueries({
-    queries: supportsSubagents ? workspaces.map(subagentInventoryOptions) : [],
-    combine: toSessionNavigationReads<SubagentLink[]>,
-  });
+  const subagents = useReadList(
+    useQueries({
+      queries: supportsSubagents ? workspaces.map(subagentInventoryOptions) : [],
+      combine: readsByIndex<SubagentLink[]>,
+    }),
+  );
   const includeUntouchedDraftId = options?.includeUntouchedDraftId ?? null;
   const allNewSessionDrafts = useVisibleNewWorkspaceSessionDrafts(
     drafts.newWorkspaceSessions,
@@ -108,22 +110,28 @@ export function useSessionNavigationModel(
     combine: combineTaskReads,
   });
 
-  const workspaceSessionReads = useQueries({
-    queries: workspaces.map((workspace) => workspaceSessionListQueryOptions(workspace.workspaceId)),
-    combine: toSessionNavigationReads<WorkspaceSession[]>,
-  });
+  const workspaceSessionReads = useReadList(
+    useQueries({
+      queries: workspaces.map(({ workspaceId }) => workspaceSessionListQueryOptions(workspaceId)),
+      combine: readsByIndex<WorkspaceSession[]>,
+    }),
+  );
 
   const supportsSideChats = useHostCapability(REMOTE_SIDE_CHATS_CAPABILITY);
-  const inventories = useQueries({
-    queries: supportsSideChats ? workspaces.map(sideChatInventoryOptions) : [],
-    combine: toSessionNavigationReads<SideChat[]>,
-  });
+  const inventories = useReadList(
+    useQueries({
+      queries: supportsSideChats ? workspaces.map(sideChatInventoryOptions) : [],
+      combine: readsByIndex<SideChat[]>,
+    }),
+  );
 
   const supportsSnoozes = useHostCapability(REMOTE_SESSION_SNOOZE_CAPABILITY);
-  const snoozeReads = useQueries({
-    queries: supportsSnoozes ? workspaces.map(sessionSnoozesOptions) : [],
-    combine: toSessionNavigationReads<SessionSnooze[]>,
-  });
+  const snoozeReads = useReadList(
+    useQueries({
+      queries: supportsSnoozes ? workspaces.map(sessionSnoozesOptions) : [],
+      combine: readsByIndex<SessionSnooze[]>,
+    }),
+  );
 
   const listTargets = useMemo(
     () =>
@@ -148,7 +156,7 @@ export function useSessionNavigationModel(
   });
 
   const live = useWorkspaceSessionLiveSnapshot();
-  const startupAttempts = useStartupAttempts();
+  const startupAttempts = useStartupNavigationAttempts();
   const handoffDraftKeysRef = useRef<ReadonlyMap<string, SavedDraftHandoff>>(new Map());
   const handoffDraftKeys = useMemo(
     () =>
@@ -368,6 +376,17 @@ export const toSessionNavigationReads = <Data>(
   results: ReadResult<Data>[],
 ): SessionNavigationRead<Data>[] => results.map(toRead);
 
+/** A map, because TanStack Query compares a combined array by position and copies what moved. */
+const readsByIndex = <Data>(
+  results: ReadResult<Data>[],
+): ReadonlyMap<number, SessionNavigationRead<Data>> =>
+  new Map(toSessionNavigationReads(results).entries());
+
+/** The reads of one record list, in the order of the workspaces. */
+const useReadList = <Data>(
+  reads: ReadonlyMap<number, SessionNavigationRead<Data>>,
+): SessionNavigationRead<Data>[] => useMemo(() => [...reads.values()], [reads]);
+
 const combineTaskReads = (
   results: ReadResult<{ tasks: TaskCard[] }>[],
 ): SessionNavigationRead<TaskCard[]>[] =>
@@ -545,7 +564,7 @@ type SavedDraftHandoff = { workspaceId: string; sessionId: string; originDraftKe
 
 const syncSavedDraftHandoffKeys = (
   current: ReadonlyMap<string, SavedDraftHandoff>,
-  startupAttempts: ReturnType<typeof useStartupAttempts>,
+  startupAttempts: ReturnType<typeof useStartupNavigationAttempts>,
   workspaces: readonly SessionNavigationWorkspace[],
   workspaceSessionReads: readonly SessionNavigationRead<WorkspaceSession[]>[],
 ): ReadonlyMap<string, SavedDraftHandoff> => {
@@ -596,7 +615,7 @@ const syncSavedDraftHandoffKeys = (
 };
 
 const buildWorkspaceStartupSessionsByWorkspace = (
-  startupAttempts: ReturnType<typeof useStartupAttempts>,
+  startupAttempts: ReturnType<typeof useStartupNavigationAttempts>,
   handoffDraftKeys: ReadonlyMap<string, SavedDraftHandoff>,
 ): ReadonlyMap<string, ReadonlyMap<string, WorkspaceSessionStartupNavigationState>> => {
   const byWorkspace = new Map<string, Map<string, WorkspaceSessionStartupNavigationState>>();
@@ -632,7 +651,7 @@ const buildWorkspaceStartupSessionsByWorkspace = (
 };
 
 const buildWorkspaceDraftStartupsByWorkspace = (
-  startupAttempts: ReturnType<typeof useStartupAttempts>,
+  startupAttempts: ReturnType<typeof useStartupNavigationAttempts>,
 ): ReadonlyMap<string, ReadonlyMap<string, WorkspaceDraftStartupNavigationState>> => {
   const byWorkspace = new Map<string, Map<string, WorkspaceDraftStartupNavigationState>>();
   for (const attempt of startupAttempts) {

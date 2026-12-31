@@ -174,6 +174,9 @@ export const useRunnerSelection = (
     runnerBlockReason(data, runnerId, workspace) ??
     pendingStartReason(task, runner);
   const locked = Boolean(task?.runnerId || task?.pendingRunnerId);
+  // The runner works on the first start of the task, so its chat and tools stay on screen.
+  const isStarting =
+    Boolean(task?.pendingRunnerId) && !task?.startUnconfirmed && runner?.status === "online";
   const checkouts = workspace?.checkouts;
   useEffect(() => {
     if (data && runnerId && !locked && !explicit) runnerSelection.keep(data, workspaceId, runnerId);
@@ -186,6 +189,7 @@ export const useRunnerSelection = (
       select,
       reason,
       ready: reason === null,
+      isStarting,
       showRunner: !isPending && (reason !== null || !isOnlyRunner(data, runnerId)),
       isPending,
       locked,
@@ -194,7 +198,7 @@ export const useRunnerSelection = (
           (row) => !checkouts || checkouts.some((entry) => entry.runnerId === row.runnerId),
         ) ?? [],
     }),
-    [runnerId, runner, data, select, reason, isPending, locked, checkouts],
+    [runnerId, runner, data, select, reason, isStarting, isPending, locked, checkouts],
   );
 };
 

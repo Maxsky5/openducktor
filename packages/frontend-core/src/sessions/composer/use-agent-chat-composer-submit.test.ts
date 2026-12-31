@@ -3,7 +3,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { VISIBLE_APP } from "../../test-support/app-visibility-fake";
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
 import { classifySystemSlashCommandInvocation } from "@openducktor/core";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { createMemoryDraftPersistence } from "../../test-support/memory-draft-persistence";
 import {
   type AgentChatComposerDraft,
   createTextSegment,
@@ -44,8 +45,9 @@ const useComposer = ({
   reportError,
   onSent,
 }: Props) => {
+  const [persistence] = useState(createMemoryDraftPersistence);
   const draftState = useAgentChatComposerDraftState({
-    scope: { key: "chat-1", persistence: null },
+    scope: { key: "chat-1", persistence },
     // The test client never hides.
     visibility: VISIBLE_APP,
   });
@@ -225,12 +227,9 @@ describe("useAgentChatComposerSubmit", () => {
       sending = state.submit("default");
     });
     await harness.run(async () => {
-      send.settle(() => ({
-        kind: "recover_draft",
-        originKey: "chat-1",
-        recoveryKey: "chat-1",
-        error: remoteError("outcome_unknown", "The send result is unknown.", "Reconnect."),
-      }));
+      send.settle(() => {
+        throw remoteError("outcome_unknown", "The send result is unknown.", "Reconnect.");
+      });
       await sending;
     });
 

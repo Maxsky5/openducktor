@@ -32,6 +32,7 @@ export const sessionSnoozesOptions = (workspace: WorkspaceRef) =>
       snoozesKey(workspace),
       (client) => connectionHost(client).sessionSnoozesList({ workspaceId: workspace.workspaceId }),
       applyChange,
+      ({ chat }) => agentChatKey(chat),
     ),
     staleTime: Number.POSITIVE_INFINITY,
     retryOnMount: false,

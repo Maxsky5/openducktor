@@ -20,6 +20,8 @@ import {
 } from "@openducktor/contracts";
 import type { AgentModelSelection, AgentRole } from "@openducktor/core";
 import { useMemo } from "react";
+import { createScopedChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/scoped-chat-draft-persistence";
+import { useIsStartedSession } from "@openducktor/frontend-core/sessions/startup/use-chat-start";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { AgentChatInterruptedTurnResumeModel } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type {
@@ -48,6 +50,7 @@ import type { AgentOperationsContextValue } from "@/types/state-slices";
 import {
   type AgentStudioChatDraftScope,
   agentStudioChatDraftScopeKey,
+  newTaskChatKey,
   createAgentStudioChatDraftPersistence,
   taskDraftSession,
 } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
@@ -359,18 +362,30 @@ export function useAgentStudioChatModel({
       workspaceId,
     ],
   );
-  const chatDrafts = useClientConnection().drafts.chat;
+  const { drafts } = useClientConnection();
   const draftSession = useStableAgentSessionIdentity(draftIdentity);
+  const newChatDraftKey = newTaskChatKey(
+    composer.workspaceId,
+    selectedSession.taskId,
+    selectedSession.role,
+  );
   const draftPersistence = useMemo(
     () =>
-      createAgentStudioChatDraftPersistence({
-        drafts: chatDrafts,
-        workspaceId: composer.workspaceId,
-        taskId: selectedSession.taskId,
-        session: draftSession,
-      }),
-    [chatDrafts, composer.workspaceId, selectedSession.taskId, draftSession],
+      draftSession && composer.workspaceId
+        ? createAgentStudioChatDraftPersistence({
+            drafts: drafts.chat,
+            workspaceId: composer.workspaceId,
+            taskId: selectedSession.taskId,
+            session: draftSession,
+          })
+        : createScopedChatDraftPersistence(
+            drafts.chat,
+            drafts.chat.openMemoryDraft(composer.workspaceId ?? "", newChatDraftKey),
+            selectedSession.taskId,
+          ),
+    [drafts, composer.workspaceId, selectedSession.taskId, draftSession, newChatDraftKey],
   );
+  const showsStartedSession = useIsStartedSession(composer.workspaceId, draftSession);
   const surfaceState = useMemo(
     () =>
       deriveAgentStudioChatSurfaceState({
@@ -457,12 +472,12 @@ export function useAgentStudioChatModel({
     ],
   );
   const draftStateKey = agentStudioChatDraftScopeKey(composer.workspaceId, composer.draftScope);
+  const { messageDelivery } = sessionActions;
+  const { pendingFirstMessage } = messageDelivery;
+  const startedFromKey = pendingFirstMessage && showsStartedSession ? newChatDraftKey : undefined;
   const composerDraftScope = useMemo<AgentChatDraftScope>(
-    () => ({
-      key: draftStateKey,
-      persistence: draftPersistence,
-    }),
-    [draftPersistence, draftStateKey],
+    () => ({ key: draftStateKey, persistence: draftPersistence, startedFromKey }),
+    [draftPersistence, draftStateKey, startedFromKey],
   );
   const onResumeSession = sessionActions.onResumeSession;
   const pendingSendOwner = useMemo(
@@ -480,7 +495,6 @@ export function useAgentStudioChatModel({
     onSend: sessionActions.messageDelivery.onSend,
     visibility: documentVisibility,
   });
-  const { messageDelivery } = sessionActions;
   const { onCancelAutoResume } = sessionActions;
   const autoResume = selectedSessionState.loadedSession?.usageLimitAutoResume;
   const interruptedTurnResume = useMemo<AgentChatInterruptedTurnResumeModel | undefined>(
@@ -507,7 +521,7 @@ export function useAgentStudioChatModel({
   const pendingSendItems = pendingSendContext.pendingSendItems;
   const selectedTaskId = selectedSession.taskId;
   const owner = useRunnerSelection(activeWorkspace, selectedSession.selectedTask);
-  const targetRunnerId = owner.ready ? owner.runnerId : null;
+  const targetRunnerId = owner.ready || owner.isStarting ? owner.runnerId : null;
   const pullRequestSource = useMemo<PullRequestPickerSource | null>(
     () => resolvePullRequestSource(workspaceId, targetRunnerId, selectedTaskId),
     [selectedTaskId, workspaceId, targetRunnerId],
@@ -549,6 +563,9 @@ export function useAgentStudioChatModel({
       commentOwnerKey: pendingSendContext.commentOwnerKey,
       onSend: pendingSendContext.onSend,
       isStarting: sessionActions.isStarting,
+      startsFirstMessage:
+        pendingFirstMessage !== null &&
+        (sessionActions.isStarting || selectedSessionIdentity === null),
       contextUsage: modelSelection.selectedSessionContextUsage,
       selectedModelSelection: modelSelection.selectedModelSelection,
       speed: modelSelection.speed,
@@ -639,6 +656,7 @@ export function useAgentStudioChatModel({
     sessionActions.isResumingSession,
     sessionActions.isSessionWorking,
     sessionActions.isStarting,
+    pendingFirstMessage,
     sessionActions.isWaitingInput,
     sessionActions.stopAgentSession,
   ]);
@@ -695,10 +713,11 @@ export function useAgentStudioChatModel({
   const forkThread = useMemo(
     () => ({
       ...surfaceModel.thread,
+      pendingFirstMessage,
       forkActions: fork.actions,
       workflowTask: selectedSession.selectedTask,
     }),
-    [surfaceModel.thread, fork.actions, selectedSession.selectedTask],
+    [surfaceModel.thread, fork.actions, pendingFirstMessage, selectedSession.selectedTask],
   );
 
   return useMemo(

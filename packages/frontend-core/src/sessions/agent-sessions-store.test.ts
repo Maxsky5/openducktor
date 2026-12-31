@@ -3,6 +3,8 @@ import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-f
 import { createAgentSessionFixture } from "../test-support/shared-test-fixtures";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { createAgentSessionsStore } from "./agent-sessions-store";
+import { createSessionMessagesState } from "./agent-orchestrator/support/messages";
+import { buildPendingUserMessage } from "./agent-orchestrator/support/pending-user-message";
 
 test("keeps a staged task destination visible in chat while navigation uses the saved source", () => {
   const store = createAgentSessionsStore("workspace");
@@ -314,4 +316,101 @@ test("reopening a session does not timestamp an old refused send as a new error"
       "No receipt. Inspect the session.",
     ]);
   }
+});
+
+describe("the row of a send that the host reports", () => {
+  const setup = (delivery?: "uncertain") => {
+    const store = createAgentSessionsStore("workspace");
+    const sent = buildPendingUserMessage({
+      submissionId: "send-1",
+      parts: [{ kind: "text", text: "Hello" }],
+      model: null,
+      isSteer: false,
+    });
+    const session = createAgentSessionFixture({
+      messages: createSessionMessagesState("session-1", [
+        delivery && sent.meta?.kind === "user"
+          ? { ...sent, meta: { ...sent.meta, delivery } }
+          : sent,
+      ]),
+      externalSessionId: "session-1",
+    });
+    store.replaceSession(session);
+    const ref = { ...identityOf(session), workspaceId: "workspace" };
+    // The live reader commits after it applies an envelope.
+    const report = (envelope: Parameters<typeof store.applyLiveSessionEnvelope>[0]) => {
+      store.applyLiveSessionEnvelope(envelope);
+      store.setSessionCollection((current) => current);
+    };
+    const messages = () => store.getSessionSnapshot(session)?.messages.items ?? [];
+    const messageIds = () => messages().map(({ id }) => id);
+    return { store, report, ref, messages, messageIds };
+  };
+
+  test("takes the ID of the accepted message", () => {
+    const { report, ref, messageIds } = setup();
+    report({
+      type: "submission_acknowledged",
+      acknowledgement: { kind: "message", ref, submissionId: "send-1", messageId: "native" },
+    });
+    expect(messageIds()).toEqual(["native"]);
+  });
+
+  test.each(["refused", "not_issued"] as const)(
+    "shows a message as not sent after a lost reply and a final %s, with the reason",
+    (nativeOutcome) => {
+      const { store, report, ref, messages } = setup("uncertain");
+      const refusal = {
+        kind: "submission" as const,
+        ref,
+        submissionId: "send-1",
+        pending: false,
+        nativeOutcome,
+        failure: {
+          stage: "submission" as const,
+          code: "refused",
+          message: "The runtime refused the message.",
+          nextAction: "Send it again.",
+        },
+      };
+      // The host repeats a refused send in each connection snapshot.
+      for (let snapshot = 0; snapshot < 2; snapshot += 1) {
+        report({
+          type: "snapshot",
+          isConnectionSnapshot: true,
+          runnerId: ref.runnerId,
+          workspaceId: "workspace",
+          sessions: [],
+          messageQueues: [],
+          sessionOperations: [refusal],
+        });
+        expect(messages()).toMatchObject([
+          { content: "Hello", meta: { delivery: "refused" } },
+          { role: "system", content: "The runtime refused the message. Send it again." },
+        ]);
+      }
+      expect(store.getSessionSnapshot(ref)).not.toBeNull();
+    },
+  );
+
+  test("leaves the transcript when the message is in the queue", () => {
+    const { report, ref, messageIds } = setup();
+    report({
+      type: "message_queue_updated",
+      queue: {
+        target: { ...ref, sessionScope: { kind: "repository", workspaceId: "workspace" } },
+        revision: 1,
+        pause: null,
+        entries: [
+          {
+            submissionId: "send-1",
+            parts: [{ kind: "text", text: "Hello" }],
+            queuedAt: "2026-10-08T10:00:00.000Z",
+            state: "queued",
+          },
+        ],
+      },
+    });
+    expect(messageIds()).toEqual([]);
+  });
 });

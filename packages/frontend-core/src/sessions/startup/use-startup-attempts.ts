@@ -5,17 +5,19 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
+import { pendingFirstMessageOf } from "./first-message-outcome";
 import type { StartupAttempt } from "./startup-attempt-store";
 import {
   findDraftStartupAttempt,
   findWorkspaceSessionStartupAttempt,
   isExpiredNotification,
   matchesStartupScope,
-  pendingFirstMessageOf,
+  savedWorkspaceRecordOf,
   startupIsPending,
   type StartupScopeMatcher,
 } from "./startup-navigation";
@@ -72,6 +74,34 @@ export const useStartupAttemptsSelector = <Selected>(
   return useSyncExternalStore(startupAttempts.subscribe, readSnapshot, readSnapshot);
 };
 
+/** Tells if two versions of a start give the session lists the same rows. */
+const hasSameNavigation = (left: StartupAttempt, right: StartupAttempt): boolean =>
+  left.id === right.id &&
+  left.origin === right.origin &&
+  left.label === right.label &&
+  left.submittedComposer === right.submittedComposer &&
+  left.status.phase === right.status.phase &&
+  left.ownership.state === right.ownership.state &&
+  savedWorkspaceRecordOf(left)?.id === savedWorkspaceRecordOf(right)?.id;
+
+/** Keeps the last list while its starts give the session lists the same rows. */
+const createNavigationSelector = () => {
+  let current = EMPTY_ATTEMPTS;
+  return (attempts: readonly StartupAttempt[]): readonly StartupAttempt[] => {
+    const isSame =
+      current.length === attempts.length &&
+      current.every((attempt, index) => hasSameNavigation(attempt, attempts[index]!));
+    if (!isSame) current = attempts;
+    return current;
+  };
+};
+
+/** The starts for the session lists. A start reports many steps that no list shows. */
+export const useStartupNavigationAttempts = (): readonly StartupAttempt[] => {
+  const [select] = useState(createNavigationSelector);
+  return useStartupAttemptsSelector(select);
+};
+
 export const useStartupAttempt = (id: string | null | undefined): StartupAttempt | null => {
   const { startupAttempts } = useClientConnection();
   const readSnapshot = useCallback(() => {
@@ -82,15 +112,19 @@ export const useStartupAttempt = (id: string | null | undefined): StartupAttempt
   return useSyncExternalStore(startupAttempts.subscribe, readSnapshot, readSnapshot);
 };
 
-export const useDraftStartupAttempt = (draftId: string | null | undefined): StartupAttempt | null =>
+/** One field of the start of a draft. A start reports many steps that change no such field. */
+export const useDraftStartupField = <Selected>(
+  draftId: string | null | undefined,
+  select: (attempt: StartupAttempt | null) => Selected,
+): Selected =>
   useStartupAttemptsSelector(
     useCallback(
-      (attempts) => (draftId ? findDraftStartupAttempt(attempts, draftId) : null),
-      [draftId],
+      (attempts) => select(draftId ? findDraftStartupAttempt(attempts, draftId) : null),
+      [draftId, select],
     ),
   );
 
-const useWorkspaceSessionStartupField = <Selected>(
+export const useWorkspaceSessionStartupField = <Selected>(
   workspaceId: string,
   sessionId: string | null | undefined,
   select: (attempt: StartupAttempt | null) => Selected,
@@ -110,14 +144,8 @@ const selectIsPending = (attempt: StartupAttempt | null): boolean =>
   attempt !== null && startupIsPending(attempt);
 const selectLabel = (attempt: StartupAttempt | null): string | null => attempt?.label ?? null;
 
-/** Changes only when the start of the draft begins or ends, not for each step of it. */
 export const useDraftStartupPending = (draftId: string | null): boolean =>
-  useStartupAttemptsSelector(
-    useCallback(
-      (attempts) => draftId !== null && selectIsPending(findDraftStartupAttempt(attempts, draftId)),
-      [draftId],
-    ),
-  );
+  useDraftStartupField(draftId, selectIsPending);
 
 export const useWorkspaceSessionHasStartupAttempt = (
   workspaceId: string,

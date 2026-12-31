@@ -20,6 +20,8 @@ import { useSessionPromptInput } from "@openducktor/frontend-core/sessions/compo
 import type { ChatSettings, ReusablePrompt, WorkspaceSession } from "@openducktor/contracts";
 import type { AgentUserMessagePart } from "@openducktor/core";
 import { type ReactElement, useMemo } from "react";
+import { useStartedSessionNextModel } from "@openducktor/frontend-core/sessions/startup/use-chat-start";
+import { useContinuedDraftComposer } from "@/features/session-startup/composer-dock-glide";
 import { InlineStartup } from "@/features/session-startup/inline-session-startup";
 import { AgentChatSurface } from "@/components/features/agents/agent-chat/agent-chat";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
@@ -31,6 +33,7 @@ import { useSelectedSessionContextUsage } from "@openducktor/frontend-core/sessi
 import { isAgentSessionBlockedOnInput } from "@openducktor/frontend-core/lib/agent-session-waiting-input";
 import { runtimeReadinessTargetForRuntime } from "@openducktor/frontend-core/lib/runtime-readiness";
 import { useRuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
+import { isAwaitingReportedTurn } from "@openducktor/frontend-core/lib/agent-session-interrupted-turn";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useAgentOperations, useAgentSessionReadModelState } from "@/state/app-state-provider";
@@ -40,11 +43,9 @@ import { useSelectedSessionContextLoad } from "@openducktor/frontend-core/sessio
 import { useSelectedSessionHistoryLoad } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/use-selected-session-history-load";
 import { useSessionRuntimeData } from "@openducktor/frontend-core/sessions/agent-orchestrator/hooks/use-session-runtime-data";
 import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
-import { createWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
-import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { useWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
-import { DraftSubmittedMessageBubble } from "./workspace-session-draft-view";
 import {
   useWorkspaceConflictChatActions,
   type WorkspaceConflictChatActions,
@@ -98,10 +99,6 @@ function useWorkspaceChatHandoff(workspace: ActiveWorkspace, savedRecord: Worksp
   return { record, handoff };
 }
 
-const hasRenderedUserMessage = (
-  transcriptSession: { messages: { items: readonly { role: string }[] } } | null | undefined,
-): boolean => transcriptSession?.messages.items.some((message) => message.role === "user") === true;
-
 const firstError = (errors: readonly (string | null | undefined)[]): string | null =>
   errors.find((error) => error != null) ?? null;
 
@@ -141,7 +138,6 @@ function useWorkspaceSessionChatSurface({
   const session = useAgentSession(identity);
   const composerPrediction = useSessionComposerPrediction(identity);
   useToolCompletionRefresh(session, onToolRefresh);
-  const chatDrafts = useClientConnection().drafts.chat;
   const sessionMentionScope = useSessionMentionScope(
     workspace.workspaceId,
     {
@@ -151,9 +147,9 @@ function useWorkspaceSessionChatSurface({
     record.executionTarget.workingDirectory,
     record.runnerId,
   );
-  const draftPersistence = useMemo(
-    () => createWorkspaceSessionChatDraftPersistence(chatDrafts, workspace.workspaceId, record.id),
-    [chatDrafts, workspace.workspaceId, record.id],
+  const draftPersistence = useWorkspaceSessionChatDraftPersistence(
+    workspace.workspaceId,
+    record.id,
   );
   const operations = useAgentOperations();
   const runtime = useRuntimeAvailabilityContext(record.runnerId);
@@ -207,15 +203,20 @@ function useWorkspaceSessionChatSurface({
     readSessionTodos: operations.readSessionTodos,
     enabled: isActive,
   });
+  const nextModel = useStartedSessionNextModel({
+    workspaceId: workspace.workspaceId,
+    sessionId: record.id,
+    identity,
+  });
   const modelTarget = useWorkspaceSessionModelTarget({
     workspaceId: workspace.workspaceId,
     record,
     identity,
     // A draft model that still saves shows over the saved record.
-    selection: actions.pendingDraftModel
-      ? actions.pendingDraftModel.selection
-      : chatState.selectedModel,
-    updateDraft: actions.updateDraftModel,
+    selection:
+      nextModel.selection ??
+      (actions.pendingDraftModel ? actions.pendingDraftModel.selection : chatState.selectedModel),
+    updateDraft: isStartupPending ? nextModel.choose : actions.updateDraftModel,
     update: actions.updateSessionModel,
   });
   const { catalog: modelCatalog, error: catalogError } = modelTarget;
@@ -292,6 +293,7 @@ function useWorkspaceSessionChatSurface({
     canResumeWorkspaceSession({
       identity,
       isStarting,
+      awaitsTurn: isAwaitingReportedTurn(session),
       activityState: chatState.activityState,
       messages: session?.messages.items ?? [],
       runtimeDefinitions: runtime.allRuntimeDefinitions,
@@ -485,32 +487,24 @@ function useWorkspaceSessionChatSurface({
     interruptedTurnResume,
     composer,
   });
-  const pendingSubmittedComposer =
-    pendingFirstMessage && !hasRenderedUserMessage(surface.thread.transcript.session)
-      ? pendingFirstMessage
-      : null;
-  return { surface, fork, pendingSubmittedComposer };
+  useContinuedDraftComposer(record.id, surface.composer?.composerFormRef);
+  return { surface, fork, pendingFirstMessage };
 }
 
 export function WorkspaceSessionChat(props: WorkspaceSessionChatProps): ReactElement {
   const { workspace, record } = props;
-  const { surface, fork, pendingSubmittedComposer } = useWorkspaceSessionChatSurface(props);
+  const { surface, fork, pendingFirstMessage } = useWorkspaceSessionChatSurface(props);
   const topContent = useMemo(
     () => (
-      <>
-        <InlineStartup
-          scope={{
-            kind: "workspace",
-            workspaceId: workspace.workspaceId,
-            sessionId: record.id,
-          }}
-        />
-        {pendingSubmittedComposer ? (
-          <DraftSubmittedMessageBubble composer={pendingSubmittedComposer} animate={false} />
-        ) : null}
-      </>
+      <InlineStartup
+        scope={{
+          kind: "workspace",
+          workspaceId: workspace.workspaceId,
+          sessionId: record.id,
+        }}
+      />
     ),
-    [pendingSubmittedComposer, record.id, workspace.workspaceId],
+    [record.id, workspace.workspaceId],
   );
   const model = useMemo(
     () => ({
@@ -519,11 +513,12 @@ export function WorkspaceSessionChat(props: WorkspaceSessionChatProps): ReactEle
         ...surface.thread,
         threadKey: `workspace-session:${record.id}`,
         topContent,
+        pendingFirstMessage,
         forkActions: fork.actions,
         forkDialog: fork.dialog,
       },
     }),
-    [fork.actions, fork.dialog, record.id, surface, topContent],
+    [fork.actions, fork.dialog, pendingFirstMessage, record.id, surface, topContent],
   );
   return <AgentChatSurface model={model} />;
 }

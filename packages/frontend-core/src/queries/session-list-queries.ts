@@ -1,4 +1,15 @@
 import { type QueryClient, queryOptions, replaceEqualDeep } from "@tanstack/react-query";
+import { sameItems } from "../lib/same-items";
+
+/**
+ * The next list with the object of each record that did not change. A new or active record moves the
+ * others to another place, so records match by key and not by place.
+ */
+const shareRecords = <T>(previous: T[], next: T[], keyOf: (record: T) => string): T[] => {
+  const previousByKey = new Map(previous.map((record) => [keyOf(record), record]));
+  const shared = next.map((record) => replaceEqualDeep(previousByKey.get(keyOf(record)), record));
+  return sameItems(previous, shared) ? previous : shared;
+};
 
 /** Merge ordered record changes into list reads until TanStack Query commits each snapshot. */
 export function createSessionListQueries<Update>() {
@@ -10,6 +21,7 @@ export function createSessionListQueries<Update>() {
     queryKey: readonly string[],
     read: (client: QueryClient) => Promise<T[]>,
     applyUpdate: (records: T[], session: Update) => T[],
+    keyOf: (record: T) => string,
   ) =>
     queryOptions<T[]>({
       queryKey,
@@ -54,7 +66,9 @@ export function createSessionListQueries<Update>() {
       },
       structuralSharing: (previous, incoming) => {
         const commit = snapshotCommits.get(incoming);
-        return replaceEqualDeep(previous, commit ? commit() : incoming);
+        // SAFETY: TanStack Query gives only data of this query, and each write to it holds `T[]`.
+        const [before, next] = [previous, commit ? commit() : incoming] as [T[] | undefined, T[]];
+        return before ? shareRecords(before, next, keyOf) : next;
       },
       gcTime: Number.POSITIVE_INFINITY,
       staleTime: 0,

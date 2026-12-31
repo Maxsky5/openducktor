@@ -223,7 +223,7 @@ function TourComposer({ role, pendingComments, draft }: TourComposerProps): Reac
             />
             <TourComposerSelector icon={<BrainCog className="size-3.5" />} label="high" />
           </div>
-          <AgentChatComposerSendControl sendDisabled={false} showSubmittingState={false} />
+          <AgentChatComposerSendControl sendDisabled={false} />
         </div>
       </div>
     </div>

@@ -141,10 +141,16 @@ export function useComposerDraftEditor({
       const frame = requestAnimationFrame(() => request(position));
       return () => cancelAnimationFrame(frame);
     }
-    // A send cleared the draft, a failed send restored it, or the draft loaded from storage. A
-    // focused input keeps the focus with the caret at the end.
+    // A send cleared the draft, a failed send put its message back, or the draft loaded from
+    // storage. A focused input keeps the focus. Its caret keeps its place in the text of the user
+    // when a message came back before that text, and else goes to the end.
+    const written = layoutComposerDraft(committedRef.current, previousDisplays).text;
+    const fromEnd =
+      selectionRef.current !== null && written.length > 0 && layout.text.endsWith(written)
+        ? written.length - selectionRef.current
+        : 0;
     committedRef.current = draft;
-    if (focusedRef.current) request(layout.text.length);
+    if (focusedRef.current) request(layout.text.length - fromEnd);
     else {
       selectionRef.current = null;
       setSelection(null);
@@ -158,6 +164,8 @@ export function useComposerDraftEditor({
   const noteFocus = useCallback((focused: boolean): void => {
     focusedRef.current = focused;
   }, []);
+
+  const isFocused = useCallback(() => focusedRef.current, []);
 
   const commit = useCallback(
     (next: AgentChatComposerDraft): void => {
@@ -362,6 +370,7 @@ export function useComposerDraftEditor({
     select,
     selectionRequest,
     noteFocus,
+    isFocused,
     changeText,
     acceptPrediction,
     applyStructuralEdit,

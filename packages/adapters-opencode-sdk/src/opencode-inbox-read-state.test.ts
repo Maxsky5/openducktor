@@ -28,6 +28,17 @@ describe("OpenCode inbox read state", () => {
     expect(projector.acceptedUserMessage(ref.externalSessionId, "msg_first")?.state).toBe("read");
   });
 
+  test("names the send of an OpenDucktor message in its reports", () => {
+    const projector = new OpenCodeLiveMessageProjector();
+    projector.expectSubmission("msg_sent", "submission-1");
+
+    expect(projector.apply(enqueued("msg_sent", 1), false)).toEqual([
+      expect.objectContaining({ messageId: "msg_sent", submissionId: "submission-1" }),
+    ]);
+    const [other] = projector.apply(enqueued("msg_other", 2), false);
+    expect(other).not.toHaveProperty("submissionId");
+  });
+
   test("keeps an input that arrives while the session runs queued", () => {
     const projector = new OpenCodeLiveMessageProjector();
 

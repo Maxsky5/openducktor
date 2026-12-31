@@ -27,6 +27,10 @@ class OpenDucktorKeyboardModule : Module() {
       Prop("navigationKeys") { view: HardwareKeyboardView, navigationKeys: String ->
         view.navigationKeys = navigationKeys
       }
+
+      Prop("takesOverFocus") { view: HardwareKeyboardView, takesOverFocus: Boolean ->
+        view.takesOverFocus = takesOverFocus
+      }
     }
 
     View(ModalStatusBarView::class) {

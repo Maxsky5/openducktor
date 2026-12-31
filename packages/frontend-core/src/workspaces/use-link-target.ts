@@ -28,6 +28,7 @@ export function useLinkTarget(workspace: WorkspaceRecord, fixedRunner?: RunnerSu
     // The dialog shows the problem under the field.
     reason: null,
     ready: problem === null && !!runner && runnerUnavailable(runner) === null,
+    isStarting: false,
     showRunner: true,
     isPending: false,
     locked: false,

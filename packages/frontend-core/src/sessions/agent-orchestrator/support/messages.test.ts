@@ -14,9 +14,11 @@ import {
   getSessionMessageAt,
   getSessionMessageCount,
   isFinalAssistantChatMessage,
+  settleSentUserMessage,
   upsertSessionMessage,
   upsertUserSessionMessage,
 } from "./messages";
+import { buildPendingUserMessage } from "./pending-user-message";
 
 const createSession = (messages: SessionMessagesFixtureInput) => ({
   externalSessionId: "session-1",
@@ -357,5 +359,96 @@ describe("agent-orchestrator/support/messages", () => {
         messages: createSessionMessagesState(previousSession.externalSessionId, nextMessages),
       }),
     ).toBe(4);
+  });
+});
+
+describe("the row of a sent message", () => {
+  const sent = (text: string, isSteer = false) =>
+    buildPendingUserMessage({
+      submissionId: "send-1",
+      parts: [{ kind: "text", text }],
+      model: null,
+      isSteer,
+    });
+  const reported = (
+    id: string,
+    content: string,
+    meta: Partial<Extract<AgentChatMessage["meta"], { kind: "user" }>> = {},
+  ) => ({
+    id,
+    role: "user" as const,
+    content,
+    timestamp: "2026-02-22T08:00:01.000Z",
+    meta: { kind: "user" as const, state: "read" as const, ...meta },
+  });
+  const rows = (messages: SessionMessagesFixtureInput) =>
+    sessionMessagesToArray(createSession(messages));
+
+  test("takes the reported message in place and keeps the submission ID", () => {
+    const messages = upsertUserSessionMessage(
+      createSession([sent("Hello")]),
+      reported("native", "Hello", { submissionId: "send-1" }),
+    );
+    expect(rows(messages)).toMatchObject([
+      { id: "native", content: "Hello", meta: { submissionId: "send-1", state: "read" } },
+    ]);
+    expect(rows(messages)[0]?.meta).not.toHaveProperty("unconfirmed");
+  });
+
+  test("replaces a copy that a history read added first", () => {
+    const messages = upsertUserSessionMessage(
+      createSession([sent("Hello"), reported("native", "Hello")]),
+      reported("native", "Hello", { submissionId: "send-1" }),
+    );
+    expect(rows(messages).map(({ id }) => id)).toEqual(["native"]);
+  });
+
+  test("matches a report without a submission ID by its content", () => {
+    const session = createSession([sent("Hello")]);
+    expect(rows(upsertUserSessionMessage(session, reported("native", "Hello")))).toHaveLength(1);
+    expect(rows(upsertUserSessionMessage(session, reported("other", "Bye")))).toHaveLength(2);
+  });
+
+  test("matches a waiting report only with a steer of this client", () => {
+    const waiting = reported("native", "Steer text of the runtime", { state: "pending" });
+    expect(rows(upsertUserSessionMessage(createSession([sent("Hello", true)]), waiting))).toEqual([
+      expect.objectContaining({ id: "native" }),
+    ]);
+    expect(rows(upsertUserSessionMessage(createSession([sent("Hello")]), waiting))).toHaveLength(2);
+  });
+
+  test("keeps the local file of an attachment, so its preview stays", () => {
+    const file = new File(["png"], "shot.png", { type: "image/png" });
+    const attachment = { id: "a", name: "shot.png", kind: "image", mime: "image/png" } as const;
+    const shownAttachment = { ...attachment, path: "", file };
+    const row = buildPendingUserMessage({
+      submissionId: "send-1",
+      parts: [{ kind: "attachment", attachment: shownAttachment }],
+      model: null,
+      isSteer: false,
+    });
+    const [confirmed] = rows(
+      upsertUserSessionMessage(
+        createSession([row]),
+        reported("native", row.content, {
+          submissionId: "send-1",
+          parts: [{ kind: "attachment", attachment: { ...attachment, path: "/staged/shot.png" } }],
+        }),
+      ),
+    );
+    const part = confirmed?.meta?.kind === "user" ? confirmed.meta.parts?.[0] : undefined;
+    expect(part).toMatchObject({
+      kind: "attachment",
+      attachment: { path: "/staged/shot.png", file },
+    });
+  });
+
+  test("settles with the accepted ID, or goes away without one", () => {
+    const session = createSession([sent("Hello")]);
+    expect(rows(settleSentUserMessage(session, "send-1", "native")).map(({ id }) => id)).toEqual([
+      "native",
+    ]);
+    expect(rows(settleSentUserMessage(session, "send-1", null))).toEqual([]);
+    expect(settleSentUserMessage(session, "another-send", null)).toBe(session.messages);
   });
 });

@@ -6,6 +6,7 @@ import {
   type AgentSessionLiveRef,
   type AgentSessionScope,
   type WorkspaceSession,
+  shortenWorkspaceSessionTitle,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { Effect, Exit, FiberSet, Scope } from "effect";
@@ -13,7 +14,6 @@ import {
   acceptedMessageInput,
   type AcceptedUserInput,
   runtimeTitle,
-  shortenWorkspaceSessionTitle,
 } from "../../domain/workspace-sessions/workspace-session-title";
 import {
   repositoryScopeForSession,

@@ -1,3 +1,4 @@
+import { buildWorkflowModelContext } from "./use-agent-studio-page-model-builders";
 import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentChatSurfaceModel } from "@/components/features/agents/agent-chat/agent-chat.types";
 import { AgentChatSendProviders } from "@openducktor/frontend-core/test-support/agent-chat-send-providers";
@@ -71,7 +72,7 @@ const draftScopeFixture = (taskId: string): AgentStudioChatDraftScope => ({
 
 type SelectedSessionTestCore = Omit<
   AgentStudioSelectedSessionContextInput,
-  "documents" | "selectedSession" | "sessionActions" | "roleLabelByRole"
+  "documents" | "selectedSession" | "sessionActions" | "workflow"
 > & {
   selectedSessionIdentity: AgentStudioSelectedSessionContextInput["selectedSession"]["identity"];
   selectedSessionActivityState: AgentStudioSelectedSessionContextInput["selectedSession"]["activityState"];
@@ -308,7 +309,13 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
         sessionAuxiliaryError: null,
       },
       sessionActions: selectedSessionActions,
-      roleLabelByRole: buildRoleLabelByRole(ROLE_OPTIONS),
+      workflow: buildWorkflowModelContext({
+        selectedTask: selectedSessionCore.selectedTask,
+        sessionsForTask: selectedSessionCore.sessionsForTask,
+        selectedSessionIdentity: selectedSessionCore.selectedSessionIdentity,
+        role: selectedSessionCore.role,
+        roleLabelByRole: buildRoleLabelByRole(ROLE_OPTIONS),
+      }),
     }),
   };
 

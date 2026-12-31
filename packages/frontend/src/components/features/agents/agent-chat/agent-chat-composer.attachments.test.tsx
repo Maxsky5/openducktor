@@ -1,3 +1,4 @@
+import { createMemoryDraftPersistence } from "@openducktor/frontend-core/test-support/memory-draft-persistence";
 import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
@@ -433,7 +434,8 @@ describe("AgentChatComposer attachments", () => {
 
   test("stages attachments, revalidates on model changes, and removes them", async () => {
     const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
-    const { container, rerender } = render(<AgentChatComposer model={buildModel()} />);
+    const model = buildModel();
+    const { container, rerender } = render(<AgentChatComposer model={model} />);
 
     attachFile(container, file);
 
@@ -453,7 +455,7 @@ describe("AgentChatComposer attachments", () => {
     rerender(
       <AgentChatComposer
         model={{
-          ...buildModel(),
+          ...model,
           selectedModelDescriptor: pdfModelDescriptor({ image: false }),
         }}
       />,
@@ -538,7 +540,7 @@ describe("AgentChatComposer attachments", () => {
           ...initialModel,
           draftScope: {
             key: "draft-2",
-            persistence: null,
+            persistence: createMemoryDraftPersistence(),
           },
           displayedSessionKey: "session-2",
         }}

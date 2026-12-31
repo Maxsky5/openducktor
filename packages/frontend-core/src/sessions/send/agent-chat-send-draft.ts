@@ -20,8 +20,10 @@ import {
 } from "../../drafts/agent-chat-composer-draft";
 import {
   draftHasMeaningfulContent,
+  draftToUnsentMessageParts,
   draftToUserMessageParts,
   resolveDraftToUserMessageParts,
+  unsentAttachmentParts,
 } from "../../drafts/agent-chat-composer-message-parts";
 import { resolveReusablePromptDraftToUserMessageParts } from "./agent-chat-reusable-prompts";
 import type { AttachmentStager } from "../../platform/device-file";
@@ -113,6 +115,26 @@ export const resolveAgentChatSendDraftParts = ({
   }
 
   return reusablePromptMessageParts ?? resolveDraftToUserMessageParts(draft, stageAttachment);
+};
+
+/**
+ * The parts of a draft that the chat shows at once, before its session links resolve and its files
+ * upload. Each file keeps the local copy of the draft, so its preview shows.
+ */
+export const draftToShownParts = ({
+  draft,
+  literal,
+  reusablePrompts,
+}: Pick<
+  AgentChatSendDraftInput,
+  "draft" | "literal" | "reusablePrompts"
+>): AgentUserMessagePart[] => {
+  const promptParts = literal
+    ? null
+    : resolveReusablePromptDraftToUserMessageParts(draft, reusablePrompts);
+  return promptParts
+    ? [...promptParts, ...unsentAttachmentParts(draft)]
+    : draftToUnsentMessageParts(draft);
 };
 
 type SubmissionScope =

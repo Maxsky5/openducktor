@@ -1,6 +1,7 @@
 import type { DraftDeviceFiles } from "../drafts/draft-files";
 import { runnerQueryKeys } from "../queries/runner-keys";
 import { createChatCitationStore } from "../citations/chat-citation-store";
+import { createChatStarts } from "../sessions/startup/chat-starts";
 import { getProductionTaskViewSync } from "../queries/task-view-sync";
 import { createBackgroundOperationStore } from "../operations/background-operation-store";
 import { type ClientConnection, registerClientConnection } from "./client-connection";
@@ -18,7 +19,7 @@ import {
   releaseSessionDraftTools,
   removeDraftComments,
 } from "../drafts/session-draft-tools";
-import { updateWorkspaceSessionQueries } from "../queries/workspace-sessions";
+import { applyLaunchedWorkspaceSession } from "../queries/workspace-sessions";
 import {
   createInlineCommentDraftStore,
   sessionCommentOwnerKey,
@@ -30,6 +31,7 @@ import { createRunnerSelection, embeddedRunner } from "./runner-selection";
 import { createRunnerChanges } from "./runner-changes";
 import type { ClientStorage } from "../platform/client-storage";
 import type { AttachmentStager } from "../platform/device-file";
+import { createStagedFiles } from "../platform/staged-files";
 import type { HostConnection } from "./host-connection";
 import { createStartupAttemptStore } from "../sessions/startup/startup-attempt-store";
 import {
@@ -116,7 +118,7 @@ export const createClientConnection = ({
     isCurrent: (id, handoff) => isStartupPreparedHandoffCurrent(queryClient, id, handoff),
     release: (id) => releaseStartupPreparationAttempt(queryClient, id),
     onWorkspaceOwnershipSaved: ({ workspaceId, record }) => {
-      updateWorkspaceSessionQueries(queryClient, workspaceId, record);
+      applyLaunchedWorkspaceSession(queryClient, workspaceId, record);
     },
   });
   const chatDrafts = createAgentChatDraftStore({
@@ -212,9 +214,10 @@ export const createClientConnection = ({
     runnerSelection: createRunnerSelection(preferences, feedback),
     runnerChanges: createRunnerChanges(host, queryClient),
     feedback,
-    stageAttachment,
+    stagedFiles: createStagedFiles(stageAttachment),
     drafts,
     startupAttempts,
+    chatStarts: createChatStarts(),
     backgroundOperations: createBackgroundOperationStore(host, (attempt) => {
       if (
         attempt.progress?.steps.some((step) => step.id === "publish" && step.state === "failed")

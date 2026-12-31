@@ -5,7 +5,8 @@ import {
 } from "@openducktor/contracts";
 import { isAgentSessionActivityActive } from "./agent-session-activity-state";
 import type { OptionalAgentSessionActivityState } from "../types/agent-session-activity";
-import type { AgentChatMessage } from "../types/agent-orchestrator";
+import type { AgentChatMessage, AgentSessionState } from "../types/agent-orchestrator";
+import { isUnconfirmedUserMessage } from "./unconfirmed-user-message";
 
 /**
  * True when the transcript holds a user turn whose latest assistant reply is not final, or
@@ -20,7 +21,8 @@ export const hasUnfinishedLatestTurn = (messages: readonly AgentChatMessage[]): 
   let hasNewTurnWork = false;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (!message) {
+    // A sent message that the host did not report started no turn.
+    if (!message || isUnconfirmedUserMessage(message)) {
       continue;
     }
     if (message.role === "user") {
@@ -68,16 +70,26 @@ export const latestTurnUsageLimit = (
   return undefined;
 };
 
+/** True while the runtime took a message and the host did not report the turn of it yet. */
+export const isAwaitingReportedTurn = (
+  session: Pick<AgentSessionState, "executionEpisodeId" | "awaitedTurnAfterEpisodeId"> | null,
+): boolean =>
+  session?.awaitedTurnAfterEpisodeId !== undefined &&
+  session.awaitedTurnAfterEpisodeId === session.executionEpisodeId;
+
 export const canResumeInterruptedTurn = ({
+  awaitsTurn,
   activityState,
   messages,
   runtimeDescriptor,
 }: {
+  /** From `isAwaitingReportedTurn`. The last message then has a turn that starts, not one that stopped. */
+  awaitsTurn: boolean;
   activityState: OptionalAgentSessionActivityState;
   messages: readonly AgentChatMessage[];
   runtimeDescriptor: RuntimeDescriptor | null;
 }): boolean => {
-  if (activityState === null || isAgentSessionActivityActive(activityState)) {
+  if (awaitsTurn || activityState === null || isAgentSessionActivityActive(activityState)) {
     return false;
   }
   if (!runtimeDescriptor?.capabilities.sessionLifecycle.supportsInterruptedTurnResume) {

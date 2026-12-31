@@ -3,7 +3,7 @@ import { AgentChatSendProviders } from "@openducktor/frontend-core/test-support/
 import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/send/agent-chat-send-result";
 import { describe, expect, mock, test } from "bun:test";
 import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
-import { createElement, type PropsWithChildren, type ReactElement } from "react";
+import { createElement, type PropsWithChildren, type ReactElement, useMemo } from "react";
 import {
   type AgentChatComposerDraft,
   createComposerAttachment,
@@ -47,6 +47,7 @@ import {
   testLaunchWorkspace,
   sessionIdentityFixture,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createSessionSend } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
 
 type HookArgs = Parameters<typeof useAgentStudioSessionActions>[0];
 
@@ -199,10 +200,13 @@ const createHookWrapper = () => {
   return wrapper;
 };
 
+const useSessionActions = ({ sendAgentMessage, ...args }: HookArgs) => {
+  const send = useMemo(() => createSessionSend(sendAgentMessage), [sendAgentMessage]);
+  return useAgentStudioSessionActions({ ...args, sendAgentMessage: send });
+};
+
 const createHookHarness = (initialProps: HookArgs) =>
-  createCoreHookHarness(useAgentStudioSessionActions, initialProps, {
-    wrapper: createHookWrapper(),
-  });
+  createCoreHookHarness(useSessionActions, initialProps, { wrapper: createHookWrapper() });
 
 const createBaseArgs = (): HookArgs => {
   return {
@@ -756,13 +760,9 @@ describe("useAgentStudioSessionActions", () => {
     try {
       await harness.mount();
       await harness.run(async (state) => {
-        expect(await state.messageDelivery.onSend(draft, "default")).toMatchObject({
-          kind: "recover_draft",
-          originKey: "workspace-1:task-1:spec:new",
-          recoveryKey: `workspace-1:task-1:spec:${TEST_RUNNER_ID}|session-new|opencode|%2Frepo%2Fworktrees%2Fsession-new`,
-          error: expect.objectContaining({ message: failure.message }),
-          inAppFeedbackHandled: true,
-        });
+        await expect(state.messageDelivery.onSend(draft, "default")).rejects.toThrow(
+          failure.message,
+        );
       });
       expect(startAgentSession).toHaveBeenCalledTimes(1);
       expect(sendAgentMessage).toHaveBeenCalledTimes(1);

@@ -18,9 +18,10 @@ export type {
 export const HardwareKeyboardView: ComponentType<HardwareKeyboardViewProps> =
   requireNativeView<HardwareKeyboardViewProps>("OpenDucktorKeyboard");
 
-const KeyboardModule = requireNativeModule<{ showKeyboard(viewTag: number): Promise<boolean> }>(
-  "OpenDucktorKeyboard",
-);
+const KeyboardModule = requireNativeModule<{
+  showKeyboard(viewTag: number): Promise<boolean>;
+  holdFocus(viewTag: number): Promise<void>;
+}>("OpenDucktorKeyboard");
 
 /**
  * Android only: focuses the text field with this view tag, or the first focusable view inside it,
@@ -28,3 +29,10 @@ const KeyboardModule = requireNativeModule<{ showKeyboard(viewTag: number): Prom
  */
 export const showKeyboard = (viewTag: number): Promise<boolean> =>
   KeyboardModule.showKeyboard(viewTag);
+
+/**
+ * iOS only: keeps the keyboard and the letters of a focused text field that leaves with its screen,
+ * until the field of the next screen takes the focus with `takesOverFocus`. The Android view does
+ * this itself when React removes its focused field.
+ */
+export const holdFocus = (viewTag: number): Promise<void> => KeyboardModule.holdFocus(viewTag);

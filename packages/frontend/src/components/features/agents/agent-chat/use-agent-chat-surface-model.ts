@@ -103,7 +103,6 @@ export function useAgentChatSurfaceModel({
     runtimePresentation,
     isSessionWorking,
     isStarting: composer?.isStarting ?? false,
-    isSending: composer?.isSending ?? false,
     sessionAuxiliaryError,
     emptyState,
     pendingApprovalRequests,

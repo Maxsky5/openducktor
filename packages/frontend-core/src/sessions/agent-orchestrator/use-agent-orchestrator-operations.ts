@@ -3,6 +3,7 @@ import type { AgentEnginePort } from "@openducktor/core";
 import { useCallback, useMemo } from "react";
 import type { AgentMessageQueuesStore } from "../agent-message-queues-store";
 import type { AgentSessionsStore } from "../agent-sessions-store";
+import { whenSessionStarted } from "../startup/first-message-outcome";
 import { loadAgentSessionContextFromQuery } from "../../queries/agent-session-context";
 import {
   DEFAULT_HISTORY_PAGING,
@@ -205,16 +206,20 @@ export function useAgentOrchestratorOperations({
         adapter: agentEngine,
         messageQueues,
         readSessionSnapshot: sessionStore.getSessionSnapshot,
+        readSubmissionOutcome: sessionStore.getSubmissionOutcome,
         sessionTurnState,
         updateSession,
         closeBackgroundQuestions,
         liveSessionHost: liveSessionHostPort,
         refreshTaskData,
         invalidateSessionStopQueries,
+        whenSessionStarted: (session) =>
+          whenSessionStarted(connection.startupAttempts, workspaceId, session),
       }),
     [
       agentEngine,
       connection.feedback,
+      connection.startupAttempts,
       closeBackgroundQuestions,
       messageQueues,
       invalidateSessionStopQueries,

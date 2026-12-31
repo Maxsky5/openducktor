@@ -173,6 +173,7 @@ const userDisplay = (
           name: file.name ?? `OpenCode ${attachmentKind} attachment`,
           kind: attachmentKind,
           mime: file.mime,
+          ...(uri.startsWith("file:") && { stagedPath: path }),
         },
       };
     const part: Extract<AgentTranscriptUserMessageDisplayPart, { kind: "file_reference" }> = {

@@ -84,6 +84,8 @@ export type TranscriptListProps = {
   historyPagination?: SessionHistoryPaginationState | null | undefined;
   onLoadEarlier?: (() => void) | null | undefined;
   latestSignal: JumpToLatestSignal;
+  /** The list on screen has a layout. It also runs for each later layout. */
+  onLaidOut?: () => void;
 };
 
 /**
@@ -165,6 +167,7 @@ export function TranscriptList({
   historyPagination = null,
   onLoadEarlier = null,
   latestSignal,
+  onLaidOut,
 }: TranscriptListProps): ReactElement {
   const fontScale = useFontScale();
   const paragraphKey = Platform.OS === "ios" ? fontScale : undefined;
@@ -333,6 +336,7 @@ export function TranscriptList({
     (slot: TranscriptListSlot, place: ListPlace, scrolled: boolean) => {
       places.current[slot] = place;
       if (slot !== shownSlotRef.current) return;
+      if (place.viewportHeight > 0) onLaidOut?.();
       if (scrolled) {
         notifyViewport(place);
         dispatch({
@@ -355,7 +359,7 @@ export function TranscriptList({
       else if (SLOT_KIND[slot] === "latest") prepareAtRest([PARTNER_SLOT[slot], "firstA"]);
       else prepareAtRest([PARTNER_SLOT[slot]]);
     },
-    [dispatch, maybeLoadEarlier, notifyViewport, prepareAtRest],
+    [dispatch, maybeLoadEarlier, notifyViewport, onLaidOut, prepareAtRest],
   );
   const placeHandlers = useMemo(() => {
     const report = (slot: TranscriptListSlot) => (place: ListPlace, scrolled: boolean) =>

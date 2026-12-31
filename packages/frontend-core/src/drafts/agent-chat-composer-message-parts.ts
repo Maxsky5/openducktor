@@ -161,6 +161,20 @@ export const draftToUserMessageParts = (draft: OutgoingComposerDraft): AgentUser
   ),
 ];
 
+/** The parts of a draft before its files upload. Each file keeps its local copy and has no path. */
+export const draftToUnsentMessageParts = (draft: OutgoingComposerDraft): AgentUserMessagePart[] => [
+  ...draftContentParts(draft),
+  ...unsentAttachmentParts(draft),
+];
+
+export const unsentAttachmentParts = ({
+  attachments = [],
+}: OutgoingComposerDraft): AgentUserMessagePart[] =>
+  attachments.map((file) => {
+    const attachment = { ...file, path: file.path ?? "" };
+    return { kind: "attachment", attachment };
+  });
+
 export const resolveDraftToUserMessageParts = async (
   draft: OutgoingComposerDraft,
   resolveAttachmentPath: (attachment: AgentChatComposerAttachment) => Promise<string>,
@@ -325,3 +339,19 @@ export const draftToSerializedText = (draft: AgentChatComposerDraft): string =>
 /** True when a send of the draft would carry anything: text, a chip, or a file. */
 export const draftHasMeaningfulContent = (draft: OutgoingComposerDraft): boolean =>
   (draft.attachments ?? []).length > 0 || draft.segments.some(isMeaningfulSegment);
+
+/**
+ * One draft with the content of `first`, an empty line, and the content of `second`. A draft
+ * without content adds nothing.
+ */
+export const joinComposerDrafts = (
+  first: AgentChatComposerDraft,
+  second: AgentChatComposerDraft,
+): AgentChatComposerDraft => {
+  if (!draftHasMeaningfulContent(first)) return second;
+  if (!draftHasMeaningfulContent(second)) return first;
+  return normalizeComposerDraft({
+    segments: [...first.segments, createTextSegment("\n\n"), ...second.segments],
+    attachments: [...(first.attachments ?? []), ...(second.attachments ?? [])],
+  });
+};

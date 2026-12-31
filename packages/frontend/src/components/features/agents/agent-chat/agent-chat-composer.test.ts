@@ -219,29 +219,16 @@ describe("AgentChatComposer", () => {
     expect(html).not.toContain('aria-label="Stop session" disabled');
   });
 
-  test("stop button stays enabled while a non-queueable message is submitting", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          canStopSession: true,
-          isSending: true,
-          isSessionWorking: false,
-        },
-      }),
-    );
-
-    expect(html).toContain("Stop session");
-    expect(html).not.toContain('aria-label="Stop session" disabled');
-    expect(html).toContain('aria-label="Preparing message" disabled');
-  });
-
   test.each<[string, Partial<AgentChatComposerModel>, boolean]>([
     ["background work", { isSessionWorking: true, foregroundTurnActive: false }, false],
     ["a foreground turn", { isSessionWorking: true, foregroundTurnActive: true }, false],
     ["pending input", { isSessionWorking: true, isWaitingInput: true }, false],
-    ["starting", { isStarting: true }, true],
-    ["submitting", { isSending: true }, true],
+    ["a session that reopens", { isStarting: true }, true],
+    [
+      "a first message that starts its session",
+      { isStarting: true, startsFirstMessage: true },
+      false,
+    ],
     ["read-only", { isReadOnly: true }, true],
     ["unavailable", { isInteractionEnabled: false }, true],
   ])("sets settings availability during %s", (_name, state, disabled) => {
@@ -288,7 +275,7 @@ describe("AgentChatComposer", () => {
     test.each<[string, Partial<AgentChatComposerModel>, string]>([
       [
         "a working session",
-        { isSessionWorking: true, isSending: true },
+        { isSessionWorking: true },
         steerMessagesByDefault
           ? `@ for files; / for commands; Enter to steer; ${steerShortcutLabel()} to queue`
           : `@ for files; / for commands; Enter to queue; ${steerShortcutLabel()} to steer`,
@@ -387,18 +374,6 @@ describe("AgentChatComposer", () => {
       }),
     );
     expect(readOnly).not.toContain('aria-label="Background tasks"');
-  });
-
-  test("keeps the editor open while a send waits for the turn to start", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: { ...buildModel(), isSending: true, isSessionWorking: false },
-      }),
-    );
-
-    const editor = readComposerCard(html).querySelector('[aria-label="Message composer"]');
-    expect(editor?.getAttribute("contenteditable")).toBe("true");
-    expect(editor?.getAttribute("aria-disabled")).toBe("false");
   });
 
   test("disables send when input is blank", () => {

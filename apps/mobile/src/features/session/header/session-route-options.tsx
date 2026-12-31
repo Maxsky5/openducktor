@@ -1,5 +1,5 @@
 import type { NativeStackNavigationOptions } from "expo-router";
-import { readSessionRouteTitle } from "../session-route";
+import { readSessionRouteTitle, sessionRouteReplacesDraft } from "../session-route";
 import { RouteSessionTitle } from "./session-header-title";
 
 /**
@@ -14,6 +14,8 @@ export const sessionRouteOptions = ({
 }): NativeStackNavigationOptions => {
   const { title, task } = readSessionRouteTitle(route);
   return {
+    // The draft already shows this content, so it must not slide in again.
+    ...(sessionRouteReplacesDraft(route) && { animation: "none" as const }),
     title,
     headerTitle: () => <RouteSessionTitle title={title} task={task} />,
   };

@@ -68,6 +68,8 @@ export const agentAttachmentReferenceSchema = z
     kind: z.enum(["image", "audio", "video", "pdf"]),
     mime: z.string().optional(),
     localPreviewAvailable: z.boolean().optional(),
+    /** The path of the uploaded copy, when `path` holds the content of the file as a data URL. */
+    stagedPath: z.string().optional(),
   })
   .strict();
 

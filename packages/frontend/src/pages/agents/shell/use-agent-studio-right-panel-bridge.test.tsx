@@ -100,12 +100,25 @@ describe("useAgentStudioRightPanelBridge", () => {
       expect(state.rightPanelBridge?.buildWorktreeRefresh.isPanelOpen).toBe(true);
       expect(state.rightPanelBridge?.rightPanel.activeWorkspace).toBe(args.activeWorkspace);
       expect(state.rightPanelBridge?.rightPanel.selectedView.taskId).toBe("task-1");
-      expect(state.rightPanelBridge?.rightPanel.selectedView.role).toBe("build");
       expect(state.rightPanelBridge?.rightPanel.documentsModel).toBe(args.documentsModel);
       expect(state.rightPanelBridge?.rightPanel.buildTools).toBe(args.buildTools);
-      expect(state.rightPanelBridge?.buildWorktreeRefresh.selectedView.loadedSession).toBe(
-        args.selection.view.selectedSession.loadedSession,
-      );
+      expect(state.rightPanelBridge?.buildWorktreeRefresh.selectedView).toEqual({
+        role: "build",
+        sessionIdentity: args.selection.view.selectedSession.identity,
+      });
+
+      // A new message changes the loaded session, and the panels stay still.
+      const { view } = args.selection;
+      const loadedSession = view.selectedSession.loadedSession && {
+        ...view.selectedSession.loadedSession,
+      };
+      await harness.update({
+        ...args,
+        selection: {
+          view: { ...view, selectedSession: { ...view.selectedSession, loadedSession } },
+        },
+      });
+      expect(harness.getLatest().rightPanelBridge).toBe(state.rightPanelBridge);
     } finally {
       await harness.unmount();
     }
@@ -190,7 +203,7 @@ describe("useAgentStudioRightPanelBridge", () => {
         rootPaths: [selectedFile.rootPath],
         selectedView: {
           role: "build",
-          loadedSession: expect.objectContaining({ externalSessionId: "session-1" }),
+          sessionIdentity: expect.objectContaining({ externalSessionId: "session-1" }),
         },
       });
     } finally {

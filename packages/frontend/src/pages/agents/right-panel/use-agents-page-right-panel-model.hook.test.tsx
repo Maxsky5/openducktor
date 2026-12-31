@@ -18,11 +18,7 @@ import {
 } from "@openducktor/frontend-core/queries/filesystem";
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
-import {
-  createHookHarness,
-  createTaskCardFixture,
-  createSelectedSession,
-} from "../agent-studio-test-utils";
+import { createHookHarness, createTaskCardFixture } from "../agent-studio-test-utils";
 import {
   createBuildToolsSnapshotFixture,
   createGitActionsFixture,
@@ -74,10 +70,9 @@ const createSelectedView = ({
 }: Partial<Pick<HookArgs["selectedView"], "taskId" | "selectedTask">> & {
   selectedSessionIdentity?: AgentSessionIdentity | null;
 } = {}): HookArgs["selectedView"] => ({
-  role: "build",
   taskId: "task-1",
   selectedTask: createTaskCardFixture({ id: "task-1" }),
-  selectedSession: createSelectedSession({ identity: selectedSessionIdentity }),
+  sessionIdentity: selectedSessionIdentity,
   ...overrides,
 });
 

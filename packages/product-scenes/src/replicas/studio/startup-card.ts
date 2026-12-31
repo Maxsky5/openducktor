@@ -1,6 +1,6 @@
 // The startup card of StartupCard.tsx at the top of a transcript: it comes in with the first
-// message, each step changes its state, the visitor can open the details of a step, and a clean
-// start folds the card to its title row when the session is ready.
+// message, folded to its title row with the running step, the visitor can open the card and the
+// details of a step, and a clean start folds the card again when the session is ready.
 import { all, must } from "../../motion/dom";
 import { designPixel, riseIn } from "../../motion/effects";
 import type { Scene } from "../../motion/scene";
@@ -10,18 +10,24 @@ import type { StepState } from "./StartupProgress";
 /** inline-startup-enter of inline-session-startup.css: 180 ms, from 4 pixels higher. */
 const ENTER = { duration: 0.18, rise: 4 } as const;
 
+/** The activity of a start before its first step, as startupActivity of startup-summary.ts words it. */
+export const SUBMITTING = "Submitting request";
+
 /** The steps of the startup card in `root`. */
 export function startupCard(scene: Scene, root: HTMLElement) {
   const owner = must(root, "[data-startup-card]");
   const box = must(owner, "[data-startup-box]");
+  const toggle = must(box, "[data-startup-toggle]");
+  const activity = must(box, "[data-startup-activity]");
   const count = must(box, "[data-step-count]");
   const step = (id: string): HTMLElement => must(box, `[data-step="${id}"]`);
 
-  /** Build time: the card waits for the first message, open, with each step pending. */
+  /** Build time: the card waits for the first message, folded, with each step pending. */
   const reset = (): void => {
     owner.hidden = true;
     box.dataset.phase = "running";
-    box.toggleAttribute("data-open", true);
+    box.removeAttribute("data-open");
+    activity.textContent = SUBMITTING;
     for (const row of all(box, "[data-step]")) {
       row.dataset.state = "pending";
       row.removeAttribute("data-open");
@@ -42,6 +48,7 @@ export function startupCard(scene: Scene, root: HTMLElement) {
   const setStep = (id: string, state: StepState, at: number): void =>
     scene.at(at, () => {
       step(id).dataset.state = state;
+      if (state === "running") activity.textContent = must(step(id), ".su-label").textContent;
       count.textContent = String(all(box, '[data-step][data-state="completed"]').length);
     });
 
@@ -50,6 +57,16 @@ export function startupCard(scene: Scene, root: HTMLElement) {
     setStep(id, "running", at);
     setStep(id, "completed", at + seconds);
     return at + seconds;
+  };
+
+  /**
+   * The pointer is over the title row from `at` until `until`, and a click at `click` opens the
+   * card.
+   */
+  const open = (at: number, click: number, until: number): void => {
+    scene.at(at, () => toggle.toggleAttribute("data-hover", true));
+    scene.at(click, () => box.toggleAttribute("data-open", true));
+    scene.at(until, () => toggle.removeAttribute("data-hover"));
   };
 
   /** The row of the step `id`. */
@@ -78,5 +95,5 @@ export function startupCard(scene: Scene, root: HTMLElement) {
       box.removeAttribute("data-open");
     });
 
-  return { reset, show, runStep, chevron, openDetails, ready };
+  return { reset, show, runStep, toggle, open, chevron, openDetails, ready };
 }

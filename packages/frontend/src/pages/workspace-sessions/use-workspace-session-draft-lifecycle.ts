@@ -333,13 +333,12 @@ export function useHandedOffSessionState(
     return () => cancelAnimationFrame(frame);
   }, [handedOffId, handedOffRevealed, isStartupPending, setHandedOffSession]);
 
-  const deferRightReveal = effectiveHandedOff !== null && (!handedOffRevealed || isStartupPending);
   let headerChromeReveal: HeaderChromeReveal = "default";
-  if (deferRightReveal) headerChromeReveal = "deferred";
+  if (effectiveHandedOff !== null && (!handedOffRevealed || isStartupPending))
+    headerChromeReveal = "deferred";
   else if (effectiveHandedOff !== null) headerChromeReveal = "smooth";
 
   return {
-    deferRightReveal,
     headerChromeReveal,
     startupTitleFallback,
   };

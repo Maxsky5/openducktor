@@ -18,6 +18,7 @@ import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-or
 import { Fragment, memo, type ReactElement, use, useCallback, useMemo, useState } from "react";
 import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
 import { Text as NativeText, View } from "react-native";
+import Animated, { FadeIn, ReduceMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { TerminalExcerptLogSheet } from "@/features/composer/composer-terminal-excerpt-sheet";
 import { TranscriptSentFeedback } from "@/features/feedback/sent-feedback";
@@ -26,13 +27,16 @@ import type { PullRequestReference } from "@openducktor/contracts";
 import { useLinkOpener } from "@/rich-content/links/use-link-opener";
 import { MarkdownView } from "@/rich-content/markdown/markdown-view";
 import { SessionMentionChip } from "@/features/session/session-mention-chip";
-import { sansWeight } from "@/theme/tokens";
+import { motion, sansWeight } from "@/theme/tokens";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { AttachmentPreview } from "./attachment-preview";
 import { AgentMessageSender } from "./agent-message";
 import type { AgentParty } from "./agent-message-label";
+
+/** Most agents read a message at once, so the unread look comes only after a short wait. */
+const UNREAD_ENTERING = FadeIn.delay(1200).duration(motion.base).reduceMotion(ReduceMotion.Never);
 
 type ReferenceNode = Extract<UserMessageContentNode, { kind: "reference" }>;
 type TerminalExcerptNode = Extract<UserMessageContentNode, { kind: "terminal_excerpt" }>;
@@ -307,19 +311,27 @@ export const UserMessageRow = memo(function UserMessageRow({
   }, []);
   const closeExcerpt = useCallback(() => setInspectedExcerpt(null), []);
 
-  const { origin, isUnread } = display;
+  const { origin, isUnread, isNotSent } = display;
   const agentParty = readAgentParty(origin);
   return (
     <>
       <View style={styles.row}>
         {agentParty ? <AgentMessageSender party={agentParty} /> : null}
         {display.hasBubble ? (
-          <View style={[styles.bubble, isUnread ? styles.unreadBubble : styles.readBubble]}>
+          <View style={[styles.bubble, styles.readBubble]}>
+            {isUnread ? (
+              <Animated.View
+                entering={UNREAD_ENTERING}
+                pointerEvents="none"
+                style={styles.unreadBubble}
+              />
+            ) : null}
             <UserMessageBody display={display} rowKey={rowKey} onInspectExcerpt={openExcerpt} />
           </View>
         ) : null}
         <MessageMeta
           isUnread={isUnread}
+          isNotSent={isNotSent}
           originLabel={origin && !agentParty ? userMessageOriginLabel(origin) : null}
           timeLabel={timeLabel}
         />
@@ -329,17 +341,19 @@ export const UserMessageRow = memo(function UserMessageRow({
   );
 });
 
-/** The automation, the Unread pill, and the time under the bubble, or nothing when the row has none. */
+/** The automation, the Unread or Not sent pill, and the time under the bubble, or nothing when the row has none. */
 function MessageMeta({
   isUnread,
+  isNotSent,
   originLabel,
   timeLabel,
 }: {
   isUnread: boolean;
+  isNotSent: boolean;
   originLabel: string | null;
   timeLabel: string;
 }): ReactElement | null {
-  if (!isUnread && originLabel === null && timeLabel.length === 0) return null;
+  if (!isUnread && !isNotSent && originLabel === null && timeLabel.length === 0) return null;
   return (
     <View style={styles.meta}>
       {originLabel ? (
@@ -348,12 +362,22 @@ function MessageMeta({
         </Text>
       ) : null}
       {isUnread ? (
-        <View
+        <Animated.View
+          entering={UNREAD_ENTERING}
           style={styles.unread}
           accessible
           accessibilityLabel="Unread. The agent has not read this message yet."
         >
           <Text style={styles.unreadText}>Unread</Text>
+        </Animated.View>
+      ) : null}
+      {isNotSent ? (
+        <View
+          style={[styles.unread, styles.notSent]}
+          accessible
+          accessibilityLabel="Not sent. The agent did not get this message. Copy it to send it again."
+        >
+          <Text style={[styles.unreadText, styles.notSentText]}>Not sent</Text>
         </View>
       ) : null}
       {timeLabel.length > 0 ? (
@@ -382,7 +406,13 @@ const styles = StyleSheet.create((theme, rt) => ({
     paddingHorizontal: 14,
     paddingVertical: theme.space.sm,
   },
+  // The outline covers the bubble, so it changes no size.
   unreadBubble: {
+    position: "absolute",
+    inset: 0,
+    borderRadius: theme.radius.xl,
+    borderBottomRightRadius: theme.radius.sm,
+    borderCurve: "continuous",
     backgroundColor: theme.desktop.pendingSurface,
     borderWidth: 1,
     borderStyle: "dashed",
@@ -424,6 +454,8 @@ const styles = StyleSheet.create((theme, rt) => ({
     borderRadius: theme.radius.pill,
     paddingHorizontal: theme.space.sm,
     paddingVertical: 1,
+    // The pill is taller than the time beside it, and it must not change the row height.
+    marginVertical: -2,
   },
   unreadText: {
     ...sansWeight("semibold"),
@@ -433,6 +465,11 @@ const styles = StyleSheet.create((theme, rt) => ({
     textTransform: "uppercase",
     color: theme.desktop.pendingSurfaceForeground,
   },
+  notSent: {
+    borderColor: theme.desktop.destructiveBorder,
+    backgroundColor: theme.desktop.destructiveSurface,
+  },
+  notSentText: { color: theme.desktop.destructiveSurfaceForeground },
   time: {
     ...sansWeight("medium"),
     fontSize: 11.5,

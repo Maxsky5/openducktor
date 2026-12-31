@@ -257,6 +257,8 @@ export type UserMessageContent = {
   attachments: UserAttachmentPart[];
   /** True while the host queues the message and the agent has not read it. */
   isUnread: boolean;
+  /** The host refused the message after its reply was lost, so the agent does not have it. */
+  isNotSent: boolean;
   /** Who sent a message that the user did not type, or null for a message of the user. */
   origin: UserMessageOrigin | null;
   /** True when the message shows a bubble: text, chips, or files. */
@@ -516,10 +518,12 @@ export const buildUserMessageContent = (
   const body = nodes.length ? nodes : null;
   const contentNodes = literal ? body : withGoalCommandNode(body);
   const attachments = readUserMessageParts(message).filter(isAttachmentPart);
+  const isNotSent = meta?.delivery === "refused";
   return {
     nodes: contentNodes,
     attachments,
-    isUnread: meta ? awaitsRuntime(meta.state) : false,
+    isUnread: meta ? awaitsRuntime(meta.state) && !isNotSent : false,
+    isNotSent,
     origin,
     hasBody: contentNodes !== null || attachments.length > 0,
     citations,

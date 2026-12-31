@@ -307,13 +307,22 @@ describe("OpenCode V2 conversation identity and history", () => {
     }
   });
   test("reads all ascending pages without mutations and retains native content and failures", async () => {
+    const stagedPath = process.platform === "win32" ? "D:\\staged\\new.png" : "/staged/new.png";
     const messages: SessionMessageInfo[] = [
       {
         id: "msg_user",
         type: "user",
         time: { created: 3 },
         text: "Original prompt",
-        files: [{ data: "", source: { type: "inline" }, mime: "image/png", name: "old.png" }],
+        files: [
+          { data: "", source: { type: "inline" }, mime: "image/png", name: "old.png" },
+          {
+            data: "aQ==",
+            source: { type: "uri", uri: pathToFileURL(stagedPath).href },
+            mime: "image/png",
+            name: "new.png",
+          },
+        ],
       },
       {
         id: "msg_assistant",
@@ -381,6 +390,10 @@ describe("OpenCode V2 conversation identity and history", () => {
             kind: "image",
             mime: "image/png",
           },
+        },
+        {
+          kind: "attachment",
+          attachment: { name: "new.png", path: "data:image/png;base64,aQ==", stagedPath },
         },
       ],
     });

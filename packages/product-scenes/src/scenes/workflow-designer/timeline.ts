@@ -7,7 +7,6 @@ import { pointer } from "../../replicas/shell/cursor";
 import { sessionList } from "../../replicas/shell/nav-list";
 import { toastIn } from "../../replicas/shell/notify";
 import { modal } from "../../replicas/studio/modal";
-import { DRAFT_TEXT } from "../../replicas/studio/SessionDraft";
 import { startupCard } from "../../replicas/studio/startup-card";
 import { follow, transcript } from "../../replicas/transcript/rows";
 import { designerPanel } from "../../replicas/workflows/designer-panel";
@@ -35,7 +34,6 @@ import {
   READ_CALL,
   READINESS,
   ROLES,
-  SENT_TIME,
   SESSION,
   STARTUP_STEPS,
   STATE_LIST,
@@ -71,7 +69,6 @@ const lastId = (items: readonly { readonly id: string }[]): string => items.at(-
 export const build: SceneBuilder = (scene: Scene) => {
   const root = must(scene.stage, "[data-root]");
   const track = must(root, "[data-track]");
-  const box = must(root, "[data-composer]");
   const cursor = pointer(scene, root);
   const flow = workflowFlow(root, cursor);
   const header = editorHeader(scene, root);
@@ -89,7 +86,6 @@ export const build: SceneBuilder = (scene: Scene) => {
   const toast = must(root, "[data-toasts] > [data-toast]");
   const row = (id: string): HTMLElement => must(track, `[data-row="${id}"]`);
   const message = row("message");
-  const sentTime = must(message, "[data-time]");
   const route = must(root, `[data-outline-row="event:${MOVED_LINE}"] [data-route]`);
   const problem = must(flow.node(NEW_STATE.id), "[data-node-problem]");
   const stateKey = `state:${NEW_STATE.id}`;
@@ -118,8 +114,6 @@ export const build: SceneBuilder = (scene: Scene) => {
   panel.reset();
   card.reset();
   message.hidden = true;
-  message.toggleAttribute("data-pending", true);
-  sentTime.textContent = DRAFT_TEXT.sending;
   setContext({ percent: 0, tokens: 0 });
   setActivity("idle");
   toast.hidden = true;
@@ -135,13 +129,12 @@ export const build: SceneBuilder = (scene: Scene) => {
   const sent = cursor.click(() => composer.button, typed + 0.15, 0.55);
   scene.mark("sent", sent);
 
-  // 2. The first message starts a session in the current checkout. The startup card shows its
-  //    steps, then folds when the session is ready.
+  // 2. The first message starts a session in the current checkout. The startup card names
+  //    each step until the session is ready.
   composer.send(sent);
   panel.send(sent);
   card.show(sent + 0.03);
   scene.at(sent, () => {
-    box.toggleAttribute("data-starting", true);
     message.hidden = false;
     scene.run(fadeIn(message, 0.18, EASE.glide));
   });
@@ -152,9 +145,6 @@ export const build: SceneBuilder = (scene: Scene) => {
   card.ready(ready);
   panel.open(MESSAGE, ready);
   scene.at(ready, () => {
-    box.removeAttribute("data-starting");
-    message.removeAttribute("data-pending");
-    sentTime.textContent = SENT_TIME;
     setActivity("working");
     setContext(contextUse(SESSION, CONTEXT_START));
   });

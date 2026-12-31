@@ -32,7 +32,9 @@ export type UseAgentsPageRightPanelModelArgs = {
   activeWorkspace: ActiveWorkspace | null;
   /** The page shell owns the git state, so the chat header can read the same git conflict. */
   buildTools: AgentsPageBuildTools;
-  selectedView: BuildToolsSelectedView;
+  selectedView: Pick<BuildToolsSelectedView, "taskId" | "selectedTask"> & {
+    sessionIdentity: AgentSessionIdentity | null;
+  };
   panel: SessionPanelModel;
   pullRequestReviewUnavailableReason: string | null;
   documentsModel: TaskArtifactsViewProps | null;
@@ -202,7 +204,7 @@ export function useAgentsPageRightPanelModel({
   const gitPanelSubjectKey = toGitPanelSubjectKey({
     workspaceId: activeWorkspace?.workspaceId ?? null,
     taskId: selectedView.taskId,
-    sessionIdentity: selectedView.selectedSession.identity,
+    sessionIdentity: selectedView.sessionIdentity,
   });
   const openFile = files.open;
   const fileExplorerModel = useMemo(

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useSharedValue } from "@openducktor/frontend-core/lib/use-shared-value";
 import { deriveAgentChatReadiness } from "@openducktor/frontend-core/sessions/send/agent-chat-readiness";
 import { resolveAgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-presentation";
 import { useFailedTranscriptAction } from "@openducktor/frontend-core/sessions/transcript/use-failed-transcript-action";
@@ -40,6 +41,7 @@ export function useWorkspaceSessionTranscript({
   suppressLoadingNotice?: boolean;
 }) {
   const { workspaceId } = workspace;
+  const transcriptTarget = useSharedValue(state.transcriptTarget);
   const chatRef = useMemo(
     () => ({ kind: "workspace_session" as const, workspaceId, sessionId }),
     [sessionId, workspaceId],
@@ -63,7 +65,7 @@ export function useWorkspaceSessionTranscript({
   const recovery = useFailedTranscriptAction({
     scopeKey: workspaceId,
     transcriptState: state.transcriptState,
-    identity: state.transcriptTarget,
+    identity: transcriptTarget,
     hasLoadedSession: state.transcriptSession !== null,
     observationFailed: readModel.sessionReadModelLoadState.kind === "failed" || fault !== null,
     observationPending: readModel.sessionReadModelLoadState.kind === "loading",
@@ -104,7 +106,7 @@ export function useWorkspaceSessionTranscript({
         workspaceId,
         sessionKey: state.sessionKey,
         session: presentation.transcriptSession,
-        target: state.transcriptTarget,
+        target: transcriptTarget,
         state: state.transcriptState,
         notice,
       }),
@@ -113,7 +115,7 @@ export function useWorkspaceSessionTranscript({
       presentation.transcriptSession,
       state.sessionKey,
       state.transcriptState,
-      state.transcriptTarget,
+      transcriptTarget,
       workspaceId,
     ],
   );

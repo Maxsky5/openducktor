@@ -21,8 +21,11 @@ export const workspaceSessionIdentity = (record: WorkspaceSession): AgentSession
         workingDirectory: record.executionTarget.workingDirectory,
       };
 
-export const workspaceSessionTitle = (record: WorkspaceSession): string =>
-  record.manualTitle ?? record.generatedTitle ?? "Untitled session";
+export const workspaceSessionTitle = (
+  record: WorkspaceSession,
+  /** The title that its start showed, until the session gets one. */
+  startupTitle?: string | null,
+): string => record.manualTitle ?? record.generatedTitle ?? startupTitle ?? "Untitled session";
 
 export const workspaceSessionTargetFaultKey = (
   workspaceId: string,

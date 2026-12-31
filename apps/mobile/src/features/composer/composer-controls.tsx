@@ -131,12 +131,10 @@ export const QuietSelector = memo(function QuietSelector({
 });
 
 /**
- * The desktop Send button: a violet 32-point square, dimmed while it is closed, with a turning
- * loader while a send prepares. The feedback chips of the composer show what the message carries.
+ * The desktop Send button: a violet 32-point square, dimmed while it is closed. The feedback chips of the composer show what the message carries.
  */
 export const SendButton = memo(function SendButton({
   enabled,
-  busy,
   label,
   hint,
   accessibilityActions,
@@ -144,7 +142,6 @@ export const SendButton = memo(function SendButton({
   onPress,
 }: {
   enabled: boolean;
-  busy: boolean;
   label: string;
   hint: string | null;
   accessibilityActions?: readonly AccessibilityActionInfo[] | undefined;
@@ -157,23 +154,18 @@ export const SendButton = memo(function SendButton({
       <Touchable
         feedback="scale"
         onPress={onPress}
-        disabled={!enabled || busy}
-        dimWhenDisabled={!busy}
+        disabled={!enabled}
         radius={theme.radius.lg}
         hitSlop={touchSlop(32)}
         accessibilityRole="button"
-        accessibilityLabel={busy ? "Preparing message" : label}
+        accessibilityLabel={label}
         accessibilityHint={hint ?? undefined}
-        accessibilityState={{ disabled: !enabled || busy, busy }}
+        accessibilityState={{ disabled: !enabled }}
         accessibilityActions={accessibilityActions}
         onAccessibilityAction={onAccessibilityAction}
         style={[styles.square, styles.send]}
       >
-        {busy ? (
-          <LoaderSpinner size={14} color={theme.desktop.primaryForeground} />
-        ) : (
-          <Icon name="send-horizontal" size={14} colorValue={theme.desktop.primaryForeground} />
-        )}
+        <Icon name="send-horizontal" size={14} colorValue={theme.desktop.primaryForeground} />
       </Touchable>
     </View>
   );

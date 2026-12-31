@@ -89,3 +89,42 @@ describe("createAgentMessageQueuesStore", () => {
     ]);
   });
 });
+
+describe("a sent message in the queue", () => {
+  const message = {
+    submissionId: "submission-new",
+    parts: [{ kind: "text" as const, text: "new" }],
+  };
+  const submissions = (store: ReturnType<typeof createAgentMessageQueuesStore>) =>
+    store.getQueue(ref)?.entries.map((entry) => entry.submissionId);
+
+  test("shows after the reported messages until the host reports it", () => {
+    const store = createAgentMessageQueuesStore();
+    store.apply(createAgentMessageQueueSnapshot({ target, revision: 1, texts: ["first"] }));
+    store.showSent(target, message);
+    expect(submissions(store)).toEqual(["submission-first", "submission-new"]);
+    // A stable queue lets the composer keep its rows between unrelated updates.
+    expect(store.getQueue(ref)).toBe(store.getQueue(ref));
+
+    store.apply(createAgentMessageQueueSnapshot({ target, revision: 2, texts: ["first", "new"] }));
+    expect(submissions(store)).toEqual(["submission-first", "submission-new"]);
+    store.apply(createAgentMessageQueueSnapshot({ target, revision: 3 }));
+    expect(store.getQueue(ref)).toBeNull();
+  });
+
+  test("lets an action wait until the host answers the send", async () => {
+    const store = createAgentMessageQueuesStore();
+    await store.whenSettled("submission-new");
+    store.showSent(target, message);
+    let isSettled = false;
+    const settled = store.whenSettled("submission-new").then(() => {
+      isSettled = true;
+    });
+    await Promise.resolve();
+    expect(isSettled).toBe(false);
+
+    store.settleSent("submission-new");
+    await settled;
+    expect(store.getQueue(ref)).toBeNull();
+  });
+});

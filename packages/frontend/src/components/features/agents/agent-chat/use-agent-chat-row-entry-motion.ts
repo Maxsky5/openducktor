@@ -2,6 +2,7 @@ import { type RefObject, useLayoutEffect, useMemo, useRef } from "react";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import { prefersReducedMotion } from "@/components/ui/motion";
 import {
+  ENTRY_KEYFRAMES,
   ENTRY_TIMING,
   type TranscriptSlideController,
   type TranscriptSlideElements,
@@ -16,7 +17,12 @@ type KnownRows = {
   firstKey: string | null;
   lastKey: string | null;
   keys: Set<string>;
+  hasUserRow: boolean;
 };
+
+const isUserRow = (row: AgentChatTranscriptRow): boolean =>
+  row.kind === "message" && row.message.role === "user";
+const hasUserRow = (known: KnownRows | null): boolean => known?.hasUserRow ?? false;
 
 export type TailOpenToolRun = {
   runKey: string;
@@ -40,10 +46,6 @@ type ShownEnteringRows = {
 
 const NO_ENTERING_ROWS: EnteringRows = { mode: "append", keys: [] };
 
-const ENTRY_KEYFRAMES: Keyframe[] = [
-  { opacity: 0, transform: "translateY(6px)" },
-  { opacity: 1, transform: "none" },
-];
 const ENTRY_FADE_KEYFRAMES: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }];
 
 const enteringRowsBetween = (
@@ -125,11 +127,14 @@ const rememberRows = (
       firstKey: rows[0]?.key ?? null,
       lastKey: rows.at(-1)?.key ?? null,
       keys: new Set(rows.map((row) => row.key)),
+      hasUserRow: rows.some(isUserRow),
     };
   }
   for (let index = known.count; index < rows.length; index += 1) {
-    const key = rows[index]?.key;
-    if (key !== undefined) known.keys.add(key);
+    const row = rows[index];
+    if (!row) continue;
+    known.keys.add(row.key);
+    known.hasUserRow ||= isUserRow(row);
   }
   if (known.firstKey === null) {
     known.firstKey = rows[0]?.key ?? null;
@@ -197,6 +202,8 @@ type UseAgentChatRowEntryMotionInput = {
   containerRef: RefObject<HTMLDivElement | null>;
   turnsClipRef: RefObject<HTMLDivElement | null> | undefined;
   turnsRef: RefObject<HTMLDivElement | null> | undefined;
+  /** The transcript shows the first message before the runtime reports it. */
+  hasPendingFirstMessage?: boolean;
   /** The rows in the row window. A new value means that the window mounted other rows. */
   mountedRows: readonly AgentChatTranscriptRow[];
   /** The open tool run at the end of the transcript while it grows below the latest-5 cap. */
@@ -216,6 +223,7 @@ export function useAgentChatRowEntryMotion({
   sessionKey,
   isGrouped,
   rows,
+  hasPendingFirstMessage = false,
   containerRef,
   turnsClipRef,
   turnsRef,
@@ -228,9 +236,13 @@ export function useAgentChatRowEntryMotion({
 }: UseAgentChatRowEntryMotionInput): void {
   const knownRef = useRef<KnownRows | null>(null);
   // The known rows change only after a commit, so a render reads the rows of the last commit.
+  // The reported first message takes the place of the pending one, so it does not come in again.
   const entering = useMemo(
-    () => readEnteringRows(knownRef.current, sessionKey, isGrouped, rows),
-    [isGrouped, rows, sessionKey],
+    () =>
+      hasPendingFirstMessage && !hasUserRow(knownRef.current)
+        ? NO_ENTERING_ROWS
+        : readEnteringRows(knownRef.current, sessionKey, isGrouped, rows),
+    [hasPendingFirstMessage, isGrouped, rows, sessionKey],
   );
   const shownRef = useRef<ShownEnteringRows>({
     entering: NO_ENTERING_ROWS,

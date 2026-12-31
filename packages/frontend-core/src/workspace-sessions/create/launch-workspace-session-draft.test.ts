@@ -226,7 +226,7 @@ describe("launchWorkspaceSessionDraft", () => {
     expect(connection.drafts.newWorkspaceSessions.getDraft(draft.id)).toBeNull();
   });
 
-  test("post-save send failure retires draft and copies unsent text to the saved session composer", async () => {
+  test("post-save send failure retires draft and puts the unsent text before the text that the user wrote meanwhile", async () => {
     const record = savedRecord();
     let live!: ReturnType<typeof createStartupLiveSourceFake>;
     const connection = createTestClientConnection({
@@ -263,6 +263,12 @@ describe("launchWorkspaceSessionDraft", () => {
     const submittedComposer = composerWithText("Preserve me");
     connection.drafts.newWorkspaceSessions.updateComposer(draft.id, submittedComposer);
 
+    // The host gives the session another ID, and the user writes under the ID of the draft.
+    const startDraft = { workspaceId: WORKSPACE_ID, workspaceSessionId: draft.id };
+    connection.drafts.chat.set(startDraft, null, {
+      segments: [{ id: "t2", kind: "text", text: "And then" }],
+      attachments: [],
+    });
     await launchWorkspaceSessionDraft({
       connection,
       sessions: createAgentSessionsStore(),
@@ -277,7 +283,9 @@ describe("launchWorkspaceSessionDraft", () => {
       { workspaceId: WORKSPACE_ID, workspaceSessionId: record.id },
       null,
     );
-    expect(draftToSerializedText(preserved)).toBe("Preserve me");
+    expect(draftToSerializedText(preserved)).toBe("Preserve me\n\nAnd then");
+    // A draft view that still shows has the same text, and its close adds nothing.
+    expect(connection.drafts.chat.hydrate(startDraft, null)).toBe(preserved);
   });
 
   test("post-save unbound failure installs Retry session preparation and binds on repair", async () => {

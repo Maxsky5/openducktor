@@ -23,7 +23,6 @@ type UseAgentChatThreadModelArgs = {
   runtimePresentation: AgentChatRuntimePresentation;
   isSessionWorking: boolean;
   isStarting: boolean;
-  isSending: boolean;
   sessionAuxiliaryError: string | null;
   emptyState: AgentChatEmptyStateModel | null;
   pendingApprovalRequests: readonly AgentApprovalRequest[];
@@ -47,7 +46,6 @@ export function useAgentChatThreadModel({
   runtimePresentation,
   isSessionWorking,
   isStarting,
-  isSending,
   sessionAuxiliaryError,
   emptyState,
   pendingApprovalRequests,
@@ -93,7 +91,6 @@ export function useAgentChatThreadModel({
       isInteractionEnabled: interactionEnabled,
       emptyState,
       isStarting,
-      isSending,
       pendingApprovalRequests,
       pendingQuestionRequests,
       subagentPendingApprovalCountBySessionKey,
@@ -124,7 +121,6 @@ export function useAgentChatThreadModel({
       handleToggleTodoPanel,
       interactionEnabled,
       interruptedTurnResume,
-      isSending,
       isSessionWorking,
       isStarting,
       messagesContainerRef,

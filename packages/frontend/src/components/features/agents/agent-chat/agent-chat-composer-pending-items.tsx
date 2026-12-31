@@ -1,5 +1,5 @@
 import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
-import { AlertTriangle, LoaderCircle, SendHorizontal } from "lucide-react";
+import { AlertTriangle, SendHorizontal } from "lucide-react";
 import { memo, type ReactElement } from "react";
 import type { AgentChatPendingSendGroup } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type { AgentChatComposerModel } from "./agent-chat.types";
@@ -7,10 +7,8 @@ import type { AgentChatComposerModel } from "./agent-chat.types";
 /** The Send button. The feedback row of the composer shows what the message carries. */
 export const AgentChatComposerSendControl = memo(function AgentChatComposerSendControl({
   sendDisabled,
-  showSubmittingState,
 }: {
   sendDisabled: boolean;
-  showSubmittingState: boolean;
 }): ReactElement {
   return (
     <ShortcutButton
@@ -18,14 +16,10 @@ export const AgentChatComposerSendControl = memo(function AgentChatComposerSendC
       type="submit"
       size="icon"
       className="size-8 rounded-lg"
-      aria-label={showSubmittingState ? "Preparing message" : "Send message"}
+      aria-label="Send message"
       disabled={sendDisabled}
     >
-      {showSubmittingState ? (
-        <LoaderCircle className="size-3.5 animate-spin" />
-      ) : (
-        <SendHorizontal className="size-3.5" />
-      )}
+      <SendHorizontal className="size-3.5" />
     </ShortcutButton>
   );
 });

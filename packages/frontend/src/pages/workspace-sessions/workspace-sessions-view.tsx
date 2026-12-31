@@ -47,6 +47,8 @@ import {
   OnSessionViewHide,
   WhileSessionViewShown,
 } from "@/features/session-navigation/session-view-visibility";
+import { useSharedValue } from "@openducktor/frontend-core/lib/use-shared-value";
+import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
@@ -93,6 +95,7 @@ import { toast } from "sonner";
 import { WorkspaceSessionPullRequestMergeChoice } from "./workspace-session-pull-request-merge-choice";
 import { type HeaderChromeReveal, WorkspaceSessionHeader } from "./workspace-session-header";
 import { useWorkspaceSessionTerminals } from "./use-workspace-session-terminals";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
 import {
   useHandedOffSessionState,
@@ -136,7 +139,6 @@ function useWorkspaceChatPanels(
   subject: SessionSubject | null,
   runnerId: string | null,
   folder: SessionWorkFolder,
-  deferRightReveal: boolean,
 ) {
   const selected = subject?.kind === "session" ? subject.record : null;
   const selectedId = selected?.id ?? null;
@@ -167,9 +169,8 @@ function useWorkspaceChatPanels(
         : { kind: "workspace_session", workspaceId: workspace.workspaceId, sessionId: selectedId },
     [selectedId, workspace.workspaceId],
   );
-  const childIdentity = useMemo(
-    () => (selected ? workspaceSessionIdentity(selected) : null),
-    [selected],
+  const childIdentity = useStableAgentSessionIdentity(
+    selected && workspaceSessionIdentity(selected),
   );
   const childTabs = useSessionChildTabs(
     childParent,
@@ -185,8 +186,6 @@ function useWorkspaceChatPanels(
     terminals,
     browser,
     toolCallTab: toolDetails.toolCallTab,
-    // The panels of a draft start closed. The right panel slides in with the ready session.
-    deferRightReveal: deferRightReveal || isDraft,
   });
   useSessionDraftToolItems({
     draft: isDraft ? panelOwner : null,
@@ -287,7 +286,7 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
   const selected = isDraftMode ? null : resolvedSelected;
   const selectedId = selected?.id ?? null;
   const closing = useWorkspaceSessionClosing(workspace.workspaceId, selectedId);
-  const { deferRightReveal, headerChromeReveal, startupTitleFallback } = useHandedOffSessionState(
+  const { headerChromeReveal, startupTitleFallback } = useHandedOffSessionState(
     workspace.workspaceId,
     selectedId,
     isDraftMode,
@@ -303,9 +302,12 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
   const { choice, target } = subjectRunner;
   const runner = useMemo<SubjectRunner>(() => ({ choice, target }), [choice, target]);
   const supportsDraftTools = useRunnerDraftTools(choice.runnerId);
-  const folder = useMemo(
-    () => subjectWorkFolder(subject, target?.repoPath ?? null, choice.reason),
-    [choice.reason, subject, target?.repoPath],
+  // A start saves its session some times, and the panels render again only for a new folder.
+  const folder = useSharedValue(
+    useMemo(
+      () => subjectWorkFolder(subject, target?.repoPath ?? null, choice.reason),
+      [choice.reason, subject, target?.repoPath],
+    ),
   );
   const { panels, panelOwner, childTabs, toolDetails } = useWorkspaceChatPanels(
     workspace,
@@ -313,7 +315,6 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
     subject?.kind === "draft" && !supportsDraftTools ? null : subject,
     choice.runnerId,
     folder,
-    deferRightReveal,
   );
   const repoPath = subject
     ? (checkoutForRunner(workspace, choice.runnerId)?.repoPath ?? null)
@@ -865,12 +866,28 @@ function useVisibleSessionRecord(
   useLayoutEffect(() => {
     if (visible) lastVisible.current = { workspaceId, record: visible };
   }, [visible, workspaceId]);
-  return (
+  const shown =
     visible ??
     (lastVisible.current?.workspaceId === workspaceId && lastVisible.current.record.id === visibleId
       ? lastVisible.current.record
-      : fallback)
-  );
+      : fallback);
+  return useRecordWithoutActivity(shown);
+}
+
+/**
+ * Keeps the record of the page while only its activity times change. Each message saves them, and
+ * only the session lists show them, so a send does not render the page again.
+ */
+function useRecordWithoutActivity(record: WorkspaceSession | null): WorkspaceSession | null {
+  const [current, setCurrent] = useState(record);
+  if (record === current) return current;
+  if (record !== null && current !== null) {
+    const { updatedAt, lastActivityAt } = current;
+    if (replaceEqualDeep(current, { ...record, updatedAt, lastActivityAt }) === current)
+      return current;
+  }
+  setCurrent(record);
+  return record;
 }
 
 /**

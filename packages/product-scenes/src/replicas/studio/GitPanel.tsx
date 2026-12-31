@@ -40,11 +40,9 @@ type GitPanelProps = {
   detect?: boolean;
   /** The number of files that the next commit takes. */
   uncommitted?: number;
-  /** The text of the list without files, from emptyDiffCopy of empty-diff-copy.ts. */
-  empty?: { title: string; description?: string };
 };
 
-/** The empty text of a task worktree before the agent edits a file. */
+/** The empty text of a task worktree before the agent edits a file, from empty-diff-copy.ts. */
 const NO_CHANGES = {
   title: "No changes detected",
   description: "File modifications will appear here once the agent starts editing.",
@@ -187,7 +185,6 @@ export function GitPanel({
   branches,
   detect,
   uncommitted,
-  empty = NO_CHANGES,
 }: GitPanelProps): ReactElement {
   return (
     <div className="st-git" data-panel="diffs" data-git={files.length > 0 ? "filled" : "empty"}>
@@ -203,8 +200,8 @@ export function GitPanel({
         <span>
           <FolderGit2 className="i20" />
         </span>
-        <b>{empty.title}</b>
-        {empty.description && <small>{empty.description}</small>}
+        <b>{NO_CHANGES.title}</b>
+        <small>{NO_CHANGES.description}</small>
       </div>
       <FileListHeader files={files} />
       <div className="st-files" data-files="">

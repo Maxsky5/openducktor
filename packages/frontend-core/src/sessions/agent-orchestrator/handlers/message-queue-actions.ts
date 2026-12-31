@@ -17,7 +17,7 @@ import { appendSendFailureNotice, upsertAcceptedUserMessage } from "./send-agent
 type MessageQueueActionDependencies = {
   workspaceId: string | null;
   adapter: Pick<AgentEnginePort, "manageMessageQueue">;
-  messageQueues: Pick<AgentMessageQueuesStore, "apply" | "getQueue">;
+  messageQueues: Pick<AgentMessageQueuesStore, "apply" | "getQueue" | "whenSettled">;
   readSessionSnapshot: ReadSessionSnapshot;
   updateSession: UpdateSession;
 };
@@ -26,6 +26,7 @@ export const createManageAgentMessageQueue =
   (dependencies: MessageQueueActionDependencies) =>
   async (identity: AgentSessionIdentity, action: AgentMessageQueueAction): Promise<void> => {
     const workspaceId = requireWorkspaceId(dependencies.workspaceId);
+    if ("submissionId" in action) await dependencies.messageQueues.whenSettled(action.submissionId);
     // A recovered queue keeps its target while its session is not loaded.
     const queued = dependencies.messageQueues.getQueue({ ...identity, workspaceId });
     const session = dependencies.readSessionSnapshot(identity);

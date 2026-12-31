@@ -36,6 +36,7 @@ export const subagentInventoryOptions = (scope: WorkspaceRef) =>
       inventoryKey(scope),
       (client) => connectionHost(client).subagentsList({ workspaceId: scope.workspaceId }),
       applyChange,
+      ({ subagentId }) => subagentId,
     ),
     staleTime: Number.POSITIVE_INFINITY,
     retryOnMount: false,

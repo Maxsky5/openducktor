@@ -11,12 +11,12 @@ import {
   type WorkspaceSessionLaunchRequest,
   type WorkspaceSessionLaunchResult,
   type WorkspaceSessionRoleSnapshot,
+  visibleMessageText,
 } from "@openducktor/contracts";
 import { type AgentSessionMcpLaunchPlan, goalCommandBlockedReason } from "@openducktor/core";
 import { chatNamingWorkText, resolveBuiltinWorkspaceSessionRole } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
 import { checkoutBranch } from "../../domain/task/task-branch-policy";
-import { visibleMessageText } from "../../domain/workspace-sessions/workspace-session-title";
 import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
 import { HostResourceError, HostValidationError } from "../../effect/host-errors";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";

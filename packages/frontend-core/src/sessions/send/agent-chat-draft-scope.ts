@@ -19,5 +19,7 @@ export type AgentChatDraftPersistence = {
 
 export type AgentChatDraftScope = {
   key: string;
-  persistence: AgentChatDraftPersistence | null;
+  persistence: AgentChatDraftPersistence;
+  /** The scope of the draft whose first message started this session. */
+  startedFromKey?: string | undefined;
 };

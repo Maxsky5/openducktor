@@ -4,7 +4,15 @@ import { useSessionNavigationShortcuts } from "@/features/shortcuts/use-session-
 import { SessionPositionsContext } from "@/features/shortcuts/session-positions-context";
 import { sessionShortcutEntries } from "./session-shortcut-entries";
 import { PanelLeftClose, PanelLeftOpen, TriangleAlert } from "lucide-react";
-import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type ComponentProps,
+  memo,
+  type ReactElement,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
@@ -130,6 +138,59 @@ function CollapsedUnlistedWorkspaces({
   );
 }
 
+// The list renders on each session update. The parts around it do not change with it.
+const SidebarHeader = memo(function SidebarHeader({
+  onHide,
+  onBeforeNavigate,
+}: {
+  onHide: () => void;
+  onBeforeNavigate: NonNullable<ComponentProps<typeof SidebarNavigation>["onBeforeNavigate"]>;
+}): ReactElement {
+  return (
+    <div className="electron-sidebar-content-open flex flex-col gap-3 border-b border-sidebar-border p-4">
+      <div className="electron-sidebar-heading flex items-center justify-between gap-2">
+        <div className="electron-sidebar-brand flex min-w-0 flex-1 items-center justify-between gap-2">
+          <AppBrand />
+        </div>
+        <ShortcutButton
+          shortcutId="sidebar"
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="mt-0.5 size-8 shrink-0 text-sidebar-muted-foreground hover:text-sidebar-foreground"
+          onClick={onHide}
+          aria-label="Hide sidebar"
+          title="Hide sidebar"
+        >
+          <PanelLeftClose className="size-4" />
+        </ShortcutButton>
+      </div>
+      <CommandPaletteTrigger className="electron-sidebar-search" />
+      <div className="flex flex-col gap-1.5">
+        <SidebarNavigation onBeforeNavigate={onBeforeNavigate} />
+        <SessionCreateSplitAction />
+      </div>
+    </div>
+  );
+});
+
+const SidebarFooter = memo(function SidebarFooter({
+  onBeforeNavigate,
+}: {
+  onBeforeNavigate: NonNullable<ComponentProps<typeof SidebarNavigation>["onBeforeNavigate"]>;
+}): ReactElement {
+  return (
+    <div className="flex items-center gap-1 border-t border-sidebar-border p-2">
+      <SettingsModal
+        triggerClassName="size-9 border-transparent bg-transparent text-sidebar-foreground shadow-none"
+        triggerIconOnly
+      />
+      <SidebarFooterLinks onBeforeNavigate={onBeforeNavigate} />
+      <DiagnosticsTrigger className="ml-auto border-transparent bg-transparent shadow-none" />
+    </div>
+  );
+});
+
 /** The sidebar lists task and workspace sessions with the saved workspace scope. */
 export function WorkspaceSidebar({
   isOpen,
@@ -250,30 +311,7 @@ export function WorkspaceSidebar({
       >
         {isOpen ? (
           <>
-            <div className="electron-sidebar-content-open flex flex-col gap-3 border-b border-sidebar-border p-4">
-              <div className="electron-sidebar-heading flex items-center justify-between gap-2">
-                <div className="electron-sidebar-brand flex min-w-0 flex-1 items-center justify-between gap-2">
-                  <AppBrand />
-                </div>
-                <ShortcutButton
-                  shortcutId="sidebar"
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="mt-0.5 size-8 shrink-0 text-sidebar-muted-foreground hover:text-sidebar-foreground"
-                  onClick={onHide}
-                  aria-label="Hide sidebar"
-                  title="Hide sidebar"
-                >
-                  <PanelLeftClose className="size-4" />
-                </ShortcutButton>
-              </div>
-              <CommandPaletteTrigger className="electron-sidebar-search" />
-              <div className="flex flex-col gap-1.5">
-                <SidebarNavigation onBeforeNavigate={guardTransition} />
-                <SessionCreateSplitAction />
-              </div>
-            </div>
+            <SidebarHeader onHide={onHide} onBeforeNavigate={guardTransition} />
             <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
               <div className="min-w-0 flex-1">
                 <SessionScopeSwitch
@@ -308,14 +346,7 @@ export function WorkspaceSidebar({
                 }
               />
             </SessionSelectionScope>
-            <div className="flex items-center gap-1 border-t border-sidebar-border p-2">
-              <SettingsModal
-                triggerClassName="size-9 border-transparent bg-transparent text-sidebar-foreground shadow-none"
-                triggerIconOnly
-              />
-              <SidebarFooterLinks onBeforeNavigate={guardTransition} />
-              <DiagnosticsTrigger className="ml-auto border-transparent bg-transparent shadow-none" />
-            </div>
+            <SidebarFooter onBeforeNavigate={guardTransition} />
           </>
         ) : (
           <div className="electron-sidebar-content-collapsed flex h-full min-h-0 flex-col items-center gap-2 px-1 py-2">

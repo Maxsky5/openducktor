@@ -236,7 +236,6 @@ export function useAgentStudioSessionActions({
     role,
     launchActionId,
     selectedSessionIdentity,
-    loadedSession,
     sessionsForTask,
     selectedTask,
     canStartRole,

@@ -2,12 +2,13 @@ import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
 import {
   type AgentMessageQueueAction,
+  type AgentMessageSubmitMode,
   appendWorkflowEditorContext,
   GOAL_SLASH_COMMAND,
 } from "@openducktor/contracts";
 import { act, renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import type { AgentModelCatalog } from "@openducktor/core";
+import type { AgentModelCatalog, AgentUserMessagePart } from "@openducktor/core";
 import {
   type AgentChatComposerDraft,
   createComposerAttachment,
@@ -24,10 +25,10 @@ import {
   createHostRuntimeStatusFixture,
 } from "../../test-support/shared-test-fixtures";
 import type { AgentChatSendResult } from "./agent-chat-send-result";
-import { useAsyncActivityTracker } from "../../lib/use-async-activity-tracker";
 import type {
   AgentChatMessage,
   AgentMessageSendOptions,
+  AgentMessageSendReceipt,
   AgentSessionIdentity,
 } from "../../types/agent-orchestrator";
 import { useAgentChatSendForTarget } from "../../test-support/agent-chat-send-fixture";
@@ -107,9 +108,13 @@ const useTestChatSend = ({
   target: { canSend, capture = () => () => true, ...target },
   ...props
 }: HookProps) => {
-  const activity = useAsyncActivityTracker();
   return useAgentChatSendForTarget(
-    { ...target, capture, activity, activityKey: "chat", canSend: () => canSend },
+    {
+      ...target,
+      capture,
+      newChat: { key: "new-chat", model: null },
+      canSend: () => canSend,
+    },
     props,
   );
 };
@@ -137,9 +142,20 @@ const renderChatSend = (
   const manageAgentMessageQueue = mock(
     async (_session: AgentSessionIdentity, _action: AgentMessageQueueAction) => {},
   );
+  const delivered: { parts: AgentUserMessagePart[]; mode: AgentMessageSubmitMode | undefined }[] =
+    [];
+  // The session shows the message first and prepares its parts for the host after that.
   const sendAgentMessage = mock(
-    async (_session: AgentSessionIdentity, _parts: unknown[], _options?: AgentMessageSendOptions) =>
-      null,
+    async (
+      session: AgentSessionIdentity,
+      shownParts: AgentUserMessagePart[],
+      options?: AgentMessageSendOptions,
+    ): Promise<AgentMessageSendReceipt | null> => {
+      const parts = options?.prepareParts ? await options.prepareParts() : shownParts;
+      if (!parts) return null;
+      delivered.push({ parts, mode: options?.mode });
+      return { outcome: "queued", recipient: session };
+    },
   );
   const operations = createAgentOperationsFixture({ manageAgentMessageQueue, sendAgentMessage });
   const runtimeStatus = createHostRuntimeStatusContextValue({
@@ -179,7 +195,7 @@ const renderChatSend = (
       ...initialProps,
     },
   });
-  return { view, queues, manageAgentMessageQueue, sendAgentMessage };
+  return { view, queues, manageAgentMessageQueue, sendAgentMessage, delivered };
 };
 
 describe("useAgentChatSend", () => {
@@ -387,10 +403,10 @@ describe("useAgentChatSend", () => {
 
     test("lets an existing queueing session take a second send with its mode while the first waits", async () => {
       const firstSettles = Promise.withResolvers<void>();
-      const { view, sendAgentMessage } = renderChatSend();
-      sendAgentMessage.mockImplementationOnce(async () => {
+      const { view, sendAgentMessage, delivered } = renderChatSend();
+      sendAgentMessage.mockImplementationOnce(async (session) => {
         await firstSettles.promise;
-        return null;
+        return { outcome: "queued", recipient: session };
       });
       try {
         let first!: Promise<AgentChatSendResult>;
@@ -405,23 +421,18 @@ describe("useAgentChatSend", () => {
           expect(await first).toBe(true);
         });
 
-        expect(sendAgentMessage.mock.calls.map(([, parts, options]) => [parts, options])).toEqual([
-          [
-            [{ kind: "text", text: "First" }],
-            { mode: "default", assertCanSubmit: expect.any(Function) },
-          ],
-          [
-            [{ kind: "text", text: "Second" }],
-            { mode: "steer", assertCanSubmit: expect.any(Function) },
-          ],
+        expect(sendAgentMessage.mock.calls.map(([, parts]) => parts)).toEqual([
+          [{ kind: "text", text: "First" }],
+          [{ kind: "text", text: "Second" }],
         ]);
+        expect(delivered).toEqual([{ parts: [{ kind: "text", text: "Second" }], mode: "steer" }]);
       } finally {
         view.unmount();
       }
     });
 
     test("sends the parts that the chat decorates", async () => {
-      const { view, sendAgentMessage } = renderChatSend({
+      const { view, sendAgentMessage, delivered } = renderChatSend({
         decorateParts: (parts) => [...parts, { kind: "text", text: "<open workflow>" }],
       });
       try {
@@ -429,7 +440,9 @@ describe("useAgentChatSend", () => {
           expect(await view.result.current.onSend(textDraft("Add QA"), "default")).toBe(true);
         });
 
-        expect(sendAgentMessage.mock.calls[0]?.[1]).toEqual([
+        // The transcript shows only the text of the user.
+        expect(sendAgentMessage.mock.calls[0]?.[1]).toEqual([{ kind: "text", text: "Add QA" }]);
+        expect(delivered[0]?.parts).toEqual([
           { kind: "text", text: "Add QA" },
           { kind: "text", text: "<open workflow>" },
         ]);
@@ -465,7 +478,7 @@ describe("useAgentChatSend", () => {
           "voice",
         ),
       ];
-      const { view, sendAgentMessage } = renderChatSend(props, {
+      const { view, delivered } = renderChatSend(props, {
         stageAttachment: async () => "/staged/clip.wav",
       });
       try {
@@ -479,7 +492,7 @@ describe("useAgentChatSend", () => {
         await act(async () => {
           expect(await view.result.current.onSend(draft, "steer")).toBe(true);
         });
-        expect(sendAgentMessage).toHaveBeenCalledTimes(1);
+        expect(delivered).toHaveLength(1);
       } finally {
         view.unmount();
       }
@@ -521,20 +534,19 @@ describe("useAgentChatSend", () => {
           expect(await textTurn.view.result.current.onSend(attachmentDraft(), "steer")).toBe(false);
         });
 
-        expect(pdfTurn.sendAgentMessage.mock.calls).toEqual([
-          [
-            SESSION,
-            [
+        expect(pdfTurn.delivered).toEqual([
+          {
+            parts: [
               { kind: "text", text: "please review" },
               {
                 kind: "attachment",
                 attachment: expect.objectContaining({ path: "/staged/brief.pdf" }),
               },
             ],
-            { mode: "steer", assertCanSubmit: expect.any(Function) },
-          ],
+            mode: "steer",
+          },
         ]);
-        expect(textTurn.sendAgentMessage).not.toHaveBeenCalled();
+        expect(textTurn.delivered).toEqual([]);
       } finally {
         pdfTurn.view.unmount();
         textTurn.view.unmount();
@@ -542,7 +554,7 @@ describe("useAgentChatSend", () => {
     });
 
     test("keeps a goal command that the session runtime cannot run", async () => {
-      const { view, sendAgentMessage } = renderChatSend({}, { runtimeVersion: "2.0.24" });
+      const { view, delivered } = renderChatSend({}, { runtimeVersion: "2.0.24" });
       const goalDraft = {
         segments: [
           createSlashCommandSegment({ ...GOAL_SLASH_COMMAND, hints: [] }),
@@ -556,7 +568,7 @@ describe("useAgentChatSend", () => {
             "Goals need OpenCode 2.2.1 or later.",
           );
         });
-        expect(sendAgentMessage).not.toHaveBeenCalled();
+        expect(delivered).toEqual([]);
       } finally {
         view.unmount();
       }
@@ -575,9 +587,65 @@ describe("useAgentChatSend", () => {
       view.unmount();
     });
 
+    test("shows the first message of a chat until its new session has it", async () => {
+      const started = Promise.withResolvers<AgentChatResolvedTarget>();
+      const target = { canSend: true, resolve: () => started.promise };
+      const models = { modelCatalog: MODEL_CATALOG, selectedModelDescriptor: PDF_MODEL };
+      const { view } = renderChatSend({ identity: null, target });
+      const draft = textDraft("Start here");
+      try {
+        let result!: Promise<AgentChatSendResult>;
+        act(() => {
+          result = view.result.current.onSend(draft, "default");
+        });
+        expect(view.result.current.pendingFirstMessage).toBe(draft);
+
+        await act(async () => {
+          started.resolve({ result: true, startedSession: SESSION });
+          expect(await result).toBe(true);
+        });
+        expect(view.result.current.pendingFirstMessage).toBe(draft);
+        view.rerender({ ...models, identity: SESSION, target });
+        expect(view.result.current.pendingFirstMessage).toBe(draft);
+        view.rerender({
+          ...models,
+          identity: { ...SESSION, externalSessionId: "session-2" },
+          target,
+        });
+        expect(view.result.current.pendingFirstMessage).toBeNull();
+        // The task loses its sessions, as after a reset.
+        view.rerender({ ...models, identity: null, target });
+        expect(view.result.current.pendingFirstMessage).toBeNull();
+      } finally {
+        view.unmount();
+      }
+    });
+
+    test("a start that fails takes the first message back", async () => {
+      const { view } = renderChatSend({
+        identity: null,
+        target: {
+          canSend: true,
+          resolve: async () => {
+            throw new Error("The worktree could not start.");
+          },
+        },
+      });
+      try {
+        await act(async () => {
+          await expect(view.result.current.onSend(textDraft("Start"), "default")).rejects.toThrow(
+            "The worktree could not start.",
+          );
+        });
+        expect(view.result.current.pendingFirstMessage).toBeNull();
+      } finally {
+        view.unmount();
+      }
+    });
+
     test("ends the send and reports a failure", async () => {
       const failure = new Error("send failed");
-      const onFailure = mock((_cause: Error) => false);
+      const onFailure = mock((_cause: Error) => {});
       const { view, sendAgentMessage } = renderChatSend({
         target: { canSend: true, resolve: existingSession, onFailure },
       });
@@ -590,14 +658,13 @@ describe("useAgentChatSend", () => {
         });
 
         expect(onFailure.mock.calls).toEqual([[failure]]);
-        expect(view.result.current.isSending).toBe(false);
       } finally {
         view.unmount();
       }
     });
 
     test("ends the send when attachment staging fails", async () => {
-      const { view, sendAgentMessage } = renderChatSend(
+      const { view, delivered } = renderChatSend(
         {},
         {
           stageAttachment: async () => {
@@ -612,8 +679,7 @@ describe("useAgentChatSend", () => {
           );
         });
 
-        expect(view.result.current.isSending).toBe(false);
-        expect(sendAgentMessage).not.toHaveBeenCalled();
+        expect(delivered).toEqual([]);
       } finally {
         view.unmount();
       }

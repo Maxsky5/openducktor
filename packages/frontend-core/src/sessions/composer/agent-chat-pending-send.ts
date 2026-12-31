@@ -64,14 +64,14 @@ export async function sendWithPendingItems(
     items.restore(submissionId);
     throw error;
   }
-  if (result !== true && result !== false && result.kind === "handoff_pending") {
+  if (result !== true && result !== false) {
     const settled = result.settled.then((committed) => {
       settle(committed);
       return committed;
     });
     return { ...result, settled };
   }
-  settle(result === true);
+  settle(result);
   return result;
 }
 

@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { GOAL_SLASH_COMMAND } from "@openducktor/contracts";
+import { pendingFirstMessageOf } from "./first-message-outcome";
 import type { StartupAttempt, StartupAttemptStatus } from "./startup-attempt-store";
 import {
   canOpenStartupSession,
   canOpenWorkspaceStartupRecovery,
   findWorkspaceSessionStartupAttempt,
-  pendingFirstMessageOf,
 } from "./startup-navigation";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 
@@ -114,7 +114,10 @@ test("findWorkspaceSessionStartupAttempt returns the newest attempt matching wor
 
 test("stops showing the first message once the runtime accepted a /goal", () => {
   const composer = (text: string) => ({ segments: [{ id: "t1", kind: "text" as const, text }] });
-  const attempt = (text: string, state: "submitting" | "accepted"): StartupAttempt => ({
+  const attempt = (
+    text: string,
+    state: "submitting" | "accepted" | "not_sent",
+  ): StartupAttempt => ({
     ...savedAttempt("ready"),
     submittedComposer: composer(text),
     instruction: { state },
@@ -138,4 +141,9 @@ test("stops showing the first message once the runtime accepted a /goal", () => 
   expect(pendingFirstMessageOf(picked)).toBeNull();
   // A message stays until the runtime reports it in the transcript.
   expect(pendingFirstMessageOf(attempt("Ship it", "accepted"))).toEqual(composer("Ship it"));
+  // The composer has the text of a refused message again.
+  const refused = attempt("Ship it", "not_sent");
+  expect(
+    pendingFirstMessageOf({ ...refused, status: { ...refused.status, phase: "failed" } }),
+  ).toBeNull();
 });

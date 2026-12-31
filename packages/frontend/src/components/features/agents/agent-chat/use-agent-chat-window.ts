@@ -30,6 +30,7 @@ type UseAgentChatWindowInput = {
   turnsRef?: RefObject<HTMLDivElement | null> | undefined;
   isGrouped?: boolean | undefined;
   tailOpenRun?: TailOpenToolRun | null | undefined;
+  hasPendingFirstMessage?: boolean;
 };
 
 type UseAgentChatWindowResult = {
@@ -55,6 +56,7 @@ export function useAgentChatWindow({
   turnsRef,
   isGrouped = false,
   tailOpenRun = null,
+  hasPendingFirstMessage = false,
 }: UseAgentChatWindowInput): UseAgentChatWindowResult {
   const prevSessionKeyRef = useRef<string | null>(null);
   const prevShouldResetForTranscriptLoadRef = useRef(shouldResetForTranscriptLoad);
@@ -158,6 +160,7 @@ export function useAgentChatWindow({
     turnsRef,
     mountedRows: visibleRows,
     tailOpenRun,
+    hasPendingFirstMessage,
     isPinned,
     isLatestWindow,
     syncScrollPosition,

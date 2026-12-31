@@ -135,7 +135,7 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
           progress.instruction({ state: "submitting" });
           progress.step({
             id: "instruction",
-            label: "Submit initial instruction",
+            label: "Send first message",
             state: "running",
           });
         });
@@ -166,7 +166,7 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
             progress.instruction({ state: reply.success ? "accepted" : "queued" });
             progress.step({
               id: "instruction",
-              label: "Submit initial instruction",
+              label: "Send first message",
               state: "completed",
               details: [
                 reply.success
@@ -201,7 +201,7 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
           else progress.instruction({ state: "unknown" });
           progress.step({
             id: "instruction",
-            label: "Submit initial instruction",
+            label: "Send first message",
             state: "failed",
             failure: startupFailure("instruction", errorMessage(reply.failure)),
           });

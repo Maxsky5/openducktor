@@ -3,13 +3,11 @@ import {
   textAfterLeadingGoalCommand,
   type AgentChatRef,
   type SideChat,
+  visibleMessageText,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { turnMatchesMessage } from "../../domain/agent-session-message-fingerprint";
-import {
-  displayTitle,
-  visibleMessageText,
-} from "../../domain/workspace-sessions/workspace-session-title";
+import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import { generateChatTitle } from "../workspaces/workspace-session-naming";
 import type { SideChatCommandDependencies } from "./side-chat-commands";
 import { invalidSideChat, sideChatError } from "./side-chat-context";

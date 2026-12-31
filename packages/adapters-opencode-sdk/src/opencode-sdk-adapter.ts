@@ -734,6 +734,8 @@ export class OpencodeSdkAdapter {
       onSent?: () => void;
       assertCommandIdle?: () => void;
       joinWaitingSteer?: boolean;
+      /** Gets the ID of the message before OpenCode can report it. */
+      onMessageId?: (messageId: string) => void;
     },
   ): Promise<AcceptedAgentInput> {
     const delivery = options?.joinWaitingSteer ? "steer" : nativeDelivery(input);
@@ -851,6 +853,7 @@ export class OpencodeSdkAdapter {
       options?.signal?.throwIfAborted();
       // The host names the message, so a later live event can settle a send without an answer.
       const messageId = input.handoff?.admissionId ?? createOpenCodeMessageId();
+      options?.onMessageId?.(messageId);
       const sending = this.client.session.prompt({
         ...payload,
         id: messageId,

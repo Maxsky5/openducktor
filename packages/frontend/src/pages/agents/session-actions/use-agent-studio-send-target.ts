@@ -2,21 +2,30 @@ import type { SessionMcpServerOverrides } from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { requireSystemCommandSessionTarget } from "@openducktor/frontend-core/sessions/composer/system-slash-command-guard";
-import { useEffect, useMemo, useRef } from "react";
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import {
+  giveNextModelToSession,
+  useChatStart,
+  useGiveNextSessionModel,
+  useIsStartedSession,
+} from "@openducktor/frontend-core/sessions/startup/use-chat-start";
+import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { AgentChatSendTarget } from "@openducktor/frontend-core/sessions/send/use-agent-chat-send";
 import {
-  isSessionStartFailureFeedbackHandled,
   SessionStartWorkflowError,
   type RunSessionStartWorkflow,
 } from "@openducktor/frontend-core/sessions/start/session-start-orchestration";
 import type { SessionStartWorkflowResult } from "@openducktor/frontend-core/sessions/start/session-start-workflow";
 import { useSessionStartContext } from "@openducktor/frontend-core/sessions/start/use-session-start-context";
-import { matchesAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
-import { useAsyncActivityTracker } from "@openducktor/frontend-core/lib/use-async-activity-tracker";
+import {
+  matchesAgentSessionIdentity,
+  toAgentSessionIdentity,
+} from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { buildAgentStudioSessionActivityKey } from "../agent-studio-session-activity-key";
 import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
-import { agentStudioChatDraftScopeKey } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
+import { newTaskChatKey } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
 import {
   buildAgentStudioSelectionQueryUpdate,
   type AgentStudioQueryUpdate as QueryUpdate,
@@ -48,6 +57,29 @@ type UseAgentStudioSendTargetArgs = {
   isStarting: boolean;
 };
 
+/**
+ * The page can select the new session before its start answers. The session then takes the text and
+ * the model that the user chose for the next message.
+ */
+function useOpenedStartedSession(
+  workspaceId: string | null,
+  newChatKey: string,
+  selectedSession: AgentSessionIdentity | null,
+): void {
+  const { drafts } = useClientConnection();
+  const isStartedSession = useIsStartedSession(workspaceId, selectedSession);
+  const isStartRunning = useChatStart(newChatKey) !== null;
+  useGiveNextSessionModel(isStartedSession ? newChatKey : null, selectedSession);
+  const takesDraft = isStartedSession && isStartRunning;
+  useLayoutEffect(() => {
+    if (!takesDraft || !workspaceId || !selectedSession) return;
+    drafts.chat.move(drafts.chat.openMemoryDraft(workspaceId, newChatKey), {
+      workspaceId,
+      ...toAgentSessionIdentity(selectedSession),
+    });
+  }, [drafts, newChatKey, selectedSession, takesDraft, workspaceId]);
+}
+
 /** The draft's first Send starts a session and sends through the start workflow. */
 export function useAgentStudioSendTarget({
   workspaceId,
@@ -67,7 +99,6 @@ export function useAgentStudioSendTarget({
   agentStudioReady,
   isStarting,
 }: UseAgentStudioSendTargetArgs): AgentChatSendTarget {
-  const activity = useAsyncActivityTracker();
   const activityKey = buildAgentStudioSessionActivityKey({
     workspaceId,
     taskId,
@@ -76,20 +107,21 @@ export function useAgentStudioSendTarget({
   });
   const isCurrentContext = useSessionStartContext(activityKey);
   const completedContext = useRef<(() => boolean) | null>(null);
+  const connection = useClientConnection();
+  const { drafts, chatStarts } = connection;
+  const { updateAgentSessionModel } = useAgentOperationsContext();
+  const newChatKey = newTaskChatKey(workspaceId, taskId, role);
+  useOpenedStartedSession(workspaceId, newChatKey, selectedSessionIdentity);
   // A lost launch reply can still mean that the host started the session.
   const unknownStarts = useRef(new Set<string>());
   const supportsSessionMcp = useSessionMcpCapability();
   const effectiveDraftMcpOverrides = supportsSessionMcp ? draftMcpOverrides : undefined;
   useEffect(() => {
-    if (selectedSessionIdentity)
-      unknownStarts.current.delete(
-        buildAgentStudioSessionActivityKey({ workspaceId, taskId, role, session: null }),
-      );
-  }, [role, selectedSessionIdentity, taskId, workspaceId]);
+    if (selectedSessionIdentity) unknownStarts.current.delete(newChatKey);
+  }, [newChatKey, selectedSessionIdentity]);
   return useMemo(
     (): AgentChatSendTarget => ({
-      activity,
-      activityKey,
+      newChat: { key: newChatKey, model: selectionForNewSession },
       capture: () => isCurrentContext,
       canSend: (options) => {
         if (isStarting || !agentStudioReady || taskId.length === 0) return false;
@@ -99,8 +131,8 @@ export function useAgentStudioSendTarget({
           canStartSession &&
           selectionForNewSession?.runtimeKind !== undefined &&
           completedContext.current !== isCurrentContext &&
-          !unknownStarts.current.has(activityKey) &&
-          !activity.hasInFlight(activityKey) &&
+          !unknownStarts.current.has(newChatKey) &&
+          chatStarts.get(newChatKey) === null &&
           !isCatalogLoading
         );
       },
@@ -127,13 +159,20 @@ export function useAgentStudioSendTarget({
             },
           };
         }
-        if (!role || !launchActionId || !canStartSession || !selectionForNewSession?.runtimeKind)
+        if (
+          !workspaceId ||
+          !role ||
+          !launchActionId ||
+          !canStartSession ||
+          !selectionForNewSession?.runtimeKind
+        )
           throw new Error("Select an available runtime and model before sending a message.");
         const decision = {
           startMode: "fresh" as const,
           selectedModel: selectionForNewSession,
           ...(effectiveDraftMcpOverrides && { mcpServerOverrides: effectiveDraftMcpOverrides }),
         };
+        const nextDraft = drafts.chat.openMemoryDraft(workspaceId, newChatKey);
         const launch = await startPreparedSession({
           request: {
             taskId,
@@ -157,10 +196,13 @@ export function useAgentStudioSendTarget({
             failure instanceof RemoteConnectionError &&
             failure.failure.code === "outcome_unknown"
           )
-            unknownStarts.current.add(activityKey);
+            unknownStarts.current.add(newChatKey);
           throw cause;
         });
         if (!launch) return null;
+        // The user can look at another chat, so the start gives the next message to its session.
+        drafts.chat.move(nextDraft, { workspaceId, ...toAgentSessionIdentity(launch) });
+        giveNextModelToSession(connection, newChatKey, launch, updateAgentSessionModel);
         if (isCurrentContext()) {
           completedContext.current = isCurrentContext;
           scheduleQueryUpdate(
@@ -176,40 +218,24 @@ export function useAgentStudioSendTarget({
           launch.postStartActionError &&
           launch.retryPostStartMessage
         )
-          return {
-            result: {
-              kind: "recover_draft",
-              originKey: agentStudioChatDraftScopeKey(workspaceId, {
-                taskId,
-                role,
-                session: null,
-              }),
-              recoveryKey: agentStudioChatDraftScopeKey(workspaceId, {
-                taskId,
-                role,
-                session: launch,
-              }),
-              error: launch.postStartActionError,
-              inAppFeedbackHandled: isSessionStartFailureFeedbackHandled(
-                launch.postStartActionError,
-              ),
-            },
-          };
+          throw launch.postStartActionError;
         // An accepted or uncertain host send must not become another send from this draft.
-        return { result: true };
+        return { result: true, startedSession: launch };
       },
     }),
     [
-      activity,
-      activityKey,
+      chatStarts,
       assertCanPrepareSession,
       agentStudioReady,
       canStartSession,
+      connection,
+      drafts.chat,
       effectiveDraftMcpOverrides,
       isCurrentContext,
       isCatalogLoading,
       isStarting,
       launchActionId,
+      newChatKey,
       role,
       speedBlockedReason,
       startPreparedSession,
@@ -218,6 +244,7 @@ export function useAgentStudioSendTarget({
       selectionForNewSession,
       selectedSessionIdentity,
       taskId,
+      updateAgentSessionModel,
       workspaceId,
     ],
   );

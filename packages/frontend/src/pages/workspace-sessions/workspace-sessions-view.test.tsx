@@ -1184,17 +1184,19 @@ test("each chat keeps its own right panel state and selected tab", async () => {
     );
   };
   try {
-    await view.findByRole("button", { name: "Hide right panel" });
+    await view.findByRole("button", { name: "Show right panel" });
+    await act(async () => fireEvent.click(view.getByRole("button", { name: "Show right panel" })));
+    await view.findByRole("tablist", { name: "Right panel tabs" });
     await act(async () => fireEvent.click(view.getByRole("button", { name: "Hide right panel" })));
     expect(view.queryByRole("tablist", { name: "Right panel tabs" })).toBeNull();
     await openChat("second", "Second");
+    expect(view.queryByRole("tablist", { name: "Right panel tabs" })).toBeNull();
+    await act(async () => fireEvent.click(view.getByRole("button", { name: "Show right panel" })));
     await view.findByRole("tablist", { name: "Right panel tabs" });
     await act(async () =>
-      fireEvent.mouseDown(view.getByRole("tab", { name: "Files" }), { button: 0 }),
+      fireEvent.click(view.getByRole("button", { name: "New tab in the right panel" })),
     );
-    await act(async () =>
-      fireEvent.mouseUp(view.getByRole("tab", { name: "Files" }), { button: 0 }),
-    );
+    await act(async () => fireEvent.click(view.getByRole("button", { name: "Files" })));
     await waitFor(() =>
       expect(view.getByRole("tab", { name: "Files" }).getAttribute("aria-selected")).toBe("true"),
     );

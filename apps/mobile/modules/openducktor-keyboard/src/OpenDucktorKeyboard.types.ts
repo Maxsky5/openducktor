@@ -25,6 +25,12 @@ export type HardwareKeyboardViewProps = ViewProps & {
    * while a suggestion list shows, and `all` while the list has rows. Defaults to `none`.
    */
   navigationKeys?: HardwareNavigationKeys;
+  /**
+   * The text input takes the focus, the caret, and the last letters of the text input that left
+   * with its screen, and the keyboard stays open. On iOS, set it after the transition of the
+   * screen.
+   */
+  takesOverFocus?: boolean;
   /** Receives each navigation key press that `navigationKeys` takes. */
   onHardwareNavigation?: (event: HardwareNavigationEvent) => void;
 };

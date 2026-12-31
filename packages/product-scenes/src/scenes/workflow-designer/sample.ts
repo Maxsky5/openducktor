@@ -213,7 +213,7 @@ export const CONTEXT_START = 6.2;
 export const MESSAGE =
   "Add a security review before human review. If it fails, send the task back to the Builder.";
 
-/** The time of the message, which takes the place of Sending… when the runtime has it. */
+/** The time of the message. */
 export const SENT_TIME = "10:24:12 AM";
 
 /** The startup steps of a session in the current checkout of a workspace without a naming model. */

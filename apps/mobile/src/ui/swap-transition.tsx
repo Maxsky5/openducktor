@@ -56,7 +56,8 @@ export function SwapTransition({
   }, [swapKey, shown]);
   return (
     <LayoutAnimationConfig skipEntering skipExiting>
-      <View style={style}>
+      {/* Reanimated finds "skip" on this native view, so React Native must not flatten it. */}
+      <View collapsable={false} style={style}>
         <Animated.View key={shown.key} entering={SWAP_ENTERING} exiting={SWAP_EXITING}>
           {swapKey === shown.key ? children : shown.children}
         </Animated.View>

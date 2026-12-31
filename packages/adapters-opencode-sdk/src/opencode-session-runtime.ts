@@ -1336,6 +1336,10 @@ export const createPrepareOpencodeSessionRuntime =
             signal,
             assertCommandIdle,
             joinWaitingSteer,
+            onMessageId: (messageId) => {
+              if (messageInput.submissionId)
+                projectors.get(sessionID)?.expectSubmission(messageId, messageInput.submissionId);
+            },
             onSent: () => {
               turn.submitted = true;
               clearPending();

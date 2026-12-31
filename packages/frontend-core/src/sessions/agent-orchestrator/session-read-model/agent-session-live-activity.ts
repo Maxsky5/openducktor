@@ -16,10 +16,11 @@ export type AgentSessionTranscriptActivityFacts = Pick<
   | "foregroundTurnActive"
   | "runningTurnModel"
   | "statusUnavailableReason"
-> & {
-  pendingApprovals: readonly unknown[];
-  pendingQuestions: readonly Pick<AgentPendingQuestionRequest, "blocking">[];
-};
+> &
+  Partial<Pick<AgentSessionState, "executionEpisodeId" | "awaitedTurnAfterEpisodeId">> & {
+    pendingApprovals: readonly unknown[];
+    pendingQuestions: readonly Pick<AgentPendingQuestionRequest, "blocking">[];
+  };
 
 // Transcript assembly can buffer lifecycle events, so update activity first.
 export const projectSessionTranscriptActivity = <T extends AgentSessionTranscriptActivityFacts>(
@@ -35,6 +36,7 @@ export const projectSessionTranscriptActivity = <T extends AgentSessionTranscrip
     next.pendingUserMessageStartedAt === current.pendingUserMessageStartedAt &&
     next.foregroundTurnActive === current.foregroundTurnActive &&
     next.runningTurnModel === current.runningTurnModel &&
+    next.awaitedTurnAfterEpisodeId === current.awaitedTurnAfterEpisodeId &&
     next.statusUnavailableReason === current.statusUnavailableReason &&
     next.pendingApprovals === current.pendingApprovals &&
     next.pendingQuestions === current.pendingQuestions
@@ -141,6 +143,13 @@ const projectActivity = (
         : "running";
     return { ...current, status, pendingUserMessageStartedAt: undefined };
   }
-  if (event.type === "user_message") return { ...current, runtimeStatusMessage: null };
+  if (event.type === "user_message") {
+    const next = { ...current, runtimeStatusMessage: null };
+    // The host reports the turn of this message in a later update, with a new episode. A send of
+    // this client set the field already.
+    if (event.state === "read" && current.status === "idle")
+      next.awaitedTurnAfterEpisodeId = current.executionEpisodeId;
+    return next;
+  }
   return current;
 };

@@ -113,7 +113,7 @@ async function setup({
   };
 }
 
-test("starts expanded while pending, auto-collapses on clean ready, and releases on leave", async () => {
+test("stays closed from its start to a clean ready, opens on request, and releases on leave", async () => {
   const h = await setup({
     holdPreparedPublication: true,
     steps: [
@@ -123,8 +123,8 @@ test("starts expanded while pending, auto-collapses on clean ready, and releases
   });
   const view = h.render();
   try {
-    expect(view.getByRole("list", { name: "Session startup steps" })).toBeDefined();
-    expect(view.getByText("Use current checkout")).toBeDefined();
+    expect(view.queryByRole("list", { name: "Session startup steps" })).toBeNull();
+    expect(view.getByText("Start session")).toBeDefined();
     expect(view.getByText("1/2")).toBeDefined();
     await act(async () => {
       h.live.publishPrepared();

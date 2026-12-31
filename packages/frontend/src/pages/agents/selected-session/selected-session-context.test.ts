@@ -17,6 +17,7 @@ import {
   type AgentStudioSelectedSessionContextInput,
   buildAgentStudioSelectedSessionContext,
 } from "./selected-session-context";
+import { buildWorkflowModelContext } from "../use-agent-studio-page-model-builders";
 import type { AgentStudioSelectedSessionState } from "./selected-session-state";
 
 const createSession = (overrides: AgentSessionFixtureOverrides = {}): AgentSessionState =>
@@ -44,7 +45,8 @@ const createInput = (
   overrides: CreateInputOverrides = {},
 ): AgentStudioSelectedSessionContextInput => {
   const { selectedSession: selectedSessionOverrides = {}, ...inputOverrides } = overrides;
-  const selectedTask = createTaskCardFixture({ id: "task-1", title: "Task 1" });
+  const selectedTask =
+    overrides.selectedTask ?? createTaskCardFixture({ id: "task-1", title: "Task 1" });
   const sessionsForTask = overrides.sessionsForTask ?? [];
   const loadedSession = selectedSessionOverrides.loadedSession ?? null;
   const selectedSessionIdentity =
@@ -83,7 +85,13 @@ const createInput = (
       approvalReplyErrorByRequestId: {},
       onReplyApproval: async () => {},
     },
-    roleLabelByRole: BUILTIN_ROLE_LABEL_BY_ROLE,
+    workflow: buildWorkflowModelContext({
+      selectedTask,
+      sessionsForTask,
+      selectedSessionIdentity,
+      role: overrides.role ?? "spec",
+      roleLabelByRole: BUILTIN_ROLE_LABEL_BY_ROLE,
+    }),
     ...inputOverrides,
   };
 };

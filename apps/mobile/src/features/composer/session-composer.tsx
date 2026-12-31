@@ -32,12 +32,12 @@ import {
 } from "./composer-card";
 import { TerminalExcerptLogSheet } from "./composer-terminal-excerpt-sheet";
 import { ComposerTextButton, QuietSelector, SendButton, StopButton } from "./composer-controls";
+import { useTakesComposerFocus } from "./composer-focus-handover";
 import { ComposerNotice, FailureNotice } from "./composer-failure-notice";
 import {
   composerCardState,
   composerModelText,
   pendingSendWarnings,
-  sendButtonState,
   sendDeliveryMenu,
 } from "./composer-presentation";
 import { ContextUsageIndicator, useContextUsage } from "./context-usage-indicator";
@@ -189,9 +189,9 @@ function SessionComposerView({
   const cardState = composerCardState({
     isWaitingInput: composer.isWaitingInput,
     inputDisabled: policy.isComposerInputDisabled,
-    isSubmitting: policy.isSubmitting,
   });
   const commandsOpen = gateOpen && composer.canInteract;
+  const takesOverFocus = useTakesComposerFocus(target.sessionKey);
 
   return (
     <ComposerDock
@@ -240,6 +240,7 @@ function SessionComposerView({
           navigationKeys={interactions.navigationKeys}
           onHardwareNavigation={interactions.onHardwareNavigation}
           onFocusChange={interactions.onFocusChange}
+          takesOverFocus={takesOverFocus}
           editor={editor}
           placeholder={composer.isWaitingInput ? "Waiting" : composer.fieldText.placeholder}
           placeholderKey={predictionKey}
@@ -466,11 +467,6 @@ function ComposerSendButton({
   const pendingCount = pendingGroups.reduce((total, group) => total + group.count, 0);
   const draftHasContent = useMemo(() => draftHasMeaningfulContent(draft), [draft]);
   const hasContent = draftHasContent || pendingCount > 0;
-  const sendState = sendButtonState({
-    hasContent,
-    sendDisabled: policy.sendDisabled,
-    busy: policy.isSubmitting,
-  });
   const baseHint =
     policy.sendBlockedReason ?? (composer.canInteract ? null : composer.blockedReason);
   const deliveryMenu = sendDeliveryMenu({
@@ -506,8 +502,7 @@ function ComposerSendButton({
       onSelect={onSend}
     >
       <SendButton
-        enabled={sendState === "ready" || deliveryMenu.openOnTap}
-        busy={sendState === "busy"}
+        enabled={(hasContent && !policy.sendDisabled) || deliveryMenu.openOnTap}
         label={deliveryMenu.openOnTap ? "Send options" : primaryLabel}
         hint={deliveryMenu.hint}
         accessibilityActions={accessibilityActions}

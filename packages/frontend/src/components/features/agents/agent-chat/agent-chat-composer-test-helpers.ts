@@ -1,3 +1,4 @@
+import { createMemoryDraftPersistence } from "@openducktor/frontend-core/test-support/memory-draft-persistence";
 import { fireEvent } from "@testing-library/react";
 import { createElement, createRef, type ComponentProps } from "react";
 import { type ChatSettings, DEFAULT_CHAT_SETTINGS } from "@openducktor/contracts";
@@ -28,10 +29,9 @@ export const buildModel = () => ({
   backgroundTasks: null,
   draftScope: {
     key: "draft-1",
-    persistence: null,
+    persistence: createMemoryDraftPersistence(),
   },
   onSend: SHARED_CALLBACKS.onSend,
-  isSending: false,
   isStarting: false,
   isSessionWorking: false,
   isWaitingInput: false,

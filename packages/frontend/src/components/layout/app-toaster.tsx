@@ -5,7 +5,8 @@ import {
 } from "@openducktor/frontend-core/operations/use-background-attempts";
 import {
   showsStartupToast,
-  useStartupAttempts,
+  type StartupAttempt,
+  useStartupAttemptsSelector,
 } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import { Toaster } from "@/components/ui/sonner";
 import { useToasterBottomInset } from "@/components/ui/toaster-inset";
@@ -31,14 +32,17 @@ const startupToasterStyle = (bottomOffset: number): CSSProperties => {
   };
 };
 
+const hasVisibleStartupToast = (attempts: readonly StartupAttempt[]): boolean =>
+  attempts.some((attempt) => showsStartupToast(attempt));
+
 /**
  * Shows every app notification above the page, sheets, and dialogs, and below open menus. Toasts
  * stay above the bottom elements that reserve space, such as an open sheet footer.
  */
 export function AppToaster(): ReactElement {
-  const attempts = useStartupAttempts();
+  const hasStartupToast = useStartupAttemptsSelector(hasVisibleStartupToast);
   const operations = useBackgroundAttempts();
-  const progressVisible = attempts.some(showsStartupToast) || operations.some(showsOperationToast);
+  const progressVisible = hasStartupToast || operations.some(showsOperationToast);
   const bottomOffset = EDGE_OFFSET + useToasterBottomInset();
   const offset = {
     top: EDGE_OFFSET,

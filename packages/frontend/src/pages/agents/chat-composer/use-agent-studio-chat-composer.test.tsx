@@ -1,3 +1,4 @@
+import { createEmptyComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { EMPTY_SELECTED_SESSION_RUNTIME_DATA } from "@openducktor/frontend-core/types/selected-session-runtime-data";
 import { describe, expect, mock, test } from "bun:test";
@@ -37,6 +38,8 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import type { HostRuntimeStatusContextValue, RepoSettingsInput } from "@/types/state-slices";
 import { createAgentSessionFixture, createSelectedSession } from "../agent-studio-test-utils";
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { agentStudioChatDraftScopeKey } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
 import { useAgentStudioChatComposer } from "./use-agent-studio-chat-composer";
 import {
   TEST_RUNNER_ID,
@@ -214,6 +217,11 @@ const createLoadedSession = (overrides: CreateLoadedSessionOverrides = {}) =>
     ...overrides,
   });
 
+const useComposerOfConnection = (args: HookArgs) => ({
+  ...useAgentStudioChatComposer(args),
+  chatStarts: useClientConnection().chatStarts,
+});
+
 const createHookHarness = (
   initialProps: HookArgs,
   {
@@ -230,7 +238,7 @@ const createHookHarness = (
     loadFileSearch?: RuntimeDefinitionsContextValue["loadRepoRuntimeFileSearch"];
   } = {},
 ) =>
-  createRuntimeHookHarness(useAgentStudioChatComposer, initialProps, {
+  createRuntimeHookHarness(useComposerOfConnection, initialProps, {
     runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
       runtimeDefinitions,
       availableRuntimeDefinitions,
@@ -274,6 +282,7 @@ const createBaseProps = (overrides: BasePropsOverrides = {}): HookArgs => {
       loadedSession,
       runtimeData: sessionRuntimeData,
     }),
+    taskId: "task-1",
     role: "spec",
     reusablePrompts: [],
     repoSettings: createRepoSettings(null),
@@ -1306,6 +1315,39 @@ describe("useAgentStudioChatComposer", () => {
         modelId: "claude-sonnet",
         variant: "default",
       });
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("shows the model of a running start and keeps the next choice on the connection", async () => {
+    const chatKey = agentStudioChatDraftScopeKey("workspace-1", {
+      taskId: "task-1",
+      role: "spec",
+      session: null,
+    });
+    const harness = createHookHarness(createBaseProps());
+    try {
+      await harness.mount();
+      await harness.waitFor((state) => state.isSelectionCatalogLoading === false);
+      const { chatStarts } = harness.getLatest();
+      const sent = { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" };
+      // An earlier view of this chat sent the first message.
+      let endStart = (): void => {};
+      await harness.run(() => {
+        endStart = chatStarts.begin(chatKey, {
+          firstMessage: createEmptyComposerDraft(),
+          model: sent,
+        });
+      });
+      await harness.waitFor((state) => state.selectionForNewSession?.modelId === "gpt-5");
+      await harness.run((state) => state.handleSelectVariant("high"));
+      expect(chatStarts.shownModel(chatKey)).toMatchObject({ ...sent, variant: "high" });
+      expect(harness.getLatest().selectedModelSelection).toMatchObject({ variant: "high" });
+
+      await harness.run(() => endStart());
+      await harness.run((state) => state.handleSelectVariant("default"));
+      expect(chatStarts.shownModel(chatKey)).toBeNull();
     } finally {
       await harness.unmount();
     }

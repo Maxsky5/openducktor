@@ -17,13 +17,11 @@ import {
   type AgentSessionUserMessagePart,
   type HandoffContextPrefix,
   type AgentSessionHistoryMessage,
+  shortenWorkspaceSessionTitle,
+  visibleMessageText,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { Effect } from "effect";
-import {
-  shortenWorkspaceSessionTitle,
-  visibleMessageText,
-} from "../../domain/workspace-sessions/workspace-session-title";
 import type { HostError } from "../../effect/host-errors";
 import {
   AgentSessionAcceptanceUnknownError,

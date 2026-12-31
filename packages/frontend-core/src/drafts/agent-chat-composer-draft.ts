@@ -659,6 +659,26 @@ export const appendTextToDraft = (
   };
 };
 
+/**
+ * The place of a caret after `joinComposerDrafts` put another draft before `written`. Null when the
+ * caret was not in a text of `written`.
+ */
+export const caretInJoinedDraft = (
+  written: AgentChatComposerDraft,
+  joined: AgentChatComposerDraft,
+  caret: AgentChatComposerFocusTarget,
+): AgentChatComposerFocusTarget | null => {
+  const index = written.segments.findIndex(({ id }) => id === caret.segmentId);
+  const before = written.segments[index];
+  const after = joined.segments[joined.segments.length - written.segments.length + index];
+  if (before?.kind !== "text" || after?.kind !== "text" || !after.text.endsWith(before.text))
+    return null;
+  return {
+    segmentId: after.id,
+    offset: after.text.length - before.text.length + caret.offset,
+  };
+};
+
 export const insertTerminalExcerptInDraft = (
   draft: AgentChatComposerDraft,
   excerpt: TerminalExcerpt,

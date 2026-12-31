@@ -11,6 +11,7 @@ import {
 import { getAgentSessionActivityStateFromSession } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import {
   canResumeInterruptedTurn,
+  isAwaitingReportedTurn,
   hasSettledLatestTurn,
   latestTurnUsageLimit,
 } from "@openducktor/frontend-core/lib/agent-session-interrupted-turn";
@@ -60,6 +61,7 @@ const selectResumeFacts = (
   const messages = session.messages.items;
   return {
     canResume: canResumeInterruptedTurn({
+      awaitsTurn: isAwaitingReportedTurn(session),
       activityState: getAgentSessionActivityStateFromSession(session),
       messages,
       runtimeDescriptor,

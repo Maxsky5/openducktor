@@ -6,6 +6,7 @@ import {
   createTestHostConnection,
 } from "../test-support/test-client-connection";
 import {
+  applyLaunchedWorkspaceSession,
   updateWorkspaceSessionQueries,
   workspaceSessionIdsQueryOptions,
   workspaceSessionListQueryOptions,
@@ -217,6 +218,51 @@ describe("Workspace Session query cache", () => {
       expect(observer.getCurrentResult().isPending).toBe(false);
     } finally {
       unsubscribe();
+      client.clear();
+    }
+  });
+
+  test("a new session and a message keep the object of each other record", () => {
+    const client = new QueryClient();
+    const options = workspaceSessionListQueryOptions("A");
+    client.getQueryCache().build(client, client.defaultQueryOptions(options));
+    try {
+      const [first, second, third] = [
+        session("first", 3000),
+        session("second", 2000),
+        session("third"),
+      ];
+      const list = () => client.getQueryData(options.queryKey) ?? [];
+      client.setQueryData(options.queryKey, [first, second, third]);
+
+      updateWorkspaceSessionQueries(client, "A", session("new", 4000));
+      expect(list().map(({ id }) => id)).toEqual(["new", "first", "second", "third"]);
+      expect(list()[1]).toBe(first);
+      expect(list()[3]).toBe(third);
+
+      updateWorkspaceSessionQueries(client, "A", { ...third, updatedAt: 5000 });
+      expect(list().map(({ id }) => id)).toEqual(["third", "new", "first", "second"]);
+      expect(list()[2]).toBe(first);
+      expect(list()[3]).toBe(second);
+    } finally {
+      client.clear();
+    }
+  });
+
+  test("a late launch report does not replace the record that the stream bound", () => {
+    const client = new QueryClient();
+    const key = workspaceSessionQueryKeys.list("A", false);
+    try {
+      client.setQueryData(key, []);
+      const saved = { ...session("new"), externalSessionId: null };
+      expect(applyLaunchedWorkspaceSession(client, "A", saved)).toBe(saved);
+      const named = { ...session("new", 2000), externalSessionId: "native", generatedTitle: "Fix" };
+      updateWorkspaceSessionQueries(client, "A", named);
+
+      const late = { ...session("new"), externalSessionId: "native" };
+      expect(applyLaunchedWorkspaceSession(client, "A", late)).toEqual(named);
+      expect(client.getQueryData<WorkspaceSession[]>(key)).toEqual([named]);
+    } finally {
       client.clear();
     }
   });

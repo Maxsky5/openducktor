@@ -82,3 +82,9 @@ export const readSessionRouteTitle = (route: {
   if (!parsed.success) return { title: "", task: false };
   return { title: parsed.data.title ?? "", task: parsed.data.task === "1" };
 };
+
+/** True while the route shows a started session in the place of its draft. */
+export const sessionRouteReplacesDraft = (route: { params?: object | undefined }): boolean =>
+  route.params !== undefined &&
+  "replacesDraft" in route.params &&
+  route.params.replacesDraft === "1";

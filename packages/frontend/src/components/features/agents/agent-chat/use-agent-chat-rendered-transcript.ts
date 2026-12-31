@@ -197,6 +197,7 @@ type UseAgentChatRenderedTranscriptArgs = {
   messagesContainerRef: AgentChatThreadModel["messagesContainerRef"];
   scrollToBottomOnSendRef: AgentChatThreadModel["scrollToBottomOnSendRef"];
   toolRunFolds: ToolRunFoldStore;
+  hasPendingFirstMessage?: boolean;
 };
 
 type UseAgentChatRenderedTranscriptResult = {
@@ -244,6 +245,7 @@ export function useAgentChatRenderedTranscript({
   messagesContainerRef,
   scrollToBottomOnSendRef,
   toolRunFolds,
+  hasPendingFirstMessage = false,
 }: UseAgentChatRenderedTranscriptArgs): UseAgentChatRenderedTranscriptResult {
   const { session, displayedSessionKey, shouldResetWindow, notice } = transcript;
   const showThinkingMessages = useAgentChatSettings()?.showThinkingMessages ?? false;
@@ -352,6 +354,7 @@ export function useAgentChatRenderedTranscript({
     turnsRef,
     isGrouped: classify !== NO_TOOL_RUNS,
     tailOpenRun,
+    hasPendingFirstMessage,
   });
   const previousTurnsRef = useRef<AgentChatRenderedTurn[]>([]);
   const previousTurnsByKeyRef = useRef<Map<string, AgentChatRenderedTurn>>(new Map());
@@ -418,7 +421,7 @@ export function useAgentChatRenderedTranscript({
   }, [scrollToBottom, scrollToBottomOnSendRef]);
 
   // Runs after the window effects, so the reveal reads the rows where the load placed them.
-  useAgentChatTranscriptReveal({ revealedAt, messagesContainerRef });
+  useAgentChatTranscriptReveal({ revealedAt, hasPendingFirstMessage, messagesContainerRef });
 
   return {
     messagesContentRef,

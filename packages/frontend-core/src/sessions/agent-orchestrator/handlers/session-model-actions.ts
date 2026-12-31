@@ -14,6 +14,7 @@ import {
   requireLoadedSession,
   requireWorkspaceId,
 } from "../support/session-invariants";
+import type { WaitingSends } from "../support/waiting-sends";
 import {
   requireBoundSessionAssociation,
   toRuntimeSessionRef,
@@ -24,6 +25,9 @@ export type SessionModelActionDependencies = {
   adapter: Pick<AgentEnginePort, "updateSessionModel">;
   readSessionSnapshot: ReadSessionSnapshot;
   updateSession: UpdateSession;
+  waitingSends: Pick<WaitingSends, "directSendsLeft">;
+  /** Waits for the start that still brings the first message, which keeps its own model. */
+  whenSessionStarted: (session: AgentSessionIdentity) => Promise<void>;
 };
 
 const toSessionModelSettings = (
@@ -67,6 +71,8 @@ export const createSessionModelActions = ({
   adapter,
   readSessionSnapshot,
   updateSession,
+  waitingSends,
+  whenSessionStarted,
 }: SessionModelActionDependencies) => {
   const writesBySession = new Map<string, OptimisticWrites<AgentModelSelection | null>>();
 
@@ -109,7 +115,10 @@ export const createSessionModelActions = ({
       sessionScope,
       model,
     };
+    const earlierSends = waitingSends.directSendsLeft(identity);
+    const started = whenSessionStarted(identity);
     await writesOf(identity).write(selection, async () => {
+      await Promise.all([earlierSends, started]);
       await adapter.updateSessionModel(input);
       return selection;
     });

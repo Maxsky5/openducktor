@@ -66,10 +66,14 @@ const initialOwnerViewState = (ownerKey: string | null): OwnerViewState => ({
   presence: { right: "closed", bottom: "closed" },
 });
 
+/** Until the user chooses, the right panel of a task shows, and the one of a chat stays closed. */
+const isRightPanelShown = (owner: SessionPanelOwner, choice: boolean | null): boolean =>
+  choice ?? owner.kind === "task";
+
 /**
- * Follows the visibility of each panel. A bottom panel that hides by itself slides out, and a held
- * right panel slides in later. A hidden view has no size and runs no transition, so its panels do
- * not slide and it keeps no focus request. Returns the same state when nothing changes.
+ * Follows the visibility of each panel. A bottom panel that hides by itself slides out. A hidden
+ * view has no size and runs no transition, so its panels do not slide and it keeps no focus
+ * request. Returns the same state when nothing changes.
  */
 const syncOwnerViewState = (
   state: OwnerViewState,
@@ -77,15 +81,11 @@ const syncOwnerViewState = (
     isRightOpen: boolean;
     isBottomOpen: boolean;
     bottomHides: boolean;
-    holdsRight: boolean;
     isActive: boolean;
   },
 ): OwnerViewState => {
-  const { isRightOpen, isBottomOpen, bottomHides, holdsRight, isActive } = input;
+  const { isRightOpen, isBottomOpen, bottomHides, isActive } = input;
   let next = state;
-  if (holdsRight && next.motion.right !== "slide") {
-    next = { ...next, motion: { ...next.motion, right: "slide" } };
-  }
   if (bottomHides && next.motion.bottom !== "slide") {
     next = { ...next, motion: { ...next.motion, bottom: "slide" } };
   }
@@ -108,8 +108,6 @@ type SessionPanelVisibilityInput = {
   bottomClosingTabs: readonly ResolvedPanelTab[];
   terminalList: BottomPanelFacts["terminalList"];
   isActive: boolean;
-  /** Holds a right panel without a saved state closed, and then slides it in. */
-  deferRightReveal?: boolean;
 };
 
 /**
@@ -124,7 +122,6 @@ export function useSessionPanelVisibility({
   bottomClosingTabs,
   terminalList,
   isActive,
-  deferRightReveal = false,
 }: SessionPanelVisibilityInput): SessionPanelVisibility {
   const store = useSessionPanelLayoutStore();
   const ownerKey = owner ? sessionPanelOwnerKey(owner) : null;
@@ -133,9 +130,7 @@ export function useSessionPanelVisibility({
     [owner, store],
   );
   const panels = useSyncExternalStore(store.subscribe, readOwnerPanels);
-  // The user did not choose a state, so the default applies when the session is ready.
-  const holdsRight = panels.right === null && deferRightReveal;
-  const isRightOpen = owner !== null && (panels.right ?? !deferRightReveal);
+  const isRightOpen = owner !== null && isRightPanelShown(owner, panels.right);
 
   const facts: BottomPanelFacts = {
     tabs: bottomTabs,
@@ -154,7 +149,7 @@ export function useSessionPanelVisibility({
   const [viewState, setViewState] = useState(() => initialOwnerViewState(ownerKey));
   const view = syncOwnerViewState(
     viewState.ownerKey === ownerKey ? viewState : initialOwnerViewState(ownerKey),
-    { isRightOpen, isBottomOpen, bottomHides, holdsRight, isActive },
+    { isRightOpen, isBottomOpen, bottomHides, isActive },
   );
   if (view !== viewState) setViewState(view);
 
@@ -195,9 +190,8 @@ export function useSessionPanelVisibility({
   const toggleRight = useCallback((): void => {
     const current = ownerRef.current;
     if (!current) return;
-    const isOpen = store.readPanels(current).right ?? !deferRightReveal;
-    setPanelOpen("right", !isOpen, "slide");
-  }, [deferRightReveal, setPanelOpen, store]);
+    setPanelOpen("right", !isRightPanelShown(current, store.readPanels(current).right), "slide");
+  }, [setPanelOpen, store]);
   const showRight = useCallback((): void => setPanelOpen("right", true, "slide"), [setPanelOpen]);
   const hideRightAtOnce = useCallback(
     (): void => setPanelOpen("right", false, "instant"),

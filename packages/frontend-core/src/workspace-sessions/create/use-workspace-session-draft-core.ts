@@ -16,7 +16,9 @@ import {
 import type { AgentModelSelection, AgentUserMessagePart } from "@openducktor/core";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ClientConnection } from "../../connection/client-connection";
 import { useClientConnection } from "../../connection/client-connection-react";
+import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
 import type {
   WorkspaceSessionDraft,
@@ -40,12 +42,23 @@ import {
 import { useSessionMcpCapability } from "../../session-mcp/session-mcp-capabilities";
 import { useSessionPromptInput } from "../../sessions/composer/prompt-input/use-session-prompt-input";
 import { useSessionMentionScope } from "../../sessions/composer/session-mentions";
-import { useAgentSessionsContext } from "../../sessions/session-contexts";
+import {
+  useAgentOperationsContext,
+  useAgentSessionsContext,
+} from "../../sessions/session-contexts";
+import { workspaceSessionIdentity } from "../../sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import {
+  chooseNextSessionModel,
+  giveNextModelToSession,
+  useChatStart,
+  useNextSessionModel,
+} from "../../sessions/startup/use-chat-start";
 import { repoDefaultModelSelectionFor } from "../../sessions/session-start-selection";
-import { startupIsPending } from "../../sessions/startup/startup-navigation";
+import { savedWorkspaceRecordOf } from "../../sessions/startup/startup-navigation";
 import {
   type StartupAttempt,
-  useDraftStartupAttempt,
+  useDraftStartupField,
+  useDraftStartupPending,
 } from "../../sessions/startup/use-startup-attempts";
 import {
   type SubmitWorkspaceSessionDraftArgs,
@@ -151,7 +164,6 @@ type DraftOptionHandlers = Pick<
 >;
 
 export type WorkspaceSessionDraftStartupState = {
-  attempt: StartupAttempt | null;
   attemptId: string | null;
   isAttemptPending: boolean;
   isStarting: boolean;
@@ -165,7 +177,8 @@ export type WorkspaceSessionDraftSubmitInput = {
   /** The submitted text with the pending items, such as diff comments. */
   messageComposer?: AgentChatComposerDraft;
   onSavedRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
-  onBoundRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
+  /** The start lasts until the returned promise resolves, so a view can open the session later. */
+  onBoundRecord?: (record: WorkspaceSession, startupAttemptId: string) => Promise<void>;
 };
 
 const projectExistingWorktreeChoices = (
@@ -307,27 +320,37 @@ type DraftModelReadinessResolver = (input: {
   repoConfig: UseQueryResult<RepoConfig>;
 }) => WorkspaceSessionDraftModelReadiness;
 
-function useDraftStartupState(
-  draftId: string | null,
-  isLaunching: boolean,
-): WorkspaceSessionDraftStartupState {
-  const startupAttempt = useDraftStartupAttempt(draftId);
-  const hasAttempt = startupAttempt !== null;
-  const isAttemptPending = startupAttempt !== null && startupIsPending(startupAttempt);
-  const isStarting = isAttemptPending || isLaunching;
+const attemptIdOf = (attempt: StartupAttempt | null): string | null => attempt?.id ?? null;
+const submittedComposerOf = (attempt: StartupAttempt | null): AgentChatComposerDraft | null =>
+  attempt?.submittedComposer ?? null;
+
+function useDraftStartupState(draftId: string | null): WorkspaceSessionDraftStartupState {
+  // The chat start has the first message while its files upload, before the start has an attempt.
+  const launching = useChatStart(draftId)?.firstMessage ?? null;
+  const attemptId = useDraftStartupField(draftId, attemptIdOf);
+  const attemptComposer = useDraftStartupField(draftId, submittedComposerOf);
+  const isAttemptPending = useDraftStartupPending(draftId);
+  const hasAttempt = attemptId !== null;
+  const isStarting = isAttemptPending || launching !== null;
   const showingTranscript = isStarting || hasAttempt;
   return useMemo(
     () => ({
-      attempt: startupAttempt,
-      attemptId: startupAttempt?.id ?? null,
-      hasAttempt,
+      attemptId,
       isAttemptPending,
       isStarting,
       showingTranscript,
       readOnlyReason: resolveDraftReadOnlyReason({ isStarting, hasActiveAttempt: hasAttempt }),
-      submittedComposer: startupAttempt?.submittedComposer ?? null,
+      submittedComposer: attemptComposer ?? launching,
     }),
-    [hasAttempt, isAttemptPending, isStarting, showingTranscript, startupAttempt],
+    [
+      attemptComposer,
+      attemptId,
+      hasAttempt,
+      isAttemptPending,
+      isStarting,
+      launching,
+      showingTranscript,
+    ],
   );
 }
 
@@ -388,6 +411,16 @@ const draftConnection = ({
   };
 };
 
+/** The bound session of a finished launch, also when only the reply of the host was lost. */
+const startedSessionOf = (
+  { startupAttempts }: Pick<ClientConnection, "startupAttempts">,
+  { startupAttemptId, result }: WorkspaceSessionDraftLaunchOutcome,
+): AgentSessionIdentity | null => {
+  const record =
+    result?.record ?? savedWorkspaceRecordOf(startupAttempts.getAttempt(startupAttemptId));
+  return record ? workspaceSessionIdentity(record) : null;
+};
+
 /**
  * The launch of a new session draft: its model, runtime readiness, prompt catalogs, check, startup
  * status, and first send. The New Workspace Session draft and the Workflow designer chat use it.
@@ -441,8 +474,11 @@ export function useNewSessionDraftLaunch({
     : "";
   const sessionMentionScope = useSessionMentionScope(workspaceId, null, workingDirectory, runnerId);
 
-  const [isLaunching, setIsLaunching] = useState(false);
   const { preSaveError, setPreSaveError } = useWorkspacePreSaveError(workspaceId);
+  const startup = useDraftStartupState(draftId);
+  const { isStarting } = startup;
+  const nextModel = useNextSessionModel(draftId);
+  const { updateAgentSessionModel } = useAgentOperationsContext();
 
   const settings = useQuery(settingsSnapshotQueryOptions());
   const reusablePrompts = settings.data?.reusablePrompts ?? EMPTY_PROMPTS;
@@ -456,18 +492,27 @@ export function useNewSessionDraftLaunch({
     [repoConfig.data, hasTarget],
   );
 
+  const { chatStarts } = connection;
   const handleModelSelectionChange = useCallback(
     (selection: AgentModelSelection | null) => {
+      // The start keeps the model of its send. The session takes the new one for the next message.
+      if (isStarting) {
+        if (draftId && selection) chooseNextSessionModel(connection, draftId, selection);
+        return;
+      }
       setPreSaveError(null);
       onSelectModel(
         selection?.runtimeKind ? { ...selection, runtimeKind: selection.runtimeKind } : null,
       );
     },
-    [onSelectModel, setPreSaveError],
+    [connection, draftId, isStarting, onSelectModel, setPreSaveError],
   );
   const modelControl = useMemo(
-    () => ({ selection: selectedModel, onSelectionChange: handleModelSelectionChange }),
-    [handleModelSelectionChange, selectedModel],
+    () => ({
+      selection: (isStarting ? nextModel : null) ?? selectedModel,
+      onSelectionChange: handleModelSelectionChange,
+    }),
+    [handleModelSelectionChange, isStarting, nextModel, selectedModel],
   );
   const model = useWorkspaceSessionCreateModel(target, defaultModelSelection, modelControl);
   const modelReadiness: WorkspaceSessionDraftModelReadiness = resolveModelReadiness
@@ -548,14 +593,12 @@ export function useNewSessionDraftLaunch({
     ],
   );
 
-  const startup = useDraftStartupState(draftId, isLaunching);
-
   // The send reads the latest check, as a click can come before the render of a new check.
   const latest = useRef({ validation, isStarting: startup.isStarting });
   useLayoutEffect(() => {
     latest.current = { validation, isStarting: startup.isStarting };
   }, [validation, startup.isStarting]);
-  const { selectedModelEntry } = model;
+  const { selectedModelEntry, selection: effectiveSelection } = model;
   const { supportsAttachments } = promptInput.support;
   const submit = useCallback(
     async ({
@@ -567,13 +610,18 @@ export function useNewSessionDraftLaunch({
       const current = latest.current;
       if (!checkout || current.isStarting || !current.validation.canSubmit) return null;
       setPreSaveError(null);
-      setIsLaunching(true);
+      const startingDraftId = launchDraftId();
+      const endStart = chatStarts.begin(startingDraftId, {
+        firstMessage: submittedComposer,
+        model: effectiveSelection,
+      });
+      let opened: Promise<void> | undefined;
       try {
         const submitArgs: SubmitWorkspaceSessionDraftArgs = {
           connection,
           sessions,
           checkout,
-          draftId: launchDraftId(),
+          draftId: startingDraftId,
           submittedComposer,
           messageComposer,
           reserveSessionId,
@@ -588,16 +636,28 @@ export function useNewSessionDraftLaunch({
         if (isDraftAlive) submitArgs.isDraftAlive = isDraftAlive;
         if (decorateParts) submitArgs.decorateParts = decorateParts;
         if (onSavedRecord) submitArgs.onSavedRecord = onSavedRecord;
-        if (onBoundRecord) submitArgs.onBoundRecord = onBoundRecord;
-        return await submitWorkspaceSessionDraft(submitArgs);
+        if (onBoundRecord)
+          submitArgs.onBoundRecord = (record, attemptId) => {
+            opened = onBoundRecord(record, attemptId);
+          };
+        const outcome = await submitWorkspaceSessionDraft(submitArgs);
+        // The user can choose another model until the session opens.
+        await opened;
+        // The chat of the session took the model already, unless the user looks at another page.
+        const started = outcome && startedSessionOf(connection, outcome);
+        if (started)
+          giveNextModelToSession(connection, startingDraftId, started, updateAgentSessionModel);
+        return outcome;
       } finally {
-        setIsLaunching(false);
+        endStart();
       }
     },
     [
+      chatStarts,
       checkout,
       connection,
       decorateParts,
+      effectiveSelection,
       goals,
       isDraftAlive,
       launchDraftId,
@@ -608,6 +668,7 @@ export function useNewSessionDraftLaunch({
       sessions,
       setPreSaveError,
       supportsAttachments,
+      updateAgentSessionModel,
     ],
   );
 

@@ -29,6 +29,13 @@ export const agentStudioChatDraftScopeKey = (
   { taskId, role, session }: AgentStudioChatDraftScope,
 ): string => [workspaceId ?? "", taskId, role, sessionScopeKey(session)].join(":");
 
+/** The key of a task chat before its first message starts a session. */
+export const newTaskChatKey = (
+  workspaceId: string | null,
+  taskId: string,
+  role: AgentRole | null,
+): string => agentStudioChatDraftScopeKey(workspaceId, { taskId, role, session: null });
+
 export const createAgentStudioChatDraftPersistence = ({
   drafts,
   workspaceId,
@@ -36,17 +43,12 @@ export const createAgentStudioChatDraftPersistence = ({
   session,
 }: {
   drafts: AgentChatDraftStore;
-  workspaceId: string | null;
+  workspaceId: string;
   taskId: string;
-  session: AgentSessionIdentity | null;
-}): AgentChatDraftPersistence | null => {
-  if (!workspaceId || !session) {
-    return null;
-  }
-
-  return createScopedChatDraftPersistence(
+  session: AgentSessionIdentity;
+}): AgentChatDraftPersistence =>
+  createScopedChatDraftPersistence(
     drafts,
     { workspaceId, ...toAgentSessionIdentity(session) },
     taskId,
   );
-};

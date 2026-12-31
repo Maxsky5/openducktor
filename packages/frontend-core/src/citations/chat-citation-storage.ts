@@ -22,7 +22,10 @@ import {
 } from "./chat-citations";
 
 /** The chat whose next message carries the citations. A new-session draft has no transcript. */
-export type ChatCitationOwner = Exclude<AgentChatDraftIdentity, { newSessionDraftId: string }>;
+export type ChatCitationOwner = Exclude<
+  AgentChatDraftIdentity,
+  { newSessionDraftId: string } | { memoryDraftId: string }
+>;
 
 export type PersistedChatCitation = {
   id: string;

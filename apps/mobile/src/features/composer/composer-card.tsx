@@ -112,6 +112,7 @@ export function ComposerCard({
   navigationKeys,
   onHardwareNavigation,
   onFocusChange,
+  takesOverFocus = false,
   editor,
   placeholder,
   placeholderKey,
@@ -133,6 +134,8 @@ export function ComposerCard({
   navigationKeys: HardwareNavigationKeys;
   onHardwareNavigation: (event: HardwareNavigationEvent) => void;
   onFocusChange: (focused: boolean) => void;
+  /** The field takes the focus and the last letters of the field that left. See `HardwareKeyboardView`. */
+  takesOverFocus?: boolean;
   editor: Pick<
     ReturnType<typeof useComposerDraftEditor>,
     "layout" | "selectionRequest" | "changeText" | "select"
@@ -166,6 +169,7 @@ export function ComposerCard({
       >
         <HardwareKeyboardView
           enabled={focused}
+          takesOverFocus={takesOverFocus}
           onHardwareEnter={onHardwareEnter}
           navigationKeys={navigationKeys}
           onHardwareNavigation={onHardwareNavigation}

@@ -1,12 +1,10 @@
 // The composer of agent-chat-composer.tsx: the draft, the attach button, the model picker trigger,
-// the context meter, and the send and stop buttons. While a new session starts, the box has
-// `data-starting`: Send shows its spinner, and the placeholder that a scene gives in a
-// `when-starting` child takes the place of the hints. The trigger sums up the runtime, the agent
+// the context meter, and the send and stop buttons. The trigger sums up the runtime, the agent
 // profile of OpenCode, the model, the effort, and a speed above Standard. The running ray circles
 // the box while an agent works. The children hold more draft content, the menu opens above the
 // draft, the queue holds the queued messages above the box, the goal row sits on the top edge of the
 // box, and the feedback of the next message sits as chips at the top of the box.
-import { LoaderCircle, Paperclip, SendHorizontal, Square } from "lucide-react";
+import { Paperclip, SendHorizontal, Square } from "lucide-react";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 import { contextUse, type Session } from "../../sample/sessions";
 import { flag } from "../flag";
@@ -120,8 +118,7 @@ export function Composer({
                 <Square className="i12" />
               </span>
               <span className="st-send" data-send="" data-ready={flag(filled)}>
-                <SendHorizontal className="i14 st-send-icon" />
-                <LoaderCircle className="i14 st-send-busy spin" />
+                <SendHorizontal className="i14" />
               </span>
             </span>
           </span>

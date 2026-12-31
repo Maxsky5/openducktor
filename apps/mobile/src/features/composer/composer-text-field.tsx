@@ -31,6 +31,7 @@ import {
 } from "@/features/session/reference-chip-paint";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { focusWithKeyboard } from "@/ui/focus-with-keyboard";
+import { useKeepsKeyboardOnHandover } from "./composer-focus-handover";
 import { useCompactHeight, useFontScale } from "@/ui/window-metrics";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
@@ -117,6 +118,7 @@ export function ComposerTextField({
   const compact = useCompactHeight();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const selection = useRef({ start: 0, end: 0 });
+  useKeepsKeyboardOnHandover(input);
   useEffect(() => {
     if (autoFocus) focusWithKeyboard(input.current);
   }, [autoFocus]);

@@ -99,7 +99,7 @@ export const PANEL_TAB_KIND_RULES = {
     cardinality: "unique",
     panels: ["right"],
     owners: ["task", "chat"],
-    openByDefault: true,
+    openByDefault: false,
     keepMounted: true,
     shortcut: "panel:files",
     focusesTab: false,

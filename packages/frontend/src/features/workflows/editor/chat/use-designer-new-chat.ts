@@ -7,8 +7,9 @@ import {
 import type { AgentUserMessagePart } from "@openducktor/core";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { useWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import { useWorkspaceChatSettings } from "@openducktor/frontend-core/queries/use-workspace-chat-settings";
-import { updateWorkspaceSessionQueries } from "@openducktor/frontend-core/queries/workspace-sessions";
+import { applyLaunchedWorkspaceSession } from "@openducktor/frontend-core/queries/workspace-sessions";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useNewSessionDraftLaunch } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
 import { repoRootRoleDraftChoices } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-draft-validation";
@@ -70,18 +71,22 @@ export function useDesignerNewChat({
       const outcome = await submit({
         submittedComposer,
         onSavedRecord: (record: WorkspaceSession) => {
-          updateWorkspaceSessionQueries(connection.queryClient, workspaceId, record);
+          applyLaunchedWorkspaceSession(connection.queryClient, workspaceId, record);
           store.getState().openStartedSession(workspaceId, record.id);
         },
       });
       return outcome !== null && !outcome.error;
     },
-    [connection.queryClient, store, submit, workspaceId],
+    [connection, store, submit, workspaceId],
   );
 
   const composerPersistence = useMemo(
     () => store.getState().newChatComposer(workspaceId, newChat.generation),
     [store, workspaceId, newChat.generation],
+  );
+  const nextPersistence = useWorkspaceSessionChatDraftPersistence(
+    workspaceId,
+    newChat.draftId ?? "new-chat",
   );
   const pullRequestSource = useMemo(
     () => ({ workspace: { workspaceId, targetRunnerId: checkout.runnerId } }),
@@ -99,6 +104,7 @@ export function useDesignerNewChat({
     startup,
     validation: launch.validation,
     draftPersistence: composerPersistence,
+    nextPersistence,
     onSend,
     picker,
     promptInput: launch.promptInput,

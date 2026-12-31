@@ -5,7 +5,9 @@ import {
   type AgentSessionModelSelection,
   type GitTargetBranch,
   gitTargetBranchSchema,
+  sessionNameText,
   shortenPullRequestReferences,
+  shortenWorkspaceSessionTitle,
   type SessionMcpServerOverrides,
   sessionMcpServerOverridesSchema,
   textAfterLeadingGoalCommand,
@@ -34,6 +36,7 @@ import {
 import {
   draftHasMeaningfulContent,
   draftToSerializedText,
+  draftToUnsentMessageParts,
 } from "./agent-chat-composer-message-parts";
 import { AGENT_CHAT_DRAFT_STORAGE_TTL_MS } from "./agent-chat-draft-storage";
 import type { AgentChatDraftStore } from "./agent-chat-draft-store";
@@ -140,15 +143,20 @@ const isDraftUntouched = (
   options.selectedModel === null &&
   compactSessionMcpOverrides(options.mcpServerOverrides) === undefined;
 
-/** Derives a display title from the first trimmed non-empty line of text, or "New session". */
+/**
+ * The title of a draft: its first line with text, or "New session". A submitted message already
+ * gives the title that the host gives to its session, so the title stays when the session opens.
+ */
 export const workspaceSessionDraftTitle = (
   draft: Pick<WorkspaceSessionDraft, "composer">,
   submittedComposer?: AgentChatComposerDraft | null,
 ): string => {
+  if (submittedComposer) {
+    const text = sessionNameText(draftToUnsentMessageParts(submittedComposer));
+    return shortenWorkspaceSessionTitle(text) ?? "New session";
+  }
   // A pull request shows as its chip text, as the host names the session.
-  const serialized = shortenPullRequestReferences(
-    draftToSerializedText(submittedComposer ?? draft.composer),
-  );
+  const serialized = shortenPullRequestReferences(draftToSerializedText(draft.composer));
   // A `/goal` message names the session by its objective, as the host does.
   const text = textAfterLeadingGoalCommand(serialized)?.trim() || serialized;
   for (const line of text.split(/\r?\n/)) {

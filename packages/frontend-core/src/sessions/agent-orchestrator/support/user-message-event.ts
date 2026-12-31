@@ -10,11 +10,14 @@ import type { AgentChatMessage } from "../../../types/agent-orchestrator";
 /** A user message in any state, `pending` included: the transcript shows each one. */
 type UserMessageEvent = Extract<AgentEvent, { type: "user_message" }>;
 
-type UserMessageMeta = Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "user" }>;
+export type UserMessageMeta = Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "user" }>;
 
 /** The chat meta of a user message from history or a live event, with its shown parts. */
 export const userMessageMeta = (
-  message: UserMessageEvent | Extract<AgentSessionHistoryMessage, { role: "user" }>,
+  message:
+    | UserMessageEvent
+    | Extract<AgentSessionHistoryMessage, { role: "user" }>
+    | Pick<UserMessageEvent, "state" | "model">,
   parts: AgentUserMessageDisplayPart[],
 ): UserMessageMeta => {
   const { model } = message;
@@ -35,8 +38,11 @@ export const userMessageMeta = (
   if (parts.length > 0) {
     meta.parts = parts;
   }
-  if (message.origin) {
+  if ("origin" in message && message.origin) {
     meta.origin = message.origin;
+  }
+  if ("submissionId" in message && message.submissionId) {
+    meta.submissionId = message.submissionId;
   }
   return meta;
 };

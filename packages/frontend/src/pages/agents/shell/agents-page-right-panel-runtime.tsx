@@ -3,6 +3,7 @@ import { memo, type ReactElement, useCallback, useEffect, useMemo } from "react"
 import { useTaskExecutionToolTabs } from "@/components/features/agents/use-task-execution-tool-tabs";
 import { RepositoryBranchSwitcher } from "@/components/features/repository/repository-branch-switcher";
 import { useAgentStudioBuildWorktreeRefresh } from "@/features/agent-studio-build-tools/use-agent-studio-build-worktree-refresh";
+import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import type { GitDiffRefresh } from "@openducktor/frontend-core/git/contracts";
 import { SessionPanel } from "@/features/session-panels";
 import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/filesystem";
@@ -66,11 +67,12 @@ export function AgentsPageBuildWorktreeRefreshRuntime({
   refreshWorktreeRef: WorktreeRefreshRef;
 }): null {
   const refreshWorktree = useForwardedWorktreeRefresh(refreshWorktreeRef);
+  const loadedSession = useAgentSession(selectedView.sessionIdentity);
 
   useAgentStudioBuildWorktreeRefresh({
     selectedView: {
       role: isPanelOpen ? selectedView.role : null,
-      loadedSession: selectedView.loadedSession,
+      loadedSession,
     },
     refreshWorktree,
   });
@@ -85,6 +87,7 @@ export function AgentsPageSelectedFileRefreshRuntime({
   selectedView,
 }: AgentStudioSelectedFileRefreshModel): null {
   const queryClient = useQueryClient();
+  const loadedSession = useAgentSession(selectedView.sessionIdentity);
   const refreshSelectedFile = useCallback<GitDiffRefresh>(async () => {
     await Promise.all(
       rootPaths.map((rootPath) => refreshWorkspaceFileQueries(queryClient, runnerId, rootPath)),
@@ -92,7 +95,7 @@ export function AgentsPageSelectedFileRefreshRuntime({
   }, [queryClient, rootPaths, runnerId]);
 
   useAgentStudioBuildWorktreeRefresh({
-    selectedView,
+    selectedView: { role: selectedView.role, loadedSession },
     refreshWorktree: refreshSelectedFile,
   });
 

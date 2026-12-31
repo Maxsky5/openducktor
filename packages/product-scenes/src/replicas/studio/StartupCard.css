@@ -72,6 +72,18 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    /* The running step: ml-2 font-normal text-muted-foreground, only while the card is folded. */
+    .isu-activity {
+      margin-left: calc(8 * var(--u));
+      color: var(--muted-foreground);
+      font-weight: 400;
+    }
+    .isu[data-open] .isu-activity {
+      display: none;
+    }
+    .isu-toggle[data-hover] {
+      background: color-mix(in oklab, var(--muted) 50%, transparent);
+    }
     /* StartupStepCounter: text-xs text-muted-foreground tabular-nums. */
     .isu-count {
       flex: none;

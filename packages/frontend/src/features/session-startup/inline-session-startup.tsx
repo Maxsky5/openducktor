@@ -48,19 +48,46 @@ type InlineStartupScope =
       draftId?: string | null | undefined;
     };
 
-export function InlineStartup({ scope }: { scope: InlineStartupScope }): ReactElement | null {
+/**
+ * The progress of the starts in `scope`. An expected start shows its card before its attempt
+ * exists, as while the files of the first message upload, so the card never pushes the message.
+ */
+export function InlineStartup({
+  scope,
+  isExpected = false,
+}: {
+  scope: InlineStartupScope;
+  isExpected?: boolean;
+}): ReactElement | null {
   const active = useSessionViewActive();
   const matchingInline = useInlineStartupAttempts(scope, active);
   useInlineStartupLease({ scope }, active, {
     returnFromNotification: scope.kind === "workspace",
   });
 
-  if (!active || matchingInline.length === 0) return null;
+  if (!active) return null;
+  if (matchingInline.length === 0) return isExpected ? <ExpectedStartupCard /> : null;
   return (
     <div className="mb-4 flex w-full flex-col gap-2">
       {matchingInline.map((attempt) => (
         <InlineTraceCard key={attempt.id} attempt={attempt} scope={scope} />
       ))}
+    </div>
+  );
+}
+
+/** Has the size of the closed card of a running start. */
+function ExpectedStartupCard(): ReactElement {
+  return (
+    <div className="mb-4 rounded-xl border border-border bg-card/90 text-foreground">
+      <div className={cn("flex items-center gap-2", inlineHeaderPaddingClass(true))}>
+        <TraceIcon className="size-5">
+          <Spinner className="size-4 text-info-surface-foreground" />
+        </TraceIcon>
+        <span role="status" className="min-w-0 flex-1 truncate text-[13px] font-medium">
+          Preparing message
+        </span>
+      </div>
     </div>
   );
 }
@@ -114,27 +141,18 @@ function buildInlineSummaryLines({
   attempt,
   scope,
   expanded,
-  cleanReady,
-  hasTrace,
-  activity,
   issue,
   warning,
 }: {
   attempt: StartupAttempt;
   scope: InlineStartupScope;
   expanded: boolean;
-  cleanReady: boolean;
-  hasTrace: boolean;
-  activity: string | undefined;
   issue: string | undefined;
   warning: string | undefined;
 }): InlineSummaryLine[] {
   const lines: InlineSummaryLine[] = [];
-  if (scope.kind === "task" && !(cleanReady && !expanded)) {
+  if (scope.kind === "task" && expanded) {
     lines.push({ key: "origin", text: startupOrigin(attempt), className: "break-words" });
-  }
-  if (activity && (!expanded || !hasTrace)) {
-    lines.push({ key: "activity", text: activity });
   }
   if (!expanded && issue) {
     lines.push({
@@ -220,6 +238,9 @@ function InlineTraceHeader({
         className="min-w-0 flex-1 truncate text-[13px] font-medium"
       >
         {model.title}
+        {model.activity ? (
+          <span className="ml-2 font-normal text-muted-foreground">{model.activity}</span>
+        ) : null}
       </span>
       {model.hasTrace ? (
         <StartupStepCounter
@@ -289,8 +310,10 @@ function deriveInlineTraceCardModel(
   const issue = startupIssue(attempt);
   const warning = startupWarning(attempt);
   const alreadyViewing = isAlreadyViewingSavedSession(attempt, scope);
+  // A running start shows one line, as a ready one does, so the message below it never moves.
+  const showsDetails = !pending && !cleanReady;
   const expanded =
-    userToggle !== null && (userToggle.settled || !cleanReady) ? userToggle.open : !cleanReady;
+    userToggle !== null && (userToggle.settled || !cleanReady) ? userToggle.open : showsDetails;
   const title = startupTitle(attempt);
   const progressAction = startupProgressToggleLabel(expanded, hasTrace, attempt.status.phase);
   const toggleAriaLabel = [title, activity, progressAction].filter(Boolean).join(". ");
@@ -298,9 +321,6 @@ function deriveInlineTraceCardModel(
     attempt,
     scope,
     expanded,
-    cleanReady,
-    hasTrace,
-    activity,
     issue,
     warning,
   });
@@ -315,6 +335,7 @@ function deriveInlineTraceCardModel(
     expanded,
     compactReady: cleanReady && !expanded,
     title,
+    activity: expanded && hasTrace ? undefined : activity,
     progressAction,
     toggleAriaLabel,
     summaryLines,
@@ -342,8 +363,7 @@ function InlineTraceCard({
     presentation.hasEnteredInline = true;
   }, [presentation]);
 
-  // Explicit user toggle overrides the phase-driven default (expanded while running or on
-  // warnings/failures, auto-collapsed once cleanly settled).
+  // Explicit user toggle overrides the phase-driven default (expanded on warnings and failures).
   const [userToggle, setUserToggle] = useState<UserToggleState>(() =>
     presentation.detailsOpen !== undefined
       ? { open: presentation.detailsOpen, settled: presentation.settledAutoCollapsed }

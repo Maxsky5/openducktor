@@ -37,7 +37,7 @@ describe("createShellConnection", () => {
     expect(localStorage.length).toBe(0);
     expect(connectionHost(queryClient)).toBe(bridge.client);
     await expect(
-      connection.stageAttachment(
+      connection.stagedFiles.stage(
         new File(["image"], "image.png", { type: "image/png" }),
         TEST_RUNNER_ID,
       ),

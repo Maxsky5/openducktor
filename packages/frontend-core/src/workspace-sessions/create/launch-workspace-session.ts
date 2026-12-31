@@ -1,7 +1,6 @@
 import type {
   SideChat,
   SubagentLink,
-  WorkspaceSession,
   WorkspaceSessionLaunchResult,
   WorkspaceSessionStartResult,
 } from "@openducktor/contracts";
@@ -12,10 +11,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { AgentSessionsStore } from "../../sessions/agent-sessions-store";
 import { applyWorkspaceSessionRecords } from "../../sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { applyAgentSessionLiveDelta } from "../../sessions/agent-orchestrator/session-read-model/agent-session-live-projection";
-import {
-  workspaceSessionQueryKeys,
-  updateWorkspaceSessionQueries,
-} from "../../queries/workspace-sessions";
+import { applyLaunchedWorkspaceSession } from "../../queries/workspace-sessions";
 import { getAgentSession, replaceAgentSession } from "../../sessions/agent-session-collection";
 import { upsertUserSessionMessage } from "../../sessions/agent-orchestrator/support/messages";
 import { toUserChatMessage } from "../../sessions/agent-orchestrator/support/user-message-event";
@@ -75,19 +71,9 @@ export const projectWorkspaceSessionResult = (
   store: AgentSessionsStore,
   queryClient: QueryClient,
 ) => {
-  let record = outcome.record;
-  if (record) {
-    for (const archived of [false, true]) {
-      const cached = queryClient
-        .getQueryData<WorkspaceSession[]>(
-          workspaceSessionQueryKeys.list(outcome.workspaceId, archived),
-        )
-        ?.find((entry) => entry.id === record!.id);
-      // Metadata events own bound records. updatedAt measures message activity, not edits.
-      if (cached?.externalSessionId) record = cached;
-    }
-    updateWorkspaceSessionQueries(queryClient, outcome.workspaceId, record);
-  }
+  const record =
+    outcome.record &&
+    applyLaunchedWorkspaceSession(queryClient, outcome.workspaceId, outcome.record);
   const { session } = outcome;
   const workspaceStore = store.getWorkspaceStore(outcome.workspaceId);
   if (!session || !record || !workspaceStore) return;
