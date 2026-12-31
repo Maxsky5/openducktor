@@ -1,14 +1,10 @@
+import { sessionMotionKey } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import { Component, createRef, Fragment, type ReactElement, type ReactNode } from "react";
 import { SESSION_LIST_MOTION } from "@openducktor/theme/session-list-motion";
 import type { SessionNavigationGroup } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { MOTION_EASE_OUT, prefersReducedMotion } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
-import {
-  ENTRY_ATTRIBUTE,
-  GROUP_ATTRIBUTE,
-  MOTION_ATTRIBUTE,
-  sessionMotionKey,
-} from "./session-motion-attributes";
+import { ENTRY_ATTRIBUTE, GROUP_ATTRIBUTE, MOTION_ATTRIBUTE } from "./session-motion-attributes";
 
 type SessionGroupId = SessionNavigationGroup["id"];
 

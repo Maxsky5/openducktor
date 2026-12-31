@@ -1,5 +1,7 @@
-// The motion of the session list of the sidebar, in seconds. The app moves its rows with these
-// times in session-motion-scope.tsx, and the product scenes copy them in nav-list.ts.
+/** The control points of `--motion-ease-out` in the desktop `motion.css`, for motion that JavaScript starts. */
+export const MOTION_EASE_OUT_POINTS = [0.22, 1, 0.36, 1] as const;
+
+// The motion of the session list of the sidebar, in seconds. Desktop, mobile, and the product scenes share these times.
 // Each move eases on --motion-ease-out.
 export const SESSION_LIST_MOTION = {
   /** A row or a group header moves to its new place. */

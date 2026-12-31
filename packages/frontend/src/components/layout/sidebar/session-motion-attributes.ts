@@ -1,3 +1,4 @@
+import { sessionMotionKey } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import type {
   SessionNavigationEntry,
   SessionNavigationGroup,
@@ -6,10 +7,6 @@ import type {
 // The names that `SessionMotionScope` reads to find the rows, headers, and groups that move.
 
 type SessionGroupId = SessionNavigationGroup["id"];
-
-/** The key of a row in its list and in its motion. A draft keeps it when it saves. */
-export const sessionMotionKey = (entry: SessionNavigationEntry): string =>
-  entry.listKey ?? entry.key;
 
 /** Names an element that moves: `row:<key>` or `header:<group>`. */
 export const MOTION_ATTRIBUTE = "data-session-motion";

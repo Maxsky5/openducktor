@@ -1,14 +1,10 @@
+import { sessionMotionKey } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import type {
   SessionNavigationEntry,
   SessionNavigationGroup,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
-import {
-  groupMotionProps,
-  headerMotionProps,
-  rowMotionProps,
-  sessionMotionKey,
-} from "./session-motion-attributes";
+import { groupMotionProps, headerMotionProps, rowMotionProps } from "./session-motion-attributes";
 
 // These elements carry the names that `SessionMotionScope` reads. The scope plays their motion.
 
