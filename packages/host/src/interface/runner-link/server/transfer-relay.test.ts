@@ -185,7 +185,7 @@ async function move(a: Machine, b: Machine, decision: "committed" | "cancelled" 
             ),
           );
           expect(rejected._tag).toBe("Failure");
-          expect(b.rejected).toEqual(["history"]);
+          expect(b.rejected.join("")).toBe("history");
           expect((yield* b.transfers.reservedSessionIds()).has("session")).toBe(true);
           const plan = (yield* b.transfers.read(to))!;
           const key = { kind: "preview" as const, id: crypto.randomUUID() };

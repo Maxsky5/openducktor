@@ -459,19 +459,19 @@ test("a saved chat keeps staged bytes on the device when its runner changes", as
     workspaceSessionId: "chat",
     sourceRunnerId: TEST_RUNNER_ID,
   };
-  const readStaged = mock(
-    async () => new File(["content"], "doc.pdf", { type: "application/pdf" }),
-  );
-  const store = createStore({ ...options, readStaged });
+  const store = createStore({
+    ...options,
+    readStaged: async ({ runnerId, path }) => {
+      if (runnerId !== TEST_RUNNER_ID || path !== "/source/staged/doc.pdf")
+        throw new Error("File not found");
+      return new File(["content"], "doc.pdf", { type: "application/pdf" });
+    },
+  });
   store.set(chat, null, {
     ...buildDraft("text"),
     attachments: [{ id: "1", name: "doc.pdf", kind: "pdf", path: "/source/staged/doc.pdf" }],
   });
   await store.saveAll();
-  expect(readStaged).toHaveBeenCalledWith(
-    { runnerId: TEST_RUNNER_ID, path: "/source/staged/doc.pdf" },
-    expect.anything(),
-  );
   const moved = createStore(options).hydrate(
     { ...chat, sourceRunnerId: crypto.randomUUID() },
     null,

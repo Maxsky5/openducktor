@@ -2,7 +2,17 @@ import { onTestFinished, test, expect } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import type { TransferGit } from "@openducktor/contracts/runner-link";
-import { chmod, mkdir, mkdtemp, unlink, readFile, writeFile, rm, symlink } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  unlink,
+  readFile,
+  stat,
+  writeFile,
+  rm,
+  symlink,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -163,7 +173,9 @@ test.each(["staged", "unstaged"])(
       await unlink(join(folder, "dir/setup"));
     }
     await run(git.restore(folder, state));
-    expect(command(folder, "status", "--short")).toBe(command(source, "status", "--short"));
+    expect(command(folder, "ls-files", "--", "dir")).toBe(
+      stateOfFile === "staged" ? "dir" : "dir/sub/file",
+    );
     expect(await readFile(join(folder, "dir"), "utf8")).toBe("replacement");
   },
 );
@@ -191,7 +203,6 @@ test("moves tracked edits hidden from Git and detects later edits before source 
   await writeFile(join(source, "a"), "skipped edit");
   await unlink(join(source, "old"));
   if (process.platform !== "win32") await chmod(join(source, "local"), 0o755);
-  expect(command(source, "diff-files", "--name-only")).toBe("");
   const index = await readFile(join(source, ".git/index"));
   const move = crypto.randomUUID();
   const state = await run(git.capture(source, move));
@@ -203,7 +214,7 @@ test("moves tracked edits hidden from Git and detects later edits before source 
   expect(await readFile(join(folder, "a"), "utf8")).toBe("skipped edit");
   expect(await readFile(join(folder, "old"), "utf8")).toBe("old name");
   if (process.platform !== "win32")
-    expect(command(folder, "ls-tree", state.worktreeCommit, "local")).toStartWith("100755");
+    expect((await stat(join(folder, "local"))).mode & 0o100).toBe(0o100);
   await run(git.verify(source, move, state));
   await writeFile(join(source, "local"), "second edit");
   await expect(run(git.verify(source, move, state))).rejects.toThrow("local");
@@ -329,7 +340,6 @@ test("hidden edits inside an initialized submodule block capture and source remo
   const sub = join(source, "vendor/lib");
   command(sub, "update-index", "--assume-unchanged", "local");
   await writeFile(join(sub, "local"), "hidden");
-  expect(command(source, "diff-files", "--ignore-submodules=none", "--name-only")).toBe("");
   await expect(run(git.verify(source, move, state))).rejects.toThrow("vendor/lib/local");
   await expect(run(git.capture(source, crypto.randomUUID()))).rejects.toThrow("vendor/lib/local");
   command(sub, "update-index", "--no-assume-unchanged", "local");

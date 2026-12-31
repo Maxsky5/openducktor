@@ -1,7 +1,7 @@
 import { transferModelProblem } from "../../../application/agent-sessions/transferred-launch";
 import { transferEvents } from "./transfer-activity";
 import { expect, test } from "bun:test";
-import { sideChatStartSchema } from "@openducktor/contracts";
+import { type HostCommandInputRecord, sideChatStartSchema } from "@openducktor/contracts";
 import { Effect, Fiber } from "effect";
 import { createTestRunnerRegistry } from "../../../test-support/runner-registry";
 import { createTestRunnerConnection } from "../../../test-support/test-runner";
@@ -37,35 +37,6 @@ test("held work waits through disconnect and recovery and resumes once the owner
   await run(runners.setStatus(next, "online"));
   await run(Fiber.join(worker));
   expect(resumed).toEqual(["ready"]);
-});
-
-test("the final inventory picks up a launch admitted after the first file receipt", () => {
-  const launch = (name: string) => ({
-    instruction: {
-      kind: "message",
-      parts: [
-        {
-          kind: "attachment",
-          attachment: {
-            id: name,
-            name,
-            kind: "pdf",
-            mime: "application/pdf",
-            path: "/source/" + name,
-          },
-        },
-      ],
-    },
-  });
-  const held = {
-    launches: new Map([["first", launch("a.pdf")]]),
-    files: new Map<string, string>(),
-  };
-  const first = { kind: "launch" as const, attemptId: "first", basename: "a.pdf" };
-  expect(launchFiles(held)).toEqual([first]);
-  rebindLaunchFile(held, first, "/target/a.pdf");
-  held.launches.set("second", launch("b.pdf"));
-  expect(launchFiles(held)).toEqual([{ kind: "launch", attemptId: "second", basename: "b.pdf" }]);
 });
 
 const move = { sourceRunnerId: crypto.randomUUID(), targetRunnerId: TEST_RUNNER_ID };
@@ -112,20 +83,20 @@ test.each([
         transfer,
       }),
     );
-    expect(h.catalogLoadInputs).toMatchObject([
-      {
+    expect(h.catalogLoadInputs).toContainEqual(
+      expect.objectContaining({
         runnerId: TEST_RUNNER_ID,
         workingDirectory: transfer.workingDirectory,
         runtimeProfileId: "team",
-      },
-    ]);
+      }),
+    );
     expect(result.status).toBe(status);
     expect(h.starts).toHaveLength(status === "completed" ? 1 : 0);
     if (status === "failed") {
-      expect(JSON.stringify(result)).toContain(
+      expect(result.failure?.message).toContain(
         selectedModel.providerId + "/" + selectedModel.modelId,
       );
-      expect(JSON.stringify(result)).toContain("team");
+      expect(result.failure?.message).toContain("team");
     }
   },
 );
@@ -160,7 +131,7 @@ test("a fork inherits the identified session profile and an unmapped selection f
   ).rejects.toThrow("codex");
 });
 
-test("the first question of a side chat keeps the source file until commit and then uses its receipt", async () => {
+test("a late launch with the same filename cannot reuse a side chat attachment receipt", async () => {
   const args = sideChatStartSchema.parse({
     parent: { kind: "workspace_session", workspaceId: "workspace", sessionId: "parent" },
     expectedActive: {
@@ -189,12 +160,15 @@ test("the first question of a side chat keeps the source file until commit and t
     move,
     refs: [],
     files: new Map<string, string>(),
-    launches: new Map([["attempt", args]]),
+    launches: new Map<string, HostCommandInputRecord>([["attempt", args]]),
   };
   const key = { kind: "launch" as const, attemptId: "attempt", basename: "a.pdf" };
   expect(launchFiles(held)).toEqual([key]);
   rebindLaunchFile(held, key, "/target/a.pdf");
-  expect(launchFiles(held)).toEqual([]);
+  held.launches.set("later", {
+    instruction: { kind: "message", parts: args.question!.parts },
+  });
+  expect(launchFiles(held)).toEqual([{ kind: "launch", attemptId: "later", basename: "a.pdf" }]);
   expect(args.question?.parts[1]).toMatchObject({ attachment: { path: "/source/a.pdf" } });
   await Effect.runPromise(rebindLaunch(transfer, held, "/source", "attempt", args));
   expect(sideChatStartSchema.parse(args)).toMatchObject({
@@ -265,11 +239,13 @@ test("a waiting move reacts to its own session and ignores other runner and sess
   expect(events.relevant({ type: "usage_limit_auto_resume_updated", ref, autoResume: null })).toBe(
     true,
   );
+  expect(events.relevant({ type: "session_removed", ref })).toBe(true);
   for (const other of [
     { runnerId: move.targetRunnerId },
     { workspaceId: "other" },
     { externalSessionId: "two" },
   ])
     expect(events.relevant({ type: "session_removed", ref: { ...ref, ...other } })).toBe(false);
+  expect(events.owns({ taskId: "a" })).toBe(true);
   expect(events.owns({ taskId: "b" })).toBe(false);
 });

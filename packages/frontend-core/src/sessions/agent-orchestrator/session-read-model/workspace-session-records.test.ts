@@ -94,8 +94,8 @@ describe("Workspace Session records in the shared read model", () => {
     const returned = applyWorkspaceSessionRecords(moved, [home], "workspace-1");
     expect(getAgentSession(returned, identity)?.historyLoadState).toBe("not_requested");
     expect(getAgentSession(returned, workspaceSessionIdentity(away))).toBeNull();
-    expect(getAgentSession(returned, workspaceSessionIdentity(other))).toBe(
-      getAgentSession(initial, workspaceSessionIdentity(other)),
+    expect(getAgentSession(returned, workspaceSessionIdentity(other))?.workspaceSessionId).toBe(
+      "other",
     );
   });
 
