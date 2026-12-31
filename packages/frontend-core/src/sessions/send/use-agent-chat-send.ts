@@ -11,14 +11,16 @@ import {
   resolveRuntimeSteeringAvailability,
 } from "@openducktor/core";
 import { SideChatContext } from "../side-chats";
-import { use, useCallback, useMemo } from "react";
+import { use, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import type { AgentChatMessageQueueModel, AgentChatSend } from "./agent-chat.types";
-import type { OutgoingComposerDraft } from "../../drafts/agent-chat-composer-draft";
+import type {
+  AgentChatComposerDraft,
+  OutgoingComposerDraft,
+} from "../../drafts/agent-chat-composer-draft";
 import type { AgentChatSendResult } from "./agent-chat-send-result";
 import { hasForegroundTurn, steersRunningTurn } from "./agent-chat-steering";
 import { findRunningTurnModelEntry } from "../model-selection/model-selection-options";
 import { MISSING_RUNTIME_REASON } from "./agent-message-send-policy";
-import type { AsyncActivityTracker } from "../../lib/use-async-activity-tracker";
 import { useAgentMessageQueue } from "../session-store-hooks";
 import { useAgentOperationsContext, useHostRuntimeStatusContext } from "../session-contexts";
 import type {
@@ -30,15 +32,18 @@ import type { AgentOperationsContextValue } from "../../types/session-slices";
 import {
   type AgentChatSendDraftInput,
   createAgentChatSendAttachmentStager,
+  draftToShownParts,
   prepareSubmissionDraft,
   submissionScope,
   resolveAgentChatSendDraftParts,
 } from "./agent-chat-send-draft";
 import { readRuntimeProfileStatus } from "../../lib/runtime-readiness";
 import { useClientConnection } from "../../connection/client-connection-react";
+import { useChatStart } from "../startup/use-chat-start";
 import { resolveDraftSessionReferences } from "../../drafts/session-link-paste";
 import type { SessionMentionScope } from "../composer/session-mentions";
 import { assertGoalCommandAllowed, promoteTypedGoalCommand } from "../goals/goal-send-rules";
+import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import { restoreWorkflowEditorContext } from "../messages/workflow-editor-context-parts";
 
 export type AgentChatResolvedTarget =
@@ -49,6 +54,8 @@ export type AgentChatResolvedTarget =
   | {
       /** The launch handles the first send, so the composer must not send it again. */
       readonly result: AgentChatSendResult;
+      /** The session that the first send started. Its chat keeps the shown message. */
+      readonly startedSession?: AgentSessionIdentity;
     };
 
 type AgentChatSendTargetOptions = {
@@ -58,10 +65,13 @@ type AgentChatSendTargetOptions = {
 
 /** What differs between chat kinds: how a chat finds its session and reports a failure. */
 export type AgentChatSendTarget = {
-  /** Counts the sends of each chat context, so a chat still shows its sends after a switch. */
-  readonly activity: AsyncActivityTracker;
-  /** The chat context of this composer. */
-  readonly activityKey: string;
+  /** Runs when a send starts. The function that it returns runs when the send ends. */
+  readonly onSendStart?: () => () => void;
+  /**
+   * The chat that a first message starts a session in, and the model of that session. The key stays
+   * the same in the new session. A chat that always has a session leaves it out.
+   */
+  readonly newChat?: { readonly key: string; readonly model: AgentModelSelection | null };
   /** False while the chat cannot take a message, for example while its model saves. */
   readonly canSend: (options?: AgentChatSendTargetOptions) => boolean;
   /** Captures the selected recipient before attachment staging starts. */
@@ -71,8 +81,8 @@ export type AgentChatSendTarget = {
     parts: AgentUserMessagePart[],
     options?: AgentChatSendTargetOptions,
   ) => Promise<AgentChatResolvedTarget | null>;
-  /** Turns a failure into the composer result. Without it, the composer gets the failure. */
-  readonly onFailure?: (cause: Error) => AgentChatSendResult;
+  /** Shows a failure in the chat. Without it, the composer reports the failure. */
+  readonly onFailure?: (cause: Error) => void;
 };
 
 type UseAgentChatSendArgs = {
@@ -109,6 +119,34 @@ type UseAgentChatSendArgs = {
 
 const EMPTY_MESSAGES: readonly AgentChatMessage[] = [];
 
+/** A first message whose start ended, until the user leaves its new session. */
+type StartedChat = {
+  firstMessage: AgentChatComposerDraft;
+  chatKey: string;
+  sessionKey: string;
+};
+
+/**
+ * The first message of a chat that starts a session, while the chat or its new session shows. The
+ * connection has it while the start runs. This view keeps it until the transcript has it.
+ */
+function useFirstMessage(identity: AgentSessionIdentity | null, chatKey: string | undefined) {
+  const start = useChatStart(chatKey);
+  const [startedChat, setStartedChat] = useState<StartedChat | null>(null);
+  const sessionKey = identity ? agentSessionIdentityKey(identity) : null;
+  const showsStartedSession = sessionKey !== null && startedChat?.sessionKey === sessionKey;
+  const isStartedChat =
+    startedChat?.chatKey === chatKey && (sessionKey === null || showsStartedSession);
+  // A task that loses its session, as after a reset, must not show the message again.
+  useLayoutEffect(() => {
+    if (showsStartedSession) return () => setStartedChat(null);
+  }, [showsStartedSession]);
+  // The page can select the new session before the start ends.
+  const pendingFirstMessage =
+    start?.firstMessage ?? (isStartedChat ? (startedChat?.firstMessage ?? null) : null);
+  return { pendingFirstMessage, setStartedChat };
+}
+
 /**
  * Sends the messages of a task or workspace chat, with its queue panel and steering rules. The
  * chat kind only supplies its `target`.
@@ -134,7 +172,7 @@ export function useAgentChatSend({
 }: UseAgentChatSendArgs): AgentChatSend {
   const literal = use(SideChatContext)?.kind === "delegated";
   const connection = useClientConnection();
-  const { stageAttachment, queryClient, feedback } = connection;
+  const { stageAttachment, queryClient, feedback, chatStarts } = connection;
   const runnerId = identity?.runnerId ?? draftRunnerId ?? null;
   const onInvalidAttachment = useCallback(
     (description: string) => feedback.show("warning", "Check the attachment", { description }),
@@ -255,6 +293,7 @@ export function useAgentChatSend({
     supportsAttachments,
   ]);
 
+  const { pendingFirstMessage, setStartedChat } = useFirstMessage(identity, target.newChat?.key);
   const hasActiveForegroundTurn = hasForegroundTurn({ foregroundTurnActive, isSessionWorking });
   const onSend = useCallback(
     async (draft: OutgoingComposerDraft, mode: AgentMessageSubmitMode) => {
@@ -268,34 +307,51 @@ export function useAgentChatSend({
       }
       const isCurrentRecipient = target.capture();
       if (!isCurrentRecipient()) return false;
-      const activity = target.activity.begin(target.activityKey);
+      const endSend = target.onSendStart?.();
+      const newChat = identity === null && !handoff?.selection ? target.newChat : undefined;
+      const endStart =
+        newChat && chatStarts.begin(newChat.key, { firstMessage: draft, model: newChat.model });
+      let startedSession: AgentSessionIdentity | null = null;
       try {
-        const resolvedDraft = await resolveReferences(draft);
-        if (!isCurrentRecipient()) return false;
-        const resolvedParts = await resolveAgentChatSendDraftParts({
-          literal,
-          draft: resolvedDraft,
-          reusablePrompts,
-          // A steer joins the running turn, so the model of that turn checks the content.
-          modelDescriptor:
-            handoff?.selection?.descriptor ??
-            (steersTurn ? runningTurnModel : selectedModelDescriptor),
-          supportsAttachments: handoff?.selection?.supportsAttachments ?? supportsAttachments,
-          stageAttachment: stageSendAttachment,
-          onInvalidAttachment,
-        });
-        if (!resolvedParts || !isCurrentRecipient()) return false;
-        const parts = !literal && decorateParts ? decorateParts(resolvedParts) : resolvedParts;
+        const prepareParts = async (): Promise<AgentUserMessagePart[] | null> => {
+          const resolvedDraft = await resolveReferences(draft);
+          if (!isCurrentRecipient()) return null;
+          const resolvedParts = await resolveAgentChatSendDraftParts({
+            literal,
+            draft: resolvedDraft,
+            reusablePrompts,
+            // A steer joins the running turn, so the model of that turn checks the content.
+            modelDescriptor:
+              handoff?.selection?.descriptor ??
+              (steersTurn ? runningTurnModel : selectedModelDescriptor),
+            supportsAttachments: handoff?.selection?.supportsAttachments ?? supportsAttachments,
+            stageAttachment: stageSendAttachment,
+            onInvalidAttachment,
+          });
+          if (!resolvedParts || !isCurrentRecipient()) return null;
+          const parts = !literal && decorateParts ? decorateParts(resolvedParts) : resolvedParts;
+          // Without a session, the target refuses a system command with its own reason.
+          if (identity && !handoff?.selection && !literal)
+            assertGoalCommandAllowed(parts, runtimeDescriptor, runtimeVersion);
+          return parts;
+        };
+        // A session shows the message before its files upload. A start or a handoff needs its parts.
+        const showsAtOnce = identity !== null && !handoff?.selection;
+        const parts = showsAtOnce
+          ? draftToShownParts({ draft, literal, reusablePrompts })
+          : await prepareParts();
+        if (!parts) return false;
         if (handoff?.selection) return await handoff.send(parts);
-        // Without a session, the target refuses a system command with its own reason.
-        if (identity && !literal)
-          assertGoalCommandAllowed(parts, runtimeDescriptor, runtimeVersion);
         const resolved = await target.resolve(parts, { steersRunningTurn: steersTurn });
         if (!resolved) return false;
-        if ("result" in resolved) return resolved.result;
-        await sendAgentMessage(resolved.identity, parts, {
+        if ("result" in resolved) {
+          startedSession = resolved.startedSession ?? null;
+          return resolved.result;
+        }
+        const receipt = await sendAgentMessage(resolved.identity, parts, {
           ...resolved.sendOptions,
           mode,
+          ...(showsAtOnce && { prepareParts }),
           assertCanSubmit: (session) => {
             if (!isCurrentRecipient())
               throw new Error(
@@ -304,16 +360,28 @@ export function useAgentChatSend({
             resolved.sendOptions?.assertCanSubmit?.(session);
           },
         });
-        return true;
+        return receipt !== null;
       } catch (cause) {
         const error = cause instanceof Error ? cause : new Error(String(cause));
         if (!target.onFailure) throw error;
-        return target.onFailure(error);
+        target.onFailure(error);
+        return false;
       } finally {
-        activity.finish();
+        endSend?.();
+        // A start without a session gives the draft back to the composer.
+        if (newChat)
+          setStartedChat(
+            startedSession && {
+              firstMessage: draft,
+              chatKey: newChat.key,
+              sessionKey: agentSessionIdentityKey(startedSession),
+            },
+          );
+        endStart?.();
       }
     },
     [
+      chatStarts,
       decorateParts,
       literal,
       hasActiveForegroundTurn,
@@ -326,6 +394,7 @@ export function useAgentChatSend({
       runtimeVersion,
       selectedModelDescriptor,
       sendAgentMessage,
+      setStartedChat,
       stageSendAttachment,
       onInvalidAttachment,
       supportsAttachments,
@@ -334,7 +403,6 @@ export function useAgentChatSend({
     ],
   );
 
-  const isSending = target.activity.isActive(target.activityKey);
   const canSend =
     !handoff?.blocked &&
     target.canSend({
@@ -346,17 +414,17 @@ export function useAgentChatSend({
       messageQueue,
       steerBlockedReason,
       runningTurnModel,
-      isSending,
       canSend,
       typedGoalIsCommand,
+      pendingFirstMessage,
       onSend,
       handoff,
     }),
     [
       canSend,
-      isSending,
       messageQueue,
       onSend,
+      pendingFirstMessage,
       runningTurnModel,
       steerBlockedReason,
       typedGoalIsCommand,

@@ -21,6 +21,7 @@ import {
 import { toReusablePromptSlashCommand } from "./agent-chat-reusable-prompts";
 import {
   createAgentChatSendAttachmentStager,
+  draftToShownParts,
   resolveAgentChatSendDraftParts,
   prepareSubmissionDraft,
   submissionScope,
@@ -402,4 +403,28 @@ test("a draft cannot resolve mentions against another runner's catalog", async (
   } finally {
     await connection.dispose();
   }
+});
+
+test("the chat shows a file of the draft before its upload, with its local copy", () => {
+  const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
+  const parts = draftToShownParts({
+    draft: {
+      segments: [createTextSegment("please review")],
+      attachments: [
+        createComposerAttachment(
+          { name: "brief.pdf", kind: "pdf", mime: "application/pdf", file },
+          "attachment-1",
+        ),
+      ],
+    },
+    literal: false,
+    reusablePrompts: [],
+  });
+  expect(parts).toEqual([
+    { kind: "text", text: "please review" },
+    {
+      kind: "attachment",
+      attachment: expect.objectContaining({ name: "brief.pdf", path: "", file }),
+    },
+  ]);
 });

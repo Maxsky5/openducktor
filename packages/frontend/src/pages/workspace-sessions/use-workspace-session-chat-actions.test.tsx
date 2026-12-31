@@ -35,7 +35,10 @@ import { createSessionMessagesFixture } from "@openducktor/frontend-core/test-su
 import * as sessionChat from "./workspace-session-chat";
 import { WorkspaceSessionChatPane } from "./workspace-session-chat-pane";
 import { SessionViewContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
-import { createAgentMessageSendReceipt } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
+import {
+  createSessionSend,
+  createAgentMessageSendReceipt,
+} from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
 import { requestWorkspaceGitConflictAssistance } from "./workspace-git-conflict-assistance";
 import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
@@ -187,7 +190,7 @@ test.each(["hidden", "removed", "unmounted"] as const)(
     const send = mock(async () => null);
     const view = await renderChatPanes(
       record,
-      createAgentOperationsFixture({ sendAgentMessage: send }),
+      createAgentOperationsFixture({ sendAgentMessage: createSessionSend(send) }),
     );
     let result!: Promise<AgentChatSendResult>;
     try {
@@ -226,7 +229,7 @@ test.each(["accepted", "rejected"] as const)(
     const failure = spyOn(toast, "error").mockImplementation(() => "failure");
     const view = await renderChatPanes(
       record,
-      createAgentOperationsFixture({ sendAgentMessage: send }),
+      createAgentOperationsFixture({ sendAgentMessage: createSessionSend(send) }),
     );
     let result!: Promise<AgentChatSendResult>;
     try {
@@ -353,10 +356,10 @@ test.each([
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const pending = Promise.withResolvers<void>();
   const operations = createAgentOperationsFixture({
-    sendAgentMessage: async () => {
+    sendAgentMessage: createSessionSend(async () => {
       await pending.promise;
       return null;
-    },
+    }),
   });
   const connection = createTestClientConnection({
     queryClient,
@@ -395,15 +398,12 @@ test.each([
         void actions.updateDraftModel({ providerId: "openai", modelId: "gpt-5" }).catch(() => {});
       }
     });
-    // A model change does not lock the chat while it saves.
-    expect(actions.isSending).toBe(action !== "model");
     rendered.rerender(view("hidden"));
     await act(async () => {
       if (outcome === "accepted") pending.resolve();
       else pending.reject(new Error("Request failed"));
     });
     rendered.rerender(view("visible"));
-    expect(actions.isSending).toBe(false);
     expect(actions.isStarting).toBe(false);
     expect(actions.error).toBe(outcome === "rejected" ? "Request failed" : null);
     if (action !== "model") expect(await sendResult).toBe(outcome === "accepted");

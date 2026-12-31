@@ -46,7 +46,16 @@ export type AgentChatDraftIdentity =
   | {
       workspaceId: string;
       newSessionDraftId: string;
-    };
+    }
+  | AgentChatMemoryDraftIdentity;
+
+type SavedAgentChatDraftIdentity = Exclude<AgentChatDraftIdentity, AgentChatMemoryDraftIdentity>;
+
+/** A chat whose draft stays in memory, such as a task chat without a session. */
+export type AgentChatMemoryDraftIdentity = {
+  workspaceId: string;
+  memoryDraftId: string;
+};
 
 type PersistedAgentChatDraftAttachment = z.infer<typeof attachmentSchema>;
 
@@ -246,7 +255,13 @@ const persistedNewSessionChatDraftPayloadSchema = z.object({
   draft: persistedComposerDraftSchema,
 });
 
+export const isMemoryDraft = (
+  identity: AgentChatDraftIdentity,
+): identity is AgentChatMemoryDraftIdentity => "memoryDraftId" in identity;
+
 export const toAgentChatDraftStorageKey = (identity: AgentChatDraftIdentity): string => {
+  // No record has this key. It only names the draft in memory.
+  if (isMemoryDraft(identity)) return `memory:${identity.memoryDraftId}`;
   if ("newSessionDraftId" in identity) {
     return `${NEW_SESSION_CHAT_DRAFT_STORAGE_PREFIX}:${encodeURIComponent(identity.workspaceId)}:${encodeURIComponent(identity.newSessionDraftId)}`;
   }
@@ -281,7 +296,7 @@ export const serializeAgentChatDraftPayload = ({
   draft,
   updatedAt,
 }: {
-  identity: AgentChatDraftIdentity;
+  identity: SavedAgentChatDraftIdentity;
   taskId: string | null;
   draft: AgentChatComposerDraft;
   updatedAt: string;
@@ -492,7 +507,7 @@ export const writeAgentChatDraftToStorage = ({
   beforeRemove,
 }: {
   storage: Pick<ClientStorage, "setItem" | "removeItem">;
-  identity: AgentChatDraftIdentity;
+  identity: SavedAgentChatDraftIdentity;
   taskId: string | null;
   draft: AgentChatComposerDraft;
   updatedAt: string;

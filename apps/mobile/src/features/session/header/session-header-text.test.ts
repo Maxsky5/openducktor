@@ -46,6 +46,18 @@ describe("sessionHeaderText", () => {
     expect(text.accessibilityLabel).toBe("Subagent activity, Subagent session, read only, Claude");
   });
 
+  test("a chat shows the title of its start until the host names it", () => {
+    const titleOf = (generatedTitle: string | null) =>
+      sessionHeaderText({
+        ...base,
+        owner: { kind: "chat", record: workspaceSessionRecord("chat-1", { generatedTitle }) },
+        readOnly: false,
+        startupTitle: "Fix the login",
+      }).title;
+    expect(titleOf(null)).toBe("Fix the login");
+    expect(titleOf("Fix the login form")).toBe("Fix the login form");
+  });
+
   test("a chat without a role announces the session kind only once", () => {
     const text = sessionHeaderText({
       ...base,

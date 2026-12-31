@@ -15,7 +15,6 @@ const model = (overrides: Partial<ComposerPolicyModel> = {}): ComposerPolicyMode
   selectedModelDescriptor: null,
   runningTurnModel: null,
   isSessionWorking: false,
-  isSending: false,
   isStarting: false,
   isInteractionEnabled: true,
   isReadOnly: false,

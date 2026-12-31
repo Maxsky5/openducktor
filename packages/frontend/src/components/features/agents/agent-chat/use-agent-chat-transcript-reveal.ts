@@ -56,9 +56,12 @@ const collectParts = (element: HTMLElement, view: DOMRect, parts: HTMLElement[])
  */
 export function useAgentChatTranscriptReveal({
   revealedAt,
+  hasPendingFirstMessage = false,
   messagesContainerRef,
 }: {
   revealedAt: number | null;
+  /** The transcript already shows the first message of a session that starts. */
+  hasPendingFirstMessage?: boolean;
   messagesContainerRef: RefObject<HTMLDivElement | null>;
 }): void {
   const playedRef = useRef(revealedAt);
@@ -75,7 +78,7 @@ export function useAgentChatTranscriptReveal({
     if (playedRef.current === revealedAt) return;
     playedRef.current = revealedAt;
     const container = messagesContainerRef.current;
-    if (!container || prefersReducedMotion()) return;
+    if (!container || hasPendingFirstMessage || prefersReducedMotion()) return;
     const view = container.getBoundingClientRect();
     const rows = readMountedRows(container);
     // Read every box before the first animation starts, so the reads share one layout. From the
@@ -94,5 +97,5 @@ export function useAgentChatTranscriptReveal({
         fill: "backwards",
       });
     });
-  }, [messagesContainerRef, revealedAt]);
+  }, [hasPendingFirstMessage, messagesContainerRef, revealedAt]);
 }

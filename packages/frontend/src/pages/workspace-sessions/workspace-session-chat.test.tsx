@@ -58,7 +58,10 @@ import {
   AgentSessionsContext,
   HostRuntimeStatusContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
-import { createAgentMessageSendReceipt } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
+import {
+  createSessionSend,
+  createAgentMessageSendReceipt,
+} from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
 import {
   type AgentSessionFixtureOverrides,
   createAgentSessionFixture,
@@ -1484,7 +1487,7 @@ test("workspace checks a new blocking question before submitting a staged attach
   const update = mock(async () => {});
   const send = mock(async () => null);
   h.operations.updateAgentSessionModel = update;
-  h.operations.sendAgentMessage = send;
+  h.operations.sendAgentMessage = createSessionSend(send, h.store.getSessionSnapshot);
   const catalog = preparationCatalog();
   catalog.models[0]!.attachmentSupport = { image: false, audio: false, video: false, pdf: true };
   const view = renderHook(

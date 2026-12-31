@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/send/agent-chat-send-result";
 import { describe, expect, mock, test } from "bun:test";
@@ -14,6 +15,8 @@ import {
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { toReusablePromptSlashCommand } from "@openducktor/frontend-core/sessions/send/agent-chat-reusable-prompts";
+import { agentStudioChatDraftScopeKey } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
+import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createBrowserAttachmentStager } from "@/lib/local-attachment-files";
 import { useAgentChatSendForTarget } from "@openducktor/frontend-core/test-support/agent-chat-send-fixture";
 import { AgentChatSendProviders } from "@openducktor/frontend-core/test-support/agent-chat-send-providers";
@@ -26,7 +29,7 @@ import {
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import type { HostClient } from "@openducktor/host-client";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren, useMemo } from "react";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import {
   SessionStartWorkflowError,
@@ -39,6 +42,8 @@ import {
   TEST_RUNNER_ID,
   sessionIdentityFixture,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
+import { createSessionSend } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
 
 const selectedModelDescriptor: AgentModelCatalog["models"][number] = catalogModel(
   "openai",
@@ -72,20 +77,26 @@ const useTaskChatSend = ({
   isSessionWorking = false,
   foregroundTurnActive,
   ...targetArgs
-}: HookArgs) =>
-  useAgentChatSendForTarget(useAgentStudioSendTarget(targetArgs), {
+}: HookArgs) => {
+  const send = useMemo(() => createSessionSend(sendAgentMessage), [sendAgentMessage]);
+  return useAgentChatSendForTarget(useAgentStudioSendTarget(targetArgs), {
     identity: targetArgs.selectedSessionIdentity,
     draftRunnerId: TEST_RUNNER_ID,
     isSessionWorking,
     foregroundTurnActive,
     selectedModelDescriptor,
     draftRules: { reusablePrompts, supportsAttachments: true, sessionMentionScope: null },
-    sendAgentMessage,
+    sendAgentMessage: send,
   });
+};
 
 type StagedLocalAttachment = Awaited<ReturnType<HostClient["workspaceStageLocalAttachment"]>>;
 
-const createTaskHarness = (args: HookArgs, client: Partial<HostClient> = {}) => {
+const createTaskHarness = (
+  args: HookArgs,
+  client: Partial<HostClient> = {},
+  operations: Partial<AgentOperationsContextValue> = {},
+) => {
   const host = createTestHostConnection({ client });
   const connection = createTestClientConnection({
     host,
@@ -93,10 +104,12 @@ const createTaskHarness = (args: HookArgs, client: Partial<HostClient> = {}) => 
   });
   const wrapper = ({ children }: PropsWithChildren) => (
     <ClientConnectionProvider connection={connection}>
-      <AgentChatSendProviders>{children}</AgentChatSendProviders>
+      <AgentChatSendProviders operations={createAgentOperationsFixture(operations)}>
+        {children}
+      </AgentChatSendProviders>
     </ClientConnectionProvider>
   );
-  return createHookHarness(useTaskChatSend, args, { wrapper });
+  return { ...createHookHarness(useTaskChatSend, args, { wrapper }), connection };
 };
 
 const createDraft = (text: string): AgentChatComposerDraft => ({
@@ -599,6 +612,89 @@ describe("useAgentStudioSendTarget", () => {
     },
   );
 
+  test.each([
+    { name: "a new effort", change: { variant: "high" }, isGiven: true },
+    {
+      name: "an effort of its file upload",
+      change: { variant: "high" },
+      isGiven: true,
+      duringUpload: true,
+    },
+    {
+      name: "an effort chosen after the page opened again",
+      change: { variant: "high" },
+      isGiven: true,
+      leavesPage: true,
+    },
+    { name: "a model of another runtime", change: { runtimeKind: "claude" }, isGiven: false },
+    { name: "the same model", change: {}, isGiven: false },
+  ] as const)(
+    "the started session gets $name for its next message",
+    async ({ change, isGiven, ...example }) => {
+      const duringUpload = "duringUpload" in example;
+      const staged = Promise.withResolvers<StagedLocalAttachment>();
+      const stage = mock(() => staged.promise);
+      const launched = Promise.withResolvers<SessionStartWorkflowResult>();
+      const startPreparedSession = mock<RunSessionStartWorkflow>(() => launched.promise);
+      const updateAgentSessionModel = mock<AgentOperationsContextValue["updateAgentSessionModel"]>(
+        async () => {},
+      );
+      const args: HookArgs = {
+        ...createBaseArgs(),
+        selectedSessionIdentity: null,
+        startPreparedSession,
+      };
+      const harness = createTaskHarness(
+        args,
+        { workspaceStageLocalAttachment: stage },
+        { updateAgentSessionModel },
+      );
+      const sent = args.selectionForNewSession;
+      if (!sent) throw new Error("Expected a model for the new session.");
+      try {
+        await harness.mount();
+        let pending!: Promise<AgentChatSendResult>;
+        await harness.run((state) => {
+          const draft = duringUpload ? createAttachmentDraft() : createDraft("start");
+          pending = state.onSend(draft, "default");
+        });
+        await harness.waitFor(
+          () => (duringUpload ? stage : startPreparedSession).mock.calls.length === 1,
+        );
+        // The start is on the connection, so any view of the chat can choose the next model.
+        if ("leavesPage" in example) await harness.unmount();
+        const chatKey = agentStudioChatDraftScopeKey(args.workspaceId, {
+          taskId: args.taskId,
+          role: args.role,
+          session: null,
+        });
+        const { chatStarts } = harness.connection;
+        expect(chatStarts.get(chatKey)?.model).toEqual(sent);
+        chatStarts.chooseModel(chatKey, { ...sent, ...change });
+        if (duringUpload) {
+          await harness.run(() => staged.resolve({ path: "/tmp/brief.pdf" }));
+          await harness.waitFor(() => startPreparedSession.mock.calls.length === 1);
+        }
+        if (!("leavesPage" in example)) await harness.update({ ...args, role: "planner" });
+        expect(updateAgentSessionModel).not.toHaveBeenCalled();
+        const session = { ...sessionIdentityFixture("session-new"), postStartActionError: null };
+        await act(async () => {
+          launched.resolve(session);
+          await pending;
+        });
+        expect(chatStarts.get(chatKey)).toBeNull();
+        expect(startPreparedSession.mock.calls[0]?.[0].decision).toMatchObject({
+          selectedModel: sent,
+        });
+        expect(updateAgentSessionModel.mock.calls).toEqual(
+          isGiven ? [[session, { ...sent, ...change }]] : [],
+        );
+      } finally {
+        if (!("leavesPage" in example)) await harness.unmount();
+      }
+    },
+  );
+
   test("keeps a completed launch guard in its own context", async () => {
     const launched = Promise.withResolvers<SessionStartWorkflowResult>();
     const runSessionStartWorkflow = mock<RunSessionStartWorkflow>((input) =>
@@ -648,6 +744,142 @@ describe("useAgentStudioSendTarget", () => {
         selectedTask: createTaskCardFixture({ id: "task-3" }),
       });
       expect(harness.getLatest().canSend).toBe(true);
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("the next message goes to the started session when the user looks at another role", async () => {
+    const launched = Promise.withResolvers<SessionStartWorkflowResult>();
+    const startPreparedSession = mock<RunSessionStartWorkflow>(() => launched.promise);
+    const args: HookArgs = {
+      ...createBaseArgs(),
+      selectedSessionIdentity: null,
+      startPreparedSession,
+    };
+    const harness = createTaskHarness(args);
+    try {
+      await harness.mount();
+      let pending!: Promise<AgentChatSendResult>;
+      await harness.run((state) => {
+        pending = state.onSend(createDraft("start"), "default");
+      });
+      await harness.waitFor(() => startPreparedSession.mock.calls.length === 1);
+      const { taskId, role } = args;
+      const workspaceId = "workspace-1";
+      const { chat } = harness.connection.drafts;
+      const newChat = agentStudioChatDraftScopeKey(workspaceId, { taskId, role, session: null });
+      const next = createAttachmentDraft();
+      chat.set(chat.openMemoryDraft(workspaceId, newChat), taskId, next);
+      await harness.update({
+        ...args,
+        role: "planner",
+        selectedSessionIdentity: sessionIdentityFixture("session-planner"),
+      });
+
+      const session = { ...sessionIdentityFixture("session-new"), postStartActionError: null };
+      await harness.run(async () => {
+        launched.resolve(session);
+        expect(await pending).toBe(true);
+      });
+
+      const draftOf = (identity: AgentSessionIdentity) =>
+        chat.hydrate({ workspaceId, ...toAgentSessionIdentity(identity) }, taskId);
+      expect(draftOf(session)).toEqual(next);
+      expect(draftOf(sessionIdentityFixture("session-planner")).attachments).toEqual([]);
+      expect(chat.hydrate(chat.openMemoryDraft(workspaceId, newChat), taskId).attachments).toEqual(
+        [],
+      );
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("a page that opens again shows the first message of the running start", async () => {
+    const launched = Promise.withResolvers<SessionStartWorkflowResult>();
+    const startPreparedSession = mock<RunSessionStartWorkflow>(() => launched.promise);
+    const harness = createTaskHarness({
+      ...createBaseArgs(),
+      selectedSessionIdentity: null,
+      startPreparedSession,
+    });
+    const first = createDraft("start");
+    let pending!: Promise<AgentChatSendResult>;
+    await harness.mount();
+    await harness.run((state) => {
+      pending = state.onSend(first, "default");
+    });
+    await harness.waitFor(() => startPreparedSession.mock.calls.length === 1);
+    await harness.unmount();
+    await harness.mount();
+    try {
+      expect(harness.getLatest().pendingFirstMessage).toBe(first);
+      await harness.run(async (state) => {
+        expect(await state.onSend(createDraft("duplicate"), "default")).toBe(false);
+      });
+      await harness.run(async () => {
+        launched.resolve({ ...sessionIdentityFixture("session-new"), postStartActionError: null });
+        await pending;
+      });
+      expect(harness.getLatest().pendingFirstMessage).toBeNull();
+      expect(startPreparedSession).toHaveBeenCalledTimes(1);
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("a session that the page opens before the launch reply takes the next message", async () => {
+    const launched = Promise.withResolvers<SessionStartWorkflowResult>();
+    const startPreparedSession = mock<RunSessionStartWorkflow>(() => launched.promise);
+    const args = { ...createBaseArgs(), selectedSessionIdentity: null, startPreparedSession };
+    const harness = createTaskHarness(args);
+    const { taskId } = args;
+    const role = "spec";
+    const workspaceId = "workspace-1";
+    const session = sessionIdentityFixture("session-new");
+    const { startupAttempts, drafts } = harness.connection;
+    try {
+      await harness.mount();
+      let pending!: Promise<AgentChatSendResult>;
+      const first = createDraft("start");
+      await harness.run((state) => {
+        pending = state.onSend(first, "default");
+      });
+      await harness.waitFor(() => startPreparedSession.mock.calls.length === 1);
+      const newChat = agentStudioChatDraftScopeKey(workspaceId, { taskId, role, session: null });
+      const next = createAttachmentDraft();
+      drafts.chat.set(drafts.chat.openMemoryDraft(workspaceId, newChat), taskId, next);
+
+      await harness.run(() => {
+        const id = startupAttempts.begin({
+          origin: { workspaceId, runnerId: TEST_RUNNER_ID, scope: { kind: "task", taskId, role } },
+          label: "Start session",
+          presentation: "inline",
+        });
+        startupAttempts.setSaved(id, {
+          state: "saved",
+          target: {
+            kind: "task",
+            record: {
+              ...session,
+              role: "spec",
+              startedAt: "2026-10-08T10:00:00.000Z",
+              selectedModel: null,
+            },
+          },
+        });
+      });
+      await harness.update({ ...args, selectedSessionIdentity: session });
+      const sessionDraft = { workspaceId, ...toAgentSessionIdentity(session) };
+      expect(drafts.chat.hydrate(sessionDraft, taskId)).toBe(next);
+      expect(harness.getLatest().pendingFirstMessage).toBe(first);
+
+      await harness.run(async () => {
+        launched.resolve({ ...session, postStartActionError: null });
+        expect(await pending).toBe(true);
+      });
+      expect(drafts.chat.hydrate(sessionDraft, taskId)).toBe(next);
+      expect(harness.getLatest().pendingFirstMessage).toBe(first);
     } finally {
       await harness.unmount();
     }
@@ -762,28 +994,22 @@ describe("useAgentStudioSendTarget", () => {
     await harness.run((state) => {
       firstSend = state.onSend(createDraft("first"), "default");
     });
-    await harness.waitFor((state) => state.isSending);
+    await harness.waitFor(() => sendAgentMessage.mock.calls.length === 1);
 
     await harness.update({
       ...createBaseArgs(),
       selectedSessionIdentity: createSelectedSessionIdentity("session-other"),
       sendAgentMessage,
     });
-    await harness.waitFor((state) => !state.isSending);
 
     await harness.run(async (state) => {
       await expect(state.onSend(createDraft("second"), "default")).resolves.toBe(true);
     });
 
-    // The first context shows its unresolved send again after a switch back.
-    await harness.update({ ...createBaseArgs(), sendAgentMessage });
-    expect(harness.getLatest().isSending).toBe(true);
-
     await harness.run(async () => {
       firstSendDeferred.resolve();
       await expect(firstSend).resolves.toBe(true);
     });
-    await harness.waitFor((state) => !state.isSending);
 
     expect(sendAgentMessage).toHaveBeenCalledTimes(2);
     expect(sendAgentMessage).toHaveBeenCalledWith(
@@ -826,7 +1052,6 @@ describe("useAgentStudioSendTarget", () => {
         if (context === "task") nextArgs.taskId = "task-2";
         if (context === "role") nextArgs.role = "planner";
         await harness.update(nextArgs);
-        expect(harness.getLatest().isSending).toBe(false);
         await harness.run(async () => {
           staged.resolve({ path: "/tmp/brief.pdf" });
           expect(await submitted).toBe(false);

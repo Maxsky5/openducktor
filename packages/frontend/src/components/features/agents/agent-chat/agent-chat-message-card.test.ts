@@ -294,7 +294,7 @@ describe("AgentChatMessageCard messages", () => {
     expect(html).toContain("whitespace-pre-wrap break-words leading-6");
   });
 
-  test("renders queued user messages with pending styling and label", () => {
+  test("marks a user message that the agent did not read", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
         message: {
@@ -311,8 +311,7 @@ describe("AgentChatMessageCard messages", () => {
     );
 
     const { bubble, metaRow } = parseUserMessageArticle(html);
-    expect(bubble.className).toContain("border-dashed border-pending-border bg-pending-surface");
-    expect(bubble.className).not.toContain("bg-chat-surface");
+    expect(bubble.hasAttribute("data-unread")).toBe(true);
     expect(bubble.textContent).toBe("Queued follow-up");
     expect(metaRow?.textContent).toBe("Unread10:27:00 AM");
   });

@@ -1,0 +1,30 @@
+/*
+ * A message that the agent did not read yet turns to the pending colors only after a short wait,
+ * because most agents read it at once. The outline takes no space, so the row never moves.
+ */
+.user-message-bubble {
+  outline: 1px dashed transparent;
+  outline-offset: -1px;
+  transition:
+    background-color 200ms var(--motion-ease-out),
+    outline-color 200ms var(--motion-ease-out);
+}
+
+.user-message-bubble[data-unread] {
+  background-color: var(--pending-surface);
+  outline-color: var(--pending-border);
+  transition-delay: 1200ms;
+
+  @starting-style {
+    background-color: var(--chat-surface);
+    outline-color: transparent;
+  }
+}
+
+.user-message-unread-mark {
+  transition: opacity 200ms var(--motion-ease-out) 1200ms;
+
+  @starting-style {
+    opacity: 0;
+  }
+}

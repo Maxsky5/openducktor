@@ -18,6 +18,7 @@ import {
   isVisibleTranscriptMessage,
   prependAgentChatTranscriptModel,
   reuseUnchangedTranscriptRows,
+  transcriptRowId,
   updateAgentChatTranscriptModelFromPrefix,
 } from "./agent-chat-transcript-model";
 import type { TranscriptModelCacheEntry } from "./agent-chat-transcript-model-cache";
@@ -27,9 +28,9 @@ const streamingTailParentRows = new WeakMap<
   WeakRef<readonly AgentChatTranscriptRow[]>
 >();
 
-const verifiedNoDuplicateMessageIdBefore = new WeakMap<
+const verifiedNoDuplicateRowBefore = new WeakMap<
   SessionMessagesState,
-  { id: string; index: number }
+  { rowId: string; index: number }
 >();
 
 /** Returns the previous rows array when `rows` replaced only a streaming assistant tail row. */
@@ -167,7 +168,7 @@ export const buildTranscriptModelInChunks = ({
  * An append adds rows after the previous ones. A replace cuts the previous rows at the row of the
  * first changed message and builds the rows of the messages from there, as when a tool call, a
  * user message, or the streamed text near the end changes. The first changed message must keep its
- * id and its row, so the cut falls at its place.
+ * row, so the cut falls at its place.
  */
 const planUpdate = (
   previous: TranscriptModelCacheEntry,
@@ -197,9 +198,9 @@ const planUpdate = (
   const samePrefix =
     (minSingleChangeIndex !== null && minSingleChangeIndex >= startIndex) ||
     hasSamePrefix(previous, session, startIndex);
-  if (!previousMessage || !message || previousMessage.id !== message.id || !samePrefix) {
-    return null;
-  }
+  if (!previousMessage || !message || !samePrefix) return null;
+  const rowId = transcriptRowId(message);
+  if (transcriptRowId(previousMessage) !== rowId) return null;
   if (
     !isVisibleTranscriptMessage(previousMessage, showThinkingMessages) &&
     !isVisibleTranscriptMessage(message, showThinkingMessages)
@@ -217,19 +218,18 @@ const planUpdate = (
     }
     return { mode: "append", startIndex };
   }
-  const previousVerified = verifiedNoDuplicateMessageIdBefore.get(previous.session.messages);
+  const previousVerified = verifiedNoDuplicateRowBefore.get(previous.session.messages);
   const alreadyVerifiedUnique =
     previousVerified !== undefined &&
-    previousVerified.id === message.id &&
+    previousVerified.rowId === rowId &&
     previousVerified.index === startIndex;
   if (
     !isVisibleTranscriptMessage(message, showThinkingMessages) ||
-    (!alreadyVerifiedUnique &&
-      hasMessageInPrefix(previous.session.messages, message.id, startIndex))
+    (!alreadyVerifiedUnique && hasRowInPrefix(previous.session.messages, rowId, startIndex))
   ) {
     return null;
   }
-  verifiedNoDuplicateMessageIdBefore.set(session.messages, { id: message.id, index: startIndex });
+  verifiedNoDuplicateRowBefore.set(session.messages, { rowId, index: startIndex });
   return { mode: "replace-tail", startIndex };
 };
 
@@ -300,13 +300,14 @@ const hasSamePrefix = (
   return true;
 };
 
-const hasMessageInPrefix = (
+const hasRowInPrefix = (
   messages: AgentChatTranscriptSession["messages"],
-  messageId: string,
+  rowId: string,
   endIndex: number,
 ): boolean => {
   for (let index = 0; index < endIndex; index += 1) {
-    if (messages.items[index]?.id === messageId) {
+    const message = messages.items[index];
+    if (message && transcriptRowId(message) === rowId) {
       return true;
     }
   }

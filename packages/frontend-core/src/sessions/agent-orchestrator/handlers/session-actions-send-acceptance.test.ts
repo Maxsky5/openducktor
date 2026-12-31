@@ -109,7 +109,6 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
       expect(sessionTurnState.timing.readTurnUserMessageStartedAtMs(sessionKey)).toBeUndefined();
       expect(sessions.getSessionSnapshot(session)).toMatchObject({
         status: "running",
-        foregroundTurnActive: false,
         pendingSubmissionId: undefined,
       });
     } finally {

@@ -1,3 +1,5 @@
+import { createScopedChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/scoped-chat-draft-persistence";
+import { useStartedSessionNextModel } from "@openducktor/frontend-core/sessions/startup/use-chat-start";
 import { useCompactHeight, useFontScale } from "@/ui/window-metrics";
 import { useSessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
@@ -11,7 +13,6 @@ import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/a
 import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
 import { matchesAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { getAgentSessionWaitingInputPlaceholder } from "@openducktor/frontend-core/lib/agent-session-waiting-input";
-import { useAsyncActivityTracker } from "@openducktor/frontend-core/lib/use-async-activity-tracker";
 import {
   createAgentStudioChatDraftPersistence,
   taskDraftSession,
@@ -126,12 +127,15 @@ const useComposerDraft = (target: SessionTarget, taskChatFirst?: HandoffNativeSe
         session: taskDraftSession(identity, taskChatFirst),
       });
     }
-    return null;
-  }, [chatRecordId, drafts.chat, identity, taskChatFirst, taskId, workspace.workspaceId]);
-  const draftScope = useMemo(
-    () => ({ key: persistence?.targetKey ?? target.sessionKey, persistence }),
-    [persistence, target.sessionKey],
-  );
+    // Only a read-only session has no owner, so its composer saves no draft.
+    const { workspaceId } = workspace;
+    return createScopedChatDraftPersistence(
+      drafts.chat,
+      drafts.chat.openMemoryDraft(workspaceId, target.sessionKey),
+      null,
+    );
+  }, [chatRecordId, drafts.chat, identity, target.sessionKey, taskChatFirst, taskId, workspace]);
+  const draftScope = useMemo(() => ({ key: persistence.targetKey, persistence }), [persistence]);
   const draftState = useAgentChatComposerDraftState({
     scope: draftScope,
     visibility: draftFlushVisibility,
@@ -154,6 +158,21 @@ function useComposerHandoff(
         }
       : task;
   return useRuntimeHandoff(readOnly ? null : chat, handoffSource ?? identity);
+}
+
+/** The model of the next message. A chat can also show before its live session loads. */
+function useShownModel(
+  { owner, workspace, identity }: SessionTarget,
+  sessionModel: ReturnType<typeof useSessionFacts>["selectedModel"],
+) {
+  const record = owner.kind === "chat" ? owner.record : null;
+  // A chat that just started takes the model that the user chose during its start.
+  const { selection } = useStartedSessionNextModel({
+    workspaceId: workspace.workspaceId,
+    sessionId: record?.id ?? null,
+    identity,
+  });
+  return selection ?? sessionModel ?? record?.selectedModel ?? null;
 }
 
 /**
@@ -197,9 +216,10 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     reusablePrompts: settings.reusablePrompts,
   });
   const modelCatalog = runtimeInfo.modelCatalog;
+  const selectedModel = useShownModel(target, facts.selectedModel);
   const selectedModelDescriptor = useMemo(
-    () => sessionModelDescriptor(modelCatalog, facts.selectedModel),
-    [facts.selectedModel, modelCatalog],
+    () => sessionModelDescriptor(modelCatalog, selectedModel),
+    [selectedModel, modelCatalog],
   );
   const runningTurnMessages = useMemo(
     () => (composerFacts.runningTurnMessage ? [composerFacts.runningTurnMessage] : EMPTY_MESSAGES),
@@ -209,13 +229,9 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const { draftScope, draftState } = useComposerDraft(target, taskHandoff?.chat.first);
 
   const [failure, setFailure] = useState<ComposerFailure | null>(null);
-  const activity = useAsyncActivityTracker();
   const { canInteract } = interaction;
-  const draftKey = draftScope.key;
   const sendTarget = useMemo(
     (): AgentChatSendTarget => ({
-      activity,
-      activityKey: target.sessionKey,
       canSend: () => canInteract,
       // The composer belongs to one session, and `resolve` binds it. A send that the user leaves
       // during its attachment upload still reaches that session, so the recipient never changes.
@@ -228,15 +244,8 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
           },
         },
       }),
-      // The draft comes back, and the submit reports the failure in the notice above the composer.
-      onFailure: (cause) => ({
-        kind: "recover_draft",
-        originKey: draftKey,
-        recoveryKey: draftKey,
-        error: cause,
-      }),
     }),
-    [activity, canInteract, draftKey, identity, target.sessionKey],
+    [canInteract, identity],
   );
   const handoff = useComposerHandoff(target, readOnly, taskHandoff?.chat ?? null);
   const sessionMentionScope = useSessionMentionScope(
@@ -307,8 +316,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     runningTurnModel: delivery.runningTurnModel,
     isSessionWorking: facts.isWorking,
     foregroundTurnActive: facts.foregroundTurnActive,
-    isSending: delivery.isSending,
-    // `canSend` blocks a send while the session gets ready. The spinner shows only for a send.
+    // `canSend` blocks a send while the session gets ready.
     isStarting: false,
     isInteractionEnabled: !readOnly,
     isReadOnly: readOnly,
@@ -406,10 +414,10 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     commentOwner: inlineCommentOwner,
     selectedModelDescriptor,
     modelCatalog,
-    selectedModel: facts.selectedModel,
-    // As on desktop, a read-only or archived session and a send in progress keep the model fixed.
+    selectedModel,
+    // As on desktop, a read-only or archived session keeps the model fixed.
     // A running turn and pending input keep it open.
-    modelOptionsDisabled: readOnly || delivery.isSending || handoff.blocked,
+    modelOptionsDisabled: readOnly || handoff.blocked,
     isWorking: facts.isWorking,
     foregroundTurnActive: facts.foregroundTurnActive,
     isWaitingInput: facts.isWaitingInput,

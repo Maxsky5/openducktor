@@ -1,3 +1,4 @@
+import { createMemoryDraftPersistence } from "@openducktor/frontend-core/test-support/memory-draft-persistence";
 import { describe, expect, mock, test } from "bun:test";
 import type { ReactElement } from "react";
 import { act, fireEvent, render as renderView, screen } from "@testing-library/react";
@@ -29,7 +30,7 @@ const renderComposer = (overrides: Partial<AgentChatComposerModel> = {}) => {
   const onSend = mock(async () => true);
   const model: AgentChatComposerModel = {
     ...buildModel(),
-    draftScope: { key: "session-1", persistence: null },
+    draftScope: { key: "session-1", persistence: createMemoryDraftPersistence() },
     onSend,
     ...overrides,
   };

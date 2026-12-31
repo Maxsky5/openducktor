@@ -1,10 +1,12 @@
-import type { AgentChatSendRecovery } from "../send/agent-chat-send-result";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type AgentChatComposerDraft,
   createEmptyComposerDraft,
 } from "../../drafts/agent-chat-composer-draft";
-import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
+import {
+  draftHasMeaningfulContent,
+  joinComposerDrafts,
+} from "../../drafts/agent-chat-composer-message-parts";
 import type {
   AgentChatDraftPersistence,
   AgentChatDraftScope,
@@ -13,9 +15,15 @@ import { type AppVisibility, subscribeAppHide } from "../../platform/app-visibil
 
 type ComposerDraftState = {
   key: string;
-  persistence: AgentChatDraftPersistence | null;
+  persistence: AgentChatDraftPersistence;
   draft: AgentChatComposerDraft;
 };
+
+type DraftTarget = Pick<ComposerDraftState, "key" | "persistence">;
+
+/** Callers can pass a new wrapper for the same store on each render, so the wrapper can differ. */
+const isSameTarget = (left: DraftTarget, right: DraftTarget): boolean =>
+  left.key === right.key && left.persistence.targetKey === right.persistence.targetKey;
 
 type UseAgentChatComposerDraftStateArgs = {
   scope: AgentChatDraftScope;
@@ -25,7 +33,38 @@ type UseAgentChatComposerDraftStateArgs = {
 
 type SubmittedDraftSnapshot = ComposerDraftState & {
   version: number | null;
-  editSequence: number;
+  /** The place of this send among all sends. */
+  submitSequence: number;
+};
+
+/** The unsent messages in a draft, in the order of the user, and the newer text. */
+type ReturnedMessages = {
+  messages: readonly SubmittedDraftSnapshot[];
+  written: AgentChatComposerDraft;
+};
+
+// Another view of the same chat can get the next unsent message, so all composers share these.
+const returnedMessages = new WeakMap<AgentChatComposerDraft, ReturnedMessages>();
+let submitSequence = 0;
+
+/**
+ * The composer draft with an unsent message in it. The unsent messages go in the order of the user,
+ * before the text that the user wrote after them.
+ */
+const returnMessage = (
+  current: AgentChatComposerDraft,
+  message: SubmittedDraftSnapshot,
+): AgentChatComposerDraft => {
+  // The draft of a new session keeps its message until the host saves the session.
+  if (current === message.draft) return current;
+  const returned = returnedMessages.get(current);
+  const messages = [...(returned?.messages ?? []), message].toSorted(
+    (left, right) => left.submitSequence - right.submitSequence,
+  );
+  const written = returned ? returned.written : current;
+  const draft = [...messages.map((sent) => sent.draft), written].reduce(joinComposerDrafts);
+  returnedMessages.set(draft, { messages, written });
+  return draft;
 };
 
 type UseAgentChatComposerDraftStateResult = {
@@ -34,10 +73,7 @@ type UseAgentChatComposerDraftStateResult = {
   setDisplayedDraft: (draft: AgentChatComposerDraft) => void;
   createSubmittedDraftSnapshot: (draft: AgentChatComposerDraft) => SubmittedDraftSnapshot;
   clearSubmittedDraft: (snapshot: SubmittedDraftSnapshot) => void;
-  restoreSubmittedDraft: (
-    snapshot: SubmittedDraftSnapshot,
-    recovery?: AgentChatSendRecovery,
-  ) => void;
+  restoreSubmittedDraft: (snapshot: SubmittedDraftSnapshot) => void;
 };
 
 /** Keeps unsent drafts and failed sends in their own scope without replacing newer edits. */
@@ -47,83 +83,46 @@ export function useAgentChatComposerDraftState({
 }: UseAgentChatComposerDraftStateArgs): UseAgentChatComposerDraftStateResult {
   const [state, setState] = useState<ComposerDraftState>(() => createInitialDraftState(scope));
   const latestStateRef = useRef(state);
-  const pendingDraftsRef = useRef(new Map<string, AgentChatComposerDraft>());
-  // Count edits across scopes so a late failure cannot restore text the user has since cleared.
-  const editSequenceRef = useRef(0);
-  const scopeEditsRef = useRef(new Map<string, number>());
   const nextKey = scope.key;
   const nextPersistence = scope.persistence;
+  const nextStartedFromKey = scope.startedFromKey;
 
   useLayoutEffect(() => {
     latestStateRef.current = state;
   }, [state]);
 
+  /** Shows a state that the user did not type. A second change can come before the render of it. */
+  const showState = useCallback((next: ComposerDraftState): void => {
+    latestStateRef.current = next;
+    setState(next);
+  }, []);
+
   useLayoutEffect(() => {
     const current = latestStateRef.current;
-    const isSameDraft = current.key === nextKey;
-    const isSamePersistenceTarget = current.persistence?.targetKey === nextPersistence?.targetKey;
-    if (isSameDraft && isSamePersistenceTarget) {
-      if (current.persistence !== nextPersistence) {
-        // Callers can pass a new wrapper for the same store on each render.
-        // Update the ref alone to avoid a render loop.
-        latestStateRef.current = { ...current, persistence: nextPersistence };
-      }
+    const next = { key: nextKey, persistence: nextPersistence };
+    if (isSameTarget(current, next)) {
+      // Update the ref alone to avoid a render loop.
+      latestStateRef.current = { ...current, persistence: nextPersistence };
       return;
     }
 
-    if (current.persistence) {
-      void current.persistence.flush();
-    }
-
-    if (isSameDraft) {
-      const hasCurrentDraft = draftHasMeaningfulContent(current.draft);
-      const nextDraft = hasCurrentDraft
-        ? current.draft
-        : (nextPersistence?.hydrate() ?? current.draft);
-      if (hasCurrentDraft && nextPersistence) {
-        nextPersistence.set(current.draft);
-        pendingDraftsRef.current.delete(nextKey);
-      }
-      setState({ ...current, persistence: nextPersistence, draft: nextDraft });
-      return;
-    }
-
-    if (current.persistence === null && draftHasMeaningfulContent(current.draft)) {
-      pendingDraftsRef.current.set(current.key, current.draft);
-    }
-
-    const nextState = createInitialDraftState({ key: nextKey, persistence: nextPersistence });
-    const pendingDraft = pendingDraftsRef.current.get(nextKey);
-    if (pendingDraft && !draftHasMeaningfulContent(nextState.draft)) {
-      nextState.draft = pendingDraft;
-      nextPersistence?.set(pendingDraft);
-    }
-    if (nextPersistence) {
-      pendingDraftsRef.current.delete(nextKey);
-    }
-    latestStateRef.current = nextState;
-    setState(nextState);
-  }, [nextKey, nextPersistence]);
+    void current.persistence.flush();
+    showState(createInitialDraftState(next));
+  }, [nextKey, nextPersistence, showState]);
 
   useLayoutEffect(
     () =>
-      nextPersistence?.subscribeCleared?.(() => {
+      nextPersistence.subscribeCleared?.(() => {
         const current = latestStateRef.current;
-        if (current.key !== nextKey || current.persistence?.targetKey !== nextPersistence.targetKey)
-          return;
-        const cleared = { ...current, draft: createEmptyComposerDraft() };
-        latestStateRef.current = cleared;
-        setState(cleared);
+        if (!isSameTarget(current, { key: nextKey, persistence: nextPersistence })) return;
+        showState({ ...current, draft: createEmptyComposerDraft() });
       }),
-    [nextKey, nextPersistence],
+    [nextKey, nextPersistence, showState],
   );
 
   useEffect(() => {
     const flushDraft = (): void => {
-      const persistence = latestStateRef.current.persistence;
-      if (persistence) {
-        void persistence.flush();
-      }
+      void latestStateRef.current.persistence.flush();
     };
     const stop = subscribeAppHide(visibility, flushDraft);
     return () => {
@@ -132,29 +131,19 @@ export function useAgentChatComposerDraftState({
     };
   }, [visibility]);
 
-  useLayoutEffect(() => {
-    const subscribeExternalChange = nextPersistence?.subscribeExternalChange;
-    if (!subscribeExternalChange) return;
-    return subscribeExternalChange(() => {
-      const current = latestStateRef.current;
-      if (current.key !== nextKey || current.persistence?.targetKey !== nextPersistence.targetKey) {
-        return;
-      }
-      editSequenceRef.current += 1;
-      scopeEditsRef.current.set(current.key, editSequenceRef.current);
-      pendingDraftsRef.current.delete(current.key);
-      const synced: ComposerDraftState = { ...current, draft: current.persistence.hydrate() };
-      latestStateRef.current = synced;
-      setState(synced);
-    });
-  }, [nextKey, nextPersistence]);
+  useLayoutEffect(
+    () =>
+      nextPersistence.subscribeExternalChange?.(() => {
+        const current = latestStateRef.current;
+        if (!isSameTarget(current, { key: nextKey, persistence: nextPersistence })) return;
+        showState({ ...current, draft: current.persistence.hydrate() });
+      }),
+    [nextKey, nextPersistence, showState],
+  );
 
   const commitDraft = useCallback((nextDraft: AgentChatComposerDraft): void => {
     const current = latestStateRef.current;
-    editSequenceRef.current += 1;
-    scopeEditsRef.current.set(current.key, editSequenceRef.current);
-    pendingDraftsRef.current.delete(current.key);
-    current.persistence?.set(nextDraft);
+    current.persistence.set(nextDraft);
     setState({ ...current, draft: nextDraft });
   }, []);
 
@@ -169,8 +158,8 @@ export function useAgentChatComposerDraftState({
       return {
         key: current.key,
         persistence: current.persistence,
-        version: current.persistence?.readVersion() ?? null,
-        editSequence: editSequenceRef.current,
+        version: current.persistence.readVersion(),
+        submitSequence: ++submitSequence,
         draft,
       };
     },
@@ -178,61 +167,33 @@ export function useAgentChatComposerDraftState({
   );
 
   const clearSubmittedDraft = useCallback((snapshot: SubmittedDraftSnapshot): void => {
-    if ((scopeEditsRef.current.get(snapshot.key) ?? 0) <= snapshot.editSequence)
-      pendingDraftsRef.current.delete(snapshot.key);
-    if (snapshot.persistence?.clear({ onlyIfVersion: snapshot.version })) {
-      snapshot.version = snapshot.persistence.readVersion();
-    }
+    snapshot.persistence.clear({ onlyIfVersion: snapshot.version });
   }, []);
 
   const restoreSubmittedDraft = useCallback(
-    (snapshot: SubmittedDraftSnapshot, recovery?: AgentChatSendRecovery): void => {
+    (snapshot: SubmittedDraftSnapshot): void => {
+      if (!draftHasMeaningfulContent(snapshot.draft)) return;
       const current = latestStateRef.current;
-      if (recovery && recovery.originKey === snapshot.key) {
-        if ((scopeEditsRef.current.get(recovery.recoveryKey) ?? 0) > snapshot.editSequence) return;
-        if (current.key === recovery.recoveryKey && draftHasMeaningfulContent(current.draft)) {
-          return;
-        }
-        if (
-          recovery.recoveryKey === snapshot.key &&
-          snapshot.persistence &&
-          snapshot.persistence.readVersion() !== snapshot.version
-        ) {
-          return;
-        }
-        pendingDraftsRef.current.set(recovery.recoveryKey, snapshot.draft);
-        if (current.key === recovery.recoveryKey) {
-          if (current.persistence) {
-            current.persistence.set(snapshot.draft);
-            pendingDraftsRef.current.delete(current.key);
-          }
-          const restored = { ...current, draft: snapshot.draft };
-          latestStateRef.current = restored;
-          setState(restored);
-        }
+      const isShown = current.key === snapshot.key;
+      const persistence = isShown ? current.persistence : snapshot.persistence;
+      // The store has the latest text, also when another view of the chat wrote it.
+      const written = persistence.hydrate();
+      const draft = returnMessage(written, snapshot);
+      if (draft !== written) persistence.set(draft);
+      if (!isShown) {
+        void persistence.flush();
         return;
       }
-      if ((scopeEditsRef.current.get(snapshot.key) ?? 0) > snapshot.editSequence) return;
-      if (current.key === snapshot.key && draftHasMeaningfulContent(current.draft)) return;
-      if (snapshot.persistence) {
-        if (snapshot.persistence.readVersion() !== snapshot.version) return;
-        snapshot.persistence.set(snapshot.draft);
-        if (current.key !== snapshot.key) void snapshot.persistence.flush();
-      } else if (current.key !== snapshot.key) {
-        pendingDraftsRef.current.set(snapshot.key, snapshot.draft);
-      } else {
-        current.persistence?.set(snapshot.draft);
-      }
-      if (current.key !== snapshot.key) return;
-
-      setState({ ...current, draft: snapshot.draft });
+      showState({ ...current, draft });
     },
-    [],
+    [showState],
   );
 
+  // The text of a started session stays in the editor during the change, so the caret keeps its place.
+  const isStateShown = state.key === nextKey || state.key === nextStartedFromKey;
   return useMemo(
     () => ({
-      draft: state.key === nextKey ? state.draft : createEmptyComposerDraft(),
+      draft: isStateShown ? state.draft : createEmptyComposerDraft(),
       commitDraft,
       setDisplayedDraft,
       createSubmittedDraftSnapshot,
@@ -243,11 +204,10 @@ export function useAgentChatComposerDraftState({
       clearSubmittedDraft,
       commitDraft,
       createSubmittedDraftSnapshot,
+      isStateShown,
       restoreSubmittedDraft,
-      nextKey,
       setDisplayedDraft,
       state.draft,
-      state.key,
     ],
   );
 }
@@ -258,5 +218,5 @@ const createInitialDraftState = ({
 }: AgentChatDraftScope): ComposerDraftState => ({
   key,
   persistence,
-  draft: persistence?.hydrate() ?? createEmptyComposerDraft(),
+  draft: persistence.hydrate(),
 });

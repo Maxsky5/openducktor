@@ -37,7 +37,8 @@ import { type IconName } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { useOpenedOnce } from "@/ui/use-opened-once";
 import { useSessionSubagents } from "../panels/session-subagents-sheet";
-import { type SessionTarget, useSessionTarget } from "../session-target";
+import { type SessionTarget, useSessionRoute } from "../session-target";
+import { useStartupAttemptsSelector } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import { sessionAddressOfTarget } from "../session-visible-target";
 import { useSessionTask } from "../session-task-context";
 import { useSessionFacts } from "../use-session-facts";
@@ -414,18 +415,25 @@ export function SessionHeader({
   /** The alerts between the bar and the workflow rail. */
   children: ReactNode;
 }): ReactElement {
-  const target = useSessionTarget();
+  const { target, startupAttemptId } = useSessionRoute();
   const { owner, readOnly, workspace, identity } = target;
   const facts = useSessionFacts();
   const { modelCatalog } = useSessionRuntimeInfo();
   const taskId = owner.kind === "task" ? owner.taskId : null;
   const { task } = useSessionTask();
   const { width } = useWindowDimensions();
+  const startupTitle = useStartupAttemptsSelector(
+    useCallback(
+      (attempts) => attempts.find(({ id }) => id === startupAttemptId)?.label ?? null,
+      [startupAttemptId],
+    ),
+  );
   const { title, details, accessibilityLabel } = sessionHeaderText({
     owner,
     readOnly,
     sessionTitle: facts.title,
     taskTitle: task?.title ?? null,
+    startupTitle,
     task,
     runtimeKind: identity.runtimeKind,
     selectedModel: facts.selectedModel,

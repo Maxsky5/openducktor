@@ -487,11 +487,19 @@ test("StrictMode SSE saved handoff transitions in place to the saved session wit
     expect(
       app.connection.startupAttempts.getAttempt(launchContext.startupAttemptId)?.presentation,
     ).toBe("inline");
-    // While startup is still running after host save, keep composer locked in starting state
-    // and avoid re-animating the submitted message bubble or startup card.
+    // The user can write the next message while the session starts. Only Send waits.
     const handoffEditor = app.view.container.querySelector("[data-composer-editor]");
-    expect(handoffEditor?.getAttribute("contenteditable")).toBe("false");
-    expect(app.view.getByText("Sending…")).toBeDefined();
+    if (!(handoffEditor instanceof HTMLElement)) throw new Error("Expected composer editor");
+    expect(handoffEditor.getAttribute("contenteditable")).toBe("true");
+    expect(handoffEditor.textContent).not.toContain("Hello world");
+    expect(app.view.getByText("Hello world", { selector: "p" })).toBeDefined();
+    await act(async () => {
+      handoffEditor.textContent = "And then";
+      fireEvent.input(handoffEditor);
+    });
+    expect(app.view.getByRole("button", { name: "Send message" }).hasAttribute("disabled")).toBe(
+      true,
+    );
 
     // Finish launch and verify Session ready summary row remains inline (not released by StrictMode).
     await app.completeLaunch({
@@ -507,6 +515,9 @@ test("StrictMode SSE saved handoff transitions in place to the saved session wit
       expect(attempt?.presentation).toBe("inline");
     });
     expect(app.view.getByText("Session ready")).toBeDefined();
+    expect(app.view.container.querySelector("[data-composer-editor]")?.textContent).toBe(
+      "And then",
+    );
   } finally {
     await app.dispose();
   }
@@ -597,9 +608,8 @@ test("StrictMode opening a new draft from an existing session and submitting han
       app.connection.startupAttempts.getAttempt(launchContext.startupAttemptId)?.presentation,
     ).toBe("inline");
     const handoffToggle = app.view.getByRole("button", { name: /^Starting session\./ });
-    expect(handoffToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(handoffToggle.getAttribute("aria-expanded")).toBe("false");
     expect(handoffToggle.closest(".inline-startup-enter")).toBeNull();
-    expect(app.view.getByRole("list", { name: "Session startup steps" })).toBeDefined();
     expect(sawUnavailableFlash).toBe(false);
     expect(sawUntitledFlash).toBe(false);
 
@@ -624,7 +634,7 @@ test("StrictMode opening a new draft from an existing session and submitting han
   }
 }, 5_000);
 
-test("the open right panel of a draft stays mounted when its session starts", async () => {
+test("the right panel and the composer focus of a draft stay when its session starts", async () => {
   const app = renderHandoffApp();
   try {
     await app.settleSettingsRead();
@@ -637,6 +647,7 @@ test("the open right panel of a draft stays mounted when its session starts", as
     if (!(editor instanceof HTMLElement)) throw new Error("Expected composer editor");
     await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("true"));
     await act(async () => {
+      editor.focus();
       editor.textContent = "Hello world";
       fireEvent.input(editor);
     });
@@ -657,6 +668,7 @@ test("the open right panel of a draft stays mounted when its session starts", as
       runtimeSession,
     });
     await waitFor(() => expect(app.searches.at(-1)).toContain(`session=${draftId}`));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Message composer");
     expect(app.view.getByRole("tab", { name: "Diffs" })).toBe(diffsTab);
     // The session is not ready yet. Its other actions hide, and the panel buttons stay.
     const hidden = (name: string) =>

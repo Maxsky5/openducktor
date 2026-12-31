@@ -73,36 +73,60 @@ const PHASE_TONES = {
 
 type StartupTraceRow = ReturnType<typeof startupTraceRows>[number];
 
-export function StartupTrace({
-  attemptId,
-  onContinueInBackground,
-  onEditChoices,
-  presentation: expectedPresentation = "dialog",
-  detailsMaxHeight,
-}: {
+function startupProgressOpens(
+  attempt: StartupAttempt,
+  attemptId: string,
+  traceState: ReturnType<typeof useStartupPresentation>,
+): boolean {
+  switch (attempt.presentation) {
+    case "dialog":
+      return true;
+    case "inline":
+      // A running start shows one height, as a ready one does, so the message below stays.
+      return (
+        traceState.inlineProgressOverride[attemptId] ??
+        (!startupIsCleanReady(attempt) && !startupIsPending(attempt))
+      );
+    default:
+      return traceState.expanded[attemptId]?.has("progress") === true;
+  }
+}
+
+type StartupTraceProps = {
   attemptId: string;
   onContinueInBackground?: (() => void) | undefined;
   onEditChoices?: (() => void) | undefined;
-  presentation?: StartupPresentation;
   detailsMaxHeight?: number;
+};
+
+export function StartupTrace({
+  attemptId,
+  presentation = "dialog",
+  ...props
+}: StartupTraceProps & {
+  presentation?: StartupPresentation;
 }): ReactElement | null {
   const attempt = useStartupAttempt(attemptId);
+  useAnnounce(startupAnnouncement(attempt, presentation));
+  if (!attempt || attempt.presentation !== presentation) return null;
+  return <StartupAttemptTrace key={attemptId} attemptId={attemptId} attempt={attempt} {...props} />;
+}
+
+function StartupAttemptTrace({
+  attemptId,
+  attempt,
+  onContinueInBackground,
+  onEditChoices,
+  detailsMaxHeight,
+}: StartupTraceProps & { attempt: StartupAttempt }): ReactElement {
+  const { presentation } = attempt;
   const traceState = useStartupPresentation();
-  const compact = expectedPresentation !== "dialog";
-  const inline = expectedPresentation === "inline";
-  const rows = attempt ? startupTraceRows(attempt) : [];
+  const compact = presentation !== "dialog";
+  const inline = presentation === "inline";
+  const rows = startupTraceRows(attempt);
   const traceAvailable = rows.length > 0;
-  const isCleanReady = startupIsCleanReady(attempt);
-  const inlineOverride = traceState.inlineProgressOverride[attemptId];
-  const progressOpen =
-    traceAvailable &&
-    (!compact ||
-      (inline
-        ? (inlineOverride ?? !isCleanReady)
-        : traceState.expanded[attemptId]?.has("progress") === true));
+  const progressOpen = traceAvailable && startupProgressOpens(attempt, attemptId, traceState);
   const [progressViewed, setProgressViewed] = useState(progressOpen);
-  useAnnounce(startupAnnouncement(attempt, expectedPresentation));
-  if (!attempt || attempt.presentation !== expectedPresentation) return null;
   const toggleProgress =
     compact && traceAvailable
       ? () => {
@@ -122,6 +146,7 @@ export function StartupTrace({
       <StartupTraceHeader
         attempt={attempt}
         compact={compact}
+        activeStep={inline && !progressOpen ? startupActiveStep(rows)?.label : undefined}
         progressExpanded={progressOpen}
         onToggleProgress={toggleProgress}
       />
@@ -129,11 +154,11 @@ export function StartupTrace({
         attempt={attempt}
         rows={rows}
         compact={compact}
+        inline={inline}
         progressOpen={progressOpen}
       />
       {traceAvailable ? (
         <StartupTraceDetails
-          key={attemptId}
           attempt={attempt}
           rows={rows}
           compact={compact}
@@ -142,17 +167,16 @@ export function StartupTrace({
           maxHeight={detailsMaxHeight}
         />
       ) : (
-        <StartupStatusDetails
-          key={attemptId}
-          attempt={attempt}
-          compact={compact}
-          maxHeight={detailsMaxHeight}
-        />
+        <StartupStatusDetails attempt={attempt} compact={compact} maxHeight={detailsMaxHeight} />
       )}
-      <StartupInstructionNotice instruction={attempt.instruction} style={toastStyles.textColumn} />
+      <StartupInstructionNotice
+        instruction={attempt.instruction}
+        headerNamesStep={inline && !progressOpen}
+        style={toastStyles.textColumn}
+      />
       <StartupAttemptActions
         attempt={attempt}
-        onContinueInBackground={onContinueInBackground}
+        onContinueInBackground={inline && !progressOpen ? undefined : onContinueInBackground}
         onEditChoices={onEditChoices}
       />
     </View>
@@ -162,11 +186,14 @@ export function StartupTrace({
 function StartupTraceHeader({
   attempt,
   compact,
+  activeStep,
   progressExpanded,
   onToggleProgress,
 }: {
   attempt: StartupAttempt;
   compact: boolean;
+  /** The step that runs now. It takes the line of the origin while the progress is closed. */
+  activeStep: string | undefined;
   progressExpanded: boolean;
   onToggleProgress: (() => void) | undefined;
 }): ReactElement {
@@ -203,8 +230,8 @@ function StartupTraceHeader({
         />
       </View>
       <ToastSubtitle
-        origin={`${workspace}${scope}`}
-        accessibilityOrigin={`${attempt.origin.workspaceId}${scope}`}
+        origin={activeStep ?? `${workspace}${scope}`}
+        accessibilityOrigin={activeStep ?? `${attempt.origin.workspaceId}${scope}`}
       />
     </>
   );
@@ -246,17 +273,20 @@ function StartupTraceSummary({
   attempt,
   rows,
   compact,
+  inline,
   progressOpen,
 }: {
   attempt: StartupAttempt;
   rows: readonly StartupTraceRow[];
   compact: boolean;
+  inline: boolean;
   progressOpen: boolean;
 }): ReactElement | null {
   if (!compact || rows.length === 0 || progressOpen) return null;
   return (
     <>
-      <ActiveStepLine rows={rows} />
+      {/* The header of an inline card names the step. */}
+      {inline ? null : <ActiveStepLine rows={rows} />}
       {attempt.error ? (
         <Text
           variant="footnote"

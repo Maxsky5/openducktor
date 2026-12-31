@@ -2,9 +2,11 @@ import type { WorkspaceRef } from "@openducktor/contracts";
 import type { AgentEnginePort } from "@openducktor/core";
 import type { ClientFeedback } from "../../../platform/client-feedback";
 import type { AgentMessageQueuesStore } from "../../agent-message-queues-store";
+import type { AgentSessionsStore } from "../../agent-sessions-store";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import type { UpdateSession } from "../events/session-event-types";
 import type { SessionTurnState } from "../support/session-turn-state";
+import { createWaitingSends } from "../support/waiting-sends";
 import type { PendingInputActionDependencies } from "./pending-input-actions";
 import { createPendingInputActions } from "./pending-input-actions";
 import { createContinueInterruptedTurn } from "./continue-interrupted-turn";
@@ -21,12 +23,14 @@ type SessionActionsDependencies = {
   adapter: AgentEnginePort;
   messageQueues: AgentMessageQueuesStore;
   readSessionSnapshot: (identity: AgentSessionIdentity) => AgentSessionState | null;
+  readSubmissionOutcome: AgentSessionsStore["getSubmissionOutcome"];
   sessionTurnState: SessionTurnState;
   updateSession: UpdateSession;
   closeBackgroundQuestions: PendingInputActionDependencies["closeBackgroundQuestions"];
   liveSessionHost: PendingInputActionDependencies["liveSessionHost"];
   refreshTaskData: (scope: WorkspaceRef, taskIdOrIds?: string | string[]) => Promise<void>;
   invalidateSessionStopQueries: (input: { workspaceId: string; taskId: string }) => Promise<void>;
+  whenSessionStarted: (session: AgentSessionIdentity) => Promise<void>;
 };
 
 export const createAgentSessionActions = ({
@@ -35,14 +39,19 @@ export const createAgentSessionActions = ({
   adapter,
   messageQueues,
   readSessionSnapshot,
+  readSubmissionOutcome,
   sessionTurnState,
   updateSession,
   closeBackgroundQuestions,
   liveSessionHost,
   refreshTaskData,
   invalidateSessionStopQueries,
+  whenSessionStarted,
 }: SessionActionsDependencies) => {
+  const waitingSends = createWaitingSends();
   const modelActions = createSessionModelActions({
+    waitingSends,
+    whenSessionStarted,
     workspaceId,
     adapter,
     readSessionSnapshot,
@@ -50,11 +59,13 @@ export const createAgentSessionActions = ({
   });
 
   const sendAgentMessage = createSendAgentMessage({
+    waitingSends,
     feedback,
     workspaceId,
     adapter,
     messageQueues,
     readSessionSnapshot,
+    readSubmissionOutcome,
     updateSession,
     turnMetadata: sessionTurnState.metadata,
     clearSessionTurnState: sessionTurnState.clearSession,
@@ -76,6 +87,7 @@ export const createAgentSessionActions = ({
   });
 
   const stopAgentSession = createStopAgentSession({
+    waitingSends,
     workspaceId,
     adapter,
     readSessionSnapshot,

@@ -1,7 +1,10 @@
 import type { RuntimeDescriptor } from "@openducktor/contracts";
 import { isAgentSessionActivityWorking } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import { isAgentSessionBlockedOnInput } from "@openducktor/frontend-core/lib/agent-session-waiting-input";
-import { canResumeInterruptedTurn } from "@openducktor/frontend-core/lib/agent-session-interrupted-turn";
+import {
+  canResumeInterruptedTurn,
+  isAwaitingReportedTurn,
+} from "@openducktor/frontend-core/lib/agent-session-interrupted-turn";
 import type { AgentStudioSelectedSessionState } from "../selected-session/selected-session-state";
 
 type AgentStudioSessionActionStateArgs = {
@@ -29,6 +32,7 @@ export function deriveAgentStudioSessionActionState({
     ? isAgentSessionBlockedOnInput(selectedSession.loadedSession)
     : false;
   const canResumeSession = canResumeInterruptedTurn({
+    awaitsTurn: isAwaitingReportedTurn(selectedSession.loadedSession),
     activityState: selectedSession.activityState,
     messages: selectedSession.loadedSession?.messages.items ?? [],
     runtimeDescriptor: currentRuntimeDescriptor,

@@ -12,8 +12,11 @@ import type {
 } from "@openducktor/contracts";
 import type { AgentDeliveryAvailability, AgentUserMessagePart } from "@openducktor/core";
 import type { ClientConnection } from "../../connection/client-connection";
-import { type AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
-import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
+import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
+import {
+  draftHasMeaningfulContent,
+  joinComposerDrafts,
+} from "../../drafts/agent-chat-composer-message-parts";
 import { sessionCommentOwnerKey } from "../../drafts/inline-comment-draft-store";
 import { workspaceSessionDraftTitle } from "../../drafts/new-workspace-session-draft-store";
 import { invalidateRepoBranchesQuery } from "../../queries/git";
@@ -32,6 +35,7 @@ import {
 import { installStartupSessionRepair } from "../../sessions/startup/repair-startup-session";
 import {
   findDraftStartupAttempt,
+  savedWorkspaceRecordOf,
   startupIsPending,
 } from "../../sessions/startup/startup-navigation";
 import {
@@ -104,6 +108,21 @@ export const preserveUnsentDraft = (
   const identity = { workspaceId, workspaceSessionId: sessionId };
   if (draftHasMeaningfulContent(connection.drafts.chat.hydrate(identity, null))) return null;
   return connection.drafts.chat.set(identity, null, submittedComposer);
+};
+
+/**
+ * Gives a first message that the runtime did not take back to the composer of its session, before
+ * the text that the user wrote during the start.
+ */
+const returnUnsentMessage = (
+  connection: Pick<ClientConnection, "drafts">,
+  workspaceId: string,
+  sessionId: string,
+  submittedComposer: AgentChatComposerDraft,
+): void => {
+  connection.drafts.chat.update({ workspaceId, workspaceSessionId: sessionId }, null, (written) =>
+    joinComposerDrafts(submittedComposer, written),
+  );
 };
 
 /** The text of the user with the files that the send read, so a failed start gives them back. */
@@ -258,6 +277,11 @@ export async function launchWorkspaceSessionDraft(
   const notifyRecord = (saved: WorkspaceSession): void => {
     if (!notifiedSaved) {
       notifiedSaved = true;
+      // The user can write the next message while the session starts, and can close the draft view.
+      connection.drafts.chat.move(
+        { workspaceId: request.workspaceId, workspaceSessionId: draftId },
+        { workspaceId: request.workspaceId, workspaceSessionId: saved.id },
+      );
       onSavedRecord?.(saved, startupAttemptId);
     }
     if (!notifiedBound && saved.externalSessionId !== null) {
@@ -288,9 +312,8 @@ export async function launchWorkspaceSessionDraft(
 
   const stopObservingAttempt = startupAttempts.subscribe(() => {
     const current = startupAttempts.getAttempt(startupAttemptId);
-    if (current?.ownership.state === "saved" && current.ownership.target.kind === "workspace") {
-      notifyRecord(current.ownership.target.record);
-    }
+    const saved = savedWorkspaceRecordOf(current);
+    if (saved) notifyRecord(saved);
   });
 
   try {
@@ -342,7 +365,7 @@ export async function launchWorkspaceSessionDraft(
     }
 
     if (result.unsentInstruction && result.unsentInstruction.length > 0) {
-      preserveUnsentDraft(connection, request.workspaceId, result.record.id, submittedComposer);
+      returnUnsentMessage(connection, request.workspaceId, result.record.id, submittedComposer);
     }
 
     if (result.record.externalSessionId === null) {
@@ -364,15 +387,15 @@ export async function launchWorkspaceSessionDraft(
     }
     startupAttempts.recordFailure(startupAttemptId, err.message, true);
     const settled = startupAttempts.getAttempt(startupAttemptId);
-    if (settled?.ownership.state === "saved" && settled.ownership.target.kind === "workspace") {
-      const saved = settled.ownership.target.record;
+    const saved = savedWorkspaceRecordOf(settled);
+    if (settled && saved) {
       const confirmedNotSent =
         settled.instruction?.state === "not_sent" ||
         (settled.instruction === undefined &&
           !settled.recoveryBlocked &&
           (settled.status.phase === "failed" || settled.status.phase === "canceled"));
       if (request.parts.length > 0 && confirmedNotSent) {
-        preserveUnsentDraft(connection, request.workspaceId, saved.id, submittedComposer);
+        returnUnsentMessage(connection, request.workspaceId, saved.id, submittedComposer);
       }
       if (saved.externalSessionId === null) {
         installStartupSessionRepair(queryClient, sessions, startupAttemptId);

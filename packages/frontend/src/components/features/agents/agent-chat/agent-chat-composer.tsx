@@ -1,5 +1,6 @@
 import { PendingFeedbackRow } from "@/features/feedback/pending-feedback-row";
 import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
+import { buildModelPickerSelectionPolicy } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import {
   ShortcutScope,
   ShortcutButton,
@@ -59,6 +60,7 @@ import {
   type AgentChatComposerDraft,
   type AgentChatComposerFocusTarget,
   appendAttachmentsToDraft,
+  caretInJoinedDraft,
   removeAttachmentFromDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import {
@@ -71,7 +73,11 @@ import {
   COMPOSER_CARD_CLASS_NAME,
   COMPOSER_QUIET_CONTROL_CLASS_NAME,
 } from "./agent-chat-composer-surface";
-import { focusEditorEnd, setCaretOffsetWithinElement } from "./agent-chat-composer-selection";
+import {
+  focusEditorEnd,
+  readEditorCaret,
+  setCaretOffsetWithinElement,
+} from "./agent-chat-composer-selection";
 import {
   AgentChatComposerPendingNotices,
   AgentChatComposerSendControl,
@@ -103,21 +109,21 @@ export type AgentChatComposerHandle = {
 const resolveModelPickerReadOnlyReason = ({
   isReadOnly,
   readOnlyReason,
-  isSubmitting,
+  isPreparing,
   isInteractionEnabled,
   isRuntimeLocked,
 }: {
   isReadOnly: boolean;
   readOnlyReason: string | null | undefined;
-  isSubmitting: boolean;
+  isPreparing: boolean;
   isInteractionEnabled: boolean;
   isRuntimeLocked: boolean;
 }): string | null => {
   if (isReadOnly) {
     return readOnlyReason ?? "Model selection is unavailable right now.";
   }
-  if (isSubmitting) {
-    return "Wait for the current submission to finish.";
+  if (isPreparing) {
+    return "Wait for the session to start.";
   }
   if (!isInteractionEnabled && isRuntimeLocked) {
     return "Model selection is unavailable right now.";
@@ -172,7 +178,6 @@ export function AgentChatComposer({
     steerShortcutLabel: steerShortcutLabel(),
   });
   const {
-    isSubmitting,
     isComposerInputDisabled,
     placeholder,
     attachmentErrors,
@@ -270,7 +275,7 @@ export function AgentChatComposer({
       if (focusTarget) {
         selectionMemoryRef.current = focusTarget;
       }
-      scheduleComposerFocus(focusTarget);
+      scheduleComposerFocus(() => focusTarget);
     },
     [scheduleComposerFocus],
   );
@@ -289,7 +294,7 @@ export function AgentChatComposer({
     : resolveModelPickerReadOnlyReason({
         isReadOnly,
         readOnlyReason: model.readOnlyReason,
-        isSubmitting,
+        isPreparing: model.isStarting && !model.startsFirstMessage,
         isInteractionEnabled,
         isRuntimeLocked: model.modelPicker.selectionPolicy.kind === "runtime_locked",
       });
@@ -302,18 +307,13 @@ export function AgentChatComposer({
     draft,
     readConversationMessages: model.readConversationMessages,
   });
-  const focusAtSendRef = useRef<Element | null>(null);
-  /** A send ends later, so the focus and the caret stay where the user moved them since. */
-  const handleDraftReplaced = useCallback((): void => {
-    onComposerEditorInput();
-    const activeElement = document.activeElement;
-    if (
-      didFocusStayOnWaitAnchor(focusAtSendRef.current, activeElement) ||
-      composerEditorRef.current?.contains(activeElement)
-    ) {
-      scheduleComposerFocus();
-    }
-  }, [composerEditorRef, onComposerEditorInput, scheduleComposerFocus]);
+  const { focusAtSendRef, handleDraftReplaced } = useDraftReplacementFocus({
+    composerEditorRef,
+    draftRef,
+    persistence: draftScope.persistence,
+    scheduleComposerFocus,
+    onComposerEditorInput,
+  });
   const submitDraft = useAgentChatComposerSubmit({
     model,
     draftState: {
@@ -334,7 +334,7 @@ export function AgentChatComposer({
       focusAtSendRef.current = document.activeElement;
       return submitDraft(mode);
     },
-    [submitDraft],
+    [focusAtSendRef, submitDraft],
   );
   const steerQueuedMessages = useSteerQueuedMessages();
   // A steer from the keyboard without content steers the queued messages instead.
@@ -399,7 +399,6 @@ export function AgentChatComposer({
       composerPlaceholder={placeholder}
       hasSlashAttachmentConflict={hasSlashAttachmentConflict}
       isComposerInputDisabled={isComposerInputDisabled}
-      isSubmitting={isSubmitting}
       pendingSendBlockedReason={pendingSendBlockedReason}
       hardModelPickerReadOnlyReason={hardModelPickerReadOnlyReason}
       sendDisabled={sendDisabled}
@@ -428,7 +427,6 @@ type AgentChatComposerFormViewProps = {
   composerPlaceholder: string;
   hasSlashAttachmentConflict: boolean;
   isComposerInputDisabled: boolean;
-  isSubmitting: boolean;
   pendingSendBlockedReason: string | null;
   hardModelPickerReadOnlyReason: string | null;
   sendDisabled: boolean;
@@ -464,8 +462,8 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
   contextUsage,
   canStopSession,
   onStopSession,
-  showSubmittingState,
   sendDisabled,
+  startsFirstMessage,
 }: {
   speed: AgentChatComposerModel["speed"];
   handoffSelection: HandoffSelection | undefined;
@@ -481,8 +479,8 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
   contextUsage: AgentChatComposerModel["contextUsage"];
   canStopSession: boolean;
   onStopSession: AgentChatComposerModel["onStopSession"];
-  showSubmittingState: boolean;
   sendDisabled: boolean;
+  startsFirstMessage: boolean;
 }): ReactElement {
   const modelTrigger = useRef<HTMLButtonElement>(null);
   const delegated = use(SideChatContext)?.kind === "delegated";
@@ -528,7 +526,12 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
             selectionPolicy={
               hardModelPickerReadOnlyReason
                 ? { kind: "read_only", reason: hardModelPickerReadOnlyReason }
-                : modelPicker.selectionPolicy
+                : startsFirstMessage
+                  ? buildModelPickerSelectionPolicy(
+                      modelPicker.value?.runtimeKind,
+                      modelPicker.value?.runtimeProfileId,
+                    )
+                  : modelPicker.selectionPolicy
             }
             options={
               handoffSelection
@@ -597,10 +600,7 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
                 <Square className="size-3 fill-current" />
               </ShortcutButton>
             ) : null}
-            <AgentChatComposerSendControl
-              sendDisabled={sendDisabled}
-              showSubmittingState={showSubmittingState}
-            />
+            <AgentChatComposerSendControl sendDisabled={sendDisabled} />
           </div>
         </div>
       </div>
@@ -669,7 +669,6 @@ function AgentChatComposerFormView({
   composerPlaceholder,
   hasSlashAttachmentConflict,
   isComposerInputDisabled,
-  isSubmitting,
   pendingSendBlockedReason,
   hardModelPickerReadOnlyReason,
   sendDisabled,
@@ -723,7 +722,7 @@ function AgentChatComposerFormView({
   const focusComposerTitle = useShortcutTitle(
     "focus-composer",
     "Focus composer",
-    !isComposerInputDisabled && !isSubmitting,
+    !isComposerInputDisabled,
   );
   // One object while the catalogs stay the same, so other model changes skip the editor.
   const editorCatalog = useMemo<AgentChatComposerEditorCatalog>(
@@ -776,7 +775,15 @@ function AgentChatComposerFormView({
   );
 
   return (
-    <form ref={composerFormRef} className="px-4 pb-4" action={submitAction}>
+    <form
+      ref={composerFormRef}
+      className="px-4 pb-4"
+      // A form action runs in a transition, so the sent message would show later than with Enter.
+      onSubmit={(event) => {
+        event.preventDefault();
+        submitAction();
+      }}
+    >
       <input
         ref={attachmentInputRef}
         type="file"
@@ -815,7 +822,7 @@ function AgentChatComposerFormView({
       <div
         className={composerCardClassName({
           isWaitingInput,
-          isInputMuted: isComposerInputDisabled && !isSubmitting,
+          isInputMuted: isComposerInputDisabled,
         })}
       >
         {isSessionWorking && !isWaitingInput ? (
@@ -873,8 +880,8 @@ function AgentChatComposerFormView({
             contextUsage={contextUsage}
             canStopSession={canStopSession}
             onStopSession={onStopSession}
-            showSubmittingState={isSubmitting}
             sendDisabled={sendDisabled}
+            startsFirstMessage={model.startsFirstMessage === true}
           />
         </div>
       </div>
@@ -891,6 +898,47 @@ function SendNotice({ reason }: { reason: string | null }): ReactElement | null 
   );
 }
 
+/** Keeps the focus and the caret of the user when a send changes the draft that the editor shows. */
+function useDraftReplacementFocus({
+  composerEditorRef,
+  draftRef,
+  persistence,
+  scheduleComposerFocus,
+  onComposerEditorInput,
+}: Pick<AgentChatComposerModel, "composerEditorRef" | "onComposerEditorInput"> & {
+  draftRef: RefObject<AgentChatComposerDraft>;
+  persistence: AgentChatComposerModel["draftScope"]["persistence"];
+  scheduleComposerFocus: ReturnType<typeof useAgentChatComposerFocus>;
+}) {
+  const focusAtSendRef = useRef<Element | null>(null);
+  /** A message that comes back goes before the text of the user, so the caret moves with the text. */
+  const focusSameText = useCallback((): void => {
+    const written = draftRef.current;
+    const caret = composerEditorRef.current && readEditorCaret(composerEditorRef.current);
+    scheduleComposerFocus(() => caret && caretInJoinedDraft(written, draftRef.current, caret));
+  }, [composerEditorRef, draftRef, scheduleComposerFocus]);
+  /** A send ends later, so the focus and the caret stay where the user moved them since. */
+  const handleDraftReplaced = useCallback((): void => {
+    onComposerEditorInput();
+    const activeElement = document.activeElement;
+    if (
+      didFocusStayOnWaitAnchor(focusAtSendRef.current, activeElement) ||
+      composerEditorRef.current?.contains(activeElement)
+    )
+      focusSameText();
+  }, [composerEditorRef, focusSameText, onComposerEditorInput]);
+  // An earlier view of this chat can put its unsent message in the draft that this composer shows.
+  const subscribeExternalChange = persistence.subscribeExternalChange;
+  useLayoutEffect(
+    () =>
+      subscribeExternalChange?.(() => {
+        if (composerEditorRef.current?.contains(document.activeElement)) focusSameText();
+      }),
+    [composerEditorRef, focusSameText, subscribeExternalChange],
+  );
+  return { focusAtSendRef, handleDraftReplaced };
+}
+
 const INITIAL_AUTOFOCUS_STATE = createComposerAutofocusState();
 
 function useAgentChatComposerFocus({
@@ -901,7 +949,7 @@ function useAgentChatComposerFocus({
   composerEditorRef: AgentChatComposerModel["composerEditorRef"];
   displayedSessionKey: string | null;
   isComposerInputDisabled: boolean;
-}): (focusTarget?: AgentChatComposerFocusTarget | null) => void {
+}): (readTarget?: () => AgentChatComposerFocusTarget | null) => void {
   const composerAutofocusStateRef = useRef(INITIAL_AUTOFOCUS_STATE);
   const isViewShown = useSessionViewShownReader();
 
@@ -924,9 +972,10 @@ function useAgentChatComposerFocus({
     [composerEditorRef, isViewShown],
   );
 
+  // The target is read in the frame, after the render that changes the draft.
   const scheduleComposerFocus = useCallback(
-    (focusTarget?: AgentChatComposerFocusTarget | null) => {
-      requestAnimationFrame(() => focusComposerEditor(focusTarget));
+    (readTarget?: () => AgentChatComposerFocusTarget | null) => {
+      requestAnimationFrame(() => focusComposerEditor(readTarget?.()));
     },
     [focusComposerEditor],
   );

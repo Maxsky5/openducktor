@@ -73,27 +73,6 @@ export const composerFieldText = (
     hint: hints.length > 0 ? `Type ${hints.join(", ")}.` : null,
   };
 };
-
-/**
- * The look of the desktop Send button. It always shows: half transparent while there is nothing
- * to send or while send is closed, and with a loader while a send prepares.
- */
-export type SendButtonState = "blocked" | "ready" | "busy";
-
-export const sendButtonState = ({
-  hasContent,
-  sendDisabled,
-  busy,
-}: {
-  /** True when the draft or the pending review comments have something to send. */
-  hasContent: boolean;
-  sendDisabled: boolean;
-  busy: boolean;
-}): SendButtonState => {
-  if (busy) return "busy";
-  return hasContent && !sendDisabled ? "ready" : "blocked";
-};
-
 /** One choice in the Send delivery menu while a session has ongoing work. */
 type SendDeliveryOption = {
   id: AgentMessageSubmitMode;
@@ -217,15 +196,12 @@ export type ComposerCardState = "waiting" | "muted" | "active";
 export const composerCardState = ({
   isWaitingInput,
   inputDisabled,
-  isSubmitting,
 }: {
   isWaitingInput: boolean;
   inputDisabled: boolean;
-  isSubmitting: boolean;
 }): ComposerCardState => {
   if (isWaitingInput) return "waiting";
-  // A send keeps the card active while it locks the field.
-  return inputDisabled && !isSubmitting ? "muted" : "active";
+  return inputDisabled ? "muted" : "active";
 };
 
 /** The text of the model control: runtime profile, model name, effort, speed tone, and a11y label. */

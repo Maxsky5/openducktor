@@ -130,10 +130,20 @@ export function EmptyTranscript(): ReactElement {
 }
 
 /** Inline startup progress framed at the top of the transcript, matching notice width and padding. */
-export function TranscriptStartupTrace({ attemptId }: { attemptId: string }): ReactElement {
+export function TranscriptStartupTrace({
+  attemptId,
+  onContinueInBackground,
+}: {
+  attemptId: string;
+  onContinueInBackground?: (() => void) | undefined;
+}): ReactElement {
   return (
     <View style={styles.holder}>
-      <StartupTrace attemptId={attemptId} presentation="inline" />
+      <StartupTrace
+        attemptId={attemptId}
+        presentation="inline"
+        onContinueInBackground={onContinueInBackground}
+      />
     </View>
   );
 }

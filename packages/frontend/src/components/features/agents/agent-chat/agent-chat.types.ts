@@ -45,6 +45,8 @@ export type AgentChatThreadModel = {
   threadKey?: string;
   workflowTask?: import("@openducktor/workflows").ResolvedTaskCard | null;
   topContent?: ReactNode;
+  /** The first message of a session that starts. It shows until the transcript has a user message. */
+  pendingFirstMessage?: AgentChatComposerDraft | null;
   forkActions?: AgentChatForkActions | null;
   forkDialog?: ReactNode;
   modelCatalog: AgentModelCatalog | null;
@@ -54,7 +56,6 @@ export type AgentChatThreadModel = {
   isInteractionEnabled: boolean;
   emptyState: AgentChatEmptyStateModel | null;
   isStarting: boolean;
-  isSending: boolean;
   pendingApprovalRequests: readonly AgentApprovalRequest[];
   pendingQuestionRequests: readonly AgentQuestionRequest[];
   subagentPendingApprovalCountBySessionKey?: Record<string, number> | undefined;
@@ -104,8 +105,12 @@ export type AgentChatComposerModel = {
     draft: AgentChatComposerDraft,
     mode: AgentMessageSubmitMode,
   ) => Promise<AgentChatSendResult>;
-  isSending: boolean;
   isStarting: boolean;
+  /**
+   * The first message starts the session. The start keeps the model of its send, and the picker sets
+   * the model of the next message.
+   */
+  startsFirstMessage?: boolean;
   isSessionWorking: boolean;
   foregroundTurnActive?: boolean | undefined;
   isWaitingInput: boolean;

@@ -112,6 +112,7 @@ export function ComposerCard({
   navigationKeys,
   onHardwareNavigation,
   onFocusChange,
+  autoFocus,
   editor,
   placeholder,
   placeholderKey,
@@ -133,6 +134,7 @@ export function ComposerCard({
   navigationKeys: HardwareNavigationKeys;
   onHardwareNavigation: (event: HardwareNavigationEvent) => void;
   onFocusChange: (focused: boolean) => void;
+  autoFocus?: boolean;
   editor: Pick<
     ReturnType<typeof useComposerDraftEditor>,
     "layout" | "selectionRequest" | "changeText" | "select"
@@ -183,6 +185,7 @@ export function ComposerCard({
             onChangeText={editor.changeText}
             onSelectionChange={editor.select}
             onFocusChange={onFocusChange}
+            autoFocus={autoFocus}
           />
         </HardwareKeyboardView>
         <View style={[styles.actions, compact && styles.inlineActions]}>

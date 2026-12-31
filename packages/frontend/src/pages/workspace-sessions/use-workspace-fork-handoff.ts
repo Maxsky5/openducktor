@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { StartupAttempt } from "@openducktor/frontend-core/sessions/startup/startup-attempt-store";
+import { savedWorkspaceRecordOf } from "@openducktor/frontend-core/sessions/startup/startup-navigation";
 import type { ActiveWorkspace } from "@/types/state-slices";
 
 type ForkHandoffOwner = {
@@ -69,7 +70,5 @@ function ownedForkRecord(
     attempt.origin.scope.sessionId !== owner.sourceSessionId
   )
     return null;
-  return attempt.ownership.state === "saved" && attempt.ownership.target.kind === "workspace"
-    ? attempt.ownership.target.record
-    : null;
+  return savedWorkspaceRecordOf(attempt);
 }

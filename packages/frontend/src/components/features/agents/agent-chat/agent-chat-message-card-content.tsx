@@ -1,3 +1,4 @@
+import "./agent-chat-user-message.css";
 import type {
   RunnerId,
   RuntimeKind,
@@ -191,12 +192,21 @@ type UserMessageDisplay = {
   annotations: SentBrowserAnnotation[];
   attachments: UserAttachmentPart[];
   isUnread: boolean;
+  isNotSent: boolean;
   origin: UserMessageOrigin | null;
 };
 
 const useUserMessageDisplay = (message: AgentChatMessage): UserMessageDisplay => {
-  const { nodes, citations, reviewComments, annotations, attachments, isUnread, origin } =
-    readUserMessageDisplayContent(message, use(SideChatContext)?.kind === "delegated");
+  const {
+    nodes,
+    citations,
+    reviewComments,
+    annotations,
+    attachments,
+    isUnread,
+    isNotSent,
+    origin,
+  } = readUserMessageDisplayContent(message, use(SideChatContext)?.kind === "delegated");
   return {
     inline: nodes && (
       <>
@@ -219,6 +229,7 @@ const useUserMessageDisplay = (message: AgentChatMessage): UserMessageDisplay =>
     annotations: annotations ?? [],
     attachments,
     isUnread,
+    isNotSent,
     origin,
   };
 };
@@ -282,12 +293,8 @@ const UserMessageBubble = ({
 }): ReactElement => (
   <div
     data-slot="user-message-bubble"
-    className={cn(
-      "max-w-full rounded-xl rounded-br-sm px-3.5 py-2 text-foreground",
-      isUnread
-        ? "border border-dashed border-pending-border bg-pending-surface"
-        : "bg-chat-surface shadow-chat",
-    )}
+    data-unread={isUnread || undefined}
+    className="user-message-bubble max-w-full rounded-xl rounded-br-sm bg-chat-surface px-3.5 py-2 text-foreground shadow-chat"
   >
     {children}
   </div>
@@ -295,10 +302,12 @@ const UserMessageBubble = ({
 
 const UserMessageMeta = ({
   isUnread,
+  isNotSent,
   originLabel,
   timeLabel,
 }: {
   isUnread: boolean;
+  isNotSent: boolean;
   originLabel: string | null;
   timeLabel: string;
 }): ReactElement => (
@@ -308,10 +317,18 @@ const UserMessageMeta = ({
     ) : null}
     {isUnread ? (
       <span
-        className="rounded-full border border-pending-border bg-pending-surface px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-pending-surface-foreground"
+        className="user-message-unread-mark -my-0.5 rounded-full border border-pending-border bg-pending-surface px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-pending-surface-foreground"
         title="The agent has not read this message yet."
       >
         Unread
+      </span>
+    ) : null}
+    {isNotSent ? (
+      <span
+        className="-my-0.5 rounded-full border border-destructive-border bg-destructive-surface px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive-surface-foreground"
+        title="The agent did not get this message. Copy it to send it again."
+      >
+        Not sent
       </span>
     ) : null}
     {timeLabel ? (
@@ -328,7 +345,7 @@ const UserMessage = ({
   timeLabel: string;
 }): ReactElement => {
   const display = useUserMessageDisplay(message);
-  const { isUnread, origin } = display;
+  const { isUnread, isNotSent, origin } = display;
   // A message that another agent or the tools sent names its sender above the bubble.
   const agentParty = origin && origin.kind !== "automation" ? origin : null;
   const originLabel = origin && !agentParty ? userMessageOriginLabel(origin) : null;
@@ -341,8 +358,13 @@ const UserMessage = ({
           <UserMessageDisplayContent display={display} />
         </UserMessageBubble>
       ) : null}
-      {isUnread || originLabel || timeLabel ? (
-        <UserMessageMeta isUnread={isUnread} originLabel={originLabel} timeLabel={timeLabel} />
+      {isUnread || isNotSent || originLabel || timeLabel ? (
+        <UserMessageMeta
+          isUnread={isUnread}
+          isNotSent={isNotSent}
+          originLabel={originLabel}
+          timeLabel={timeLabel}
+        />
       ) : null}
     </>
   );

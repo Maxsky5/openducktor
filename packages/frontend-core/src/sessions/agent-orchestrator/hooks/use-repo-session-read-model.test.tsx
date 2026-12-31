@@ -54,7 +54,10 @@ import {
   isAgentSessionLiveStateObserved,
 } from "../../../lib/agent-session-activity-state";
 import { agentAssetQueryKeys } from "../../../agent-assets/agent-asset-query-keys";
-import { canResumeInterruptedTurn } from "../../../lib/agent-session-interrupted-turn";
+import {
+  canResumeInterruptedTurn,
+  isAwaitingReportedTurn,
+} from "../../../lib/agent-session-interrupted-turn";
 import { agentSessionIdentityKey } from "../../../lib/agent-session-identity";
 import { sessionMessagesToArray } from "../../../test-support/session-message-test-helpers";
 import {
@@ -62,8 +65,13 @@ import {
   type AgentSessionTranscriptEventConsumer,
 } from "../events/session-transcript-events";
 import { createSessionTurnState } from "../support/session-turn-state";
+import { createWaitingSends } from "../support/waiting-sends";
 import { applyLoadedSessionHistory } from "../support/session-history-page-messages";
-import { appendSendFailureNotice, createSendAgentMessage } from "../handlers/send-agent-message";
+import {
+  appendSendFailureNotice,
+  createSendAgentMessage,
+  upsertAcceptedUserMessage,
+} from "../handlers/send-agent-message";
 import type { AgentSessionLiveFrontendPort } from "./use-repo-session-read-model";
 import { useRepoSessionReadModel } from "./use-repo-session-read-model";
 import { workspaceSessionRecord } from "../../../test-support/workspace-session-fixtures";
@@ -325,8 +333,10 @@ const createPendingResponseSend = (state: ReturnType<typeof createState>) => {
   const submitted = Promise.withResolvers<AgentMessageSubmitInput>();
   const turn = createSessionTurnState();
   const send = createSendAgentMessage({
+    waitingSends: createWaitingSends(),
     workspaceId: "workspace-1",
     readSessionSnapshot: state.getStoredSession,
+    readSubmissionOutcome: state.sessionStore.getSubmissionOutcome,
     updateSession: state.updateSession,
     messageQueues: state.messageQueues,
     turnMetadata: turn.metadata,
@@ -345,6 +355,177 @@ const createPendingResponseSend = (state: ReturnType<typeof createState>) => {
 };
 
 describe("useRepoSessionReadModel", () => {
+  test("a queue update for another message does not confirm a send whose reply gets lost", async () => {
+    const state = createState((emit) =>
+      emit(createLiveSnapshotEnvelope({ sessions: [snapshot({ activity: "running" })] })),
+    );
+    const { response, submitted, send } = createPendingResponseSend(state);
+    try {
+      await state.harness.mount();
+      await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
+      let receipt!: ReturnType<typeof send>;
+      await state.harness.run(() => {
+        receipt = send(state.getSession()!, [{ kind: "text", text: "Second" }]);
+      });
+      await submitted.promise;
+      const queue = createAgentMessageQueueSnapshot({
+        target: queueTarget(),
+        revision: 1,
+        texts: ["First"],
+      });
+      await state.harness.run(() => state.emit({ type: "message_queue_updated", queue }));
+      await state.harness.run(async () => {
+        response.reject(new Error("Connection ended after dispatch"));
+        expect((await receipt)?.outcome).toBe("uncertain");
+      });
+      expect(sessionMessagesToArray(state.getSession()!)).toMatchObject([
+        { role: "user", content: "Second" },
+        { role: "system" },
+      ]);
+      expect(state.messageQueues.getQueue(queueTarget())).toEqual(queue);
+    } finally {
+      await state.harness.unmount();
+      state.queryClient.clear();
+    }
+  });
+
+  test.each(["turn", "message"] as const)(
+    "a turn that this client started can resume when the host reports the %s first",
+    async (first) => {
+      const state = createState((emit) =>
+        emit(
+          createLiveSnapshotEnvelope({ sessions: [snapshot({ executionEpisodeId: "before" })] }),
+        ),
+      );
+      attachTranscript(state);
+      const { response, submitted, send } = createPendingResponseSend(state);
+      const canResume = () => {
+        const session = state.getSession()!;
+        return canResumeInterruptedTurn({
+          awaitsTurn: isAwaitingReportedTurn(session),
+          activityState: getAgentSessionActivityStateFromSession(session),
+          messages: sessionMessagesToArray(session),
+          runtimeDescriptor: CODEX_RUNTIME_DESCRIPTOR,
+        });
+      };
+      try {
+        await state.harness.mount();
+        await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
+        let receipt!: ReturnType<typeof send>;
+        await state.harness.run(() => {
+          receipt = send(state.getSession()!, [{ kind: "text", text: "Start" }]);
+        });
+        const input = await submitted.promise;
+        const message = {
+          type: "user_message" as const,
+          sessionRef: snapshot().ref,
+          externalSessionId: input.externalSessionId,
+          messageId: "native-user",
+          submissionId: input.submissionId,
+          timestamp: "2026-10-14T10:00:00.000Z",
+          message: "Start",
+          parts: [{ kind: "text" as const, text: "Start" }],
+          state: "read" as const,
+        };
+        const report = {
+          turn: () =>
+            state.emit({
+              type: "session_upsert",
+              session: snapshot({ activity: "running", executionEpisodeId: "turn" }),
+            }),
+          message: () => state.emit({ type: "transcript_event", event: message }),
+        };
+        await state.harness.run(() => report[first]());
+        expect(canResume()).toBe(false);
+        await state.harness.run(() => report[first === "turn" ? "message" : "turn"]());
+        await state.harness.run(async () => {
+          response.resolve({ kind: "accepted", acceptedMessage: message });
+          await receipt;
+        });
+        expect(canResume()).toBe(false);
+
+        // The turn ends without a reply of the agent.
+        await state.harness.run(() =>
+          state.emit({
+            type: "session_upsert",
+            session: snapshot({ activity: "idle", executionEpisodeId: "turn" }),
+          }),
+        );
+        expect(canResume()).toBe(true);
+      } finally {
+        await state.harness.unmount();
+        state.queryClient.clear();
+      }
+    },
+  );
+
+  test.each(["both", "message", "acknowledgement"] as const)(
+    "a lost reply adds no second copy of a message that the live stream confirmed: %s",
+    async (reported) => {
+      const state = createState((emit) =>
+        emit(createLiveSnapshotEnvelope({ sessions: [snapshot({ activity: "running" })] })),
+      );
+      attachTranscript(state);
+      const { response, submitted, send } = createPendingResponseSend(state);
+      try {
+        await state.harness.mount();
+        await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
+        const session = state.getSession();
+        if (!session) throw new Error("Missing session");
+        let receipt!: ReturnType<typeof send>;
+        await state.harness.run(() => {
+          receipt = send(session, [{ kind: "text", text: "Follow up" }]);
+        });
+        const input = await submitted.promise;
+        // The session was busy at the send, so the message shows in the queue.
+        expect(state.messageQueues.getQueue(queueTarget())?.entries).toHaveLength(1);
+        const acknowledge = () =>
+          state.emit({
+            type: "submission_acknowledged",
+            acknowledgement: {
+              ref: snapshot().ref,
+              submissionId: input.submissionId,
+              kind: "message",
+              messageId: "native-user",
+            },
+          });
+        const message = {
+          type: "user_message" as const,
+          sessionRef: snapshot().ref,
+          externalSessionId: input.externalSessionId,
+          messageId: "native-user",
+          submissionId: input.submissionId,
+          timestamp: "2026-10-14T10:00:00.000Z",
+          message: "Follow up",
+          parts: [{ kind: "text" as const, text: "Follow up" }],
+          state: "read" as const,
+        };
+        await state.harness.run(() => {
+          if (reported !== "acknowledgement")
+            upsertAcceptedUserMessage(session, message, state.updateSession);
+          if (reported !== "message") acknowledge();
+        });
+        await state.harness.run(async () => {
+          response.reject(new Error("Connection ended after dispatch"));
+          expect(await receipt).toMatchObject({
+            outcome: "acknowledged",
+            postAcceptanceFailure: null,
+          });
+        });
+        await state.harness.run(acknowledge);
+        const messages = sessionMessagesToArray(state.getSession()!);
+        expect(messages.map(({ id }) => id)).toEqual(
+          reported === "acknowledgement" ? [] : ["native-user"],
+        );
+        expect(state.messageQueues.getQueue(queueTarget())?.entries ?? []).toEqual([]);
+        expect(state.getSession()?.pendingSubmissionId).toBeUndefined();
+      } finally {
+        await state.harness.unmount();
+        state.queryClient.clear();
+      }
+    },
+  );
+
   test("keeps history and the current turn on one runner through a retry and disconnect on another", async () => {
     const state = createState(() => {});
     const turn = attachTranscript(state);
@@ -1596,6 +1777,7 @@ describe("useRepoSessionReadModel", () => {
     const ref = snapshot().ref;
     const resumeCardVisible = (): boolean =>
       canResumeInterruptedTurn({
+        awaitsTurn: false,
         activityState: getAgentSessionActivityStateFromSession(state.getSession()!),
         messages: sessionMessagesToArray(state.getSession()!),
         runtimeDescriptor: CODEX_RUNTIME_DESCRIPTOR,

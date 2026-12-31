@@ -93,6 +93,7 @@ import { toast } from "sonner";
 import { WorkspaceSessionPullRequestMergeChoice } from "./workspace-session-pull-request-merge-choice";
 import { type HeaderChromeReveal, WorkspaceSessionHeader } from "./workspace-session-header";
 import { useWorkspaceSessionTerminals } from "./use-workspace-session-terminals";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
 import {
   useHandedOffSessionState,
@@ -861,12 +862,28 @@ function useVisibleSessionRecord(
   useLayoutEffect(() => {
     if (visible) lastVisible.current = { workspaceId, record: visible };
   }, [visible, workspaceId]);
-  return (
+  const shown =
     visible ??
     (lastVisible.current?.workspaceId === workspaceId && lastVisible.current.record.id === visibleId
       ? lastVisible.current.record
-      : fallback)
-  );
+      : fallback);
+  return useRecordWithoutActivity(shown);
+}
+
+/**
+ * Keeps the record of the page while only its activity times change. Each message saves them, and
+ * only the session lists show them, so a send does not render the page again.
+ */
+function useRecordWithoutActivity(record: WorkspaceSession | null): WorkspaceSession | null {
+  const [current, setCurrent] = useState(record);
+  if (record === current) return current;
+  if (record !== null && current !== null) {
+    const { updatedAt, lastActivityAt } = current;
+    if (replaceEqualDeep(current, { ...record, updatedAt, lastActivityAt }) === current)
+      return current;
+  }
+  setCurrent(record);
+  return record;
 }
 
 /**

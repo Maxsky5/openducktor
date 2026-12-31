@@ -44,6 +44,7 @@ import {
   buildQuestionRequest,
   buildSession,
 } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
+import { createTextSegment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { AgentChatThread as AgentChatThreadComponent } from "./agent-chat-thread";
 import { AgentChatThreads } from "./agent-chat-threads";
 
@@ -386,6 +387,64 @@ describe("AgentChatThread", () => {
     expect(html).toContain("OpenCode runtime is unavailable");
     expect(html).toContain("Recheck");
     expect(html).not.toContain("Send a message to start a new session automatically.");
+  });
+
+  test("a pending first message keeps a load failure and its Retry, and takes the place of a loader", () => {
+    const onAction = mock(() => {});
+    const failure: AgentChatTranscriptNotice = {
+      kind: "session_failed",
+      severity: "error",
+      title: "Session history unavailable",
+      description: "The host closed the connection.",
+      action: { label: "Retry", onAction },
+    };
+    const thread = (notice: AgentChatTranscriptNotice) =>
+      createElement(AgentChatThread, {
+        model: {
+          ...buildBaseModel(),
+          transcript: buildEmptyTranscript({ notice }),
+          pendingFirstMessage: { segments: [createTextSegment("Start here")], attachments: [] },
+        },
+      });
+    const view = render(thread(failure));
+    expect(view.getByText("Start here")).toBeTruthy();
+    expect(view.getByText("The host closed the connection.")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Retry" }));
+    expect(onAction).toHaveBeenCalledTimes(1);
+
+    view.rerender(thread(SESSION_LOADING_NOTICE));
+    expect(view.getByText("Start here")).toBeTruthy();
+    expect(view.queryByText(SESSION_LOADING_NOTICE.description)).toBeNull();
+  });
+
+  test("the first message of an open chat comes in once with the motion of a new row", () => {
+    const runAnimation = HTMLElement.prototype.animate;
+    let entries = 0;
+    const animate = spyOn(HTMLElement.prototype, "animate").mockImplementation(function (
+      this: HTMLElement,
+      ...args: Parameters<HTMLElement["animate"]>
+    ) {
+      if (this.textContent?.includes("Start here")) entries += 1;
+      return runAnimation.apply(this, args);
+    });
+    const pendingFirstMessage = { segments: [createTextSegment("Start here")], attachments: [] };
+    const thread = (overrides: Partial<AgentChatThreadModelInput>) =>
+      createElement(AgentChatThread, {
+        model: { ...buildBaseModel(), transcript: buildEmptyTranscript(), ...overrides },
+      });
+    try {
+      const view = render(thread({}));
+      view.rerender(thread({ pendingFirstMessage }));
+      view.rerender(thread({ pendingFirstMessage, isStarting: true }));
+      expect(entries).toBe(1);
+      view.unmount();
+
+      // The draft view of a new session already showed the message.
+      render(thread({ pendingFirstMessage }));
+      expect(entries).toBe(1);
+    } finally {
+      animate.mockRestore();
+    }
   });
 
   test("keeps renderable transcript visible when runtime readiness becomes blocked", () => {

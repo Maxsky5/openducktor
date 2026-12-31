@@ -1,3 +1,5 @@
+import type { AgentChatComposerFocusTarget } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+
 const EMPTY_TEXT_SEGMENT_SENTINEL = "\u200B";
 
 export const readEditableTextContent = (element: HTMLElement): string => {
@@ -123,6 +125,16 @@ export const setCaretOffsetWithinElement = (element: HTMLElement, logicalOffset:
   placeTextNodeCaret();
   focusEditableTarget(element);
   placeTextNodeCaret();
+};
+
+/** The caret of the user in a text of `editor`, or null when it is in no text of the editor. */
+export const readEditorCaret = (editor: HTMLElement): AgentChatComposerFocusTarget | null => {
+  const { anchorNode = null } = editor.ownerDocument.getSelection() ?? {};
+  const segment = getClosestTextSegmentElement(anchorNode, editor);
+  const segmentId = segment?.dataset["textSegmentId"];
+  if (!segment || !segmentId) return null;
+  const offset = getCaretOffsetWithinElement(segment);
+  return offset === null ? null : { segmentId, offset };
 };
 
 /** Puts the caret at the end of the last editable segment. Without one, the editor gets focus. */

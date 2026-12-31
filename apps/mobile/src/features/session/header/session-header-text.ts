@@ -43,8 +43,9 @@ const headerTitle = (
   readOnly: boolean,
   sessionTitle: string | null,
   taskTitle: string | null,
+  startupTitle: string | null,
 ): string => {
-  if (owner.kind === "chat") return workspaceSessionTitle(owner.record);
+  if (owner.kind === "chat") return workspaceSessionTitle(owner.record, startupTitle);
   if (owner.kind === "task" && taskTitle) return taskTitle;
   return sessionTitle ?? (readOnly ? "Subagent activity" : "Session");
 };
@@ -54,6 +55,7 @@ export const sessionHeaderText = ({
   readOnly,
   sessionTitle,
   taskTitle,
+  startupTitle = null,
   task,
   runtimeKind,
   selectedModel,
@@ -65,12 +67,14 @@ export const sessionHeaderText = ({
   sessionTitle: string | null;
   /** The title of the task of a task session, or null while it loads. */
   taskTitle: string | null;
+  /** The title of the start of a chat, until the host gives the chat its name. */
+  startupTitle?: string | null;
   task: ResolvedTaskCard | null;
   runtimeKind: RuntimeKind;
   selectedModel: AgentModelSelection | null;
   modelCatalog: AgentModelCatalog | null;
 }): SessionHeaderText => {
-  const title = headerTitle(owner, readOnly, sessionTitle, taskTitle);
+  const title = headerTitle(owner, readOnly, sessionTitle, taskTitle, startupTitle);
   const modelLabel = selectedModel
     ? agentModelInfoParts(selectedModel, modelCatalog).join(" · ") || null
     : null;

@@ -1,3 +1,6 @@
+import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { isSessionSystemPromptMessage } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-prompt";
+import { PendingFirstMessage } from "./pending-first-message";
 import type {
   AgentChatRuntimePresentation,
   AgentChatTranscriptNotice,
@@ -13,7 +16,7 @@ import {
 import { readTranscriptWait } from "@openducktor/frontend-core/sessions/transcript/transcript-load-phase";
 import { useTranscriptLoadPhase } from "@openducktor/frontend-core/sessions/transcript/use-transcript-load-phase";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import { memo, type ReactElement, type ReactNode, useMemo, useState } from "react";
+import { memo, type ReactElement, type ReactNode, useCallback, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useDevicePreferences } from "@/app-shell/app-services";
@@ -45,6 +48,8 @@ export type SessionTranscriptProps = {
   notice: AgentChatTranscriptNotice | null;
   /** An active inline startup attempt rendered at the top of the transcript. */
   startupAttemptId?: string | null | undefined;
+  /** The first message of a session that starts. It shows until the transcript has rows. */
+  pendingFirstMessage?: AgentChatComposerDraft | null;
   isLoading: boolean;
   runtimePresentation: AgentChatRuntimePresentation;
   /** Pending approvals and questions of each Subagent session, by session key. */
@@ -66,6 +71,7 @@ export const SessionTranscript = memo(function SessionTranscript({
   transcriptSession,
   notice,
   startupAttemptId = null,
+  pendingFirstMessage = null,
   isLoading,
   runtimePresentation,
   subagentPendingCountBySessionKey,
@@ -117,9 +123,13 @@ export const SessionTranscript = memo(function SessionTranscript({
     notice,
     rowCount: rows.length,
   });
-  // The list opens at its latest message. Keep a failed refresh and Retry in view there.
-  const historyWarning =
-    body.kind === "list" && notice?.kind === "session_history_warning" ? notice : null;
+  const { historyWarning, listNotice } = placeNotice(notice, body.kind === "list");
+  const { pendingPlace, onListLayout } = usePendingFirstMessagePlace({
+    sessionKey,
+    composer: pendingFirstMessage,
+    rows,
+    listShows: body.kind === "list",
+  });
   const exitingSkeletonLabel = useTranscriptSkeletonExit({
     skeletonLabel: body.kind === "skeleton" ? body.label : null,
     rowsShow: body.kind === "list",
@@ -140,7 +150,15 @@ export const SessionTranscript = memo(function SessionTranscript({
           {exitingSkeletonLabel === null ? null : (
             <TranscriptSkeleton label={exitingSkeletonLabel} exits />
           )}
-          {body.kind === "list" ? (
+          {pendingFirstMessage && pendingPlace ? (
+            <PendingTranscript
+              composer={pendingFirstMessage}
+              notice={notice}
+              startupAttemptId={startupAttemptId}
+              isOverList={pendingPlace === "overList"}
+            />
+          ) : null}
+          {pendingPlace === "transcript" ? null : body.kind === "list" ? (
             <TranscriptArrivalsProvider
               // A new session mounts a new list, so it opens at its latest message.
               key={sessionKey}
@@ -148,20 +166,23 @@ export const SessionTranscript = memo(function SessionTranscript({
               isWorking={isAgentSessionActivityWorking(body.session.activityState)}
               isModelPending={isModelPending}
             >
-              <TranscriptList
-                rows={rows}
-                managed={managed}
-                activeStreamingMessageId={transcriptState.activeStreamingAssistantMessageId}
-                notice={historyWarning ? null : notice}
-                startupAttemptId={startupAttemptId}
-                presentToolCall={runtimePresentation.presentToolCall}
-                subagentPendingCountBySessionKey={subagentPendingCountBySessionKey}
-                onOpenSubagent={onOpenSubagent}
-                isModelPending={isModelPending}
-                historyPagination={body.session.historyPagination ?? null}
-                onLoadEarlier={onLoadEarlier}
-                latestSignal={latestSignal}
-              />
+              <WaitingList waits={pendingPlace === "overList"}>
+                <TranscriptList
+                  rows={rows}
+                  managed={managed}
+                  activeStreamingMessageId={transcriptState.activeStreamingAssistantMessageId}
+                  notice={listNotice}
+                  startupAttemptId={startupAttemptId}
+                  presentToolCall={runtimePresentation.presentToolCall}
+                  subagentPendingCountBySessionKey={subagentPendingCountBySessionKey}
+                  onOpenSubagent={onOpenSubagent}
+                  isModelPending={isModelPending}
+                  historyPagination={body.session.historyPagination ?? null}
+                  onLoadEarlier={onLoadEarlier}
+                  latestSignal={latestSignal}
+                  onLaidOut={onListLayout}
+                />
+              </WaitingList>
             </TranscriptArrivalsProvider>
           ) : body.kind === "emptySession" ? (
             <EmptyTranscriptScroll
@@ -181,6 +202,70 @@ export const SessionTranscript = memo(function SessionTranscript({
   );
 });
 
+/** The list opens at its latest message, so a failed refresh and its Retry stay in view above it. */
+const placeNotice = (notice: AgentChatTranscriptNotice | null, listShows: boolean) =>
+  listShows && notice?.kind === "session_history_warning"
+    ? { historyWarning: notice, listNotice: null }
+    : { historyWarning: null, listNotice: notice };
+
+/**
+ * Where the first message of a session that starts shows. It is the transcript until the session
+ * has its rows. Then it stays over the hidden list until those rows draw, and the list takes its
+ * place in one frame.
+ */
+function usePendingFirstMessagePlace({
+  sessionKey,
+  composer,
+  rows,
+  listShows,
+}: {
+  sessionKey: string;
+  composer: AgentChatComposerDraft | null;
+  rows: ReturnType<typeof mobileTranscriptRows>["rows"];
+  listShows: boolean;
+}) {
+  const [laidOutKey, setLaidOutKey] = useState<string | null>(null);
+  const onListLayout = useCallback(() => {
+    // The rows draw in the frame after their layout.
+    requestAnimationFrame(() => setLaidOutKey(sessionKey));
+  }, [sessionKey]);
+  if (composer === null) return { pendingPlace: null, onListLayout };
+  // The system prompt of a session can come before its first message.
+  if (rows.every((row) => row.kind === "message" && isSessionSystemPromptMessage(row.message))) {
+    return { pendingPlace: "transcript" as const, onListLayout };
+  }
+  const waitsForRows = listShows && laidOutKey !== sessionKey;
+  return { pendingPlace: waitsForRows ? ("overList" as const) : null, onListLayout };
+}
+
+/** Lays out the list without showing it, while the first message covers its place. */
+function WaitingList({ waits, children }: { waits: boolean; children: ReactNode }): ReactElement {
+  return <View style={waits ? styles.waitingList : styles.fill}>{children}</View>;
+}
+
+/** The transcript of a session that starts: its progress and its first message. */
+function PendingTranscript({
+  composer,
+  notice,
+  startupAttemptId,
+  isOverList,
+}: {
+  composer: AgentChatComposerDraft;
+  notice: AgentChatTranscriptNotice | null;
+  startupAttemptId: string | null;
+  isOverList: boolean;
+}): ReactElement {
+  return (
+    <View style={isOverList ? styles.overList : styles.fill}>
+      <TranscriptEmptyScroll startupAttemptId={startupAttemptId} atEnd>
+        {/* A failure keeps its reason and its action. The message replaces only a loader. */}
+        {notice && notice.severity !== "loading" ? <TranscriptNotice notice={notice} /> : null}
+        <PendingFirstMessage composer={composer} />
+      </TranscriptEmptyScroll>
+    </View>
+  );
+}
+
 /** The transcript while it has no rows to show: its wait, its notice, or its empty note. */
 function TranscriptWithoutRows({
   body,
@@ -199,15 +284,18 @@ function TranscriptWithoutRows({
 
 function TranscriptEmptyScroll({
   startupAttemptId,
+  atEnd = false,
   children,
 }: {
   startupAttemptId: string | null;
+  /** Rests on the composer, as a short list does. */
+  atEnd?: boolean;
   children: ReactNode;
 }): ReactElement {
   return (
     <ScrollView
       style={styles.fill}
-      contentContainerStyle={styles.emptyContent}
+      contentContainerStyle={atEnd ? styles.endContent : styles.emptyContent}
       keyboardDismissMode={KEYBOARD_DISMISS_ON_DRAG}
       keyboardShouldPersistTaps="handled"
     >
@@ -263,5 +351,8 @@ function EmptyOrLoadingWithStartup({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   warning: { flexGrow: 0, maxHeight: "50%" },
+  overList: { ...StyleSheet.absoluteFillObject },
+  waitingList: { flex: 1, opacity: 0 },
   emptyContent: { flexGrow: 1 },
+  endContent: { flexGrow: 1, justifyContent: "flex-end" },
 });

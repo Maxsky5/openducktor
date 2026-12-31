@@ -105,6 +105,7 @@ export function useAgentStudioOrchestrationController({
     sideChats,
     workspaceCheckout,
     selectedSession: view.selectedSession,
+    taskId: view.taskId,
     role: view.role,
     reusablePrompts,
     repoSettings,

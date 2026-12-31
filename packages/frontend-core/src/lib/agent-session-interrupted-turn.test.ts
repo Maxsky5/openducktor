@@ -9,7 +9,11 @@ import {
   canResumeInterruptedTurn,
   hasSettledLatestTurn,
   hasUnfinishedLatestTurn,
+  isAwaitingReportedTurn,
 } from "./agent-session-interrupted-turn";
+import { projectSessionTranscriptActivity } from "../sessions/agent-orchestrator/session-read-model/agent-session-live-activity";
+import { buildPendingUserMessage } from "../sessions/agent-orchestrator/support/pending-user-message";
+import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const message = (
   input: Partial<AgentChatMessage> & Pick<AgentChatMessage, "role">,
@@ -203,6 +207,7 @@ describe("canResumeInterruptedTurn", () => {
   test("requires an inactive session, a capability, and an unfinished turn", () => {
     expect(
       canResumeInterruptedTurn({
+        awaitsTurn: false,
         activityState: "error",
         messages: [userMessage],
         runtimeDescriptor: resumableDescriptor,
@@ -214,6 +219,7 @@ describe("canResumeInterruptedTurn", () => {
     for (const activityState of ["starting", "running", "waiting_input"] as const) {
       expect(
         canResumeInterruptedTurn({
+          awaitsTurn: false,
           activityState,
           messages: [userMessage],
           runtimeDescriptor: resumableDescriptor,
@@ -225,6 +231,7 @@ describe("canResumeInterruptedTurn", () => {
   test("rejects a runtime without the capability and an unknown descriptor", () => {
     expect(
       canResumeInterruptedTurn({
+        awaitsTurn: false,
         activityState: "idle",
         messages: [userMessage],
         runtimeDescriptor: nonResumableDescriptor,
@@ -232,6 +239,7 @@ describe("canResumeInterruptedTurn", () => {
     ).toBe(false);
     expect(
       canResumeInterruptedTurn({
+        awaitsTurn: false,
         activityState: "idle",
         messages: [userMessage],
         runtimeDescriptor: null,
@@ -242,6 +250,7 @@ describe("canResumeInterruptedTurn", () => {
   test("rejects a finished transcript", () => {
     expect(
       canResumeInterruptedTurn({
+        awaitsTurn: false,
         activityState: "idle",
         messages: [userMessage, assistantFinal],
         runtimeDescriptor: resumableDescriptor,
@@ -262,6 +271,7 @@ describe("manual session compaction", () => {
   test("offers Resume for a typed /compact prompt without a compaction notice", () => {
     expect(
       canResumeInterruptedTurn({
+        awaitsTurn: false,
         activityState: "idle",
         messages: [manualCompactionMessage],
         runtimeDescriptor: resumableDescriptor,
@@ -273,11 +283,65 @@ describe("manual session compaction", () => {
     for (const runtimeDescriptor of [CODEX_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR]) {
       expect(
         canResumeInterruptedTurn({
+          awaitsTurn: false,
           activityState: "idle",
           messages: [userMessage, compactionNotice],
           runtimeDescriptor,
         }),
       ).toBe(true);
     }
+  });
+});
+
+describe("a message whose turn the host did not report yet", () => {
+  const facts = {
+    status: "idle" as const,
+    runtimeStatusMessage: null,
+    pendingUserMessageStartedAt: undefined,
+    foregroundTurnActive: false,
+    runningTurnModel: undefined,
+    statusUnavailableReason: undefined,
+    pendingApprovals: [],
+    pendingQuestions: [],
+    executionEpisodeId: "earlier-turn",
+  };
+
+  test("does not offer Resume until the host reports the turn", () => {
+    const taken = projectSessionTranscriptActivity(facts, {
+      type: "user_message",
+      sessionRef: {
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "workspace-1",
+        runtimeKind: "claude",
+        workingDirectory: "/repo",
+        externalSessionId: "session-1",
+      },
+      externalSessionId: "session-1",
+      timestamp: "2026-10-24T10:00:00.000Z",
+      messageId: "queued-message",
+      message: "Fix the build",
+      parts: [],
+      state: "read",
+    });
+    const canResume = (session: Parameters<typeof isAwaitingReportedTurn>[0]) =>
+      canResumeInterruptedTurn({
+        awaitsTurn: isAwaitingReportedTurn(session),
+        activityState: "idle",
+        messages: [userMessage],
+        runtimeDescriptor: resumableDescriptor,
+      });
+    expect(canResume(taken)).toBe(false);
+    expect(canResume({ ...taken, executionEpisodeId: "new-turn" })).toBe(true);
+    expect(canResume(facts)).toBe(true);
+  });
+
+  test("a sent message without an answer is not an interrupted turn", () => {
+    const sent = buildPendingUserMessage({
+      submissionId: "send-1",
+      parts: [{ kind: "text", text: "Fix the build" }],
+      model: null,
+      isSteer: false,
+    });
+    expect(hasUnfinishedLatestTurn([userMessage, assistantFinal, sent])).toBe(false);
   });
 });

@@ -10,7 +10,7 @@ import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-se
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { createOptimisticWrites } from "@openducktor/frontend-core/lib/optimistic-writes";
 import type { AgentChatSendTarget } from "@openducktor/frontend-core/sessions/send/use-agent-chat-send";
-import { useAsyncActivityTracker } from "@openducktor/frontend-core/lib/use-async-activity-tracker";
+import { useInFlightWork } from "@openducktor/frontend-core/lib/use-async-activity-tracker";
 import { getAgentSessionResumeFailureNotice } from "@openducktor/frontend-core/sessions/agent-runtime-services";
 import { useAgentSessionsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { useAgentOperations } from "@/state/app-state-provider";
@@ -60,7 +60,7 @@ export function useWorkspaceSessionChatActions(
     [store, workspace.workspaceId],
   );
   // An existing session queues later sends in the host, so several sends can run at once.
-  const activity = useAsyncActivityTracker();
+  const activity = useInFlightWork();
   const activityKey = record.id;
   const { hasInFlight } = activity;
   const isSendInFlight = useCallback(() => hasInFlight(activityKey), [hasInFlight, activityKey]);
@@ -169,7 +169,7 @@ export function useWorkspaceSessionChatActions(
       );
     options.assertCurrent();
     const version = recipientVersion.current;
-    const send = activity.begin(activityKey);
+    const endSend = activity.begin(activityKey);
     try {
       const identity = workspaceSessionIdentity(record);
       const assertCurrent = () => {
@@ -199,7 +199,7 @@ export function useWorkspaceSessionChatActions(
       if (!receipt) throw new Error(CONFLICT_MESSAGE_NOT_ACCEPTED);
       return receipt;
     } finally {
-      send.finish();
+      endSend();
     }
   };
 
@@ -245,11 +245,12 @@ export function useWorkspaceSessionChatActions(
   const { updateAgentSessionModel } = operations;
   const updateSessionModel = useCallback(
     async (identity: AgentSessionIdentity, selection: AgentModelSelection | null) => {
-      if (isSendInFlight() || resuming.current)
-        throw new Error("Wait for the current send or session change before changing the model.");
+      // The host runs the changes of a session in order, so a send in progress keeps its model.
+      if (resuming.current)
+        throw new Error("Wait for the session change to finish before changing the model.");
       await updateAgentSessionModel(identity, selection);
     },
-    [updateAgentSessionModel, isSendInFlight],
+    [updateAgentSessionModel],
   );
 
   const sendTarget = useCallback(
@@ -262,8 +263,7 @@ export function useWorkspaceSessionChatActions(
       speedBlockedReason?: string | null;
       assertCanSubmit: NonNullable<AgentMessageSendOptions["assertCanSubmit"]>;
     }): AgentChatSendTarget => ({
-      activity,
-      activityKey,
+      onSendStart: () => activity.begin(activityKey),
       capture: () => {
         const version = recipientVersion.current;
         return () => isMounted() && isCurrentWorkspace() && recipientVersion.current === version;
@@ -308,10 +308,7 @@ export function useWorkspaceSessionChatActions(
           },
         };
       },
-      onFailure: (cause) => {
-        reportSendFailure(cause);
-        return false;
-      },
+      onFailure: reportSendFailure,
     }),
     [
       activity,
@@ -368,7 +365,6 @@ export function useWorkspaceSessionChatActions(
     recordSessionKey === null ? null : persistentResumeErrorForSession(recordSessionKey);
 
   return {
-    isSending: activity.isActive(activityKey),
     isStarting,
     isStartupPending,
     pendingFirstMessage,

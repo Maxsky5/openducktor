@@ -1,66 +1,50 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
-type AsyncActivityHandle = {
-  add: (key: string) => void;
-  finish: () => void;
+/** Counts async work for each key, without a render when the work starts or ends. */
+export type InFlightWork = {
+  hasInFlight: (key: string) => boolean;
+  /** Returns the function that ends the work. */
+  begin: (key: string) => () => void;
 };
 
 /**
  * Counts async work for each key. `isActive` reads render state, and `hasInFlight` reads the
  * work that started before the next render.
  */
-export type AsyncActivityTracker = {
+type AsyncActivityTracker = InFlightWork & {
   isActive: (key: string) => boolean;
-  hasInFlight: (key: string) => boolean;
-  begin: (key: string) => AsyncActivityHandle;
 };
+
+const createInFlightWork = (
+  onChange: (activeKeys: ReadonlySet<string>) => void = () => {},
+): InFlightWork => {
+  // Several works can share one key, so a key stays in flight until its last work ends.
+  const countByKey = new Map<string, number>();
+  const change = (key: string, by: 1 | -1): void => {
+    const count = (countByKey.get(key) ?? 0) + by;
+    if (count > 0) countByKey.set(key, count);
+    else countByKey.delete(key);
+    onChange(new Set(countByKey.keys()));
+  };
+  return {
+    hasInFlight: (key) => countByKey.has(key),
+    begin: (key) => {
+      let finished = false;
+      change(key, 1);
+      return () => {
+        if (finished) return;
+        finished = true;
+        change(key, -1);
+      };
+    },
+  };
+};
+
+export const useInFlightWork = (): InFlightWork => useState(() => createInFlightWork())[0];
 
 export const useAsyncActivityTracker = (): AsyncActivityTracker => {
   const [activeKeys, setActiveKeys] = useState<ReadonlySet<string>>(() => new Set());
-  // Several handles can track one key, so a key stays in flight until its last handle finishes.
-  const inFlightCountByKeyRef = useRef<Map<string, number>>(new Map());
-
+  const [work] = useState(() => createInFlightWork(setActiveKeys));
   const isActive = useCallback((key: string): boolean => activeKeys.has(key), [activeKeys]);
-  const hasInFlight = useCallback(
-    (key: string): boolean => inFlightCountByKeyRef.current.has(key),
-    [],
-  );
-
-  const begin = useCallback((key: string): AsyncActivityHandle => {
-    const trackedKeys = new Set<string>();
-    let finished = false;
-
-    const add = (key: string): void => {
-      if (finished || trackedKeys.has(key)) {
-        return;
-      }
-
-      trackedKeys.add(key);
-      const inFlight = inFlightCountByKeyRef.current;
-      inFlight.set(key, (inFlight.get(key) ?? 0) + 1);
-      setActiveKeys(new Set(inFlight.keys()));
-    };
-
-    add(key);
-
-    return {
-      add,
-      finish: (): void => {
-        if (finished) {
-          return;
-        }
-
-        finished = true;
-        const inFlight = inFlightCountByKeyRef.current;
-        for (const key of trackedKeys) {
-          const count = inFlight.get(key) ?? 0;
-          if (count > 1) inFlight.set(key, count - 1);
-          else inFlight.delete(key);
-        }
-        setActiveKeys(new Set(inFlight.keys()));
-      },
-    };
-  }, []);
-
-  return useMemo(() => ({ isActive, hasInFlight, begin }), [isActive, hasInFlight, begin]);
+  return useMemo(() => ({ ...work, isActive }), [isActive, work]);
 };

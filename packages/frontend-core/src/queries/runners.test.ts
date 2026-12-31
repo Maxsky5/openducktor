@@ -580,3 +580,29 @@ test("only work of the sole active runner hides its name", async () => {
     await connection.dispose();
   }
 });
+
+test("the first start of a task keeps its online runner usable for the open chat", async () => {
+  const { list, workspace } = setup();
+  const connection = createTestClientConnection();
+  connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, list);
+  const starting = async (task: { pendingRunnerId: string; startUnconfirmed?: boolean }) => {
+    const harness = createRuntimeHookHarness<null, ReturnType<typeof useRunnerSelection>>(
+      () => useRunnerSelection(workspace, { runnerId: null, ...task }),
+      null,
+      { connection },
+    );
+    try {
+      await harness.mount();
+      return harness.getLatest().isStarting;
+    } finally {
+      await harness.unmount();
+    }
+  };
+  try {
+    expect(await starting({ pendingRunnerId: TEST_RUNNER_ID })).toBe(true);
+    expect(await starting({ pendingRunnerId: TEST_RUNNER_ID, startUnconfirmed: true })).toBe(false);
+    expect(await starting({ pendingRunnerId: second })).toBe(false);
+  } finally {
+    await connection.dispose();
+  }
+});

@@ -1,3 +1,4 @@
+import { createMemoryDraftPersistence } from "../test-support/memory-draft-persistence";
 import { runnersListQueryOptions } from "../queries/runners";
 import "../test-support/dom-environment";
 import { TEST_RUNNER_ID, testRunnerWorkspace } from "../test-support/runner-fixture";
@@ -632,6 +633,7 @@ describe("/side", () => {
         </ClientConnectionProvider>
       );
       const submitted = draft("/side question");
+      const draftPersistence = createMemoryDraftPersistence();
       const { result, unmount } = renderHook(
         () => {
           const sideChats = useSideChats({
@@ -660,7 +662,7 @@ describe("/side", () => {
             },
           });
           const draftState = useAgentChatComposerDraftState({
-            scope: { key: "session", persistence: null },
+            scope: { key: "session", persistence: draftPersistence },
             visibility: { isHidden: () => false, subscribe: () => () => {} },
           });
           const submit = useAgentChatComposerSubmit({

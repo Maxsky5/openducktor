@@ -1049,6 +1049,7 @@ describe("agent-orchestrator/support/session-history-chat-messages", () => {
       }
 
       const shouldShowResume = canResumeInterruptedTurn({
+        awaitsTurn: false,
         activityState: "idle",
         messages: session.messages.items,
         runtimeDescriptor: CLAUDE_RUNTIME_DESCRIPTOR,

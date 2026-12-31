@@ -74,6 +74,8 @@ export const createWorkspaceAgentSessions = (): WorkspaceAgentSessions => {
       getActivitySnapshot: () => selectedStore().getActivitySnapshot(),
       listSessionSnapshots: () => selectedStore().listSessionSnapshots(),
       getSessionSnapshot: (identity) => selectedStore().getSessionSnapshot(identity),
+      getSubmissionOutcome: (identity, submissionId) =>
+        selectedStore().getSubmissionOutcome(identity, submissionId),
       getHandoffOperation: (identity) => selectedStore().getHandoffOperation(identity),
       getHandoffBaseline: (runnerId) => selectedStore().getHandoffBaseline(runnerId),
       getHandoffHostEpoch: () => selectedStore().getHandoffHostEpoch(),

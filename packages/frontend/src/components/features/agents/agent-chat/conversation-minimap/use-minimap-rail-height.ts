@@ -3,6 +3,8 @@ import { useNarrowWindow } from "@/features/session-panels/use-narrow-window";
 import { useAgentChatSettings } from "../agent-chat-settings-context";
 import { MINIMAP_MIN_FRAME_WIDTH_PX, MINIMAP_RAIL_INSET_PX } from "./constants";
 
+const RAIL_SETTLE_MS = 120;
+
 /**
  * Gives the maximum rail height when the minimap shows, or null when it does not. It shows when
  * the setting is on, the transcript has a user message, and the transcript frame is wide
@@ -43,9 +45,20 @@ export function useMinimapRailHeight(
       setRailHeight(next);
     };
     readRailHeight();
-    const observer = new ResizeObserver(readRailHeight);
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      clearTimeout(settleTimer);
+      const isNarrow = entry !== undefined && entry.contentRect.width < MINIMAP_MIN_FRAME_WIDTH_PX;
+      // The composer and its queue change the height on every frame of their motion, and each new
+      // height renders the transcript. The rail takes the height once the motion ends.
+      if (isNarrow || railHeightRef.current === null) readRailHeight();
+      else settleTimer = setTimeout(readRailHeight, RAIL_SETTLE_MS);
+    });
     observer.observe(frame);
-    return () => observer.disconnect();
+    return () => {
+      clearTimeout(settleTimer);
+      observer.disconnect();
+    };
   }, [frame, canShow]);
 
   return canShow ? railHeight : null;

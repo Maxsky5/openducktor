@@ -1,5 +1,10 @@
 import { MOTION_EASE_OUT, prefersReducedMotion } from "@/components/ui/motion";
 
+/** A new row fades in and rises. */
+export const ENTRY_KEYFRAMES: Keyframe[] = [
+  { opacity: 0, transform: "translateY(6px)" },
+  { opacity: 1, transform: "none" },
+];
 export const ENTRY_TIMING: KeyframeAnimationOptions = { duration: 200, easing: MOTION_EASE_OUT };
 
 export type TranscriptSlideElements = {

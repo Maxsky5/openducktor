@@ -11,6 +11,7 @@ import {
   useAgentOperationsContext,
   useAgentSessionReadModelStateContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
+import { useWorkspaceSessionPendingFirstMessage } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import { resolveAgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-presentation";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
@@ -82,11 +83,18 @@ export function LiveSessionTranscript({
   // The transcript renders after more urgent work, so a burst of streamed changes renders once. The
   // first render, a change of session and a change of history coverage show at once.
   const deferredSession = useDeferredValue(liveSession);
+  // A send shows its message at once, so it does not wait for the deferred render.
   const session =
     matchesAgentSessionIdentity(deferredSession, identity) &&
-    liveSession?.historyLoadState === deferredSession.historyLoadState
+    liveSession?.historyLoadState === deferredSession.historyLoadState &&
+    (liveSession.pendingSubmissionId === undefined ||
+      deferredSession.pendingSubmissionId === liveSession.pendingSubmissionId)
       ? deferredSession
       : liveSession;
+  const pendingFirstMessage = useWorkspaceSessionPendingFirstMessage(
+    target.workspace.workspaceId,
+    target.owner.kind === "chat" ? target.owner.record.id : null,
+  );
   const readModel = useAgentSessionReadModelStateContext(identity.runnerId);
   const { loadAgentSessionHistory, loadEarlierAgentSessionHistory } = useAgentOperationsContext();
   const canLoadEarlier = gateOpen && session !== null && !historyNeedsRefresh(session);
@@ -162,6 +170,7 @@ export function LiveSessionTranscript({
         transcriptSession={transcript.session}
         notice={transcript.notice}
         startupAttemptId={startupAttemptId}
+        pendingFirstMessage={pendingFirstMessage}
         isLoading={isAgentSessionTranscriptLoading(transcriptState)}
         runtimePresentation={runtimePresentation}
         subagentPendingCountBySessionKey={pendingCounts}

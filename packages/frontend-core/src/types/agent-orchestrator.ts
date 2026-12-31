@@ -98,6 +98,15 @@ export type AgentChatMessageMeta =
       variant?: string;
       profileId?: string;
       parts?: AgentUserMessageDisplayPart[];
+      /** The send of this client that made the message. */
+      submissionId?: string;
+      /** This client shows the message, and the host did not report it yet. */
+      unconfirmed?: "message" | "command";
+      /**
+       * The host reply of an unconfirmed message was lost, and later the host refused it. The row
+       * stays, so the user can still read and copy the text.
+       */
+      delivery?: "uncertain" | "refused";
     }
   | {
       kind: "step";
@@ -205,6 +214,11 @@ export type AgentMessageSendOptions = {
   sessionScope?: AgentSessionScope;
   /** Checks the recipient before transport. */
   assertCanSubmit?: (session: AgentSessionState) => void;
+  /**
+   * Prepares the parts to deliver, such as uploaded files, after the chat shows the given parts.
+   * Null cancels the send.
+   */
+  prepareParts?: () => Promise<import("@openducktor/core").AgentUserMessagePart[] | null>;
 };
 
 /** `queued` means that the host keeps the message until the running turn ends. */
@@ -319,6 +333,11 @@ export type AgentSessionState = {
   imageGenerationTurnEnds?: ReadonlyMap<string, "interrupted" | "turn_ended" | "runtime_failure">;
   /** Host execution identity. Terminal activity applies only to this episode. */
   executionEpisodeId?: string | undefined;
+  /**
+   * The episode before the turn of the latest message to an idle session. While the session stays
+   * in it, the host did not report that turn yet.
+   */
+  awaitedTurnAfterEpisodeId?: string | undefined;
   historyLoadState: AgentSessionHistoryLoadState;
   historyLoadFailure?: SessionHistoryFailure | null;
   historyPagination?: SessionHistoryPaginationState | undefined;

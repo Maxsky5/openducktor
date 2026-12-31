@@ -149,6 +149,8 @@ type NewDraftComposerInput = {
   startup: { isStarting: boolean; showingTranscript: boolean; readOnlyReason: string | null };
   validation: Pick<WorkspaceSessionDraftValidation, "canSubmit" | "fieldErrors">;
   draftPersistence: AgentChatDraftPersistence;
+  /** The draft of the session that starts. It takes the text that the user writes meanwhile. */
+  nextPersistence: AgentChatDraftPersistence;
   onSend: AgentChatComposerModel["onSend"];
   picker: WorkspaceSessionComposerPicker &
     Pick<ReturnType<typeof useCreateModelPickerProps>, "runtimeKind">;
@@ -163,7 +165,8 @@ type NewDraftComposerInput = {
 
 /**
  * The composer of a new session draft before its session exists. The first send starts the
- * session, and the composer stays read-only while the session starts.
+ * session. The composer then writes the next message, and a failed start makes it read-only until
+ * the user picks a recovery action.
  */
 export function useNewDraftComposerModel({
   displayedSessionKey,
@@ -171,6 +174,7 @@ export function useNewDraftComposerModel({
   startup,
   validation,
   draftPersistence,
+  nextPersistence,
   onSend,
   picker,
   promptInput,
@@ -193,8 +197,8 @@ export function useNewDraftComposerModel({
     () => ({
       pullRequestSource,
       displayedSessionKey,
-      isInteractionEnabled: !isStarting,
-      isReadOnly: showingTranscript,
+      isInteractionEnabled: true,
+      isReadOnly: showingTranscript && !isStarting,
       // A new-session draft has no transcript, so it takes no citations.
       citationOwnerKey: null,
       commentOwnerKey: showingTranscript ? null : commentOwnerKey,
@@ -202,13 +206,15 @@ export function useNewDraftComposerModel({
       canSend: !showingTranscript && canSubmit,
       readOnlyReason,
       externalSendBlockedReason: showingTranscript ? null : composerError,
-      draftScope: { key: draftPersistence.targetKey, persistence: draftPersistence },
+      draftScope: isStarting
+        ? { key: nextPersistence.targetKey, persistence: nextPersistence }
+        : { key: draftPersistence.targetKey, persistence: draftPersistence },
       // Pending items join only a regular message, so a typed `/goal` becomes the command before
       // them. Without them, the draft validation and the launch handle it.
       typedGoalIsCommand: carriesPendingItems,
       onSend,
-      isSending: isStarting,
       isStarting,
+      startsFirstMessage: isStarting,
       isSessionWorking: false,
       isWaitingInput: false,
       waitingInputPlaceholder: null,
@@ -240,6 +246,7 @@ export function useNewDraftComposerModel({
       displayedSessionKey,
       draftPersistence,
       isStarting,
+      nextPersistence,
       onSend,
       pendingSendItems,
       pullRequestSource,
@@ -314,8 +321,9 @@ export function useWorkspaceSessionComposer({
   const { sessionKey, isWorking, foregroundTurnActive, canStopSession } = state;
   const isWaitingInput = isAgentSessionBlockedOnInput(state);
   const waitingInputPlaceholder = getAgentSessionWaitingInputPlaceholder(state);
-  const isReadOnly = isStartupPending || state.isReadOnly;
-  const readOnlyReason = isStartupPending ? "Starting session..." : state.readOnlyReason;
+  // The user can write the next message while the session starts. Only Send waits.
+  const isReadOnly = !isStartupPending && state.isReadOnly;
+  const { readOnlyReason } = state;
   const isStarting = isStartupPending || (identity === null && actions.isStarting);
   const { isResumingSession } = actions;
   const { onSend, pendingSendItems, citationOwnerKey, commentOwnerKey } = pendingSend;
@@ -344,6 +352,7 @@ export function useWorkspaceSessionComposer({
       citationOwnerKey,
       commentOwnerKey,
       isStarting,
+      startsFirstMessage: isStartupPending,
       contextUsage,
       pullRequestSource,
       sessionMentionScope,
@@ -368,6 +377,7 @@ export function useWorkspaceSessionComposer({
       isReadOnly,
       isResumingSession,
       isStarting,
+      isStartupPending,
       isWaitingInput,
       isWorking,
       onSend,

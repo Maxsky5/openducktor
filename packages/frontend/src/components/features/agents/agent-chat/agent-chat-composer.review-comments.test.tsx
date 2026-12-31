@@ -158,11 +158,11 @@ describe("AgentChatComposer review comments", () => {
         {
           accepted: "",
           rejected: "Original text",
-          "rejected-newer": "Newer original edit",
+          "rejected-newer": "Original text\n\nNewer original edit",
         }[outcome],
       );
       expect(restoredText).not.toContain("Git Diff Comments");
-      if (outcome === "rejected") expect(persistence.hydrate().attachments?.[0]?.id).toBe("pdf-1");
+      if (outcome !== "accepted") expect(persistence.hydrate().attachments?.[0]?.id).toBe("pdf-1");
       view.unmount();
     },
   );

@@ -44,7 +44,7 @@ import {
 } from "./session-navigation-read-model";
 import { sessionNavigationTargetKey } from "./session-navigation-target";
 import { startupIsPending } from "../startup/startup-navigation";
-import { useStartupAttempts } from "../startup/use-startup-attempts";
+import { useStartupNavigationAttempts } from "../startup/use-startup-attempts";
 import {
   loadAgentSessionListsFromQuery,
   normalizeAgentSessionTaskIds,
@@ -148,7 +148,7 @@ export function useSessionNavigationModel(
   });
 
   const live = useWorkspaceSessionLiveSnapshot();
-  const startupAttempts = useStartupAttempts();
+  const startupAttempts = useStartupNavigationAttempts();
   const handoffDraftKeysRef = useRef<ReadonlyMap<string, SavedDraftHandoff>>(new Map());
   const handoffDraftKeys = useMemo(
     () =>
@@ -545,7 +545,7 @@ type SavedDraftHandoff = { workspaceId: string; sessionId: string; originDraftKe
 
 const syncSavedDraftHandoffKeys = (
   current: ReadonlyMap<string, SavedDraftHandoff>,
-  startupAttempts: ReturnType<typeof useStartupAttempts>,
+  startupAttempts: ReturnType<typeof useStartupNavigationAttempts>,
   workspaces: readonly SessionNavigationWorkspace[],
   workspaceSessionReads: readonly SessionNavigationRead<WorkspaceSession[]>[],
 ): ReadonlyMap<string, SavedDraftHandoff> => {
@@ -596,7 +596,7 @@ const syncSavedDraftHandoffKeys = (
 };
 
 const buildWorkspaceStartupSessionsByWorkspace = (
-  startupAttempts: ReturnType<typeof useStartupAttempts>,
+  startupAttempts: ReturnType<typeof useStartupNavigationAttempts>,
   handoffDraftKeys: ReadonlyMap<string, SavedDraftHandoff>,
 ): ReadonlyMap<string, ReadonlyMap<string, WorkspaceSessionStartupNavigationState>> => {
   const byWorkspace = new Map<string, Map<string, WorkspaceSessionStartupNavigationState>>();
@@ -632,7 +632,7 @@ const buildWorkspaceStartupSessionsByWorkspace = (
 };
 
 const buildWorkspaceDraftStartupsByWorkspace = (
-  startupAttempts: ReturnType<typeof useStartupAttempts>,
+  startupAttempts: ReturnType<typeof useStartupNavigationAttempts>,
 ): ReadonlyMap<string, ReadonlyMap<string, WorkspaceDraftStartupNavigationState>> => {
   const byWorkspace = new Map<string, Map<string, WorkspaceDraftStartupNavigationState>>();
   for (const attempt of startupAttempts) {

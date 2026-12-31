@@ -51,6 +51,8 @@ export type SessionRouteParams = AgentSessionIdentity & {
   task?: "1";
   /** The startup attempt whose inline creation steps show at the top of the transcript. */
   startupAttemptId?: string;
+  /** The session takes the place of the draft that started it, so it shows without a slide. */
+  replacesDraft?: "1";
 };
 
 /** The owner of work views: a task, or a chat (Workspace Session). */
@@ -82,6 +84,16 @@ export const workspaceSessionRoute = (
   return routes.session(params);
 };
 
+/** Route that puts a started session in the place of its New Session draft. */
+export const startedDraftSessionRoute = (
+  workspaceId: string,
+  record: WorkspaceSession,
+  startupAttemptId: string,
+) => {
+  const route = workspaceSessionRoute(workspaceId, record, startupAttemptId);
+  return route && routes.session({ ...route.params, replacesDraft: "1" });
+};
+
 /** Route to the active session of a Session Directory entry, as a session chip opens it. */
 export const sessionDirectoryEntryRoute = (entry: SessionDirectoryEntry, sideChatId?: string) =>
   routes.session({
@@ -111,6 +123,7 @@ export const switchedSessionParams = (workspaceId: string, identity: AgentSessio
   title: undefined,
   task: undefined,
   startupAttemptId: undefined,
+  replacesDraft: undefined,
 });
 
 /**

@@ -325,3 +325,19 @@ export const draftToSerializedText = (draft: AgentChatComposerDraft): string =>
 /** True when a send of the draft would carry anything: text, a chip, or a file. */
 export const draftHasMeaningfulContent = (draft: OutgoingComposerDraft): boolean =>
   (draft.attachments ?? []).length > 0 || draft.segments.some(isMeaningfulSegment);
+
+/**
+ * One draft with the content of `first`, an empty line, and the content of `second`. A draft
+ * without content adds nothing.
+ */
+export const joinComposerDrafts = (
+  first: AgentChatComposerDraft,
+  second: AgentChatComposerDraft,
+): AgentChatComposerDraft => {
+  if (!draftHasMeaningfulContent(first)) return second;
+  if (!draftHasMeaningfulContent(second)) return first;
+  return normalizeComposerDraft({
+    segments: [...first.segments, createTextSegment("\n\n"), ...second.segments],
+    attachments: [...(first.attachments ?? []), ...(second.attachments ?? [])],
+  });
+};

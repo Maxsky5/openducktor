@@ -1,3 +1,4 @@
+import { createMemoryDraftPersistence } from "@openducktor/frontend-core/test-support/memory-draft-persistence";
 import type { AgentChatModel } from "@/components/features/agents/agent-chat/agent-chat.types";
 import type { AgentStudioHeaderModel } from "@/components/features/agents/agent-studio-header";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
@@ -27,7 +28,6 @@ export const createAgentChatModelFixture = (): AgentChatModel => {
       isInteractionEnabled: false,
       emptyState: null,
       isStarting: false,
-      isSending: false,
       pendingApprovalRequests: [],
       pendingQuestionRequests: [],
       todos: [],
@@ -58,9 +58,8 @@ export const createAgentChatModelFixture = (): AgentChatModel => {
       goalRow: null,
       goalRowScope: null,
       backgroundTasks: null,
-      draftScope: { key: "task-1", persistence: null },
+      draftScope: { key: "task-1", persistence: createMemoryDraftPersistence() },
       onSend: async () => false,
-      isSending: false,
       isStarting: false,
       isSessionWorking: false,
       isWaitingInput: false,

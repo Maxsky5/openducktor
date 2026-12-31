@@ -45,7 +45,10 @@ import type {
 } from "../types/agent-orchestrator";
 import {
   getSessionMessagesNoticeFlags,
+  hasUnconfirmedSend,
+  markSentUserMessage,
   removeSessionMessageById,
+  settleSentUserMessage,
   upsertSessionMessage,
   upsertSessionMessageByTimestamp,
 } from "./agent-orchestrator/support/messages";
@@ -97,6 +100,11 @@ export type AgentSessionsStore = {
   getWorkspaceStore: (workspaceId: string) => AgentSessionsStore | null;
   getSessionSource: (identity: AgentSessionIdentity) => AgentSessionSource | null;
   subscribe: (listener: () => void) => () => void;
+  /** What the host reported for a send of this client, also when the reply of the send was lost. */
+  getSubmissionOutcome: (
+    identity: AgentSessionIdentity,
+    submissionId: string,
+  ) => SubmissionReceipt["outcome"] | null;
   /** Subscribes to updates across all open workspaces when backed by a multi-workspace view. */
   subscribeAll?: (listener: () => void) => () => void;
   getActivitySnapshot: () => AgentActivitySessionsSnapshot;
@@ -169,6 +177,9 @@ export const createAgentSessionsStore = (
   const observedActivity = new Map<string, AgentSessionLiveSnapshot>();
   const acknowledged = new Map<string, Map<string, SubmissionReceipt>>();
   const noticeUpdates = new Set<string>();
+  // The message ID of each accepted send since the last commit, or null for one in the queue. The
+  // commit settles the rows that this client showed for these sends.
+  const reportedSends = new Map<string, Map<string, string | null>>();
 
   const needsNoticeProjection = (key: string, session: AgentSessionState) =>
     sessionCollection.get(key) !== session || noticeUpdates.has(key);
@@ -227,7 +238,17 @@ export const createAgentSessionsStore = (
           ? undefined
           : acknowledged.get(agentSessionRefKey({ ...session, workspaceId }));
       let next = session;
+      for (const [submissionId, messageId] of reportedSends.get(key) ?? []) {
+        const messages = settleSentUserMessage(next, submissionId, messageId);
+        if (messages !== next.messages) next = { ...next, messages };
+      }
       const messageFlags = getSessionMessagesNoticeFlags(session.messages);
+      // A refusal stays known, so without an unconfirmed row no commit reads the transcript for it.
+      for (const { submissionId } of messageFlags.hasUnconfirmedSend ? settledRefusals : []) {
+        if (submissionId === undefined) continue;
+        const messages = markSentUserMessage(next, submissionId, "refused");
+        if (messages !== next.messages) next = { ...next, messages };
+      }
       if (
         messageFlags.hasHostOperation ||
         (messageFlags.hasUnresolvedSessionError &&
@@ -342,7 +363,8 @@ export const createAgentSessionsStore = (
     operations.set(key, current);
     const notices = operationFailures.get(key) ?? new Map<string, AgentChatMessage>();
     // A snapshot retains refused sends for reconciliation, but has no time for the original
-    // failure. Only report a refusal on reconnect if this client still awaits that send.
+    // failure. Only report a refusal on reconnect if this client still shows that send.
+    const session = sessionCollection.get(key);
     const pastRefusal =
       fromSnapshot &&
       observation.kind === "submission" &&
@@ -350,7 +372,8 @@ export const createAgentSessionsStore = (
       observation.nativeOutcome === "refused" &&
       observation.failure?.stage === "submission" &&
       observation.submissionId !== undefined &&
-      observation.submissionId !== sessionCollection.get(key)?.pendingSubmissionId;
+      observation.submissionId !== session?.pendingSubmissionId &&
+      !(session && hasUnconfirmedSend(session, observation.submissionId));
     if (observation.failure && observation.kind !== "handoff" && !pastRefusal)
       notices.set(
         id,
@@ -363,6 +386,10 @@ export const createAgentSessionsStore = (
     else notices.delete(id);
     operationFailures.set(key, notices);
   };
+  const reportSend = (key: string, submissionId: string, messageId: string | null): void => {
+    const sends = reportedSends.get(key) ?? new Map<string, string | null>();
+    reportedSends.set(key, sends.set(submissionId, messageId));
+  };
   const retainAcknowledgement = (
     ref: AgentSessionLiveRef,
     submissionId: string,
@@ -370,7 +397,8 @@ export const createAgentSessionsStore = (
     fromSnapshot = false,
   ) => {
     if (ref.workspaceId !== workspaceId) return;
-    noticeUpdates.add(agentSessionIdentityKey(ref));
+    const sessionKey = agentSessionIdentityKey(ref);
+    noticeUpdates.add(sessionKey);
     const key = agentSessionRefKey(ref);
     const receipts = acknowledged.get(key) ?? new Map<string, SubmissionReceipt>();
     if (
@@ -380,10 +408,29 @@ export const createAgentSessionsStore = (
       receipts.set(submissionId, { outcome, fromSnapshot });
     acknowledged.set(key, receipts);
   };
+  const retainAccepted = (
+    acknowledgement: Extract<
+      LiveSessionStateEnvelope,
+      { type: "submission_acknowledged" }
+    >["acknowledgement"],
+    fromSnapshot = false,
+  ) => {
+    const { ref, submissionId } = acknowledgement;
+    if (ref.workspaceId !== workspaceId) return;
+    if (acknowledgement.kind === "message")
+      reportSend(agentSessionIdentityKey(ref), submissionId, acknowledgement.messageId);
+    retainAcknowledgement(ref, submissionId, "accepted", fromSnapshot);
+  };
   const retainQueueAcknowledgements = (queue: AgentMessageQueueSnapshot) => {
-    for (const entry of queue.entries)
-      if (entry.state === "queued" || entry.state === "editing")
-        retainAcknowledgement(queue.target, entry.submissionId, "queued");
+    if (queue.target.workspaceId !== workspaceId) return;
+    const key = agentSessionIdentityKey(queue.target);
+    if (queue.entries.length > 0) noticeUpdates.add(key);
+    for (const { state, submissionId } of queue.entries) {
+      // The queue shows the message, so the transcript does not.
+      reportSend(key, submissionId, null);
+      if (state === "queued" || state === "editing")
+        retainAcknowledgement(queue.target, submissionId, "queued");
+    }
   };
   const clearLiveNotices = (key: string): void => {
     observedActivity.delete(key);
@@ -422,6 +469,7 @@ export const createAgentSessionsStore = (
           });
     const nextCollection = projectLiveNotices(withLiveState);
     noticeUpdates.clear();
+    reportedSends.clear();
     const notifyHandoff = handoffChanged;
     handoffChanged = false;
     let changed = false;
@@ -527,6 +575,11 @@ export const createAgentSessionsStore = (
       if (scope.workspaceId !== workspaceId || taskIds.length === 0) return;
       setSessionCollection((current) => withoutTasks(current, scope.workspaceId, new Set(taskIds)));
     },
+    getSubmissionOutcome: (identity, submissionId) =>
+      (workspaceId !== null &&
+        acknowledged.get(agentSessionRefKey({ ...identity, workspaceId }))?.get(submissionId)
+          ?.outcome) ||
+      null,
     subscribe: listeners.subscribe,
     getActivitySnapshot: () => activitySnapshot,
     listSessionSnapshots: () => listAgentSessions(sessionCollection),
@@ -607,12 +660,7 @@ export const createAgentSessionsStore = (
           for (const observation of envelope.sessionOperations ?? [])
             retainOperation(observation, true);
           for (const acknowledgement of envelope.submissionAcknowledgements ?? []) {
-            retainAcknowledgement(
-              acknowledgement.ref,
-              acknowledgement.submissionId,
-              "accepted",
-              true,
-            );
+            retainAccepted(acknowledgement, true);
           }
           for (const queue of envelope.messageQueues) retainQueueAcknowledgements(queue);
           return;
@@ -630,11 +678,7 @@ export const createAgentSessionsStore = (
           return;
         }
         case "submission_acknowledged": {
-          retainAcknowledgement(
-            envelope.acknowledgement.ref,
-            envelope.acknowledgement.submissionId,
-            "accepted",
-          );
+          retainAccepted(envelope.acknowledgement);
           return;
         }
         case "message_queue_updated":

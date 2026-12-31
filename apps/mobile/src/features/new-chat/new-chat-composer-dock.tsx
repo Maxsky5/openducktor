@@ -119,8 +119,7 @@ export function NewChatComposerDock({
             }
             endControls={
               <SendButton
-                enabled={composer.sendState === "ready"}
-                busy={composer.sendState === "busy"}
+                enabled={composer.canSend}
                 label="Send message"
                 hint={composer.policy.sendBlockedReason}
                 onPress={onSend}
@@ -130,32 +129,6 @@ export function NewChatComposerDock({
         }
       />
     </ComposerDock>
-  );
-}
-
-export function SubmittedMessagePreview({
-  text,
-  attachmentCount,
-}: {
-  text: string;
-  attachmentCount: number;
-}): ReactElement | null {
-  if (!text.trim() && attachmentCount === 0) return null;
-  return (
-    <View style={styles.submittedWrap}>
-      <View style={styles.submittedBubble}>
-        {text.trim().length > 0 ? (
-          <Text variant="body" selectable style={styles.submittedText}>
-            {text}
-          </Text>
-        ) : null}
-        {attachmentCount > 0 ? (
-          <Text variant="caption1" tone="secondary">
-            {`${attachmentCount} attachment${attachmentCount === 1 ? "" : "s"}`}
-          </Text>
-        ) : null}
-      </View>
-    </View>
   );
 }
 
@@ -184,17 +157,4 @@ const styles = StyleSheet.create((theme) => ({
     marginBottom: theme.space.xs,
   },
   heroTitle: { textAlign: "center" },
-  submittedWrap: { alignItems: "flex-end" },
-  submittedBubble: {
-    maxWidth: "88%",
-    gap: theme.space.xs,
-    paddingHorizontal: theme.space.md,
-    paddingVertical: theme.space.sm,
-    borderRadius: theme.radius.xl,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.raised,
-  },
-  submittedText: { color: theme.desktop.foreground },
 }));

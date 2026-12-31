@@ -55,6 +55,7 @@ describe("agent-orchestrator session transcript events", () => {
       expect(latestTurnUsageLimit(messages)).toEqual({ resetsAtEpochMs: 1791430800000 });
       expect(
         canResumeInterruptedTurn({
+          awaitsTurn: false,
           activityState: "idle",
           messages,
           runtimeDescriptor: CLAUDE_RUNTIME_DESCRIPTOR,

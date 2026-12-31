@@ -93,7 +93,6 @@ const createThreadModel = (overrides: Partial<AgentChatThreadModel> = {}): Agent
     isInteractionEnabled: true,
     emptyState: null,
     isStarting: false,
-    isSending: false,
     pendingApprovalRequests: [],
     pendingQuestionRequests: [],
     todos: [],

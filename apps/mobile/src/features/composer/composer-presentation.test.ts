@@ -13,7 +13,6 @@ import {
   composerFieldText,
   composerModelText,
   pendingSendWarnings,
-  sendButtonState,
   sendDeliveryMenu,
 } from "./composer-presentation";
 
@@ -139,24 +138,6 @@ describe("composerFieldText", () => {
   });
 });
 
-describe("sendButtonState", () => {
-  test("closes the button while there is nothing to send", () => {
-    expect(sendButtonState({ hasContent: false, sendDisabled: true, busy: false })).toBe("blocked");
-    expect(sendButtonState({ hasContent: false, sendDisabled: false, busy: false })).toBe(
-      "blocked",
-    );
-  });
-
-  test("shows a closed send as gray and an open send as ready", () => {
-    expect(sendButtonState({ hasContent: true, sendDisabled: true, busy: false })).toBe("blocked");
-    expect(sendButtonState({ hasContent: true, sendDisabled: false, busy: false })).toBe("ready");
-  });
-
-  test("shows progress while a send prepares, also after the draft clears", () => {
-    expect(sendButtonState({ hasContent: false, sendDisabled: true, busy: true })).toBe("busy");
-  });
-});
-
 describe("sendDeliveryMenu", () => {
   const openModes = {
     default: { disabled: false, blockedReason: null },
@@ -268,21 +249,12 @@ describe("sendDeliveryMenu", () => {
 
 describe("composerCardState", () => {
   test("shows the waiting look while the session waits for input", () => {
-    expect(
-      composerCardState({ isWaitingInput: true, inputDisabled: true, isSubmitting: false }),
-    ).toBe("waiting");
+    expect(composerCardState({ isWaitingInput: true, inputDisabled: true })).toBe("waiting");
   });
 
-  test("fades the card while the field is off, but not while a send locks it", () => {
-    expect(
-      composerCardState({ isWaitingInput: false, inputDisabled: true, isSubmitting: false }),
-    ).toBe("muted");
-    expect(
-      composerCardState({ isWaitingInput: false, inputDisabled: true, isSubmitting: true }),
-    ).toBe("active");
-    expect(
-      composerCardState({ isWaitingInput: false, inputDisabled: false, isSubmitting: false }),
-    ).toBe("active");
+  test("fades the card while the field is off", () => {
+    expect(composerCardState({ isWaitingInput: false, inputDisabled: true })).toBe("muted");
+    expect(composerCardState({ isWaitingInput: false, inputDisabled: false })).toBe("active");
   });
 });
 

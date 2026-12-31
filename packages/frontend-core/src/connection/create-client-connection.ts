@@ -1,6 +1,7 @@
 import type { DraftDeviceFiles } from "../drafts/draft-files";
 import { runnerQueryKeys } from "../queries/runner-keys";
 import { createChatCitationStore } from "../citations/chat-citation-store";
+import { createChatStarts } from "../sessions/startup/chat-starts";
 import { getProductionTaskViewSync } from "../queries/task-view-sync";
 import { createBackgroundOperationStore } from "../operations/background-operation-store";
 import { type ClientConnection, registerClientConnection } from "./client-connection";
@@ -215,6 +216,7 @@ export const createClientConnection = ({
     stageAttachment,
     drafts,
     startupAttempts,
+    chatStarts: createChatStarts(),
     backgroundOperations: createBackgroundOperationStore(host, (attempt) => {
       if (
         attempt.progress?.steps.some((step) => step.id === "publish" && step.state === "failed")

@@ -101,8 +101,8 @@ export function prependAgentChatTranscriptModel({
     const message = getSessionMessageAt(session, index);
     if (!message) continue;
     updateAggregateMetadataForMessage({ message, metadata: prefixMetadata });
-    const occurrence = occurrences.get(message.id) ?? 0;
-    occurrences.set(message.id, occurrence + 1);
+    const occurrence = occurrences.get(transcriptRowId(message)) ?? 0;
+    occurrences.set(transcriptRowId(message), occurrence + 1);
     appendMessageRows(prefixRows, sessionKey, message, occurrence, showThinkingMessages);
   }
 
@@ -142,6 +142,15 @@ export const isVisibleTranscriptMessage = (
   showThinkingMessages: boolean,
 ): boolean => message.role !== "thinking" || showThinkingMessages;
 
+/**
+ * What names the row of a message. The row of a send keeps its name when the host gives the message
+ * its own ID, so the row stays in place and only the rows from there build again.
+ */
+export const transcriptRowId = (message: AgentChatMessage): string => {
+  const submissionId = message.meta?.kind === "user" ? message.meta.submissionId : undefined;
+  return submissionId === undefined ? message.id : `submission:${submissionId}`;
+};
+
 const updateAggregateMetadataForMessage = ({
   message,
   metadata,
@@ -169,7 +178,7 @@ const appendMessageRows = (
   const turnDurationMs = assistantMeta?.durationMs;
   const shouldShowTurnDuration =
     isFinalAssistantChatMessage(message) && turnDurationMs !== undefined && turnDurationMs > 0;
-  const rowKey = `${sessionKey}:${encodeURIComponent(message.id)}:${occurrence}`;
+  const rowKey = `${sessionKey}:${encodeURIComponent(transcriptRowId(message))}:${occurrence}`;
   const notice = message.meta?.kind === "session_notice" ? message.meta : null;
 
   if (notice?.reason === "session_compacted") {
@@ -248,8 +257,8 @@ export function createAgentChatTranscriptModelBuilder(
 
   const processMessage = (message: AgentChatMessage): void => {
     updateAggregateMetadataForMessage({ message, metadata });
-    const occurrence = occurrences.get(message.id) ?? 0;
-    occurrences.set(message.id, occurrence + 1);
+    const occurrence = occurrences.get(transcriptRowId(message)) ?? 0;
+    occurrences.set(transcriptRowId(message), occurrence + 1);
 
     appendMessageRows(rows, sessionKey, message, occurrence, showThinkingMessages);
   };
@@ -293,11 +302,15 @@ export function buildAgentChatTranscriptModel(
   return createAgentChatTranscriptModelBuilder(session, { showThinkingMessages }).complete();
 }
 
-const findRowIndexForMessage = (rows: AgentChatTranscriptRow[], messageId: string): number => {
+const findRowIndexForMessage = (
+  rows: AgentChatTranscriptRow[],
+  message: AgentChatMessage,
+): number => {
+  const rowId = transcriptRowId(message);
   let matchingRowIndex = -1;
   for (let rowIndex = rows.length - 1; rowIndex >= 0; rowIndex -= 1) {
     const row = rows[rowIndex];
-    if (row?.kind === "message" && row.message.id === messageId) {
+    if (row?.kind === "message" && transcriptRowId(row.message) === rowId) {
       if (matchingRowIndex >= 0) {
         return -1;
       }
@@ -323,7 +336,7 @@ const buildMetadataFromRows = (rows: AgentChatTranscriptRow[]): AgentChatTranscr
 };
 
 // This helper intentionally trusts the caller's incremental safety plan. Use append mode only
-// for true tail appends; replace-tail is the only mode allowed to cut by message id.
+// for true tail appends; replace-tail is the only mode allowed to cut by row id.
 export function updateAgentChatTranscriptModelFromPrefix({
   session,
   showThinkingMessages,
@@ -348,7 +361,7 @@ export function updateAgentChatTranscriptModelFromPrefix({
         continue;
       }
 
-      const messageRowIndex = findRowIndexForMessage(previousTranscriptModel.rows, message.id);
+      const messageRowIndex = findRowIndexForMessage(previousTranscriptModel.rows, message);
       if (messageRowIndex < 0) {
         return null;
       }
@@ -389,17 +402,17 @@ export function updateAgentChatTranscriptModelFromPrefix({
 
   const occurrences = new Map<string, number>();
   forEachSessionMessageFrom(session, startMessageIndex, (message) => {
-    occurrences.set(message.id, 0);
+    occurrences.set(transcriptRowId(message), 0);
   });
   for (let index = 0; index < startMessageIndex; index += 1) {
     const message = getSessionMessageAt(session, index);
     if (!message) continue;
-    const occurrence = occurrences.get(message.id);
-    if (occurrence !== undefined) occurrences.set(message.id, occurrence + 1);
+    const occurrence = occurrences.get(transcriptRowId(message));
+    if (occurrence !== undefined) occurrences.set(transcriptRowId(message), occurrence + 1);
   }
   forEachSessionMessageFrom(session, startMessageIndex, (message) => {
-    const occurrence = occurrences.get(message.id) ?? 0;
-    occurrences.set(message.id, occurrence + 1);
+    const occurrence = occurrences.get(transcriptRowId(message)) ?? 0;
+    occurrences.set(transcriptRowId(message), occurrence + 1);
     updateAggregateMetadataForMessage({ message, metadata });
     appendMessageRows(tailRows, sessionKey, message, occurrence, showThinkingMessages);
   });

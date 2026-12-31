@@ -60,7 +60,12 @@ import {
   workOwnerParamsFor,
 } from "./session-owner-model";
 import { RouteSessionTitle } from "./header/session-header-title";
-import { readSessionRoute, readSessionRouteTitle, type SessionRoute } from "./session-route";
+import {
+  readSessionRoute,
+  readSessionRouteTitle,
+  sessionRouteReplacesDraft,
+  type SessionRoute,
+} from "./session-route";
 import type { SessionOwner, SessionTarget } from "./session-target";
 import { SessionInteractionProvider } from "./session-interaction-provider";
 import { SessionView } from "./session-view";
@@ -97,11 +102,25 @@ function SessionStateScreen({ children }: PropsWithChildren): ReactElement {
   );
 }
 
+/**
+ * A session that takes the place of its draft shows without a slide. Back must slide as usual, so
+ * the route drops that param once the session shows.
+ */
+function useSlideOnBack(replacesDraft: boolean): void {
+  const router = useRouter();
+  const navigation = useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList>>();
+  useEffect(() => {
+    if (!replacesDraft) return;
+    return runAfterTransition(navigation, () => router.setParams({ replacesDraft: undefined }));
+  }, [navigation, replacesDraft, router]);
+}
+
 /** The session route: a task session or chat, or a Subagent session in a Read-only View. */
 export function SessionScreen({ params }: { params: RawRouteParams }): ReactElement {
   // The push of a preloaded screen gives it new params with the same values. The route stays the
-  // same object, so that push renders no transcript row again.
-  const paramsKey = JSON.stringify(params);
+  // same object, so that push renders no transcript row again. `replacesDraft` sets only the
+  // screen transition.
+  const paramsKey = JSON.stringify({ ...params, replacesDraft: undefined });
   const { parsed, routeTitle } = useMemo(() => {
     const values: RawRouteParams = JSON.parse(paramsKey);
     return {
@@ -109,6 +128,7 @@ export function SessionScreen({ params }: { params: RawRouteParams }): ReactElem
       routeTitle: readSessionRouteTitle({ params: values }),
     };
   }, [paramsKey]);
+  useSlideOnBack(sessionRouteReplacesDraft({ params }));
   return (
     <RouteTitleContext value={routeTitle}>
       <ScreenSettledProvider>

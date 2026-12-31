@@ -41,6 +41,7 @@ import { withAndroidHeader } from "@/navigation/stack-header";
 import { AttachedBackContext, useSwipeBackNativeProps } from "@/navigation/swipe-back";
 import { WorkspaceModelCatalogs } from "@/composition/workspace-model-catalogs";
 import { sessionRouteOptions } from "@/features/session/header/session-route-options";
+import { sessionRouteReplacesDraft } from "@/features/session/session-route";
 import {
   createToolCallSources,
   ToolCallSourcesProvider,
@@ -125,7 +126,7 @@ function AppStack({ children }: PropsWithChildren): ReactElement {
   const baseScreenOptions = useMemo(() => withAndroidHeader(theme, isPushedScreen), [theme]);
   const screenOptions = useCallback(
     (props: {
-      route: { key?: string | undefined; name: string };
+      route: { key?: string | undefined; name: string; params?: object | undefined };
     }): NativeStackNavigationOptions => {
       const options = baseScreenOptions(props);
       if (!props.route.key || !attachedRoutes.has(props.route.key)) return options;
@@ -137,7 +138,9 @@ function AppStack({ children }: PropsWithChildren): ReactElement {
         unstable_nativeProps: {
           ...options.unstable_nativeProps,
           stackPresentation: "transparentModal",
-          ...(props.route.name === SESSION_SCREEN && { stackAnimation: "ios_from_right" }),
+          ...(props.route.name === SESSION_SCREEN && {
+            stackAnimation: sessionRouteReplacesDraft(props.route) ? "none" : "ios_from_right",
+          }),
         },
       };
     },

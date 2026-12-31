@@ -1,3 +1,4 @@
+import { createMemoryDraftPersistence } from "@openducktor/frontend-core/test-support/memory-draft-persistence";
 import type { ReactElement } from "react";
 import { describe, expect, spyOn, test } from "bun:test";
 import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
@@ -33,7 +34,7 @@ const buildComposerModel = (
   ...buildModel(),
   draftScope: {
     key: "session-1",
-    persistence: null,
+    persistence: createMemoryDraftPersistence(),
   },
   slashCommands: [COMPACT_SLASH_COMMAND],
   ...overrides,
@@ -174,12 +175,12 @@ describe("AgentChatComposer prompt recall", () => {
 
     const sessionOneModel = buildComposerModel({
       displayedSessionKey: "session-1",
-      draftScope: { key: "session-1", persistence: null },
+      draftScope: { key: "session-1", persistence: createMemoryDraftPersistence() },
       readConversationMessages,
     });
     const sessionTwoModel = buildComposerModel({
       displayedSessionKey: "session-2",
-      draftScope: { key: "session-2", persistence: null },
+      draftScope: { key: "session-2", persistence: createMemoryDraftPersistence() },
       readConversationMessages,
     });
 

@@ -115,6 +115,30 @@ export const resolveAgentChatSendDraftParts = ({
   return reusablePromptMessageParts ?? resolveDraftToUserMessageParts(draft, stageAttachment);
 };
 
+/**
+ * The parts of a draft that the chat shows at once, before its session links resolve and its files
+ * upload. Each file keeps the local copy of the draft, so its preview shows.
+ */
+export const draftToShownParts = ({
+  draft,
+  literal,
+  reusablePrompts,
+}: Pick<
+  AgentChatSendDraftInput,
+  "draft" | "literal" | "reusablePrompts"
+>): AgentUserMessagePart[] => {
+  const promptParts = literal
+    ? null
+    : resolveReusablePromptDraftToUserMessageParts(draft, reusablePrompts);
+  return [
+    ...(promptParts ?? draftToUserMessageParts({ ...draft, attachments: [] })),
+    ...(draft.attachments ?? []).map((file): AgentUserMessagePart => {
+      const attachment = { ...file, path: file.path ?? "" };
+      return { kind: "attachment", attachment };
+    }),
+  ];
+};
+
 type SubmissionScope =
   | (RunnerWorkspaceRef & { workingDirectory: string })
   | { runnerId: string | null };

@@ -51,7 +51,9 @@ export function hasSideChatContext(session: AgentSessionState | null) {
   return (
     session?.messages.items.some(
       (message) =>
-        message.role === "user" && (message.meta?.kind !== "user" || message.meta.state === "read"),
+        message.role === "user" &&
+        (message.meta?.kind !== "user" ||
+          (message.meta.state === "read" && !message.meta.unconfirmed)),
     ) ?? false
   );
 }

@@ -1,9 +1,11 @@
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
+import { useLayoutEffect } from "react";
 import { createAppVisibilityFake } from "../../test-support/app-visibility-fake";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import {
   type AgentChatComposerDraft,
+  createComposerAttachment,
   createEmptyComposerDraft,
   createTextSegment,
 } from "../../drafts/agent-chat-composer-draft";
@@ -14,6 +16,8 @@ import type {
   AgentChatDraftScope,
 } from "../send/agent-chat-draft-scope";
 import { createAgentChatDraftStore } from "../../drafts/agent-chat-draft-store";
+import { createMemoryDraftPersistence } from "../../test-support/memory-draft-persistence";
+import { createNewWorkspaceSessionDraftStore } from "../../drafts/new-workspace-session-draft-store";
 import { createMemoryClientStorage } from "../../platform/client-storage";
 import { createScopedChatDraftPersistence } from "./scoped-chat-draft-persistence";
 import { useAgentChatComposerDraftState } from "./use-agent-chat-composer-draft-state";
@@ -42,6 +46,22 @@ const createTestDraftStore = () =>
   createAgentChatDraftStore({
     storage: createMemoryClientStorage(),
   });
+
+const STARTED_SESSION = { workspaceId: "workspace-1", workspaceSessionId: "session-1" };
+
+/** Moves the draft of a new chat when its session opens, after the effects of the composer. */
+const useSessionTakesDraft = (
+  drafts: ReturnType<typeof createTestDraftStore>,
+  { startedFromKey }: AgentChatDraftScope,
+): void =>
+  useLayoutEffect(() => {
+    if (!startedFromKey) return;
+    drafts.move(drafts.openMemoryDraft("workspace-1", startedFromKey), STARTED_SESSION);
+  }, [drafts, startedFromKey]);
+
+/** The draft of a task chat without a session. */
+const openTaskChat = (drafts: ReturnType<typeof createTestDraftStore>, chatKey = "planner") =>
+  createScopedChatDraftPersistence(drafts, drafts.openMemoryDraft("workspace-1", chatKey), null);
 
 let fakePersistenceId = 0;
 
@@ -90,6 +110,41 @@ const mountHarness = async (scope: AgentChatDraftScope) => {
 };
 
 describe("useAgentChatComposerDraftState", () => {
+  test("the session of a first message takes the text that the user wrote during the start", async () => {
+    const shown: AgentChatComposerDraft[] = [];
+    const drafts = createTestDraftStore();
+    const newChat = () => ({ key: "new-chat", persistence: openTaskChat(drafts, "new-chat") });
+    const harness = createHookHarness<HookArgs, HookResult>(
+      (args) => {
+        const state = useDraftStateWithHideSignal(args);
+        useSessionTakesDraft(drafts, args.scope);
+        shown.push(state.draft);
+        return state;
+      },
+      { scope: newChat() },
+    );
+    await harness.mount();
+    const session = createWorkspaceSessionChatDraftPersistence(drafts, "workspace-1", "session-1");
+    const text = buildDraft("And then");
+    try {
+      await harness.run((state) => state.commitDraft(text));
+      shown.length = 0;
+      await harness.update({
+        scope: { key: "session-1", persistence: session, startedFromKey: "new-chat" },
+      });
+      // Each render keeps the text, so the editor keeps its caret.
+      expect(shown.every((draft) => draft === text)).toBe(true);
+      expect(session.hydrate()).toBe(text);
+
+      // The next new chat starts empty.
+      await harness.update({ scope: newChat() });
+      expect(draftHasMeaningfulContent(harness.getLatest().draft)).toBe(false);
+    } finally {
+      await harness.unmount();
+      await drafts.dispose();
+    }
+  });
+
   test("adopts fresh equivalent persistence wrappers without scheduling another render", async () => {
     const adapters: AgentChatDraftPersistence[] = [];
     const hydrate = mock(createEmptyComposerDraft);
@@ -145,7 +200,7 @@ describe("useAgentChatComposerDraftState", () => {
   test("keeps local drafts across session navigation", async () => {
     const scope = {
       key: "repository-chat:conversation/42",
-      persistence: null,
+      persistence: createMemoryDraftPersistence(),
     };
     const draft: AgentChatComposerDraft = {
       segments: [
@@ -180,7 +235,10 @@ describe("useAgentChatComposerDraftState", () => {
     await harness.update({ scope });
     expect(harness.getLatest().draft).toEqual(draft);
 
-    const otherScope = { key: "repository-chat:conversation/43", persistence: null };
+    const otherScope = {
+      key: "repository-chat:conversation/43",
+      persistence: createMemoryDraftPersistence(),
+    };
     await harness.update({ scope: otherScope });
     expect(draftHasMeaningfulContent(harness.getLatest().draft)).toBe(false);
     await harness.run((value) => value.commitDraft(buildDraft("other local draft")));
@@ -190,113 +248,6 @@ describe("useAgentChatComposerDraftState", () => {
     expect(harness.getLatest().draft).toEqual(buildDraft("other local draft"));
     expect(persistence.readDraft()).toEqual(buildDraft("existing session draft"));
     await harness.unmount();
-  });
-
-  test("adopts persistence for the same key and hydrates an empty in-memory draft", async () => {
-    const persistence = createFakePersistence(buildDraft("persisted"));
-    const harness = await mountHarness({
-      key: "conversation:late-persistence",
-      persistence: null,
-    });
-
-    await harness.update({
-      scope: {
-        key: "conversation:late-persistence",
-        persistence: persistence.adapter,
-      },
-    });
-
-    expect(harness.getLatest().draft.segments[0]).toEqual(
-      expect.objectContaining({ text: "persisted" }),
-    );
-    await harness.run((value) => {
-      value.commitDraft(buildDraft("updated"));
-    });
-    expect(persistence.readDraft().segments[0]).toEqual(
-      expect.objectContaining({ text: "updated" }),
-    );
-
-    hideClient();
-    expect(persistence.adapter.flush).toHaveBeenCalledTimes(1);
-    await harness.unmount();
-    expect(persistence.adapter.flush).toHaveBeenCalledTimes(2);
-  });
-
-  test("persists newer in-memory input when adding persistence for the same key", async () => {
-    const persistence = createFakePersistence(buildDraft("older persisted draft"));
-    const harness = await mountHarness({
-      key: "conversation:late-persistence",
-      persistence: null,
-    });
-
-    await harness.run((value) => {
-      value.commitDraft(buildDraft("newer in-memory input"));
-    });
-    await harness.update({
-      scope: {
-        key: "conversation:late-persistence",
-        persistence: persistence.adapter,
-      },
-    });
-
-    expect(harness.getLatest().draft.segments[0]).toEqual(
-      expect.objectContaining({ text: "newer in-memory input" }),
-    );
-    expect(persistence.readDraft().segments[0]).toEqual(
-      expect.objectContaining({ text: "newer in-memory input" }),
-    );
-
-    await harness.unmount();
-    expect(persistence.adapter.flush).toHaveBeenCalledTimes(1);
-  });
-
-  test("keeps newer input when replacing persistence for the same key", async () => {
-    const first = createFakePersistence();
-    const second = createFakePersistence(buildDraft("older persisted draft"));
-    const harness = await mountHarness({
-      key: "conversation:replacement",
-      persistence: first.adapter,
-    });
-
-    await harness.run((value) => {
-      value.commitDraft(buildDraft("newer input"));
-    });
-    await harness.update({
-      scope: {
-        key: "conversation:replacement",
-        persistence: second.adapter,
-      },
-    });
-
-    expect(first.adapter.flush).toHaveBeenCalledTimes(1);
-    expect(harness.getLatest().draft.segments[0]).toEqual(
-      expect.objectContaining({ text: "newer input" }),
-    );
-    expect(second.readDraft().segments[0]).toEqual(
-      expect.objectContaining({ text: "newer input" }),
-    );
-
-    const updatedDraft = buildDraft("replacement updated");
-    await harness.run((value) => value.commitDraft(updatedDraft));
-    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(updatedDraft);
-    expect(second.readDraft().segments[0]).toEqual(
-      expect.objectContaining({ text: "replacement updated" }),
-    );
-
-    await harness.run((value) => {
-      value.clearSubmittedDraft(snapshot);
-      value.setDisplayedDraft(createEmptyComposerDraft());
-    });
-    await harness.run((value) => value.restoreSubmittedDraft(snapshot));
-    expect(first.clear).not.toHaveBeenCalled();
-    expect(second.clear).toHaveBeenCalledWith({ onlyIfVersion: 2 });
-    expect(second.readDraft().segments[0]).toEqual(
-      expect.objectContaining({ text: "replacement updated" }),
-    );
-
-    await harness.unmount();
-    expect(first.adapter.flush).toHaveBeenCalledTimes(1);
-    expect(second.adapter.flush).toHaveBeenCalledTimes(1);
   });
 
   test("flushes the old persistence adapter before switching identities", async () => {
@@ -386,7 +337,7 @@ describe("useAgentChatComposerDraftState", () => {
     await harness.unmount();
   });
 
-  test("keeps new input instead of restoring an older submitted draft", async () => {
+  test("puts an unsent message before the text that the user wrote after it", async () => {
     const persistence = createFakePersistence();
     const harness = await mountHarness({
       key: "conversation:new-input",
@@ -403,10 +354,39 @@ describe("useAgentChatComposerDraftState", () => {
     await harness.run((value) => value.restoreSubmittedDraft(snapshot));
 
     expect(harness.getLatest().draft.segments[0]).toEqual(
-      expect.objectContaining({ text: "new input" }),
+      expect.objectContaining({ text: "submitted\n\nnew input" }),
     );
     await harness.unmount();
   });
+
+  test.each(["first", "second"])(
+    "unsent messages come back in the order of the user, each one once, when the %s fails first",
+    async (order) => {
+      const persistence = createFakePersistence();
+      const harness = await mountHarness({ key: "stopped", persistence: persistence.adapter });
+      const send = async (text: string) => {
+        await harness.run((state) => state.commitDraft(buildDraft(text)));
+        const snapshot = harness.getLatest().createSubmittedDraftSnapshot(buildDraft(text));
+        await harness.run((state) => {
+          state.clearSubmittedDraft(snapshot);
+          state.setDisplayedDraft(createEmptyComposerDraft());
+        });
+        return snapshot;
+      };
+      const first = await send("first");
+      const second = await send("second");
+      await harness.run((state) => state.commitDraft(buildDraft("newer text")));
+      await harness.run((state) => {
+        for (const sent of order === "first" ? [first, second] : [second, first])
+          state.restoreSubmittedDraft(sent);
+      });
+      expect(harness.getLatest().draft.segments).toMatchObject([
+        { text: "first\n\nsecond\n\nnewer text" },
+      ]);
+      expect(persistence.readDraft()).toEqual(harness.getLatest().draft);
+      await harness.unmount();
+    },
+  );
 
   test("keeps a failed message out of the empty conversation that the user opened", async () => {
     const first = createFakePersistence();
@@ -439,112 +419,215 @@ describe("useAgentChatComposerDraftState", () => {
   });
 });
 
-test("keeps first-message recovery pending for the exact created session", async () => {
-  const harness = await mountHarness({ key: "new", persistence: null });
-  const draft = buildDraft("retry first message");
-  const snapshot = harness.getLatest().createSubmittedDraftSnapshot(draft);
-  await harness.update({ scope: { key: "other-task", persistence: null } });
-  await harness.run((state) =>
-    state.restoreSubmittedDraft(snapshot, {
-      kind: "recover_draft",
-      originKey: "new",
-      recoveryKey: "created",
-      error: new Error("failed"),
-    }),
-  );
-  expect(draftHasMeaningfulContent(harness.getLatest().draft)).toBe(false);
-  await harness.update({ scope: { key: "created", persistence: null } });
-  expect(harness.getLatest().draft).toEqual(draft);
-  await harness.unmount();
-});
-
-test("first-message recovery does not overwrite newer session input", async () => {
-  const persistence = createFakePersistence(buildDraft("newer input"));
-  const harness = await mountHarness({ key: "new", persistence: null });
-  const snapshot = harness.getLatest().createSubmittedDraftSnapshot(buildDraft("old input"));
-  await harness.run((state) =>
-    state.restoreSubmittedDraft(snapshot, {
-      kind: "recover_draft",
-      originKey: "new",
-      recoveryKey: "created",
-      error: new Error("failed"),
-    }),
-  );
-  await harness.update({ scope: { key: "created", persistence: persistence.adapter } });
-  expect(harness.getLatest().draft).toEqual(buildDraft("newer input"));
-  await harness.unmount();
-});
-
-test.each(["current", "pending"] as const)(
-  "stores %s first-message recovery before page hide and remount",
-  async (timing) => {
-    const persistence = createFakePersistence();
-    const scope = { key: "created", persistence: persistence.adapter };
-    const harness = await mountHarness({ key: "new", persistence: null });
-    const draft = buildDraft("retry first message");
-    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(draft);
-    if (timing === "current") await harness.update({ scope });
-    await harness.run((state) => {
-      state.restoreSubmittedDraft(snapshot, {
-        kind: "recover_draft",
-        originKey: "new",
-        recoveryKey: "created",
-        error: new Error("failed"),
-      });
-    });
-    if (timing === "pending") await harness.update({ scope });
-    expect(harness.getLatest().draft).toEqual(draft);
-    expect(persistence.readDraft()).toEqual(draft);
-    hideClient();
-    expect(persistence.adapter.flush).toHaveBeenCalled();
-    await harness.unmount();
-
-    const remounted = await mountHarness(scope);
-    expect(remounted.getLatest().draft).toEqual(draft);
-    await remounted.unmount();
-  },
-);
-
 test.each([
-  { action: "edit", persisted: true },
-  { action: "clear", persisted: true },
-  { action: "resubmit", persisted: true },
-  { action: "edit", persisted: false },
-  { action: "clear", persisted: false },
-  { action: "resubmit", persisted: false },
+  { outcome: "accepted", view: "shows another chat" },
+  { outcome: "accepted", view: "is closed" },
+  { outcome: "refused", view: "shows another chat" },
+  { outcome: "refused", view: "is closed" },
 ] as const)(
-  "does not restore an old recovery after $action and navigation with persisted=$persisted",
-  async ({ action, persisted }) => {
-    const persistence = persisted ? createFakePersistence().adapter : null;
-    const scope = { key: "created", persistence };
-    const harness = await mountHarness({ key: "new", persistence: null });
-    const draft = buildDraft("old recovery");
-    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(draft);
-    await harness.update({ scope });
+  "the next message goes to the started session after an $outcome start when the composer $view",
+  async ({ outcome, view }) => {
+    const drafts = createTestDraftStore();
+    const session = () =>
+      createWorkspaceSessionChatDraftPersistence(drafts, "workspace-1", "session-1");
+    const chat = drafts.openMemoryDraft("workspace-1", "planner");
+    const harness = await mountHarness({ key: "planner", persistence: openTaskChat(drafts) });
+    const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
+    const attachment = createComposerAttachment({ name: "brief.pdf", kind: "pdf", file }, "file-1");
+    const first = buildDraft("first");
+    await harness.run((state) => state.commitDraft(first));
+    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(first);
     await harness.run((state) => {
-      state.restoreSubmittedDraft(snapshot, {
-        kind: "recover_draft",
-        originKey: "new",
-        recoveryKey: "created",
-        error: new Error("failed"),
+      state.clearSubmittedDraft(snapshot);
+      state.setDisplayedDraft(createEmptyComposerDraft());
+    });
+    await harness.run((state) =>
+      state.commitDraft({ ...buildDraft("Please review"), attachments: [attachment] }),
+    );
+    const { restoreSubmittedDraft } = harness.getLatest();
+    const spec = createFakePersistence();
+    if (view === "is closed") await harness.unmount();
+    else await harness.update({ scope: { key: "spec", persistence: spec.adapter } });
+    // The user already wrote in the session, which opened in another view.
+    session().set(buildDraft("newer text"));
+
+    drafts.move(chat, STARTED_SESSION);
+    drafts.move(chat, STARTED_SESSION);
+    if (outcome === "refused") restoreSubmittedDraft(snapshot);
+
+    const opened = await mountHarness({ key: "session-1", persistence: session() });
+    try {
+      const text = outcome === "refused" ? "first\n\nnewer text" : "newer text";
+      expect(opened.getLatest().draft).toEqual({
+        ...buildDraft(`${text}\n\nPlease review`),
+        attachments: [attachment],
       });
-    });
-    const expected = action === "edit" ? buildDraft("new input") : createEmptyComposerDraft();
-    await harness.run((state) => {
-      if (action === "resubmit") {
-        state.clearSubmittedDraft(state.createSubmittedDraftSnapshot(state.draft));
-        state.setDisplayedDraft(expected);
-      } else {
-        state.commitDraft(expected);
-      }
-    });
-    await harness.update({ scope: { key: "other", persistence: null } });
-    await harness.update({ scope });
-    if (action === "edit") expect(harness.getLatest().draft).toEqual(expected);
-    else expect(draftHasMeaningfulContent(harness.getLatest().draft)).toBe(false);
-    await harness.unmount();
+      expect(draftHasMeaningfulContent(openTaskChat(drafts).hydrate())).toBe(false);
+      expect(draftHasMeaningfulContent(spec.readDraft())).toBe(false);
+    } finally {
+      await opened.unmount();
+      if (view !== "is closed") await harness.unmount();
+      drafts.dispose();
+    }
   },
 );
+
+test.each(["", "Please review"])(
+  "a refused first message comes back in the session that the page already opened, before %p",
+  async (followUp) => {
+    const drafts = createTestDraftStore();
+    const session = createWorkspaceSessionChatDraftPersistence(drafts, "workspace-1", "session-1");
+    const planner = openTaskChat(drafts);
+    const harness = createHookHarness<HookArgs, HookResult>(
+      (args) => {
+        const state = useDraftStateWithHideSignal(args);
+        useSessionTakesDraft(drafts, args.scope);
+        return state;
+      },
+      { scope: { key: "planner", persistence: planner } },
+    );
+    await harness.mount();
+    const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
+    const attachment = createComposerAttachment({ name: "brief.pdf", kind: "pdf", file }, "file-1");
+    const first = { ...buildDraft("First message"), attachments: [attachment] };
+    try {
+      await harness.run((state) => state.commitDraft(first));
+      const snapshot = harness.getLatest().createSubmittedDraftSnapshot(first);
+      await harness.run((state) => {
+        state.clearSubmittedDraft(snapshot);
+        state.setDisplayedDraft(createEmptyComposerDraft());
+      });
+      if (followUp) await harness.run((state) => state.commitDraft(buildDraft(followUp)));
+      await harness.update({
+        scope: { key: "session-1", persistence: session, startedFromKey: "planner" },
+      });
+      await harness.run((state) => state.restoreSubmittedDraft(snapshot));
+
+      const text = followUp ? `First message\n\n${followUp}` : "First message";
+      const returned = { ...buildDraft(text), attachments: [attachment] };
+      expect(harness.getLatest().draft).toEqual(returned);
+      expect(session.hydrate()).toEqual(returned);
+    } finally {
+      await harness.unmount();
+      drafts.dispose();
+    }
+  },
+);
+
+test("a new task chat keeps its text and its unsent message after its composer closed", async () => {
+  const drafts = createTestDraftStore();
+  const scope = () => ({ key: "planner", persistence: openTaskChat(drafts) });
+  const harness = await mountHarness(scope());
+  const first = buildDraft("first");
+  await harness.run((state) => state.commitDraft(first));
+  const snapshot = harness.getLatest().createSubmittedDraftSnapshot(first);
+  await harness.run((state) => {
+    state.clearSubmittedDraft(snapshot);
+    state.setDisplayedDraft(createEmptyComposerDraft());
+  });
+  await harness.run((state) => state.commitDraft(buildDraft("next")));
+  const { restoreSubmittedDraft } = harness.getLatest();
+  await harness.unmount();
+  restoreSubmittedDraft(snapshot);
+
+  const reopened = await mountHarness(scope());
+  expect(reopened.getLatest().draft).toEqual(buildDraft("first\n\nnext"));
+  await reopened.unmount();
+});
+
+test("text that comes after the move goes to the session with the text that it had", async () => {
+  const drafts = createTestDraftStore();
+  const chat = openTaskChat(drafts);
+  const chatDraft = drafts.openMemoryDraft("workspace-1", "planner");
+  const session = createWorkspaceSessionChatDraftPersistence(drafts, "workspace-1", "session-1");
+  session.set(buildDraft("newer text"));
+  const harness = await mountHarness({ key: "planner", persistence: chat });
+  await harness.run((state) => state.commitDraft(buildDraft("next")));
+  await harness.run(() => drafts.move(chatDraft, STARTED_SESSION));
+  const joined = buildDraft("newer text\n\nnext");
+  expect(harness.getLatest().draft).toEqual(joined);
+  const typed = buildDraft("newer text\n\nnext, please");
+  await harness.run((state) => state.commitDraft(typed));
+  expect(session.hydrate()).toEqual(typed);
+  await harness.unmount();
+  await drafts.dispose();
+});
+
+test("a failed start gives a new session its message once and keeps the next message apart", async () => {
+  const drafts = createTestDraftStore();
+  const newSessions = createNewWorkspaceSessionDraftStore({
+    storage: createMemoryClientStorage(),
+    chatDrafts: drafts,
+  });
+  const { id } = newSessions.createDraft("workspace-1");
+  const original = newSessions.composerPersistence(id);
+  const next = createWorkspaceSessionChatDraftPersistence(drafts, "workspace-1", id);
+  const originalScope = { key: original.targetKey, persistence: original };
+  const harness = await mountHarness(originalScope);
+  try {
+    const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
+    const message = {
+      ...buildDraft("start"),
+      attachments: [createComposerAttachment({ name: "brief.pdf", kind: "pdf", file }, "file-1")],
+    };
+    await harness.run((state) => state.commitDraft(message));
+    const { draft } = harness.getLatest();
+    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(draft);
+    await harness.run((state) => {
+      state.clearSubmittedDraft(snapshot);
+      state.setDisplayedDraft(createEmptyComposerDraft());
+    });
+    await harness.update({ scope: { key: next.targetKey, persistence: next } });
+    await harness.run((state) => state.commitDraft(buildDraft("follow-up")));
+
+    await harness.run((state) => state.restoreSubmittedDraft(snapshot));
+    await harness.update({ scope: originalScope });
+
+    expect(harness.getLatest().draft).toEqual(message);
+    expect(original.hydrate()).toEqual(message);
+    expect(next.hydrate()).toEqual(buildDraft("follow-up"));
+  } finally {
+    await harness.unmount();
+    newSessions.dispose();
+    drafts.dispose();
+  }
+});
+
+test("a late failure keeps the text that the user wrote after the chat opened again", async () => {
+  const drafts = createTestDraftStore();
+  const persistence = () =>
+    createWorkspaceSessionChatDraftPersistence(drafts, "workspace-1", "session-1");
+  const scope = () => ({ key: "session-1", persistence: persistence() });
+  const first = await mountHarness(scope());
+  const send = async (harness: typeof first, text: string) => {
+    const draft = buildDraft(text);
+    await harness.run((state) => state.commitDraft(draft));
+    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(draft);
+    await harness.run((state) => {
+      state.clearSubmittedDraft(snapshot);
+      state.setDisplayedDraft(createEmptyComposerDraft());
+    });
+    return snapshot;
+  };
+  const sent = await send(first, "first");
+  const { restoreSubmittedDraft } = first.getLatest();
+  await first.unmount();
+
+  const second = await mountHarness(scope());
+  try {
+    const later = await send(second, "second");
+    await second.run((state) => state.commitDraft(buildDraft("new unsent text")));
+    // The sends fail in another order than the one of the user.
+    await second.run(() => restoreSubmittedDraft(sent));
+    await second.run((state) => state.restoreSubmittedDraft(later));
+    const expected = buildDraft("first\n\nsecond\n\nnew unsent text");
+    expect(second.getLatest().draft).toEqual(expected);
+    expect(persistence().hydrate()).toEqual(expected);
+  } finally {
+    await second.unmount();
+    drafts.dispose();
+  }
+});
 
 test.each(["unchanged", "new input", "cleared", "resubmitted"] as const)(
   "retains a canceled persisted draft after changing scope: %s",
@@ -576,7 +659,8 @@ test.each(["unchanged", "new input", "cleared", "resubmitted"] as const)(
       }
       await harness.update({ scope: destination });
     }
-    const expected = laterEdit === "unchanged" ? submitted : first.readDraft();
+    const expected =
+      laterEdit === "new input" ? buildDraft("unsent attachment message\n\nnew input") : submitted;
     await harness.run((state) => state.restoreSubmittedDraft(snapshot));
     expect(harness.getLatest().draft).toEqual(buildDraft("other session"));
     expect(second.readDraft()).toEqual(buildDraft("other session"));
@@ -588,7 +672,7 @@ test.each(["unchanged", "new input", "cleared", "resubmitted"] as const)(
 );
 
 test.each([false, true])(
-  "restores the cleared store version unless another adapter writes: %s",
+  "puts an unsent message back before a text of another adapter: %s",
   async (newerWrite) => {
     const identity = {
       runnerId: TEST_RUNNER_ID,
@@ -611,11 +695,13 @@ test.each([false, true])(
         state.setDisplayedDraft(createEmptyComposerDraft());
       });
       expect(persistence.readVersion()).toBeNull();
-      await harness.update({ scope: { key: "another-session", persistence: null } });
+      await harness.update({
+        scope: { key: "another-session", persistence: createMemoryDraftPersistence() },
+      });
       if (newerWrite) drafts.set(identity, taskId, buildDraft("external edit"));
       await harness.run((state) => state.restoreSubmittedDraft(snapshot));
       await persistence.flush();
-      const expected = newerWrite ? buildDraft("external edit") : submitted;
+      const expected = newerWrite ? buildDraft("unsent text\n\nexternal edit") : submitted;
       expect(persistence.hydrate()).toEqual(expected);
       expect(draftHasMeaningfulContent(harness.getLatest().draft)).toBe(false);
       await harness.update({ scope });
@@ -656,7 +742,7 @@ test("restores external workspace session draft writes into a mounted composer w
   }
 });
 
-test("restores terminal excerpts on failed send and prevents stale recovery from overwriting newer external adds", async () => {
+test("keeps a terminal excerpt that comes during a send, also when the message comes back", async () => {
   const drafts = createTestDraftStore();
   const persistence = createAgentStudioChatDraftPersistence({
     drafts,
@@ -669,8 +755,7 @@ test("restores terminal excerpts on failed send and prevents stale recovery from
       workingDirectory: "/repo/worktree",
     },
   });
-  expect(persistence).not.toBeNull();
-  const scope = { key: persistence!.targetKey, persistence: persistence! };
+  const scope = { key: persistence.targetKey, persistence };
   const harness = await mountHarness(scope);
   try {
     const initial = appendTerminalExcerptToDraft(
@@ -686,24 +771,17 @@ test("restores terminal excerpts on failed send and prevents stale recovery from
     });
 
     // Recovering without newer edits restores the structured excerpt ID and source.
-    await harness.run((state) =>
-      state.restoreSubmittedDraft(snapshot, {
-        kind: "recover_draft",
-        originKey: scope.key,
-        recoveryKey: scope.key,
-        error: new Error("network failed"),
-      }),
-    );
+    await harness.run((state) => state.restoreSubmittedDraft(snapshot));
     expect(harness.getLatest().draft).toEqual(initial);
 
-    // A second send followed by an external terminal excerpt add must not be clobbered by stale recovery.
+    // A second send followed by an external terminal excerpt add keeps the excerpt when the message comes back.
     const secondSnapshot = harness.getLatest().createSubmittedDraftSnapshot(initial);
     await harness.run((state) => {
       state.clearSubmittedDraft(secondSnapshot);
       state.setDisplayedDraft(createEmptyComposerDraft());
     });
     await harness.run(() => {
-      persistence!.updateExternal?.((current) =>
+      persistence.updateExternal?.((current) =>
         appendTerminalExcerptToDraft(
           current,
           { terminalName: "Shell", firstRow: 10, lastRow: 10, text: "newer error" },
@@ -719,14 +797,7 @@ test("restores terminal excerpts on failed send and prevents stale recovery from
         ),
     ).toBe(true);
 
-    await harness.run((state) =>
-      state.restoreSubmittedDraft(secondSnapshot, {
-        kind: "recover_draft",
-        originKey: scope.key,
-        recoveryKey: scope.key,
-        error: new Error("stale failure"),
-      }),
-    );
+    await harness.run((state) => state.restoreSubmittedDraft(secondSnapshot));
     expect(
       harness
         .getLatest()
@@ -740,38 +811,30 @@ test("restores terminal excerpts on failed send and prevents stale recovery from
         .draft.segments.some(
           (segment) => segment.kind === "terminal_excerpt" && segment.id === "excerpt-initial",
         ),
-    ).toBe(false);
+    ).toBe(true);
 
-    // Even when the scope is no longer mounted (no active external subscription), readVersion guards
-    // against stale recovery overwriting a newer external add.
+    // The same holds for a scope that no longer shows.
     const thirdSnapshot = harness.getLatest().createSubmittedDraftSnapshot(initial);
     await harness.run((state) => {
       state.clearSubmittedDraft(thirdSnapshot);
       state.setDisplayedDraft(createEmptyComposerDraft());
     });
-    const otherScope = { key: "other-scope", persistence: null };
+    const otherScope = { key: "other-scope", persistence: createMemoryDraftPersistence() };
     await harness.update({ scope: otherScope });
-    persistence!.updateExternal?.((current) =>
+    persistence.updateExternal?.((current) =>
       appendTerminalExcerptToDraft(
         current,
         { terminalName: "Shell", firstRow: 12, lastRow: 12, text: "unmounted add" },
         "excerpt-unmounted",
       ),
     );
-    await harness.run((state) =>
-      state.restoreSubmittedDraft(thirdSnapshot, {
-        kind: "recover_draft",
-        originKey: scope.key,
-        recoveryKey: scope.key,
-        error: new Error("late failure while away"),
-      }),
-    );
+    await harness.run((state) => state.restoreSubmittedDraft(thirdSnapshot));
     expect(
       persistence!
         .hydrate()
         .segments.filter((segment) => segment.kind === "terminal_excerpt")
         .map((segment) => segment.id),
-    ).toEqual(["excerpt-unmounted"]);
+    ).toEqual(["excerpt-initial", "excerpt-unmounted"]);
   } finally {
     await harness.unmount();
     drafts.dispose();

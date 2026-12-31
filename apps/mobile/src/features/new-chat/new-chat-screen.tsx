@@ -1,11 +1,13 @@
 import { runnerPickerHint } from "@openducktor/frontend-core/connection/runner-selection";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
+import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { workspaceSessionDraftTitle } from "@openducktor/frontend-core/drafts/new-workspace-session-draft-store";
 import { useNewWorkspaceSessionDraft } from "@openducktor/frontend-core/drafts/use-new-workspace-session-drafts";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import {
   findSavedWorkspaceStartupAttemptForDraft,
+  savedWorkspaceRecordOf,
   startupIsPending,
 } from "@openducktor/frontend-core/sessions/startup/startup-navigation";
 import {
@@ -33,9 +35,10 @@ import { StyleSheet } from "react-native-unistyles";
 import { useChatRecord } from "@/features/chats/use-chat-record";
 import { SavedUnboundSessionMcpSection } from "@/features/session-mcp/session-mcp-editable-sheet";
 import { InlineStartupLease } from "@/features/session-startup/inline-startup-lease";
-import { StartupTrace } from "@/features/session-startup/startup-trace";
+import { PendingFirstMessage } from "@/features/session/transcript/pending-first-message";
+import { TranscriptStartupTrace } from "@/features/session/transcript/transcript-notice";
 import { closeScreen } from "@/navigation/close-screen";
-import { workspaceSessionRoute } from "@/navigation/routes";
+import { startedDraftSessionRoute } from "@/navigation/routes";
 import { Button } from "@/ui/button";
 import { IconButton } from "@/ui/icon-button";
 import { KEYBOARD_DISMISS_ON_DRAG } from "@/ui/keyboard-dismiss";
@@ -44,11 +47,7 @@ import { KeyboardInputScroll } from "@/ui/keyboard-input-scroll";
 import { Screen } from "@/ui/screen";
 import { LoadingState } from "@/ui/states";
 import { Text } from "@/ui/text";
-import {
-  NewChatComposerDock,
-  NewChatHeroView,
-  SubmittedMessagePreview,
-} from "./new-chat-composer-dock";
+import { NewChatComposerDock, NewChatHeroView } from "./new-chat-composer-dock";
 import { DraftModelOptionsSheet, NewChatOptionChips } from "./new-chat-options-sheet";
 import {
   type NewChatDraftViewProps,
@@ -65,15 +64,13 @@ export function StartupAttemptRecoveryScreen({
   startupAttemptId: string;
 }): ReactElement {
   const initialAttempt = useStartupAttempt(startupAttemptId);
-  if (
-    initialAttempt?.ownership.state === "saved" &&
-    initialAttempt.ownership.target.kind === "workspace"
-  ) {
+  const savedRecord = savedWorkspaceRecordOf(initialAttempt);
+  if (initialAttempt && savedRecord) {
     return (
       <SavedUnboundRecoveryView
         workspace={workspace}
         recovery={{
-          record: initialAttempt.ownership.target.record,
+          record: savedRecord,
           attemptId: initialAttempt.id,
           submittedComposer: initialAttempt.submittedComposer ?? null,
         }}
@@ -98,7 +95,7 @@ function SavedBoundDraftRedirect({
   attemptId,
   title,
 }: {
-  route: NonNullable<ReturnType<typeof workspaceSessionRoute>>;
+  route: NonNullable<ReturnType<typeof startedDraftSessionRoute>>;
   attemptId: string;
   title: string;
 }): ReactElement {
@@ -159,15 +156,20 @@ export function NewChatDraftScreen({
     ),
   );
   const [savedUnbound, setSavedUnbound] = useState<SavedUnboundState | null>(null);
+  // The save of the session removes the draft. Its view stays until the session takes its place.
+  const [lastDraft, setLastDraft] = useState(draft);
+  if (draft && draft !== lastDraft) setLastDraft(draft);
+  const isStarting = savedAttemptForDraft !== null && startupIsPending(savedAttemptForDraft);
+  const shownDraft = draft ?? (isStarting ? lastDraft : null);
 
   if (savedUnbound) {
     return <SavedUnboundRecoveryView workspace={workspace} recovery={savedUnbound} />;
   }
 
-  if (!draft) {
+  if (!shownDraft) {
     if (savedAttemptForDraft) {
       const savedRecord = savedAttemptForDraft.ownership.target.record;
-      const boundRoute = workspaceSessionRoute(
+      const boundRoute = startedDraftSessionRoute(
         workspace.workspaceId,
         savedRecord,
         savedAttemptForDraft.id,
@@ -215,22 +217,24 @@ export function NewChatDraftScreen({
     );
   }
 
-  return <NewChatDraftView workspace={workspace} draft={draft} onSavedUnbound={setSavedUnbound} />;
+  return (
+    <NewChatDraftView workspace={workspace} draft={shownDraft} onSavedUnbound={setSavedUnbound} />
+  );
 }
 
 function StartupTranscriptScroll({
   attemptId,
   canContinueInBackground,
   dismissedNotice,
-  submittedText,
-  attachmentCount,
+  submittedComposer,
+  isNewMessage = false,
   recoveryControls,
 }: {
   attemptId: string | null;
   canContinueInBackground: boolean;
   dismissedNotice?: string;
-  submittedText: string;
-  attachmentCount: number;
+  submittedComposer: AgentChatComposerDraft | null;
+  isNewMessage?: boolean;
   recoveryControls?: ReactNode;
 }): ReactElement {
   const { startupAttempts } = useClientConnection();
@@ -243,9 +247,8 @@ function StartupTranscriptScroll({
       keyboardShouldPersistTaps="handled"
     >
       {attemptId ? (
-        <StartupTrace
+        <TranscriptStartupTrace
           attemptId={attemptId}
-          presentation="inline"
           onContinueInBackground={
             canContinueInBackground
               ? () => {
@@ -261,7 +264,9 @@ function StartupTranscriptScroll({
         </Text>
       ) : null}
       {recoveryControls}
-      <SubmittedMessagePreview text={submittedText} attachmentCount={attachmentCount} />
+      {submittedComposer ? (
+        <PendingFirstMessage composer={submittedComposer} arrives={isNewMessage} />
+      ) : null}
     </ScrollView>
   );
 }
@@ -281,14 +286,11 @@ function SavedUnboundRecoveryView({
   const attempt = useStartupAttempt(recovery.attemptId);
   const liveRead = useChatRecord(workspace.workspaceId, recovery.record.id);
 
-  const attemptRecord =
-    attempt?.ownership.state === "saved" && attempt.ownership.target.kind === "workspace"
-      ? attempt.ownership.target.record
-      : recovery.record;
+  const attemptRecord = savedWorkspaceRecordOf(attempt) ?? recovery.record;
   const boundRecord = liveRead.status === "ready" ? liveRead.record : attemptRecord;
 
   const tryHandoff = useCallback(() => {
-    const boundRoute = workspaceSessionRoute(
+    const boundRoute = startedDraftSessionRoute(
       workspace.workspaceId,
       boundRecord,
       recovery.attemptId,
@@ -309,8 +311,6 @@ function SavedUnboundRecoveryView({
   );
 
   const submittedComposer = attempt?.submittedComposer ?? recovery.submittedComposer;
-  const submittedText = submittedComposer ? draftToSerializedText(submittedComposer) : "";
-  const attachmentCount = submittedComposer?.attachments?.length ?? 0;
 
   const isAttemptPending = attempt !== null && startupIsPending(attempt);
 
@@ -322,8 +322,7 @@ function SavedUnboundRecoveryView({
         attemptId={attempt ? recovery.attemptId : null}
         canContinueInBackground={isAttemptPending}
         dismissedNotice="Startup progress was dismissed. Return to the Sessions tab to inspect this session."
-        submittedText={submittedText}
-        attachmentCount={attachmentCount}
+        submittedComposer={submittedComposer}
         recoveryControls={
           <SavedUnboundSessionMcpSection
             workspace={workspace}
@@ -346,9 +345,12 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
   const sendNotice = runnerPickerHint(composer.policy.sendBlockedReason);
   const choosingSuggestion = composer.trigger !== null && composer.suggestions.visible;
   const [availableHeight, setAvailableHeight] = useState(0);
+  const title = startup.showingTranscript
+    ? workspaceSessionDraftTitle(props.draft, startup.submittedComposer)
+    : "New Session";
   const headerOptions = useMemo(
     (): NativeStackNavigationOptions => ({
-      title: "New Session",
+      title,
       headerRight: () => (
         <IconButton
           icon="trash-2"
@@ -359,7 +361,7 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
         />
       ),
     }),
-    [discard, isStarting],
+    [discard, isStarting, title],
   );
 
   return (
@@ -371,12 +373,12 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
           style={styles.fill}
           onLayout={(event) => setAvailableHeight(event.nativeEvent.layout.height)}
         >
-          {startup.showingTranscript && startup.attemptId ? (
+          {startup.showingTranscript ? (
             <StartupTranscriptScroll
               attemptId={startup.attemptId}
               canContinueInBackground={startup.isAttemptPending}
-              submittedText={startup.submittedText}
-              attachmentCount={startup.submittedAttachmentCount}
+              submittedComposer={startup.submittedComposer}
+              isNewMessage
             />
           ) : choosingSuggestion && !ui.preSaveError ? (
             <View style={styles.fill} />
@@ -447,11 +449,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   centeredText: { textAlign: "center" },
   missingActions: { flexDirection: "row", gap: theme.space.sm },
-  startupScroll: {
-    flexGrow: 1,
-    gap: theme.space.md,
-    paddingHorizontal: theme.layout.screenPadding,
-    paddingVertical: theme.space.lg,
-  },
+  // A short transcript rests on the composer, as in the session that takes its place.
+  startupScroll: { flexGrow: 1, justifyContent: "flex-end" },
   sendNotice: { paddingHorizontal: theme.space.md },
 }));

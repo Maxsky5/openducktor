@@ -52,7 +52,7 @@ const listenToLiveSession = async (adapter: AgentRuntimeTestAdapter) => {
 };
 
 describe("agent-orchestrator/handlers/session-actions send", () => {
-  test("settles a compact accepted receipt without inventing a transcript message or restoring a draft", async () => {
+  test("settles a compact accepted receipt and keeps the sent message", async () => {
     const adapter = createOpenCodeAgentEngineTestAdapter(new AgentRuntimeTestAdapter());
     adapter.submitUserMessage = async (input) => ({
       kind: "acknowledged",
@@ -61,12 +61,14 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
     });
     const sessionsRef = createSessionsRef([buildSession({ status: "idle" })]);
     const actions = createSessionActions({ adapter, sessionsRef });
-    const before = getSession(sessionsRef).messages;
     const receipt = await actions.sendAgentMessage(getSession(sessionsRef), [
       { kind: "text", text: "Accepted earlier" },
     ]);
     expect(receipt).toMatchObject({ outcome: "acknowledged", postAcceptanceFailure: null });
-    expect(getSession(sessionsRef).messages).toBe(before);
+    // The live event of the message confirms the shown row.
+    expect(getSession(sessionsRef).messages.items).toMatchObject([
+      { role: "user", content: "Accepted earlier", meta: { unconfirmed: "message" } },
+    ]);
     expect(getSession(sessionsRef).pendingSubmissionId).toBeUndefined();
   });
 
@@ -137,7 +139,7 @@ describe("agent-orchestrator/handlers/session-actions send", () => {
       status: "idle",
       pendingUserMessageStartedAt: undefined,
     });
-    expect(getSession(sessionsRef).messages).toBe(messagesBeforeSend);
+    expect(getSession(sessionsRef).messages.items).toEqual(messagesBeforeSend.items);
     expect(sessionTurnState.timing.readTurnUserMessageStartedAtMs(sessionKey)).toBeUndefined();
   });
 

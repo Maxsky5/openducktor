@@ -985,12 +985,10 @@ export const useRepoSessionReadModel = ({
           return;
         }
         if (envelope.type === "message_queue_updated") {
-          messageQueues.apply(envelope.queue);
-          const queue = messageQueues.getQueue(envelope.queue.target);
-          if (queue) {
-            applyLiveEnvelopeToStore({ type: "message_queue_updated", queue });
-            commitProjected((current) => current);
-          }
+          // Only the queue of the host is a report. The shown queue also has the sends of this client.
+          const queue = messageQueues.apply(envelope.queue);
+          applyLiveEnvelopeToStore({ type: "message_queue_updated", queue });
+          commitProjected((current) => current);
           return;
         }
         if (envelope.type === "runtime_catalog_partial") {

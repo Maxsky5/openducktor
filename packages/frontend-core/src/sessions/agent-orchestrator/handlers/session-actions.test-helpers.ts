@@ -91,6 +91,7 @@ export const createSessionActions = (overrides: SessionActionTestOverrides = {})
     adapter,
     messageQueues: createAgentMessageQueuesStore(),
     readSessionSnapshot: (identity) => getAgentSession(sessionsRef.current, identity),
+    readSubmissionOutcome: () => null,
     sessionTurnState: createSessionTurnState(),
     updateSession: (identity, updater) => {
       const current = getAgentSession(sessionsRef.current, identity);
@@ -121,6 +122,7 @@ export const createSessionActions = (overrides: SessionActionTestOverrides = {})
 
     refreshTaskData: async () => {},
     invalidateSessionStopQueries: async () => {},
+    whenSessionStarted: async () => {},
   };
 
   return createAgentSessionActions({

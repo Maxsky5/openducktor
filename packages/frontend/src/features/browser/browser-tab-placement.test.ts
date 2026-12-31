@@ -125,7 +125,7 @@ describe("browser tab placement", () => {
       },
       chatTab,
     );
-    expect(ids(chat.panels.right)).toEqual(["diffs", "files", `browser:${TAB_2}`]);
+    expect(ids(chat.panels.right)).toEqual(["diffs", `browser:${TAB_2}`]);
     expect(chat.selectedRight).toEqual({ chat: `browser:${TAB_2}` });
   });
 

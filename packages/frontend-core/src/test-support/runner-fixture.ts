@@ -103,6 +103,7 @@ export function testRunnerChoice(): RunnerChoice {
     select: () => {},
     reason: null,
     ready: true,
+    isStarting: false,
     showRunner: false,
     isPending: false,
     locked: false,

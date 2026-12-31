@@ -145,13 +145,13 @@ export function useAgentStudioSessionStartFlow({
 
   const runWorkflow = useCallback(
     async (input: Parameters<RunSessionStartWorkflow>[0]): Promise<SessionStartWorkflowResult> => {
-      const activity = beginStartingActivity(
+      const finishActivity = beginStartingActivity(
         buildAgentStudioSessionActivityKey({ workspaceId, ...input.request, session: null }),
       );
       try {
         return await runSessionStartWorkflow(input);
       } finally {
-        activity.finish();
+        finishActivity();
       }
     },
     [beginStartingActivity, runSessionStartWorkflow, workspaceId],

@@ -28,6 +28,7 @@ import {
 export const canResumeWorkspaceSession = ({
   identity,
   isStarting,
+  awaitsTurn,
   activityState,
   messages,
   runtimeDefinitions,
@@ -35,6 +36,7 @@ export const canResumeWorkspaceSession = ({
 }: {
   identity: AgentSessionIdentity | null;
   isStarting: boolean;
+  awaitsTurn: boolean;
   activityState: OptionalAgentSessionActivityState;
   messages: readonly AgentChatMessage[];
   runtimeDefinitions: readonly RuntimeDescriptor[];
@@ -43,6 +45,7 @@ export const canResumeWorkspaceSession = ({
   identity !== null &&
   !isStarting &&
   canResumeInterruptedTurn({
+    awaitsTurn,
     activityState,
     messages,
     runtimeDescriptor: findRuntimeDefinition(runtimeDefinitions, runtimeKind),

@@ -191,7 +191,7 @@ export function useWorkspaceBranchOperations({
           ),
         ]);
       };
-      const activity = begin(target);
+      const finishActivity = begin(target);
       try {
         await cancelBranchQueries();
 
@@ -238,7 +238,7 @@ export function useWorkspaceBranchOperations({
           throw error;
         }
       } finally {
-        activity.finish();
+        finishActivity();
       }
     },
     [

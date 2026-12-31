@@ -264,6 +264,26 @@ type AgentsPageLayoutProps = {
 
 const EMPTY_PENDING_COUNTS: Record<string, number> = {};
 
+/** The chat with the startup card of its task above its messages. */
+function useChatModelWithStartup(
+  chatModel: AgentsPageLayoutModel["chatModel"],
+  { workspaceId, taskId }: AgentsPageLayoutModel["chatFileLinkOwner"],
+  role: AgentsPageLayoutModel["chatHeaderModel"]["selectedRole"],
+) {
+  const { pendingFirstMessage, transcript } = chatModel.thread;
+  const isExpected = pendingFirstMessage != null && transcript.session === null;
+  const topContent = useMemo(
+    () => (
+      <InlineStartup scope={{ kind: "task", workspaceId, taskId, role }} isExpected={isExpected} />
+    ),
+    [workspaceId, taskId, role, isExpected],
+  );
+  return useMemo(
+    () => ({ ...chatModel, thread: { ...chatModel.thread, topContent } }),
+    [chatModel, topContent],
+  );
+}
+
 export const AgentsPageLayout = memo(function AgentsPageLayout({
   model,
 }: AgentsPageLayoutProps): ReactElement {
@@ -362,9 +382,11 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
     ],
   );
   const { runnerId } = chatFileLinkOwner;
+  // The first start of the task keeps the chat that the user sent it from.
+  const isOwnerShown = owner.ready || owner.isStarting;
   const repoActions = useMemo(
     () =>
-      activeWorkspace && owner.ready ? (
+      activeWorkspace && isOwnerShown ? (
         <SessionRepoActions
           runnerId={runnerId}
           workspace={activeWorkspace}
@@ -374,7 +396,7 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
           }}
         />
       ) : null,
-    [activeWorkspace, owner.ready, panels.runAction, panels.startBlockedReason, runnerId],
+    [activeWorkspace, isOwnerShown, panels.runAction, panels.startBlockedReason, runnerId],
   );
   // Keep the header mounted directly under the session view so warm switches do not tear down or
   // remount its buttons, menus, and tooltips. Open overlays close via `useOnSessionViewHide`.
@@ -383,13 +405,13 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
       <AgentStudioHeader
         model={chatHeaderModel}
         mcpControl={
-          owner.ready ? (
+          isOwnerShown ? (
             <SessionDetailsOverlay runnerId={owner.runnerId} {...sessionDetails} />
           ) : null
         }
         repoActions={repoActions}
         openIn={
-          owner.ready && (
+          isOwnerShown && (
             <SessionOpenInAction
               runnerId={runnerId}
               contextMode={openInContextMode}
@@ -399,7 +421,7 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
           )
         }
         viewControls={
-          owner.ready && (
+          isOwnerShown && (
             <SessionViewControls bottom={panels.bottomToggle} right={panels.rightToggle} />
           )
         }
@@ -409,6 +431,7 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
       chatHeaderModel,
       runnerId,
       owner,
+      isOwnerShown,
       sessionDetails,
       repoActions,
       openInContextMode,
@@ -435,28 +458,10 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
     ),
     [workflowSteps, selectedRole, agentStudioReady, onWorkflowStepSelect],
   );
-  const startupTopContent = useMemo(
-    () => (
-      <InlineStartup
-        scope={{
-          kind: "task",
-          workspaceId: chatFileLinkOwner.workspaceId,
-          taskId: chatFileLinkOwner.taskId,
-          role: chatHeaderModel.selectedRole,
-        }}
-      />
-    ),
-    [chatFileLinkOwner.workspaceId, chatFileLinkOwner.taskId, chatHeaderModel.selectedRole],
-  );
-  const chatModelWithStartup = useMemo(
-    () => ({
-      ...chatModel,
-      thread: {
-        ...chatModel.thread,
-        topContent: startupTopContent,
-      },
-    }),
-    [chatModel, startupTopContent],
+  const chatModelWithStartup = useChatModelWithStartup(
+    chatModel,
+    chatFileLinkOwner,
+    chatHeaderModel.selectedRole,
   );
   const chatContent = useMemo(
     () => (
@@ -483,7 +488,7 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
   );
   const workspaceContent = useMemo(
     () =>
-      hasSelectedTask && !unavailableTaskId && !owner.ready && (owner.locked || draftIdentity) ? (
+      hasSelectedTask && !unavailableTaskId && !isOwnerShown && (owner.locked || draftIdentity) ? (
         <div className="flex h-full flex-col">
           {headerContent}
           {workflowContent}
@@ -508,6 +513,7 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
     [
       chatContent,
       owner,
+      isOwnerShown,
       draftIdentity,
       chatFileLinkOwner.taskId,
       fileTabs,

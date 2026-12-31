@@ -14,9 +14,12 @@ const INSTRUCTION_TEXT = {
 
 export function StartupInstructionNotice({
   instruction,
+  headerNamesStep = false,
   style,
 }: {
   instruction: StartupInstruction | undefined;
+  /** The header of a closed card names the running step, so the notice does not repeat it. */
+  headerNamesStep?: boolean;
   style?: StyleProp<TextStyle>;
 }): ReactElement | null {
   const baseMessage = instruction ? INSTRUCTION_TEXT[instruction.state] : null;
@@ -25,7 +28,7 @@ export function StartupInstructionNotice({
       ? `${baseMessage} Submission ID: ${instruction.submissionId}.`
       : baseMessage;
   useAnnounce(message);
-  return message ? (
+  return message && !(headerNamesStep && instruction?.state === "submitting") ? (
     <Text variant="footnote" tone="secondary" accessibilityLiveRegion="polite" style={style}>
       {message}
     </Text>

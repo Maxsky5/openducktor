@@ -82,12 +82,18 @@ import type { RepoSettingsInput } from "@/types/state-slices";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { AgentStudioSelectedSessionState } from "../selected-session/selected-session-state";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
+import { newTaskChatKey } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
+import {
+  chooseNextSessionModel,
+  useNextSessionModel,
+} from "@openducktor/frontend-core/sessions/startup/use-chat-start";
 import { useSessionGoalsAvailable } from "@openducktor/frontend-core/sessions/goals/use-runtime-goal-availability";
 
 type UseAgentStudioChatComposerArgs = {
   sideChats?: import("@openducktor/frontend-core/sessions/side-chats").SideChatScope | undefined;
   workspaceCheckout: WorkspaceCheckoutRef | null;
   selectedSession: AgentStudioSelectedSessionState;
+  taskId: string;
   role: AgentRole | null;
   reusablePrompts: ReusablePrompt[];
   repoSettings: RepoSettingsInput | null;
@@ -213,10 +219,36 @@ function useComposerMachine(
   };
 }
 
+/** The model of a chat without a session. */
+function useNewChatModel({
+  chatKey,
+  ...draft
+}: Parameters<typeof useDraftModelSelectionState>[0] & { chatKey: string }) {
+  const connection = useClientConnection();
+  const { draftSelection, explicitDraftSelection, applyDraftSelection } =
+    useDraftModelSelectionState(draft);
+  // The connection keeps the choice during a start, so it stays when the user leaves the page.
+  const startModel = useNextSessionModel(chatKey);
+  return {
+    draftSelection: startModel ?? draftSelection,
+    explicitDraftSelection: startModel ?? explicitDraftSelection,
+    applyDraftSelection: useCallback(
+      (selection: AgentModelSelection | null): void => {
+        const startsSession = connection.chatStarts.get(chatKey) !== null;
+        if (selection && startsSession && !chooseNextSessionModel(connection, chatKey, selection))
+          return;
+        applyDraftSelection(selection);
+      },
+      [applyDraftSelection, chatKey, connection],
+    ),
+  };
+}
+
 export function useAgentStudioChatComposer({
   sideChats,
   workspaceCheckout,
   selectedSession,
+  taskId,
   role,
   reusablePrompts,
   repoSettings,
@@ -254,13 +286,13 @@ export function useAgentStudioChatComposer({
         : null,
     [availableRuntimeDefinitions, repoSettings, role],
   );
-  const { draftSelection, explicitDraftSelection, applyDraftSelection } =
-    useDraftModelSelectionState({
-      contextKey,
-      defaultSelection,
-      isDefaultSelectionReady: repoSettings !== null,
-      selectionKey: JSON.stringify(role),
-    });
+  const { draftSelection, explicitDraftSelection, applyDraftSelection } = useNewChatModel({
+    contextKey,
+    defaultSelection,
+    isDefaultSelectionReady: repoSettings !== null,
+    selectionKey: JSON.stringify(role),
+    chatKey: newTaskChatKey(workspaceId, taskId, role),
+  });
   const selectedRuntimeKind = role
     ? resolveChatComposerSelectedRuntimeKind({
         selectedSessionModel,

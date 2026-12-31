@@ -719,11 +719,7 @@ const workspaceEntries = (
       startup?.isStarting && baseStatus.kind === "settled" && !baseStatus.failed
         ? { kind: "running" }
         : baseStatus;
-    const title =
-      record.manualTitle ??
-      record.generatedTitle ??
-      startup?.title ??
-      workspaceSessionTitle(record);
+    const title = workspaceSessionTitle(record, startup?.title);
     const chat: AgentChatRef = {
       kind: "workspace_session",
       workspaceId: workspace.workspaceId,

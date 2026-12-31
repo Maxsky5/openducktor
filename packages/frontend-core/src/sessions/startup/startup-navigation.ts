@@ -1,8 +1,11 @@
-import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
-import { draftIsGoalCommand } from "../goals/goal-send-rules";
 import type { StartupAttempt } from "./startup-attempt-store";
-import type { StartupInstruction, StartupOwnership } from "@openducktor/contracts";
+import type {
+  StartupInstruction,
+  StartupOwnership,
+  WorkspaceSession,
+} from "@openducktor/contracts";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
+import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type { SessionNavigationTarget } from "../navigation/session-navigation-target";
 
 export type StartupScopeMatcher =
@@ -184,15 +187,26 @@ export function findSavedWorkspaceStartupAttemptForDraft(
   );
 }
 
-/**
- * The first message that the chat shows until the runtime reports it. The runtime reports no
- * message for an accepted `/goal`, and the goal row confirms it instead.
- */
-export function pendingFirstMessageOf(
-  attempt: StartupAttempt | null,
-): AgentChatComposerDraft | null {
-  const composer = attempt?.submittedComposer ?? null;
-  if (composer && attempt?.instruction?.state === "accepted" && draftIsGoalCommand(composer))
-    return null;
-  return composer;
-}
+/** The workspace session that the start saved, or null. */
+export const savedWorkspaceRecordOf = (
+  attempt: StartupAttempt | null | undefined,
+): WorkspaceSession | null =>
+  attempt?.ownership.state === "saved" && attempt.ownership.target.kind === "workspace"
+    ? attempt.ownership.target.record
+    : null;
+
+/** The start that saved this session, or null. */
+export const findStartOfSession = (
+  attempts: readonly StartupAttempt[],
+  workspaceId: string | null,
+  session: AgentSessionIdentity,
+): StartupAttempt | null =>
+  attempts.findLast(({ origin, ownership }) => {
+    if (origin.workspaceId !== workspaceId || ownership.state !== "saved") return false;
+    const { record } = ownership.target;
+    return (
+      record.runnerId === session.runnerId &&
+      record.runtimeKind === session.runtimeKind &&
+      record.externalSessionId === session.externalSessionId
+    );
+  }) ?? null;

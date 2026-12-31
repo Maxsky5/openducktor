@@ -7,6 +7,7 @@ import { now } from "../support/core";
 import { type ReadSessionSnapshot, requireWorkspaceId } from "../support/session-invariants";
 import { USER_STOPPED_NOTICE } from "../support/session-notice-messages";
 import { toRuntimeSessionRef } from "../support/session-runtime-ref";
+import type { WaitingSends } from "../support/waiting-sends";
 import type { RefreshStoppedWorkflowSession } from "./workflow-session-operation-policy";
 
 export type StopAgentSessionDependencies = {
@@ -16,6 +17,7 @@ export type StopAgentSessionDependencies = {
   updateSession: UpdateSession;
   clearSessionTurnState: (session: AgentSessionIdentity) => void;
   refreshStoppedWorkflowSession: RefreshStoppedWorkflowSession;
+  waitingSends: Pick<WaitingSends, "cancelAll">;
 };
 
 export const createStopAgentSession = ({
@@ -25,12 +27,17 @@ export const createStopAgentSession = ({
   updateSession,
   clearSessionTurnState,
   refreshStoppedWorkflowSession,
+  waitingSends,
 }: StopAgentSessionDependencies) => {
   return async (identity: AgentSessionIdentity): Promise<void> => {
+    // The host cannot stop a message that it does not have. The composer gets it back.
+    const tookMessagesBack = waitingSends.cancelAll(identity);
     const session = readSessionSnapshot(identity);
     if (!session) {
       return;
     }
+    // Only the messages that came back showed the session as running, so the host has no turn.
+    if (tookMessagesBack && session.status !== "running") return;
     const externalSessionId = session.externalSessionId;
     const stopWorkspaceId = requireWorkspaceId(workspaceId);
 

@@ -43,10 +43,10 @@ export const useAgentChatSendForTarget = (
 export const createAgentChatSendFixture = (
   overrides: Partial<AgentChatSend> = {},
 ): AgentChatSend => ({
+  pendingFirstMessage: null,
   messageQueue: null,
   steerBlockedReason: null,
   runningTurnModel: null,
-  isSending: false,
   typedGoalIsCommand: false,
   onSend: async () => true,
   ...overrides,

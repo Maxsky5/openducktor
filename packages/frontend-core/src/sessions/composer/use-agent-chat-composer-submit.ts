@@ -7,7 +7,6 @@ import {
   type AgentChatComposerDraft,
   createEmptyComposerDraft,
 } from "../../drafts/agent-chat-composer-draft";
-import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
 import {
   draftSteerBlockedReason,
   hasForegroundTurn,
@@ -28,6 +27,8 @@ export type ComposerSubmitModel = {
   typedGoalIsCommand: boolean;
   onSend: AgentChatSend["onSend"];
   draftScope: { key: string };
+  /** The chat of the composer. A new session keeps it while its first message starts it. */
+  displayedSessionKey?: string | null;
   steerBlockedReason: string | null;
   runningTurnModel: AgentModelCatalog["models"][number] | null;
   handoff?: AgentChatSend["handoff"];
@@ -62,8 +63,8 @@ type UseAgentChatComposerSubmitArgs = {
 };
 
 /**
- * Sends the composer draft. The composer shows an empty draft at once. A failed send restores the
- * draft, unless the user typed a newer one, and reports the failure.
+ * Sends the composer draft. The composer shows an empty draft at once. A failed send puts the draft
+ * back, before the text that the user wrote meanwhile, and reports the failure.
  */
 export function useAgentChatComposerSubmit({
   model,
@@ -158,17 +159,19 @@ export function useAgentChatComposerSubmit({
       sendingDraftRef.current = submittedDraft;
       modelRef.current.composerPrediction?.suppress();
       const submittedSnapshot = createSubmittedDraftSnapshot(submittedDraft);
+      const sentFrom = modelRef.current.displayedSessionKey;
       if (!isHandoff) {
         clearSubmittedDraft(submittedSnapshot);
         setDisplayedDraft(createEmptyComposerDraft());
         onDraftReplaced();
         onSent?.();
       }
-      /** Puts the failed draft back, unless the user opened another chat or typed a newer draft. */
+      /** Puts the failed draft back in its chat, before the text that the user wrote after it. */
       const restoreFailedDraft = (): void => {
+        const { draftScope, displayedSessionKey } = modelRef.current;
         const showsDraft =
-          modelRef.current.draftScope.key === submittedSnapshot.key &&
-          !draftHasMeaningfulContent(draftRef.current);
+          draftScope.key === submittedSnapshot.key ||
+          (displayedSessionKey != null && displayedSessionKey === sentFrom);
         restoreSubmittedDraft(submittedSnapshot);
         if (showsDraft) onDraftReplaced();
       };
@@ -190,21 +193,11 @@ export function useAgentChatComposerSubmit({
             clearConfirmedDraft(submittedSnapshot);
             handoff.releaseLocalDraft();
           };
-          if (result !== true && result !== false) {
-            if (result.kind === "handoff_pending")
-              void result.settled.then(settleDraft).catch(reportSendFailure);
-            else reportSendFailure(result.error);
-          } else settleDraft(result);
+          if (result === true || result === false) settleDraft(result);
+          else void result.settled.then(settleDraft).catch(reportSendFailure);
           return;
         }
-        if (result !== true && result !== false) {
-          if (result.kind === "recover_draft") {
-            restoreSubmittedDraft(submittedSnapshot, result);
-            reportSendFailure(result.error);
-          }
-          return;
-        }
-        if (!result) restoreFailedDraft();
+        if (result === false) restoreFailedDraft();
       } catch (error) {
         reportSendFailure(error instanceof Error ? error : new Error(String(error)));
         if (!isHandoff) restoreFailedDraft();

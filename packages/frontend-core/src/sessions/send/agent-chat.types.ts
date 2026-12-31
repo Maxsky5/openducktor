@@ -1,3 +1,4 @@
+import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
 import type {
   AgentMessageQueueAction,
   AgentMessageQueueSnapshot,
@@ -126,12 +127,13 @@ export type AgentChatMessageQueueModel = {
 
 /** The send state and actions that a chat composer reads. */
 export type AgentChatSend = {
+  /** The first message of a chat whose session starts, until its transcript shows it. */
+  pendingFirstMessage: AgentChatComposerDraft | null;
   handoff?: ReturnType<typeof import("./runtime-handoff").useRuntimeHandoff> | undefined;
   messageQueue: AgentChatMessageQueueModel | null;
   /** Why the session cannot steer the running turn now, or null when it can. */
   steerBlockedReason: string | null;
   runningTurnModel: AgentModelCatalog["models"][number] | null;
-  isSending: boolean;
   canSend?: boolean;
   /** True when the composer sends a typed `/goal` as the command. When false, it sends the text. */
   typedGoalIsCommand: boolean;

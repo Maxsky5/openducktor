@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AgentWorkflowSessionForkInput } from "@openducktor/contracts";
 import { HostInvokeError } from "@openducktor/host-client";
-import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, type RenderResult, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import {
@@ -234,16 +234,16 @@ function createForkHarness({
   };
 }
 
+const startupStatus = (view: RenderResult): string | null | undefined =>
+  view.getByRole("button", { name: /^Starting Task session\./ }).querySelector('[role="status"]')
+    ?.textContent;
+
 test("a reply fork shows inline progress and opens the exact child once before retiring the trace", async () => {
   const harness = createForkHarness();
   try {
     fireEvent.click(harness.view.getByRole("button", { name: "Fork reply" }));
     await waitFor(() => expect(harness.forkCalls).toHaveLength(1), { timeout: 800 });
-    expect(
-      within(harness.view.getByRole("region", { name: "Session startup details" })).getByRole(
-        "status",
-      ).textContent,
-    ).not.toBe("");
+    expect(startupStatus(harness.view)).toContain("Starting Task session");
     expect(harness.view.getByLabelText("Current location").textContent).toBe(SOURCE_HREF);
     await harness.finish();
     await waitFor(
@@ -274,11 +274,7 @@ test.each(["Leave page", "Switch source session", "Hide view"])(
     try {
       fireEvent.click(harness.view.getByRole("button", { name: "Fork reply" }));
       await waitFor(() => expect(harness.forkCalls).toHaveLength(1), { timeout: 800 });
-      expect(
-        within(harness.view.getByRole("region", { name: "Session startup details" })).getByRole(
-          "status",
-        ).textContent,
-      ).not.toBe("");
+      expect(startupStatus(harness.view)).toContain("Starting Task session");
       const id = harness.connection.startupAttempts.getSnapshot()[0]?.id;
       if (!id) throw new Error("Fork attempt is missing.");
       fireEvent.click(harness.view.getByRole("button", { name: action }));

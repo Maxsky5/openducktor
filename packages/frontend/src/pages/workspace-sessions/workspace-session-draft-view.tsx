@@ -1,9 +1,7 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { MessageCirclePlus, RefreshCw, Trash2 } from "lucide-react";
-import { type ReactElement, useLayoutEffect, useRef } from "react";
+import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
-import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { workspaceSessionDraftTitle } from "@openducktor/frontend-core/drafts/new-workspace-session-draft-store";
 import { useNewWorkspaceSessionDraft } from "@openducktor/frontend-core/drafts/use-new-workspace-session-drafts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -17,7 +15,8 @@ import {
 import { WorkspaceTile, type WorkspaceTileSource } from "@/components/layout/workspace-tile";
 import { Button } from "@/components/ui/button";
 import { HeaderChip } from "@/components/ui/header-chip";
-import { InlineStartup } from "@/features/session-startup/inline-session-startup";
+import { useComposerDockGlide } from "@/features/session-startup/composer-dock-glide";
+import { DraftStartupTranscript } from "@/features/session-startup/draft-startup-transcript";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import {
@@ -25,48 +24,6 @@ import {
   type WorkspaceSessionDraftViewProps,
 } from "./use-workspace-session-draft-controller";
 import { DraftConfigurationBar } from "./workspace-session-draft-config-bar";
-
-export function DraftSubmittedMessageBubble({
-  composer,
-  animate = true,
-}: {
-  composer: AgentChatComposerDraft | null;
-  animate?: boolean;
-}): ReactElement | null {
-  const submittedText = composer ? draftToSerializedText(composer) : "";
-  const submittedAttachments = composer?.attachments ?? [];
-  if (submittedText.trim().length === 0 && submittedAttachments.length === 0) return null;
-  return (
-    <div className={animate ? "session-smooth-reveal w-full" : "w-full"}>
-      <article className="mb-4 ml-auto flex w-fit max-w-[80%] flex-col items-end text-sm">
-        <div
-          data-slot="user-message-bubble"
-          className="max-w-full rounded-xl rounded-br-sm bg-chat-surface px-3.5 py-2 text-foreground shadow-chat"
-        >
-          {submittedText.trim().length > 0 ? (
-            <p className="whitespace-pre-wrap break-words">{submittedText}</p>
-          ) : null}
-          {submittedAttachments.length > 0 ? (
-            <ul className="mt-2 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
-              {submittedAttachments.map((attachment) => (
-                <li
-                  key={attachment.id}
-                  className="rounded-md border border-border bg-muted px-2 py-0.5"
-                >
-                  {attachment.name}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-        {/* Reserves the same meta-row height as the echoed user message timestamp to avoid layout shift. */}
-        <div className="mt-1 flex min-h-4 items-center justify-end gap-1.5 px-1 text-[11px] text-muted-foreground">
-          <span>Sending…</span>
-        </div>
-      </article>
-    </div>
-  );
-}
 
 function DraftStatusBanners({
   repoConfigError,
@@ -171,37 +128,6 @@ function DraftSettingsErrorBanner({
   );
 }
 
-/** Glides the composer from centered draft layout to the bottom dock when submitting. */
-function useComposerDockGlide(showingStartupTranscript: boolean) {
-  const composerDockRef = useRef<HTMLDivElement | null>(null);
-  const previousTopRef = useRef<number | null>(null);
-  const wasTranscriptRef = useRef(showingStartupTranscript);
-
-  useLayoutEffect(() => {
-    const node = composerDockRef.current;
-    const wasTranscript = wasTranscriptRef.current;
-    wasTranscriptRef.current = showingStartupTranscript;
-    if (!node) return;
-    if (!showingStartupTranscript) {
-      previousTopRef.current = node.getBoundingClientRect().top;
-      return;
-    }
-    if (wasTranscript) return;
-    const previousTop = previousTopRef.current;
-    previousTopRef.current = null;
-    if (previousTop === null) return;
-    if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    const deltaY = previousTop - node.getBoundingClientRect().top;
-    if (Math.abs(deltaY) <= 4) return;
-    node.animate?.([{ transform: `translateY(${deltaY}px)` }, { transform: "translateY(0)" }], {
-      duration: 240,
-      easing: "cubic-bezier(0.23, 1, 0.32, 1)",
-    });
-  }, [showingStartupTranscript]);
-
-  return composerDockRef;
-}
-
 function DraftComposerStage({
   workspace,
   workspaces,
@@ -216,7 +142,7 @@ function DraftComposerStage({
   onSwitchWorkspace: (workspaceId: string) => void;
 }): ReactElement {
   const { showingTranscript, isStarting, submittedComposer } = controller.startup;
-  const composerDockRef = useComposerDockGlide(showingTranscript);
+  const composerDockRef = useComposerDockGlide(draft.id, showingTranscript);
 
   return (
     <div
@@ -228,12 +154,11 @@ function DraftComposerStage({
       }
     >
       {showingTranscript ? (
-        <div className="hide-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4">
-          <InlineStartup
-            scope={{ kind: "workspace", workspaceId: workspace.workspaceId, draftId: draft.id }}
-          />
-          <DraftSubmittedMessageBubble composer={submittedComposer} />
-        </div>
+        <DraftStartupTranscript
+          workspaceId={workspace.workspaceId}
+          draftId={draft.id}
+          submittedComposer={submittedComposer}
+        />
       ) : null}
 
       <div className={showingTranscript ? "shrink-0" : "flex w-full max-w-3xl flex-col"}>

@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import type { StartupInstruction, WorkspaceSession } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
-import { waitForFirstMessage } from "./first-message-outcome";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
+import { waitForFirstMessage, whenSessionStarted } from "./first-message-outcome";
 
 const record: WorkspaceSession = {
   id: "session-1",
@@ -79,4 +80,48 @@ test("a recovery-blocked failure after the save keeps the first-message outcome 
   start.save();
   start.startupAttempts.fail(start.id, "Connection lost.", false);
   expect(await start.outcome()).toBeNull();
+});
+
+const nativeSession = {
+  runnerId: TEST_RUNNER_ID,
+  runtimeKind: "codex" as const,
+  externalSessionId: "native-1",
+  workingDirectory: "/repo",
+};
+
+test("a settings change waits until the start brought its first message", async () => {
+  const { startupAttempts } = createTestClientConnection();
+  const id = startupAttempts.begin({
+    origin: {
+      workspaceId: "workspace",
+      runnerId: TEST_RUNNER_ID,
+      scope: { kind: "workspace", draftId: "draft-1" },
+    },
+    label: "Ship it",
+    presentation: "inline",
+  });
+  startupAttempts.setSaved(id, {
+    state: "saved",
+    target: {
+      kind: "workspace",
+      record: workspaceSessionRecord("session-1", {
+        runtimeKind: "codex",
+        externalSessionId: "native-1",
+      }),
+    },
+  });
+  let isStarted = false;
+  const started = whenSessionStarted(startupAttempts, "workspace", nativeSession).then(() => {
+    isStarted = true;
+  });
+  // Another session of the workspace does not wait.
+  await whenSessionStarted(startupAttempts, "workspace", {
+    ...nativeSession,
+    externalSessionId: "native-2",
+  });
+  expect(isStarted).toBe(false);
+
+  startupAttempts.setInstruction(id, { state: "accepted" });
+  await started;
+  expect(isStarted).toBe(true);
 });

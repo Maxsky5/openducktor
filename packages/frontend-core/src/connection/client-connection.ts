@@ -10,6 +10,7 @@ import type { BackgroundOperationStore } from "../operations/background-operatio
 import type { ClientFeedback } from "../platform/client-feedback";
 import type { ClientStorage } from "../platform/client-storage";
 import type { AttachmentStager } from "../platform/device-file";
+import type { ChatStarts } from "../sessions/startup/chat-starts";
 import type { StartupAttemptStore } from "../sessions/startup/startup-attempt-store";
 import type { TaskEditorDrafts } from "../tasks/create/task-editor-drafts";
 import type { HostConnection } from "./host-connection";
@@ -53,6 +54,7 @@ export type ClientConnection = {
   readonly drafts: ClientDrafts;
   readonly backgroundOperations: BackgroundOperationStore;
   readonly startupAttempts: StartupAttemptStore;
+  readonly chatStarts: ChatStarts;
   /**
    * Writes every unsaved chat draft, inline comment, and citation now. It rejects with an actionable message
    * when a draft could not be saved. That draft stays in memory.

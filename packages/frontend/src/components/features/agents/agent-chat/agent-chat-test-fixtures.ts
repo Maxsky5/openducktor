@@ -1,3 +1,4 @@
+import { createMemoryDraftPersistence } from "@openducktor/frontend-core/test-support/memory-draft-persistence";
 import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { specPlanBuildWorkflow, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
@@ -133,7 +134,6 @@ export const buildBaseModel = () => ({
     title: "Send a message to start a new session automatically.",
   },
   isStarting: false,
-  isSending: false,
   canSubmitQuestionAnswers: true,
   isSubmittingQuestionByRequestId: {},
   canReplyToApprovals: true,
@@ -213,11 +213,10 @@ export const buildComposerConfig = (
   readOnlyReason: null,
   draftScope: {
     key: "task-1:build:new",
-    persistence: null,
+    persistence: createMemoryDraftPersistence(),
   },
   typedGoalIsCommand: false,
   onSend: async () => true,
-  isSending: false,
   isStarting: false,
   contextUsage: null,
   selectedModelSelection: buildModelSelection(),

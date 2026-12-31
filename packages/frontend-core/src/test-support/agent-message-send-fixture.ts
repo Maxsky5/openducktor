@@ -5,7 +5,14 @@ import type {
   AgentMessageTarget,
   AgentQueuedMessage,
 } from "@openducktor/contracts";
-import type { AgentMessageSendReceipt, AgentSessionIdentity } from "../types/agent-orchestrator";
+import type {
+  AgentMessageSendOptions,
+  AgentMessageSendReceipt,
+  AgentSessionIdentity,
+  AgentSessionState,
+} from "../types/agent-orchestrator";
+import type { AgentOperationsContextValue } from "../types/session-slices";
+import { createAgentSessionFixture } from "./shared-test-fixtures";
 
 export const createAgentMessageSendReceipt = (
   recipient: AgentSessionIdentity = {
@@ -28,6 +35,29 @@ export const createAgentMessageSendReceipt = (
   },
   postAcceptanceFailure: null,
 });
+
+type SendAgentMessage = AgentOperationsContextValue["sendAgentMessage"];
+
+/**
+ * Sends as a session does: it prepares the parts of a shown message, checks the session again, and
+ * then calls `deliver` with the prepared parts. A null result of `deliver` counts as accepted.
+ */
+export const createSessionSend =
+  (
+    deliver: SendAgentMessage,
+    readSession: (session: AgentSessionIdentity) => AgentSessionState | null = (session) =>
+      createAgentSessionFixture(session),
+  ): SendAgentMessage =>
+  async (session, shownParts, options) => {
+    if (!options) return deliver(session, shownParts);
+    const { prepareParts, ...sendOptions }: AgentMessageSendOptions = options;
+    const parts = prepareParts ? await prepareParts() : shownParts;
+    if (!parts) return null;
+    const current = readSession(session);
+    if (!current) throw new Error("The session of this send is not loaded.");
+    sendOptions.assertCanSubmit?.(current);
+    return (await deliver(session, parts, sendOptions)) ?? createAgentMessageSendReceipt(session);
+  };
 
 /** A host message queue with one queued text message for each text. */
 export const createAgentMessageQueueSnapshot = ({

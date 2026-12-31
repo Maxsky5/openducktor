@@ -127,6 +127,80 @@ describe("agent chat draft store", () => {
     expect(storage.getItem(toAgentChatDraftStorageKey(identity))).toContain("latest");
   });
 
+  test("a moved draft has one text under both names, with its file", async () => {
+    const store = createStore({ storage: createMemoryClientStorage(), deviceFiles: testFiles() });
+    const start = { workspaceId: "workspace", workspaceSessionId: "start" };
+    const session = { workspaceId: "workspace", workspaceSessionId: "session" };
+    const text = (id: typeof start) =>
+      store
+        .hydrate(id, null)
+        .segments.map((segment) => (segment.kind === "text" ? segment.text : ""));
+    const changes: string[] = [];
+    store.subscribeChanged(start, () => changes.push("start"));
+    store.subscribeChanged(session, () => changes.push("session"));
+    const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
+    store.set(start, null, pdfDraft(file, "And then"));
+
+    store.move(start, session);
+    store.move(start, session);
+    expect([text(start), text(session)]).toEqual([["And then"], ["And then"]]);
+
+    // The composer that still shows the start, and the one of the session, write one draft.
+    changes.length = 0;
+    store.set(start, null, pdfDraft(file, "And then more"));
+    expect(text(session)).toEqual(["And then more"]);
+    expect(changes.toSorted()).toEqual(["session", "start"]);
+
+    expect(store.hydrate(session, null).attachments?.[0]?.file).toBe(file);
+    store.clear(session);
+    expect(text(start)).toEqual([""]);
+  });
+
+  test("a chat without a saved draft stays in memory until a session takes its draft", async () => {
+    const storage = createMemoryClientStorage();
+    const store = createStore({ storage, deviceFiles: testFiles() });
+    const chat = store.openMemoryDraft("workspace", "planner");
+    const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
+    store.set(chat, "task-1", pdfDraft(file, "And then"));
+    await store.saveAll();
+    expect(storage.length).toBe(0);
+    // Each composer of the chat gets the same draft.
+    expect(store.openMemoryDraft("workspace", "planner")).toEqual(chat);
+
+    store.move(chat, identity);
+    await store.saveAll();
+    const saved = storage.getItem(toAgentChatDraftStorageKey(identity));
+    expect(JSON.parse(saved ?? "null")).toMatchObject({ taskId: "task-1" });
+    expect(store.hydrate(identity, "task-1").attachments?.[0]?.file).toBe(file);
+    // The next chat starts empty, and the first composer writes the draft of the session.
+    const next = store.openMemoryDraft("workspace", "planner");
+    expect(store.hydrate(next, "task-1").attachments).toEqual([]);
+    store.set(chat, "task-1", buildDraft("Edited"));
+    expect(store.hydrate(identity, "task-1")).toEqual(buildDraft("Edited"));
+  });
+
+  test("a composer of a moved draft without text takes the text of the session", () => {
+    const store = createStore({ storage: createMemoryClientStorage() });
+    const chat = store.openMemoryDraft("workspace", "planner");
+    store.set(identity, "task", buildDraft("Newer"));
+    const changed = mock(() => {});
+    store.subscribeChanged(chat, changed);
+    store.move(chat, identity);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(store.hydrate(chat, "task")).toEqual(buildDraft("Newer"));
+  });
+
+  test("a moved draft goes after the text that the session has", () => {
+    const store = createStore({ storage: createMemoryClientStorage() });
+    const start = { workspaceId: "workspace", workspaceSessionId: "start" };
+    store.set(identity, "task", buildDraft("First message"));
+    store.set(start, null, buildDraft("And then"));
+    store.move(start, identity);
+    expect(store.hydrate(identity, "task").segments).toMatchObject([
+      { text: "First message\n\nAnd then" },
+    ]);
+  });
+
   test("restores a file from device storage and releases its bytes on clear", async () => {
     const storage = createMemoryClientStorage();
     const deviceFiles = testFiles();

@@ -7,10 +7,13 @@ import {
   type AgentChatComposerDraft,
   createEmptyComposerDraft,
 } from "./agent-chat-composer-draft";
+import { draftHasMeaningfulContent, joinComposerDrafts } from "./agent-chat-composer-message-parts";
 import {
   AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES,
   type AgentChatDraftSessionIdentity,
   type AgentChatDraftIdentity,
+  type AgentChatMemoryDraftIdentity,
+  isMemoryDraft,
   cleanupExpiredAgentChatDraftStorage as cleanupExpiredDraftStorage,
   moveLegacyAgentChatDraft,
   readAgentChatDraftFromStorage,
@@ -65,6 +68,16 @@ export type AgentChatDraftStore = {
     taskId: string | null,
     updater: (current: AgentChatComposerDraft) => AgentChatComposerDraft | null,
   ): boolean;
+  /**
+   * Names the draft of a chat that has no saved draft, such as a task chat without a session. Each
+   * composer of the chat gets the same draft. After a move, the chat starts with a new one.
+   */
+  openMemoryDraft(workspaceId: string, chatKey: string): AgentChatMemoryDraftIdentity;
+  /**
+   * Gives the draft of `from` to `to`, after the text that `to` has. From then on, `from` names the
+   * same draft, so a composer that still shows `from` and one that shows `to` write one draft.
+   */
+  move(from: AgentChatDraftIdentity, to: AgentChatDraftIdentity): void;
   readVersion(identity: AgentChatDraftIdentity): number | null;
   subscribeChanged(identity: AgentChatDraftIdentity, onChange: () => void): () => void;
   subscribeCleared(identity: AgentChatDraftIdentity, onClear: () => void): () => void;
@@ -148,6 +161,23 @@ export const createAgentChatDraftStore = ({
   const pendingDraft = createEmptyComposerDraft();
   const changeListeners = new Map<string, Set<() => void>>();
   const clearListeners = new Map<string, Set<() => void>>();
+  /** The identity that took the draft of each moved identity, by the old key. */
+  const movedTo = new Map<string, AgentChatDraftIdentity>();
+  const currentOf = (identity: AgentChatDraftIdentity): AgentChatDraftIdentity =>
+    movedTo.get(toAgentChatDraftStorageKey(identity)) ?? identity;
+  /** The old keys of each draft that took another one. Each typed key reads it. */
+  const movedKeys = new Map<string, string[]>();
+  const notify = (listeners: Map<string, Set<() => void>>, key: string): void => {
+    for (const listenedKey of [key, ...(movedKeys.get(key) ?? [])])
+      listeners.get(listenedKey)?.forEach((listener) => listener());
+  };
+  /** The current draft of each chat without a saved draft, by the key of the chat. */
+  const memoryDrafts = new Map<string, AgentChatMemoryDraftIdentity>();
+  const closeMemoryDraft = ({ memoryDraftId }: AgentChatMemoryDraftIdentity): void => {
+    for (const [chatKey, draft] of memoryDrafts) {
+      if (draft.memoryDraftId === memoryDraftId) memoryDrafts.delete(chatKey);
+    }
+  };
   let userVersion = 0;
   let didRunExpiredCleanup = false;
 
@@ -180,7 +210,7 @@ export const createAgentChatDraftStore = ({
   };
 
   const scheduleEntryFlush = (entry: DraftMemoryEntry): void => {
-    if (entry.flushPromise) return;
+    if (entry.flushPromise || isMemoryDraft(entry.identity)) return;
 
     if (entry.cancelMaxFlush === null) {
       entry.cancelMaxFlush = scheduleDraftTask(() => {
@@ -195,8 +225,9 @@ export const createAgentChatDraftStore = ({
   };
 
   const persistEntrySnapshot = async (entry: DraftMemoryEntry): Promise<void> => {
-    const key = toAgentChatDraftStorageKey(entry.identity);
-    const { version, draft } = entry;
+    const { identity, version, draft } = entry;
+    if (isMemoryDraft(identity)) return;
+    const key = toAgentChatDraftStorageKey(identity);
     const added: string[] = [];
     const saved = new Map<
       DeviceFileReference | NonNullable<AgentChatComposerAttachment["source"]>,
@@ -224,7 +255,7 @@ export const createAgentChatDraftStore = ({
       }
       const result = writeAgentChatDraftToStorage({
         storage,
-        identity: entry.identity,
+        identity,
         taskId: entry.taskId,
         draft: { ...draft, attachments },
         beforeRemove: () => retainDraftFiles(draft, reportPersistenceError),
@@ -265,7 +296,8 @@ export const createAgentChatDraftStore = ({
     }
   };
 
-  const clear: AgentChatDraftStore["clear"] = (identity, options) => {
+  const clear: AgentChatDraftStore["clear"] = (requested, options) => {
+    const identity = currentOf(requested);
     const key = toAgentChatDraftStorageKey(identity);
     const entry = draftEntries.get(key);
     if (
@@ -287,12 +319,12 @@ export const createAgentChatDraftStore = ({
       clearEntryTimers(entry);
       draftEntries.delete(key);
     }
-    clearListeners.get(key)?.forEach((listener) => listener());
+    notify(clearListeners, key);
     return true;
   };
 
   const flush = (identity: AgentChatDraftIdentity): Promise<void> => {
-    const entry = readEntry(identity);
+    const entry = readEntry(currentOf(identity));
     if (!entry) {
       return Promise.resolve();
     }
@@ -331,7 +363,8 @@ export const createAgentChatDraftStore = ({
   };
 
   const isUnsaved = (entry: DraftMemoryEntry): boolean =>
-    entry.flushPromise !== null || entry.version !== entry.persistedVersion;
+    entry.flushPromise !== null ||
+    (entry.version !== entry.persistedVersion && !isMemoryDraft(entry.identity));
 
   const saveAll = async (): Promise<void> => {
     const unsaved = [...draftEntries.values()].filter(isUnsaved);
@@ -348,9 +381,10 @@ export const createAgentChatDraftStore = ({
   };
 
   const hydrate = (
-    identity: AgentChatDraftIdentity,
+    requested: AgentChatDraftIdentity,
     taskId: string | null,
   ): AgentChatComposerDraft => {
+    const identity = currentOf(requested);
     const existing = readEntry(identity);
     if (existing) {
       existing.taskId = taskId;
@@ -396,21 +430,56 @@ export const createAgentChatDraftStore = ({
   };
 
   const set = (
-    identity: AgentChatDraftIdentity,
+    requested: AgentChatDraftIdentity,
     taskId: string | null,
     draft: AgentChatComposerDraft,
   ): number => {
+    const identity = currentOf(requested);
     const entry = upsertEntry(identity, taskId, draft);
     entry.version += 1;
     entry.userVersion = ++userVersion;
     scheduleEntryFlush(entry);
-    changeListeners.get(toAgentChatDraftStorageKey(identity))?.forEach((listener) => listener());
+    notify(changeListeners, toAgentChatDraftStorageKey(identity));
     return entry.userVersion;
+  };
+
+  const move: AgentChatDraftStore["move"] = (from, to) => {
+    const fromKey = toAgentChatDraftStorageKey(from);
+    const toKey = toAgentChatDraftStorageKey(to);
+    if (fromKey === toKey || movedTo.has(fromKey)) return;
+    const taskId = (readEntry(to) ?? readEntry(from))?.taskId ?? null;
+    const written = hydrate(from, taskId);
+    const existing = hydrate(to, taskId);
+    const entry = draftEntries.get(fromKey);
+    if (entry) clearEntryTimers(entry);
+    draftEntries.delete(fromKey);
+    if (isMemoryDraft(from)) closeMemoryDraft(from);
+    movedTo.set(fromKey, to);
+    movedKeys.set(toKey, [...(movedKeys.get(toKey) ?? []), fromKey]);
+    if (draftHasMeaningfulContent(written)) {
+      set(to, taskId, joinComposerDrafts(existing, written));
+    } else {
+      // A composer that still shows `from` takes the text of `to`, so its next edit keeps that text.
+      changeListeners.get(fromKey)?.forEach((listener) => listener());
+    }
+    try {
+      removeAgentChatDraftFromStorage({ storage, identity: from });
+    } catch (error) {
+      reportPersistenceError(error);
+    }
   };
 
   return {
     hydrate,
     set,
+    openMemoryDraft: (workspaceId, chatKey) => {
+      const known = memoryDrafts.get(chatKey);
+      if (known) return known;
+      const identity = { workspaceId, memoryDraftId: crypto.randomUUID() };
+      memoryDrafts.set(chatKey, identity);
+      return identity;
+    },
+    move,
     update: (identity, taskId, updater) => {
       const current = hydrate(identity, taskId);
       const next = updater(current);
@@ -418,7 +487,7 @@ export const createAgentChatDraftStore = ({
       set(identity, taskId, next);
       return true;
     },
-    readVersion: (identity) => readEntry(identity)?.userVersion ?? null,
+    readVersion: (identity) => readEntry(currentOf(identity))?.userVersion ?? null,
     subscribeChanged: (identity, onChange) => {
       const key = toAgentChatDraftStorageKey(identity);
       const listeners = changeListeners.get(key) ?? new Set();
