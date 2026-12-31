@@ -27,7 +27,7 @@ export function deferredDelegationReminder(scope: RuntimeSessionAssociation, mes
     repositoryDelegationGuidance(message)
   )
     return;
-  return "Resolve unknown model IDs once with odt_list_subagent_models. Delegate via odt_start_subagent.";
+  return "Resolve unknown model IDs once with odt_list_subagent_models. Delegate via odt_start_subagent unless a native agent is requested.";
 }
 
 export const SUBAGENT_RUNNING_NEXT =
