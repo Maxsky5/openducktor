@@ -66,43 +66,55 @@ test("the browser port uses the selected runner, waits for credit and closes on 
   expect(upstream).toEqual([1, 2]);
 });
 
-test("WebKit sends localhost headers across fragmented reads and preserves the request body", async () => {
-  const encode = (text: string) => new TextEncoder().encode(text);
-  const prefix = [5, 1, 0, 5, 1, 0, 3, 9, ...encode("odtp.test"), 11, 184];
-  const chunks = [
-    encode("POST / HTTP/1.1\r\nHost: od"),
-    encode("tp.test:3000\r\nOrigin: http://odtp.test:3000\r\n\r\nodtp.test"),
-  ];
-  const sent: Uint8Array[] = [];
-  const host = createTestHostConnection({
-    connectRunnerStream: async (_signal, receive) => ({
-      clientId: "device",
-      close() {},
-      async send(frame) {
-        const { header, body } = splitHostChannelFrame(frame);
-        if (body) sent.push(body);
-        else {
-          expect(JSON.parse(header).resource.host).toBe("localhost");
-          receive(encodeHostChannelFrame({ type: "credit", bytes: 65536 }));
-        }
+test.each([
+  ["", "Connection: close\r\n"],
+  ["Connection: keep-alive\r\n", "Connection: close\r\n"],
+  [
+    "Connection: Upgrade\r\nUpgrade: websocket\r\n",
+    "Connection: Upgrade\r\nUpgrade: websocket\r\n",
+  ],
+])(
+  "WebKit restores the authority and preserves the body with headers %j",
+  async (connection, expected) => {
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const prefix = [5, 1, 0, 5, 1, 0, 3, 9, ...encode("odtp.test"), 11, 184];
+    const chunks = [
+      encode("POST / HTTP/1.1\r\nHost: od"),
+      encode(`tp.test:3000\r\nOrigin: http://odtp.test:3000\r\n${connection}\r\nodtp.test`),
+    ];
+    const credit = chunks.reduce((size, chunk) => size + chunk.length, 0);
+    const sent: Uint8Array[] = [];
+    const host = createTestHostConnection({
+      connectRunnerStream: async (_signal, receive) => ({
+        clientId: "device",
+        close() {},
+        async send(frame) {
+          const { header, body } = splitHostChannelFrame(frame);
+          if (body) {
+            expect(body.length).toBeLessThanOrEqual(credit);
+            sent.push(body);
+            receive(encodeHostChannelFrame({ type: "credit", bytes: body.length }));
+          } else {
+            expect(JSON.parse(header).resource.host).toBe("localhost");
+            receive(encodeHostChannelFrame({ type: "credit", bytes: credit }));
+          }
+        },
+      }),
+    });
+    await connectPreview(
+      {
+        readExactly: async (n) => Uint8Array.from(prefix.splice(0, n)),
+        read: async () => chunks.shift() ?? null,
+        write: async () => {},
+        close() {},
       },
-    }),
-  });
-  await connectPreview(
-    {
-      readExactly: async (n) => Uint8Array.from(prefix.splice(0, n)),
-      read: async () => chunks.shift() ?? null,
-      write: async () => {},
-      close() {},
-    },
-    host,
-    "runner",
-    new AbortController().signal,
-    "localhost",
-  );
-  expect(sent).toEqual([
-    encode(
-      "POST / HTTP/1.1\r\nHost: localhost:3000\r\nOrigin: http://localhost:3000\r\n\r\nodtp.test",
-    ),
-  ]);
-});
+      host,
+      "runner",
+      new AbortController().signal,
+      "localhost",
+    );
+    expect(Buffer.concat(sent).toString()).toBe(
+      `POST / HTTP/1.1\r\nHost: localhost:3000\r\nOrigin: http://localhost:3000\r\n${expected}\r\nodtp.test`,
+    );
+  },
+);

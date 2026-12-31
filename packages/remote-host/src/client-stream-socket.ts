@@ -24,6 +24,7 @@ export function openClientStream(socket: NodeServerSocket<ClientStreamSocketData
   const controller = new AbortController();
   const signal = controller.signal;
   let started = false;
+  let ending = false;
   let credit = 0;
   let drain: (() => void) | undefined;
   let write: ((bytes: Uint8Array) => Promise<void>) | undefined;
@@ -57,12 +58,12 @@ export function openClientStream(socket: NodeServerSocket<ClientStreamSocketData
   if (admission?.aborted) revoke();
   else admission?.addEventListener("abort", revoke, { once: true });
   function grant(bytes: number) {
-    if (signal.aborted) return;
+    if (signal.aborted || ending) return;
     credit += bytes;
     send({ type: "credit", bytes });
   }
   function message(frame: string | Buffer) {
-    if (signal.aborted) return;
+    if (signal.aborted || ending) return;
     try {
       if (!Buffer.isBuffer(frame) || frame.length > STREAM_CHUNK_BYTES + 1024) throw new Error();
       const { header, body } = splitHostChannelFrame(frame);
@@ -87,7 +88,12 @@ export function openClientStream(socket: NodeServerSocket<ClientStreamSocketData
         grant(STREAM_CHUNK_BYTES);
         while (!abort.aborted) {
           const bytes = await stream.read();
-          if (!bytes || abort.aborted) return;
+          if (abort.aborted) return;
+          if (!bytes) {
+            ending = true;
+            await pending;
+            return;
+          }
           if (send({ type: "data" }, bytes) < 0)
             await new Promise<void>((resolve) => {
               drain = resolve;

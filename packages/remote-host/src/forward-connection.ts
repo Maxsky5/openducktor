@@ -36,7 +36,13 @@ export function portConnection(
       readMore?.();
     },
     write(chunk: Buffer, _encoding, done) {
-      void attached.promise.then(() => write!(chunk)).then(() => done(), done);
+      void attached.promise
+        .then(() => {
+          lifetime.signal.throwIfAborted();
+          if (!write) throw new Error("The runner port is closed.");
+          return write(chunk);
+        })
+        .then(() => done(), done);
     },
     destroy(error, done) {
       lifetime.abort();
@@ -51,7 +57,11 @@ export function portConnection(
   };
   if (!access) {
     const exchange = local(runnerId, resource, async (stream) => {
-      write = stream.write;
+      let pending: Promise<void> | undefined;
+      write = (chunk) => {
+        pending = stream.write(chunk);
+        return pending;
+      };
       attached.resolve();
       for (let bytes = await stream.read(); bytes; bytes = await stream.read()) {
         if (!tunnel.push(bytes))
@@ -59,7 +69,9 @@ export function portConnection(
             readMore = resolve;
           });
       }
+      write = undefined;
       tunnel.push(null);
+      await pending;
     });
     void Effect.runPromise(exchange, { signal: lifetime.signal }).catch(fail);
   } else {

@@ -1,3 +1,4 @@
+import { portConnection } from "./forward-connection";
 import { expect, test } from "bun:test";
 import { get } from "node:http";
 import { connect } from "node:net";
@@ -136,4 +137,64 @@ test("leaving a pending WebSocket upgrade releases its runner stream", async () 
     socket.destroy();
     owner.close();
   }
+});
+
+test("cancelling a port before its first credit settles the pending write", async () => {
+  const tunnel = portConnection(
+    crypto.randomUUID(),
+    { purpose: "port", host: "localhost", port: 3000 },
+    {
+      endpoint: "http://127.0.0.1:3000",
+      connectionId: crypto.randomUUID(),
+      connectionToken: "a".repeat(43),
+    },
+    () => {
+      throw new Error("Expected a remote connection");
+    },
+  );
+  const written = Promise.withResolvers<Error | null | undefined>();
+  tunnel.write(Buffer.from("GET / HTTP/1.1\r\n\r\n"), written.resolve);
+  tunnel.destroy();
+  expect(await written.promise).toBeInstanceOf(Error);
+});
+
+test("an early HTTP response does not finish the exchange during an upload", async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<boolean>();
+  let writing = false;
+  const tunnel = portConnection(
+    crypto.randomUUID(),
+    { purpose: "port", host: "localhost", port: 3000 },
+    null,
+    (_id, _resource, transfer) =>
+      Effect.promise(async (signal) => {
+        await transfer(
+          {
+            async write() {
+              writing = true;
+              started.resolve();
+              await release.promise;
+              writing = false;
+            },
+            async read() {
+              await started.promise;
+              return null;
+            },
+            end() {},
+            reset() {},
+          },
+          signal,
+        );
+        finished.resolve(writing);
+      }),
+  );
+  const ended = Promise.withResolvers<void>();
+  tunnel.once("end", ended.resolve);
+  tunnel.resume();
+  tunnel.write(Buffer.from("request"));
+  await ended.promise;
+  release.resolve();
+  expect(await finished.promise).toBeFalse();
+  tunnel.destroy();
 });

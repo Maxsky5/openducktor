@@ -12,7 +12,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { BackHandler, Platform, View } from "react-native";
-import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   BROWSER_VIDEO_CAPABILITY,
   browserTabOwnerKey,
@@ -141,11 +142,11 @@ function useBrowserPages({ runnerId, work }: TabScope, reason: string | null) {
   );
   const [pending, setPending] = useState(false);
   const opening = useRef(false);
-  const move = (change: Parameters<typeof changeTabs>[1]) => {
+  const move = useCallback((change: Parameters<typeof changeTabs>[1]) => {
     blurFocusedField();
     setError(null);
     dispatch(change);
-  };
+  }, []);
   const select = (id: string) =>
     move({ type: "select", selection: { kind: "runner", id, claim: false } });
   const preview = (url: string, returnTo?: string) =>
@@ -197,9 +198,9 @@ function useBrowserPages({ runnerId, work }: TabScope, reason: string | null) {
     open,
     close,
     closeWorkspaceTab,
-    showTabs: () => move({ type: "list" }),
+    showTabs: useCallback(() => move({ type: "list" }), [move]),
     newTab: () => move({ type: "new" }),
-    cancel: () => move({ type: "cancel" }),
+    cancel: useCallback(() => move({ type: "cancel" }), [move]),
     selectDevice: (id: string) => move({ type: "select", selection: { kind: "device", id } }),
     visit: (id: string, url: string, title: string) => dispatch({ type: "visit", id, url, title }),
   };

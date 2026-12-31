@@ -37,7 +37,9 @@ export const useBrowserPanelModel = (
     runnerId === undefined
       ? embeddedRunner(data)
       : data?.runners.find((r) => r.runnerId === runnerId);
-  const runtime = useBrowserRunners().get(runner?.runnerId ?? "") ?? local;
+  const selected = useBrowserRunners().get(runner?.runnerId ?? "");
+  // Keep the subscriptions mounted while the list loads. Only a selected runtime can own a panel.
+  const runtime = selected ?? local;
   const source = useBrowserLinkSource(runner?.runnerId, owner?.workspaceId);
   const blocked = !runner
     ? "Select a runner for this work."
@@ -95,7 +97,7 @@ export const useBrowserPanelModel = (
   );
 
   return useMemo(() => {
-    if (owner === null) return null;
+    if (owner === null || !selected) return null;
     const panelOwner = browserTabPanelOwner(owner);
     const engine = snapshot.engine;
     return {
@@ -124,6 +126,7 @@ export const useBrowserPanelModel = (
     } satisfies SessionPanelBrowserModel;
   }, [
     source,
+    selected,
     runner,
     blocked,
     closeTab,

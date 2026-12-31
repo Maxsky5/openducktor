@@ -110,6 +110,10 @@ export function createPortForwards(local: LocalExchange) {
         response.destroy();
         return failed();
       }
+      if (!req.complete) {
+        req.unpipe(upstream);
+        req.resume();
+      }
       const outgoing: OutgoingHttpHeaders = { ...response.headers };
       for (const name of HOP_BY_HOP_HEADERS) delete outgoing[name];
       delete outgoing.refresh;

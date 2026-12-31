@@ -69,6 +69,7 @@ export async function connectPreview(
     const socket = await host.connectRunnerStream(closed, receive, finish);
     await socket.send(encodeHostChannelFrame({ type: "open", runnerId, resource }));
     let connected = false;
+    let remainder: Uint8Array | undefined;
     while (!closed.aborted) {
       if (!credit)
         await new Promise<void>((resolve) => {
@@ -78,11 +79,14 @@ export async function connectPreview(
       const limit = Math.min(STREAM_CHUNK_BYTES, credit);
       if (!connected) await page.write(previewConnected);
       const data =
-        !connected && webKitHost ? await webKitRequest(page, limit) : await page.read(limit);
+        remainder ??
+        (!connected && webKitHost ? await webKitRequest(page, limit) : await page.read(limit));
       connected = true;
       if (!data) return;
-      credit -= data.length;
-      await socket.send(encodeHostChannelBytesFrame({ type: "data" }, data));
+      const chunk = data.subarray(0, limit);
+      remainder = data.length > limit ? data.subarray(limit) : undefined;
+      credit -= chunk.length;
+      await socket.send(encodeHostChannelBytesFrame({ type: "data" }, chunk));
     }
   } finally {
     end();
@@ -97,7 +101,8 @@ async function webKitRequest(page: PageSocket, limit: number) {
   if (!data || data[0] === 22) return data;
   let length = 0;
   let offset = 0;
-  const buffer = new Uint8Array(limit);
+  const close = "Connection: close\r\n";
+  const buffer = new Uint8Array(limit + close.length);
   while (data) {
     buffer.set(data, length);
     length += data.length;
@@ -113,14 +118,16 @@ async function webKitRequest(page: PageSocket, limit: number) {
       // Preserve header bytes outside ASCII. The authority names have the same length.
       let header = "";
       for (let i = 0; i < body; i++) header += String.fromCharCode(buffer[i]!);
-      const text = header
+      let text = header
         .replace(
           /^(Host: *|(?:Origin|Referer): *https?:\/\/)odtp[.]test(?=[:/\r])/gim,
           "$1localhost",
         )
         .replace(/^Connection: *keep-alive\r$/im, "Connection: close\r");
+      // Only the first request can be rewritten before the stream carries opaque bytes.
+      if (!/^Connection:/im.test(text)) text = text.slice(0, -2) + close + "\r\n";
+      if (text.length !== body) buffer.copyWithin(text.length, body, length);
       for (let i = 0; i < text.length; i++) buffer[i] = text.charCodeAt(i);
-      if (text.length < body) buffer.copyWithin(text.length, body, length);
       return buffer.subarray(0, length - body + text.length);
     }
     if (length === limit) throw new Error("The preview request header is too large.");
