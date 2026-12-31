@@ -182,6 +182,8 @@ export class OpenCodeLiveMessageProjector {
   readonly inbox = new Map<string, SessionInboxInfo>();
   /** Inputs that arrived in an idle session with no input ahead, so they start the turn. */
   private readonly startedTurns = new Set<string>();
+  /** The submission ID of each message that OpenDucktor sent, until OpenCode delivers it. */
+  private readonly submissions = new Map<string, string>();
   private readonly settledText = new Set<string>();
   private readonly settledInput = new Set<string>();
   private readonly retractedIds = new Set<string>();
@@ -393,6 +395,17 @@ export class OpenCodeLiveMessageProjector {
       messageEvents(sessionID, message, this.projectionContext, this.settledInput),
     );
   }
+  /** Tells which send of a client brings this message. Call it before OpenCode reports the message. */
+  expectSubmission(messageId: string, submissionId: string): void {
+    this.submissions.set(messageId, submissionId);
+  }
+  /** Names the send of a message, so a client settles the row that it shows for that send. */
+  private withSubmission(messages: AcceptedAgentUserMessage[]): AcceptedAgentUserMessage[] {
+    return messages.map((message) => {
+      const submissionId = this.submissions.get(message.messageId);
+      return submissionId === undefined ? message : { ...message, submissionId };
+    });
+  }
   /**
    * Applies one event. `idle` is true when no native execution runs. An input that arrives then,
    * with no earlier input waiting, starts the turn, so it shows as read at once. Any other input
@@ -421,7 +434,7 @@ export class OpenCodeLiveMessageProjector {
       this.inbox.set(item.id, item);
       if (startsTurn) this.startedTurns.add(item.id);
       if (item.type !== "synthetic")
-        return projectVisibleInboxUser(item, startsTurn ? "read" : "queued");
+        return this.withSubmission(projectVisibleInboxUser(item, startsTurn ? "read" : "queued"));
       // A result notice shows on the card of its call while it waits for delivery.
       this.updateProjectionContext();
       return this.resultCardEvents(sessionID, waitingNotice(item));
@@ -430,6 +443,7 @@ export class OpenCodeLiveMessageProjector {
       const cancelled = this.inbox.get(event.data.inboxID);
       this.inbox.delete(event.data.inboxID);
       this.startedTurns.delete(event.data.inboxID);
+      this.submissions.delete(event.data.inboxID);
       // The card keeps the result of a cancelled notice until it shows again: Stop session queues
       // the same result again with no wake, so its card does not flicker.
       if (cancelled?.type === "synthetic") this.updateProjectionContext();
@@ -455,7 +469,11 @@ export class OpenCodeLiveMessageProjector {
         ...item.payload,
       };
       this.messages.set(message.id, message);
-      return projectVisibleInboxUser({ ...item, time: { created } }, "read");
+      const delivered = this.withSubmission(
+        projectVisibleInboxUser({ ...item, time: { created } }, "read"),
+      );
+      this.submissions.delete(item.id);
+      return delivered;
     }
     if (event.type === "session.step.started") {
       const message: SessionMessageAssistant = {
