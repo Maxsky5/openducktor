@@ -41,6 +41,8 @@ export type HostChannelResponderOptions<Result> = {
   isCancellable(command: string): boolean;
   /** Why the responder takes no new work now, or null. */
   refusal(): RemoteFailure | null;
+  /** A short first part tells the client that a large reply can delay a channel probe. */
+  announceLargeResults?: boolean;
   /** A larger reply fails with `reply_too_large`. */
   maxReplyBytes?: (command: string | undefined) => number | undefined;
   reportFailure(cause: unknown): void;
@@ -99,7 +101,9 @@ export const createHostChannelResponder = <Result>(
     while (!transport.isClosed() && transport.bufferedAmount() === 0) {
       const [next] = partedResults;
       if (!next) return;
-      const end = Math.min(next.sent + HOST_CHANNEL_RESULT_PART_BYTES, next.body.byteLength);
+      const size =
+        options.announceLargeResults && next.sent === 0 ? 1 : HOST_CHANNEL_RESULT_PART_BYTES;
+      const end = Math.min(next.sent + size, next.body.byteLength);
       const last = end === next.body.byteLength;
       const header: HostChannelMessage = { type: last ? "result" : "result_part", id: next.id };
       sendFrame(encodeHostChannelBytesFrame(header, next.body.subarray(next.sent, end)));

@@ -495,6 +495,24 @@ test("sends a large result in parts, and other replies pass between parts on a s
   expect(socket.result(small)).toBe("small");
 });
 
+test("a probe can pass before the first full block of a large reply", async () => {
+  const large = "x".repeat(2 * HOST_CHANNEL_RESULT_PART_BYTES);
+  const socket = createHost({
+    probeEnabled: true,
+    invoke: async () => ({ result: large }),
+  }).connect();
+  socket.stall();
+  const read = socket.request({ method: "invoke", command: "read", args: {} });
+  await waitFor(() => socket.ofType("result_part").length > 0, "the start of the reply");
+  const probe = socket.request({ method: "probe" });
+  // At 1 Mbit/s the first 256 KiB alone would take longer than the 1.5 s probe limit.
+  expect(socket.ofType("result_part")[0]!.body?.length).toBe(1);
+  expect(socket.result(probe)).toBeNull();
+  expect(socket.reply(read)).toBeUndefined();
+  socket.flush();
+  expect(socket.result(read)).toBe(large);
+});
+
 test("a client session joins a large result in parts over a real socket", async () => {
   const large = { text: "é".repeat(HOST_CHANNEL_RESULT_PART_BYTES) };
   const host = createHost({ invoke: async () => ({ result: large }) });

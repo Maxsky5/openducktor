@@ -160,6 +160,7 @@ const createResponder = (socket: HostChannelSocket): HostChannelResponder<HostCh
       ? options.media.previews.attach(options, options.media.origin, socket.data.stops)
       : options.invoke,
     isCancellable: isHostReadCommand,
+    announceLargeResults: options.probeEnabled === true,
     refusal: () => options.refusal(),
     reportFailure: (cause) => options.reportFailure(cause),
   };
