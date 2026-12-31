@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { odtMcpHeaderName } from "@openducktor/core";
 import {
   answerHttpRequest,
+  type McpRequestObserver,
   createServer,
   MAX_MCP_MESSAGE_BYTES,
   nextTurn,
@@ -85,6 +86,7 @@ const answerRequest = async (
   response: ServerResponse,
   respond: BridgeResponder,
   token: string,
+  observe?: McpRequestObserver,
 ): Promise<void> => {
   const abandoned = new AbortController();
   response.once("close", () => {
@@ -99,6 +101,7 @@ const answerRequest = async (
     return;
   }
   await nextTurn();
+  const bridge = createBridgeFetch(respond, abandoned.signal);
   const server = await createServer(
     {},
     {
@@ -107,12 +110,12 @@ const answerRequest = async (
         ODT_HOST_URL: "http://127.0.0.1",
         ODT_HOST_TOKEN: token,
       },
-      fetchImpl: createBridgeFetch(respond, abandoned.signal),
+      fetchImpl: bridge,
       skipsHostChecks: !checkedRequestSchema.safeParse(message).success,
     },
   );
   try {
-    const answer = await answerHttpRequest(server, toWebRequest(request), message);
+    const answer = await answerHttpRequest(server, toWebRequest(request), message, observe);
     response.writeHead(answer.status, Object.fromEntries(answer.headers));
     for await (const part of answer.body ?? []) {
       await nextTurn();
@@ -132,14 +135,14 @@ const answerRequest = async (
  * that closes, or a lost connection leaves nothing to free.
  */
 export const createMcpHttpHandler =
-  (respond: BridgeResponder, token: string) =>
+  (respond: BridgeResponder, token: string, observe?: McpRequestObserver) =>
   (request: IncomingMessage, response: ServerResponse): void => {
     const refusal = refusalOf(request, token);
     if (refusal) {
       refuse(response, refusal);
       return;
     }
-    answerRequest(request, response, respond, token).catch((error) => {
+    answerRequest(request, response, respond, token, observe).catch((error) => {
       if (response.headersSent) response.destroy();
       else refuse(response, { statusCode: 503, reason: toErrorMessage(error) });
     });

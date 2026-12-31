@@ -1,9 +1,6 @@
 import { ODT_HTML_PREVIEW_TOOL_NAME } from "@openducktor/contracts";
 import { Effect } from "effect";
-import {
-  createMcpHostBridgeServer,
-  type McpHostBridgeServer,
-} from "../../../adapters/mcp/mcp-host-bridge-server";
+import { createMcpHostBridgeServer } from "../../../adapters/mcp/mcp-host-bridge-server";
 import type {
   McpHostBridgeService,
   McpHostWorkflowsService,
@@ -54,7 +51,7 @@ export type NodeRunnerMcpBridgePorts = {
   hostInstanceId: string;
   lifecycleLogger: HostLifecycleLogger;
   /** Replaces the HTTP bridge, for example in tests. */
-  configured?: McpHostBridgeServer | undefined;
+  configured?: typeof createMcpHostBridgeServer | undefined;
 };
 
 /** The parts of the bridge that the runtimes of the runner use. */
@@ -132,18 +129,16 @@ export const createMcpBridgeRunnerServices = ({
     connected: workflows.connected,
     invoke: (toolName, body) => workflows.prepare(toolName, body).pipe(Effect.flatMap(forward)),
   };
-  const bridge =
-    ports.configured ??
-    createMcpHostBridgeServer({
-      bridgeService,
-      workflowsService,
-      discoveryPath: ports.discoveryPath,
-      workspaceSettingsService: createServerWorkspaceSettingsReads(link.server, settings),
-      onStatusChanged: createMcpBridgeStatusPublisher(
-        { publish: link.publishHostEvent },
-        ports.hostInstanceId,
-      ),
-    });
+  const bridge = (ports.configured ?? createMcpHostBridgeServer)({
+    bridgeService,
+    workflowsService,
+    discoveryPath: ports.discoveryPath,
+    workspaceSettingsService: createServerWorkspaceSettingsReads(link.server, settings),
+    onStatusChanged: createMcpBridgeStatusPublisher(
+      { publish: link.publishHostEvent },
+      ports.hostInstanceId,
+    ),
+  });
   return {
     bridge,
     runtimeParts: {

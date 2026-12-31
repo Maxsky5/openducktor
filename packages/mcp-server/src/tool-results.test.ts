@@ -6,7 +6,49 @@ import {
   toTaskAssetsToolResult,
   toTaskArtifactsToolResult,
   toToolError,
+  withModelSearchNext,
 } from "./tool-results";
+
+describe("subagent model search guidance", () => {
+  const model = {
+    runtimeKind: "codex" as const,
+    runtimeProfileId: "team",
+    profileName: "Team",
+    providerId: "p",
+    modelId: "alpha",
+    modelName: "Alpha One",
+    efforts: [],
+  };
+  const page = { models: [model], remaining: 0 };
+  const query = "ALPHA";
+
+  test("identifies an exact ID or name among partial matches", () => {
+    const models = [...page.models, { ...model, modelId: "alpha2", modelName: "Alpha Two" }];
+    for (const term of [query, "alpha one"]) {
+      expect(withModelSearchNext({ query: term }, { models, remaining: 0 }).next).toContain(
+        "odt_start_subagent",
+      );
+    }
+  });
+
+  test("does not decide an ambiguous, partial, paged or failed search", () => {
+    expect(withModelSearchNext({}, page)).toEqual(page);
+    expect(withModelSearchNext({ query: "alp" }, page)).toEqual(page);
+    expect(withModelSearchNext({ query, cursor: "second" }, page)).toEqual(page);
+    for (const result of [
+      { ...page, models: [model, { ...model, runtimeProfileId: "personal" }] },
+      { ...page, remaining: 1, nextCursor: "second" },
+      { ...page, models: [], problem: { reason: "Offline", correction: "Sign in." } },
+    ]) {
+      expect(withModelSearchNext({ query }, result)).toEqual(result);
+    }
+  });
+
+  test("keeps the model when only the page without guidance fits", () => {
+    const full = { ...page, models: [{ ...model, profileName: "x".repeat(1800) }] };
+    expect(withModelSearchNext({ query }, full)).toEqual(full);
+  });
+});
 
 describe("tool result error normalization", () => {
   test("keeps OdtToolError issues in the content error payload", () => {

@@ -71,7 +71,7 @@ test("distinguishes matches and qualifies by harness and profile without splitti
         harness: "OpenCode",
         profileName: "Team",
         providerName: "Anthropic",
-        target: { runtimeProfileId: "testing", modelId: "company:opus" },
+        target: { runtimeProfileId: "testing", modelId: "company:opus", efforts: [] },
       },
     ]);
   }

@@ -267,9 +267,10 @@ const createRouter = async (
       }),
       lifecycleLogger,
       mcpBridgeDiscoveryMode: "production",
-      mcpHostBridge: createMcpHostBridgeTestDouble({
-        ensureConnection: () => Effect.succeed(connection),
-      }),
+      mcpHostBridge: () =>
+        createMcpHostBridgeTestDouble({
+          ensureConnection: () => Effect.succeed(connection),
+        }),
       onBackgroundFailure,
       processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: join(root, "config") },
       // A real version read runs the fixture again, which rewrites the runtime PID file.

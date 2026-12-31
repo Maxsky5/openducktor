@@ -25,17 +25,36 @@ export const isSubagentModelTool = (name: string) =>
 const id = z.string().trim().min(1);
 const workspaceId = odtToolWorkspaceIdSchema;
 // The MCP SDK reports schema issues before dispatch. Do not echo arbitrary unknown keys.
-const model = z.strictObject(
-  {
-    ...agentModelSelectionSchema.omit({ profileId: true }).shape,
-    providerId: id,
-    modelId: id,
-    variant: id
-      .optional()
-      .describe("Effort. Required when the model has variants. If omitted, the error lists them."),
-  },
-  "Use only the listed model fields and omit any native preset.",
-);
+const launchFields = agentModelSelectionSchema.omit({ profileId: true, variant: true });
+const model = z
+  .strictObject(
+    {
+      ...launchFields.shape,
+      runtimeProfileId: launchFields.shape.runtimeProfileId.describe(
+        "Copy exactly. Never infer from providerId.",
+      ),
+      providerId: id,
+      modelId: id,
+      effort: id
+        .nullable()
+        .describe(
+          "Choose one value from efforts, null for []. If the requested value is absent, report it as unavailable.",
+        ),
+      speed: launchFields.shape.speed.describe("Only if requested."),
+    },
+    "Pass the model identifiers and one effort. Omit display names, efforts and native presets.",
+  )
+  .describe("Copy IDs from the mention or search result. Replace efforts with effort here only.");
+const toolRunSchema = subagentRunSchema.extend({
+  model: subagentRunSchema.shape.model.omit({ variant: true }).extend({ effort: id.nullable() }),
+});
+export function subagentToolRun({
+  model: { variant, ...model },
+  ...run
+}: z.infer<typeof subagentRunSchema>): z.infer<typeof toolRunSchema> {
+  return { ...run, model: { ...model, effort: variant ?? null } };
+}
+
 const searchSchema = z.strictObject(
   {
     ...modelTargetSchema.omit({ modelId: true }).partial().shape,
@@ -52,13 +71,13 @@ const modelPageSchema = z.strictObject({
       modelTargetSchema.extend({
         modelName: id,
         profileName: id,
-        /** The efforts of the model. Absent when it has none. */
-        variants: z.array(id).min(1).optional(),
+        efforts: z.array(id),
       }),
     )
     .max(SUBAGENT_MODEL_PAGE_LIMIT),
   remaining: z.number().int().nonnegative(),
   nextCursor: id.optional(),
+  next: id.optional(),
   problem: subagentProblemSchema.optional(),
 });
 export type SubagentModelPage = z.infer<typeof modelPageSchema>;
@@ -67,12 +86,26 @@ const startSchema = z
   .strictObject(
     {
       workspaceId,
-      clientRequestId: id,
+      clientRequestId: id.describe("Unique per assignment. Reuse only after a lost reply."),
       title: id,
-      prompt: z.string().refine((value) => value.trim().length > 0, "Give the subagent a prompt."),
+      prompt: z
+        .string()
+        .refine((value) => value.trim().length > 0, "Give the subagent a prompt.")
+        .describe(
+          "Task, context, constraints and output. For source-only answers include the source and restrict to it.",
+        ),
       model,
-      mode: z.enum(["async", "wait"]).optional(),
-      timeoutMs: z.number().int().min(1).max(SESSION_WAIT_TIMEOUT_MS).optional(),
+      mode: z
+        .enum(["async", "wait"])
+        .optional()
+        .describe("Default async. Use wait for immediate answers."),
+      timeoutMs: z
+        .number()
+        .int()
+        .min(1)
+        .max(SESSION_WAIT_TIMEOUT_MS)
+        .optional()
+        .describe(`wait only. Default ${SESSION_WAIT_TIMEOUT_MS} ms. No cancellation.`),
     },
     "Use only the listed subagent launch fields.",
   )
@@ -87,7 +120,7 @@ const answerSchema = subagentRunKeySchema.extend({
   answers: z.array(z.array(z.string())),
 });
 export type SubagentAnswerInput = z.infer<typeof answerSchema>;
-const statusSchema = subagentRunSchema.extend({
+const statusSchema = toolRunSchema.extend({
   questions: z.array(agentSessionPendingQuestionRequestSchema),
 });
 export type SubagentStatus = z.infer<typeof statusSchema>;
@@ -104,27 +137,35 @@ export const subagentResultSchema = z.discriminatedUnion("outcome", [
   notice.extend({ outcome: z.literal("cancelled") }),
 ]);
 export type SubagentResult = z.infer<typeof subagentResultSchema>;
+const startedReply = subagentRunKeySchema.extend({
+  returned: z.literal("started"),
+  status: z.literal("starting"),
+  next: id,
+});
+const completedReply = z
+  .strictObject({
+    returned: z.literal("completed"),
+    run: toolRunSchema,
+    result: subagentResultSchema,
+  })
+  .refine(
+    ({ run, result }) =>
+      run.subagentId === result.subagentId &&
+      run.runId === result.runId &&
+      run.title === result.title &&
+      run.status === result.outcome &&
+      run.session === result.session,
+    "The inline result must match the subagent run.",
+  );
+const statusReply = z.strictObject({
+  returned: z.enum(["input", "timeout", "uncertain", "replayed"]),
+  run: statusSchema,
+  next: id.optional(),
+});
 export const subagentStartReplySchema = z.discriminatedUnion("returned", [
-  subagentRunKeySchema.extend({ returned: z.literal("started"), status: z.literal("starting") }),
-  z
-    .strictObject({
-      returned: z.literal("completed"),
-      run: subagentRunSchema,
-      result: subagentResultSchema,
-    })
-    .refine(
-      ({ run, result }) =>
-        run.subagentId === result.subagentId &&
-        run.runId === result.runId &&
-        run.title === result.title &&
-        run.status === result.outcome &&
-        run.session === result.session,
-      "The inline result must match the subagent run.",
-    ),
-  z.strictObject({
-    returned: z.enum(["input", "timeout", "uncertain", "replayed"]),
-    run: statusSchema,
-  }),
+  startedReply,
+  completedReply,
+  statusReply,
 ]);
 export type SubagentStartReply = z.infer<typeof subagentStartReplySchema>;
 

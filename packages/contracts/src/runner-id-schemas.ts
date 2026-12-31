@@ -20,7 +20,7 @@ export const runnerCommandEnvelopeSchema = z.strictObject({
 export const runnerKindSchema = z.enum(["embedded", "remote"]);
 export const runnerStatusSchema = z.enum(["offline", "recovering", "online", "revoked"]);
 export const runnerNameSchema = z.string().trim().min(1).max(128);
-export const RUNNER_SUBAGENTS_CAPABILITY = "live.subagents.v1";
+export const RUNNER_SUBAGENTS_CAPABILITY = "live.subagents.v2";
 export const RUNNER_MODEL_SELECTION_CAPABILITY = "runtime.model_selection.v1";
 /** The runner runs the tools of Workspace Session drafts and serves their release. */
 export const RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY = "session.draft_tools.v1";

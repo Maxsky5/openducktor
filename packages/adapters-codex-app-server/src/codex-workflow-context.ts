@@ -1,9 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import {
-  type CodexAppServerTurnStartParams,
-  type RuntimeSessionAssociation,
-  isWorkflowDesignerSessionScope,
-} from "@openducktor/contracts";
+import { type CodexAppServerTurnStartParams } from "@openducktor/contracts";
 
 type TurnContext = NonNullable<CodexAppServerTurnStartParams["additionalContext"]>;
 
@@ -36,19 +32,12 @@ export const codexWorkflowContext = (prompt: string): TurnContext => {
 };
 
 export const codexTurnContext = (
-  scope: RuntimeSessionAssociation,
+  reminder: string | undefined,
   prompt: string | undefined,
   continuation: boolean,
 ): TurnContext | undefined => {
   const context: TurnContext = prompt ? codexWorkflowContext(prompt) : {};
-  // Codex defers MCP definitions. Ordinary chats lack a role prompt that names these tools.
-  if (scope.kind === "repository" && !scope.subagent && !isWorkflowDesignerSessionScope(scope)) {
-    context["openducktor-delegation"] = {
-      kind: "application",
-      value:
-        "When asked to consult a model, stay in OpenDucktor. Resolve unknown IDs with odt_list_subagent_models. Delegate with odt_start_subagent.",
-    };
-  }
+  if (reminder) context["openducktor-delegation"] = { kind: "application", value: reminder };
   // A continuation has no user input. Codex skips unchanged context, so each resume needs a new key.
   if (continuation) {
     context[`openducktor-resume-${randomUUID()}`] = {

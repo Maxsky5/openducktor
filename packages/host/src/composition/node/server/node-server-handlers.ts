@@ -1,3 +1,4 @@
+import type { McpDelegationTools } from "../../../application/mcp/odt-mcp-bridge-tool-context";
 import { RUNNER_SUBAGENTS_CAPABILITY } from "@openducktor/contracts/runner-link";
 import { runnerFailure } from "../../../application/runners/runner-failure";
 import { createOutageRecovery } from "../../../application/runners/outage-recovery";
@@ -84,6 +85,7 @@ import { createWorkflowOperationObserver } from "./workflow-workspace-observatio
 
 /** The services of the server core that its client commands and its runner link end use. */
 export type NodeServerServices = {
+  readonly mcpDelegation?: McpDelegationTools | undefined;
   readonly ports: NodeServerPorts;
   readonly settingsConfig: SettingsConfigPort;
   readonly gitProviders: NodeGitProviderComposition;
@@ -312,9 +314,9 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
               taskWorkflows,
               workspaceWorkflows,
               savedOwners,
-              sessionTools,
+              sessionTools: services.mcpDelegation?.sessionTools ?? sessionTools,
               ...(connection.capabilities.includes(RUNNER_SUBAGENTS_CAPABILITY) && {
-                subagents: subagents.tools,
+                subagents: services.mcpDelegation?.subagents ?? subagents.tools,
               }),
               taskAssetReadService: assets.taskAssetReadService,
               taskService,

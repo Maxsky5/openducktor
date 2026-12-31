@@ -1,5 +1,6 @@
 import {
   type ModelTarget,
+  type MentionedModel,
   type RuntimeProfileEntry,
   formatModelMention,
   isDefaultRuntimeProfileId,
@@ -25,7 +26,7 @@ export type ModelMenuItem = {
   profileName: string;
   providerName: string;
   harness: string;
-  target: ModelTarget;
+  target: MentionedModel;
 };
 
 const labelMatchesId = (label: string, id: string) =>
@@ -99,11 +100,11 @@ export function findModelMentions(
     // A failed refresh keeps the last enabled choices. Saving a model exclusion clears this cache.
     if (unavailableReason || !catalog) continue;
     if (inScope && catalog.models.length) hasChoices = true;
-    for (const { modelId, modelName, providerId, providerName } of catalog.models) {
+    for (const { modelId, modelName, providerId, providerName, variants } of catalog.models) {
       // A model ID can contain a colon. An exact literal search must still find it.
       const matchesScope = inScope && matches(name, modelId, modelName);
       if (!matchesScope && (separator < 0 || !matches(term, modelId, modelName))) continue;
-      const target = { runtimeKind, runtimeProfileId, modelId, providerId };
+      const target = { runtimeKind, runtimeProfileId, modelId, providerId, efforts: variants };
       items.push({
         kind: "model",
         id: formatModelMention(target),

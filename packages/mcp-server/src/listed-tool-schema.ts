@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  isoTimestampSchema,
   ODT_CROSS_WORKSPACE_TOOL_NAMES,
   ODT_TOOL_SCHEMAS,
   ODT_WORKSPACE_SCOPED_TOOL_NAMES,
@@ -104,10 +105,20 @@ const compactListedSchema = (schema: JsonObject): JsonObject => {
   return mergeNullableUnion(compact);
 };
 
-const toListedSchema = (schema: z.ZodType, io: "input" | "output"): ListedToolSchema =>
-  listedToolSchemaSchema.parse(
-    compactListedSchema(jsonObjectSchema.parse(z.toJSONSchema(schema, { io }))),
-  );
+const toListedSchema = (schema: z.ZodType, io: "input" | "output"): ListedToolSchema => {
+  const json = z.toJSONSchema(schema, {
+    io,
+    override({ zodSchema, jsonSchema }) {
+      // The two timestamp patterns allow seconds to be omitted. Keep validation on the bridge.
+      if (io === "output" && zodSchema === isoTimestampSchema) {
+        delete jsonSchema.anyOf;
+        jsonSchema.type = "string";
+        jsonSchema.description = "ISO 8601 timestamp";
+      }
+    },
+  });
+  return listedToolSchemaSchema.parse(compactListedSchema(jsonObjectSchema.parse(json)));
+};
 
 /** The input schema of a tool. `odt_search_tasks` names the active states of the host workflows. */
 const hintedInputSchema = (
@@ -133,7 +144,8 @@ export const getListedToolInputSchema = (
   const jsonSchema = toListedSchema(hintedInputSchema(toolName, options.activeStatuses), "input");
 
   if (toolName === "odt_start_subagent") {
-    // Search results also contain display names, which the launch model rejects.
+    // Models sometimes repeat effort at the root or copy display names into model.
+    jsonSchema.additionalProperties = false;
     const model = jsonObjectSchema.parse(jsonSchema.properties?.model);
     jsonSchema.properties = {
       ...jsonSchema.properties,

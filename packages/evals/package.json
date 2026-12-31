@@ -1,0 +1,22 @@
+{
+  "name": "@openducktor/evals",
+  "version": "1.6.0-beta.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "bun check --incremental --threads=2 -p tsconfig.json",
+    "test": "bun test --only-failures --timeout 5000"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@openducktor/contracts": "workspace:*",
+    "@openducktor/core": "workspace:*",
+    "@openducktor/host": "workspace:*",
+    "@openducktor/mcp-server": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "bun-types": "^1.5.0"
+  }
+}

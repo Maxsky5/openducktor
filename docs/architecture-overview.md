@@ -24,6 +24,7 @@ This guide covers the desktop app, the browser runner, and the mobile app. Read 
 | Remote host | `packages/remote-host/src/*` | Remote access, connection lifetime, the host channel, and shared HTTP and WebSocket transport | Workflow policy and runtime lifecycle |
 | Shells | `apps/electron/src/*`, `packages/openducktor-web/src/*` | The host channel listener, shell IPC, preload, HTTP, renderer start, URLs, and previews | Workflow policy and task-store rules |
 | Mobile client | `apps/mobile/src/*`, `apps/mobile/modules/*` | Native UI, saved hosts, native transport, device storage, app lifecycle | Host work, workflow policy, and shared client behavior |
+| Evaluations | `packages/evals/src/*` | [Subagent scenarios](testing.md#subagent-tool-evaluations), tool simulations, execution adapters, scoring, and reports | Runtime launch, caller validation, and production prompt assembly |
 | MCP | `packages/mcp-server/src/*`, `packages/openducktor-mcp/src/*` | Schema checks, bridge readiness, and `odt_*` calls, and the stdio process of external clients | UI state and direct SQLite access |
 
 The host supplies one `RuntimeDriver` per runtime kind to the shared orchestrator, which runs at most one instance per enabled runtime profile. [ADR 0010](adr/0010-own-runtime-orchestration-in-a-platform-independent-package.md) defines this boundary. Both shells use the remote host package. Read [the remote host protocol](remote-host-protocol.md) before you change that transport.

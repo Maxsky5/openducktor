@@ -139,6 +139,7 @@ test("a question too large for a wait still reaches the parent once by reference
   h.upsert(child);
   await expect(wait).resolves.toMatchObject({
     returned: "input",
+    next: expect.stringContaining("odt_get_subagent"),
     run: { status: "waiting", waitingFor: ["question"], questions: [] },
   });
   await h.flush();
@@ -168,6 +169,7 @@ test("mixed private questions stay private and only one answer can reach a curre
   h.upsert(child);
   const reply = await wait;
   if (reply.returned !== "input") throw new Error("Expected question");
+  expect(reply.next).toContain("odt_answer_subagent_question");
   expect(reply.run.questions).toHaveLength(1);
   expect(reply.run.pendingInput).toEqual([
     { kind: "question", blocking: false, parentCanAnswer: true },

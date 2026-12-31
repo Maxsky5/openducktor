@@ -177,6 +177,7 @@ export const startMockBridge = async (
         subagentId: "worker",
         runId: "run",
         status: "starting",
+        next: "Continue other work.",
       });
       return;
     }

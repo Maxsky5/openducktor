@@ -1,3 +1,4 @@
+import { deferredDelegationReminder } from "@openducktor/contracts";
 import { codexTurnContext } from "./codex-workflow-context";
 import type {
   AgentUserMessageDelivery,
@@ -350,7 +351,10 @@ const startNewTurn = async (
   if (context.handoff) turnInput.clientUserMessageId = context.handoff.admissionId;
   else if (acceptedUserMessage) turnInput.clientUserMessageId = acceptedUserMessage.messageId;
   const additionalContext = codexTurnContext(
-    session.summary.sessionAssociation,
+    deferredDelegationReminder(
+      session.summary.sessionAssociation,
+      acceptedUserMessage?.message ?? "",
+    ),
     context.systemPrompt,
     continuation,
   );

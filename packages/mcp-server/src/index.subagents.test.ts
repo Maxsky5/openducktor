@@ -50,7 +50,13 @@ const assignment = {
   title: "Review",
   clientRequestId: "once",
   prompt: "  /goal review @file  ",
-  model: { runtimeKind: "claude", runtimeProfileId: "team", providerId: "claude", modelId: "opus" },
+  model: {
+    runtimeKind: "claude",
+    runtimeProfileId: "team",
+    providerId: "claude",
+    modelId: "opus",
+    effort: "high",
+  },
 };
 
 test("managed subagent schemas omit the workspace and exclude model display names at launch", async () => {
@@ -63,18 +69,64 @@ test("managed subagent schemas omit the workspace and exclude model display name
   for (const name of ODT_SUBAGENT_TOOL_NAMES) {
     expect(readToolInputProperties(listing, name)).not.toHaveProperty("workspaceId");
   }
+  const search = listing.tools.find((tool) => tool.name === "odt_list_subagent_models");
+  expect(search?.description).toContain("Never verify a complete model mention");
+  expect(search?.outputSchema?.properties?.next).toEqual({ type: "string" });
+  const status = listing.tools.find((tool) => tool.name === "odt_get_subagent");
+  for (const key of ["startedAt", "endedAt"]) {
+    expect(status?.outputSchema?.properties?.[key]).toEqual({
+      type: "string",
+      description: "ISO 8601 timestamp",
+    });
+  }
+  const launch = listing.tools.find((tool) => tool.name === "odt_start_subagent");
+  expect(launch?.inputSchema.additionalProperties).toBe(false);
   const { model } = readToolInputProperties(listing, "odt_start_subagent");
   expect(model).toMatchObject({
+    description: expect.stringContaining("Replace efforts with effort"),
     additionalProperties: false,
-    required: ["providerId", "modelId"],
+    required: ["providerId", "modelId", "effort"],
   });
   expect(model).toHaveProperty(
-    "properties.variant.description",
-    expect.stringContaining("Required when the model has variants"),
+    "properties.effort.description",
+    expect.stringContaining("Choose one value"),
   );
-  expect(model).not.toHaveProperty("properties.variants");
+  expect(model).toHaveProperty("properties.effort.type", ["string", "null"]);
+  expect(model).toHaveProperty(
+    "properties.effort.description",
+    expect.stringContaining("report it as unavailable"),
+  );
+  expect(model).not.toHaveProperty("properties.variant");
+  expect(model).not.toHaveProperty("properties.efforts");
+  const { effort, ...target } = assignment.model;
+  for (const selection of [
+    target,
+    { ...target, variant: effort },
+    { ...target, efforts: [effort] },
+    { ...target, effort: " " },
+  ]) {
+    const reply = await client.callTool({
+      name: "odt_start_subagent",
+      arguments: { ...assignment, model: selection },
+      _meta: { threadId: "parent" },
+    });
+    expect(reply.isError).toBe(true);
+  }
+  expect(bridge.requests.some((r) => r.url.endsWith("/odt_start_subagent"))).toBe(false);
   expect(model).not.toHaveProperty("properties.modelName");
   expect(model).not.toHaveProperty("properties.profileName");
+});
+
+test("only OpenCode receives instructions about execute, regardless of listing order", async () => {
+  const bridge = await startMockBridge();
+  for (const runtime of ["codex", "opencode", "codex"]) {
+    const client = await connectClientWithEnv(bridge.url, {
+      ODT_ALLOWED_TOOLS: MANAGED_TOOLS,
+      ODT_RUNTIME_KIND: runtime,
+    });
+    const tool = (await client.listTools()).tools.find((t) => t.name === "odt_start_subagent");
+    expect(tool?.description?.includes("outside execute")).toBe(runtime === "opencode");
+  }
 });
 
 test("a managed Codex call supplies its thread and the workspace without modifying the assignment", async () => {
@@ -91,6 +143,7 @@ test("a managed Codex call supplies its thread and the workspace without modifyi
   expect(result.structuredContent).toEqual({
     returned: "started",
     status: "starting",
+    next: "Continue other work.",
     runId: "run",
     subagentId: "worker",
   });

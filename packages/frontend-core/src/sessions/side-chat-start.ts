@@ -27,7 +27,7 @@ import { draftHasMeaningfulContent } from "../drafts/agent-chat-composer-message
 import { resolveDraftSessionReferences } from "../drafts/session-link-paste";
 import {
   createAgentChatSendAttachmentStager,
-  readSubmissionFiles,
+  prepareSubmissionDraft,
   resolveAgentChatSendDraftParts,
 } from "./send/agent-chat-send-draft";
 import type { AgentMessageQueuesStore } from "./agent-message-queues-store";
@@ -236,7 +236,15 @@ async function prepareQuestion(
       ? findCatalogModel(cached.models.catalog, model ?? null)
       : null;
   const parts = await resolveAgentChatSendDraftParts({
-    draft: await readSubmissionFiles(connection, runnerId, question),
+    draft: await prepareSubmissionDraft(
+      connection,
+      {
+        runnerId,
+        workspaceId: parent.workspaceId,
+        workingDirectory,
+      },
+      question,
+    ),
     reusablePrompts: [],
     modelDescriptor: descriptor,
     supportsAttachments: !!descriptor?.attachmentSupport,

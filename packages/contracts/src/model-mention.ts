@@ -4,26 +4,37 @@ import { RUNTIME_DESCRIPTORS_BY_KIND } from "./runtime-descriptors";
 import { agentModelSelectionSchema } from "./agent-session-schemas";
 import { parseJsonWith } from "./json-text";
 
-export const MODEL_DELEGATION_GUIDANCE =
-  "When delegating to model:{...}, pass each exact object as model to odt_start_subagent, plus variant for the effort. If you don't know the efforts, omit variant and the error lists them. Skip discovery and native subagents. Use mode 'wait' for immediate answers. After a timeout, question reply or follow-up, don't fetch the result. End your turn or do other work. It arrives automatically.";
-
 export const modelTargetSchema = agentModelSelectionSchema
   .pick({ runtimeKind: true, runtimeProfileId: true, providerId: true, modelId: true })
   .required()
   .extend({ providerId: z.string().trim().min(1), modelId: z.string().trim().min(1) });
 export type ModelTarget = z.infer<typeof modelTargetSchema>;
 
-export const formatModelMention = ({
+const mentionedModelSchema = modelTargetSchema.extend({
+  efforts: z.array(z.string().trim().min(1)).optional(),
+});
+export type MentionedModel = z.infer<typeof mentionedModelSchema>;
+
+export const formatModelMention = (target: ModelTarget): string =>
+  formatPromptModelMention({
+    runtimeKind: target.runtimeKind,
+    runtimeProfileId: target.runtimeProfileId,
+    providerId: target.providerId,
+    modelId: target.modelId,
+  });
+
+export const formatPromptModelMention = ({
   runtimeKind,
   runtimeProfileId,
   providerId,
   modelId,
-}: ModelTarget): string =>
-  "model:" + JSON.stringify({ runtimeKind, runtimeProfileId, providerId, modelId });
+  efforts,
+}: MentionedModel): string =>
+  "model:" + JSON.stringify({ runtimeKind, runtimeProfileId, providerId, modelId, efforts });
 
-export type ModelMention = { start: number; end: number; target: ModelTarget };
+export type ModelMention = { start: number; end: number; target: MentionedModel };
 
-const promptModel = modelTargetSchema.partial({ runtimeProfileId: true }).strict();
+const promptModel = mentionedModelSchema.partial({ runtimeProfileId: true }).strict();
 
 function isJsonMember(text: string, start: number, end: number) {
   const before = text.slice(0, start).trimEnd();
@@ -48,10 +59,10 @@ export function* delegatedModelObjects(text: string) {
 export const modelMentions = (text: string): ModelMention[] => {
   if (!text.includes("model:{")) return [];
   const mentions: ModelMention[] = [];
-  for (const match of text.matchAll(/model:(\{(?:"(?:[^"\\\r\n]|\\.)*"|[:,])+\})/g)) {
+  for (const match of text.matchAll(/model:(\{(?:"(?:[^"\\\r\n]|\\.)*"|[:,[\]])+\})/g)) {
     if (!match[1]) continue;
-    const target = parseJsonWith(modelTargetSchema, match[1]);
-    if (target && formatModelMention(target) === match[0]) {
+    const target = parseJsonWith(mentionedModelSchema, match[1]);
+    if (target && formatPromptModelMention(target) === match[0]) {
       mentions.push({
         start: match.index,
         end: match.index + match[0].length,
@@ -94,7 +105,7 @@ export function shortenModelMentions(
 }
 
 type ModelMentionPart =
-  | { kind: "model"; start: number; target: ModelTarget }
+  | { kind: "model"; start: number; target: MentionedModel }
   | { kind: "text"; start: number; text: string };
 
 export function splitModelMentionText(text: string): ModelMentionPart[] {

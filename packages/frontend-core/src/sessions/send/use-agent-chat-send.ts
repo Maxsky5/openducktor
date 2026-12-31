@@ -30,7 +30,8 @@ import type { AgentOperationsContextValue } from "../../types/session-slices";
 import {
   type AgentChatSendDraftInput,
   createAgentChatSendAttachmentStager,
-  readSubmissionFiles,
+  prepareSubmissionDraft,
+  submissionScope,
   resolveAgentChatSendDraftParts,
 } from "./agent-chat-send-draft";
 import { readRuntimeProfileStatus } from "../../lib/runtime-readiness";
@@ -154,7 +155,11 @@ export function useAgentChatSend({
               scope: sessionMentionScope.directory,
               draft,
             });
-      return readSubmissionFiles(connection, runnerId, resolved);
+      return prepareSubmissionDraft(
+        connection,
+        submissionScope(runnerId, sessionMentionScope),
+        resolved,
+      );
     },
     [queryClient, sessionMentionScope, connection, runnerId, literal],
   );

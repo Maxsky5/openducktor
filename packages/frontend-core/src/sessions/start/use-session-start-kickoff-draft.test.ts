@@ -1,6 +1,6 @@
 import "../../test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
-import { formatModelMention } from "@openducktor/contracts";
+import { formatModelMention, formatPromptModelMention } from "@openducktor/contracts";
 import {
   createModelMentionSegment,
   createTextSegment,
@@ -18,7 +18,7 @@ describe("useSessionStartKickoffDraft", () => {
       providerId: "claude",
       modelId: "haiku",
     } as const;
-    const other = { ...target, runtimeProfileId: "claude" };
+    const other = { ...target, runtimeProfileId: "claude", efforts: ["low", "high"] };
     const harness = createHookHarness(useSessionStartKickoffDraft, {
       requestId: "one",
       open: true,
@@ -42,7 +42,7 @@ describe("useSessionStartKickoffDraft", () => {
       expect(harness.getLatest().value).toBe("Default");
       await harness.run((draft) => draft.setEnabled(true));
       expect(harness.getLatest().value).toBe(
-        `  Ask ${formatModelMention(target)} and ${formatModelMention(other)} about @literal.\n`,
+        `  Ask ${formatModelMention(target)} and ${formatPromptModelMention(other)} about @literal.\n`,
       );
     } finally {
       await harness.unmount();

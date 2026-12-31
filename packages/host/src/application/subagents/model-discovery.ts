@@ -1,12 +1,10 @@
+import { matchesSubagentProfile, rankSubagentModels } from "@openducktor/core";
 import {
-  type AgentModelCatalog,
   type AgentModelFavorite,
   type AgentSessionLiveRef,
   type RuntimeProfileSettings,
   type SubagentModelPage,
   type SubagentModelSearch,
-  type SubagentProblem,
-  SUBAGENT_MODEL_PAGE_BYTES,
   SUBAGENT_MODEL_PAGE_LIMIT,
   agentModelFavoriteKey,
   fitsModelToolResponse,
@@ -102,99 +100,6 @@ function modelPage(
   return Effect.succeed(empty);
 }
 
-const failedScopes = (failed: string[]): SubagentProblem | undefined => {
-  if (!failed.length) return undefined;
-  const correction = "Check the profile in Settings > Agent runtimes and repeat the search.";
-  const problem = (scopes: string) => ({
-    reason: `Could not load ${scopes}. Counts cover loaded catalogs only.`,
-    correction,
-  });
-  const all = problem(failed.join(", "));
-  // Reserve at least three quarters of a page for results, including the escaped text copy.
-  const compact = (value: SubagentProblem) =>
-    fitsModelToolResponse(odtStructuredToolResult(value), SUBAGENT_MODEL_PAGE_BYTES / 4);
-  if (compact(all)) return all;
-  const others = failed.length - 1;
-  if (others) {
-    const unit = others === 1 ? "profile" : "profiles";
-    const first = problem(`${failed[0]} and ${others} other ${unit}`);
-    if (compact(first)) return first;
-  }
-  const harnesses = new Set(failed.map((scope) => scope.split("/", 1)[0]));
-  return problem(
-    `${failed.length} ${failed.length === 1 ? "profile" : "profiles"} for ${[...harnesses].join(", ")}`,
-  );
-};
-
-const matchesProfile = (profile: RuntimeProfileSettings, filter: SubagentModelSearch): boolean =>
-  profile.enabled &&
-  (!filter.runtimeKind || profile.runtimeKind === filter.runtimeKind) &&
-  (!filter.runtimeProfileId || profile.id === filter.runtimeProfileId);
-
-type ProfileCatalog = {
-  profile: RuntimeProfileSettings;
-  entries: AgentModelCatalog["models"] | null;
-};
-
-function rankModels(
-  runnerId: string,
-  catalogs: ProfileCatalog[],
-  search: SubagentModelSearch,
-  current: AgentModelFavorite | null,
-  favoriteKeys: ReadonlySet<string>,
-): ModelMatches {
-  const query = search.query?.toLowerCase();
-  const terms = query?.split(/\s+/) ?? [];
-  const currentKey = current && agentModelFavoriteKey(current);
-  const failed: string[] = [];
-  const exactOrCurrent: Entry[] = [];
-  const favorites: Entry[] = [];
-  const others: Entry[] = [];
-  let hasEnabledModels = false;
-  for (const { profile, entries } of catalogs) {
-    if (!entries) {
-      failed.push(profile.runtimeKind + "/" + profile.id);
-      continue;
-    }
-    for (const { modelId, modelName, providerId, variants } of entries) {
-      if (search.providerId && providerId !== search.providerId) continue;
-      hasEnabledModels = true;
-      let group = others;
-      if (query) {
-        const id = modelId.toLowerCase();
-        const name = modelName.toLowerCase();
-        if (name === query || id === query) group = exactOrCurrent;
-        else if (!terms.every((term) => name.includes(term) || id.includes(term))) continue;
-      }
-      const entry = {
-        runtimeKind: profile.runtimeKind,
-        runtimeProfileId: profile.id,
-        profileName: profile.name,
-        providerId,
-        modelId,
-        modelName,
-        ...(variants.length > 0 && { variants }),
-      };
-      if (!query) {
-        const key = agentModelFavoriteKey({ ...entry, runnerId });
-        if (key === currentKey) group = exactOrCurrent;
-        else if (favoriteKeys.has(key)) group = favorites;
-      }
-      group.push(entry);
-    }
-  }
-
-  let problem = failedScopes(failed);
-  if (!problem && !hasEnabledModels) {
-    problem = {
-      reason: "No enabled models are available in this scope.",
-      correction:
-        "Enable a profile and models in Settings > Agent runtimes or change the search filters.",
-    };
-  }
-  return { models: exactOrCurrent.concat(favorites, others), problem };
-}
-
 type ModelDiscovery = (
   caller: AgentSessionLiveRef,
   current: AgentModelFavorite | null,
@@ -232,7 +137,7 @@ export function createModelDiscovery(deps: {
       const active = yield* deps.profiles
         .listActiveProfiles()
         .pipe(Effect.mapError(settingsUnavailable));
-      const profiles = active.filter((profile) => matchesProfile(profile, search));
+      const profiles = active.filter((profile) => matchesSubagentProfile(profile, search));
       const favoriteKeys = new Set<string>();
       if (!search.query) {
         const { agentModelFavorites } = yield* deps.settings
@@ -244,7 +149,7 @@ export function createModelDiscovery(deps: {
       const catalogs = yield* Effect.forEach(profiles, (profile) => loadCatalog(caller, profile), {
         concurrency: "unbounded",
       });
-      const matches = rankModels(caller.runnerId, catalogs, search, current, favoriteKeys);
+      const matches = rankSubagentModels(caller.runnerId, catalogs, search, current, favoriteKeys);
       return yield* modelPage(matches, search, caller, deps.digest);
     });
 }

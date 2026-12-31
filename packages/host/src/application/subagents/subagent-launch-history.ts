@@ -1,12 +1,15 @@
 import {
   type AgentSessionHistoryMessage,
   type ModelTarget,
-  ODT_SUBAGENT_TOOL_SCHEMAS,
   readSubagentDelivery,
   type SubagentRun,
   type SubagentStartInput,
 } from "@openducktor/contracts";
-import { readSubagentStartReply, subagentModelSelection } from "@openducktor/core";
+import {
+  readSubagentStartInput,
+  readSubagentStartReply,
+  subagentModelSelection,
+} from "@openducktor/core";
 import { Effect } from "effect";
 import { turnMatchesMessage } from "../../domain/agent-session-message-fingerprint";
 import type { AgentSessionTurnStorePort } from "../../ports/agent-session-turn-store-port";
@@ -34,13 +37,19 @@ export function unlinkedLaunchCards(
         const { runId, subagentId } = reply.returned === "started" ? reply : reply.run;
         if (linked.has(subagentId) || cards.has(runId)) continue;
         if (reply.returned === "completed" && !reply.run.session) {
-          cards.set(runId, { index, run: { ...reply.run, delivery: "delivered" } });
+          cards.set(runId, {
+            index,
+            run: {
+              ...reply.run,
+              model: subagentModelSelection(parent, reply.run.model),
+              delivery: "delivered",
+            },
+          });
           continue;
         }
         if (launches.has(runId)) continue;
-        const input = ODT_SUBAGENT_TOOL_SCHEMAS.odt_start_subagent.safeParse(part.input);
-        if (input.success)
-          launches.set(runId, { index, subagentId, input: input.data, startedAt: entry.timestamp });
+        const input = readSubagentStartInput(part.input);
+        if (input) launches.set(runId, { index, subagentId, input, startedAt: entry.timestamp });
       }
     });
     if (!launches.size) return cards.values();

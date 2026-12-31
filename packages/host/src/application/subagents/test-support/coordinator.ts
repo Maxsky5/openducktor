@@ -45,11 +45,17 @@ export const transcript = (event: AgentSessionTranscriptEvent): AgentSessionLive
   type: "transcript_event",
   event,
 });
+export const runtimeModel = {
+  runtimeKind: "claude",
+  providerId: "claude",
+  modelId: "opus",
+  runtimeProfileId: "team",
+} as const;
 export const request = {
   clientRequestId: "once",
   title: "Review",
   prompt: "  /goal check @file and $skills  ",
-  model: { runtimeKind: "claude", providerId: "claude", modelId: "opus", runtimeProfileId: "team" },
+  model: { ...runtimeModel, effort: null },
 } satisfies SubagentStartInput;
 
 export function recoverWithTurnReads(deps: Dependencies) {
@@ -490,7 +496,7 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
         { completedAt, outcome, finalMessageId: outcome === "completed" ? messageId : undefined },
       ),
     );
-    const metadata = { model: request.model, reportedModelId };
+    const metadata = { model: runtimeModel, reportedModelId };
     seen.push({
       role: "assistant",
       messageId,

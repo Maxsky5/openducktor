@@ -2,7 +2,7 @@ import { stripWorkflowEditorContextFromParts } from "../sessions/messages/workfl
 import {
   type AgentSessionUserMessagePart,
   formatMessageContextParts,
-  formatModelMention,
+  formatPromptModelMention,
   splitModelMentionText,
   shortenModelMentions,
   formatPullRequestReferenceText,
@@ -74,7 +74,7 @@ export const segmentsToMessageContextBody = (
     }
     switch (segment.kind) {
       case "model_mention":
-        pushInlineChip({ kind: "text", text: formatModelMention(segment.target) });
+        pushInlineChip({ kind: "text", text: formatPromptModelMention(segment.target) });
         continue;
       case "pull_request_reference":
         pushInlineChip({ kind: "text", text: formatPullRequestReferenceText(segment.pullRequest) });

@@ -250,6 +250,21 @@
         "zod": "^4.6.7",
       },
     },
+    "packages/evals": {
+      "name": "@openducktor/evals",
+      "version": "1.6.0-beta.1",
+      "dependencies": {
+        "@modelcontextprotocol/sdk": "^1.32.3",
+        "@openducktor/contracts": "workspace:*",
+        "@openducktor/core": "workspace:*",
+        "@openducktor/host": "workspace:*",
+        "@openducktor/mcp-server": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "bun-types": "^1.5.0",
+      },
+    },
     "packages/frontend": {
       "name": "@openducktor/frontend",
       "version": "1.6.0-beta.1",
@@ -1347,6 +1362,8 @@
     "@openducktor/docs-website": ["@openducktor/docs-website@workspace:apps/docs-website"],
 
     "@openducktor/electron": ["@openducktor/electron@workspace:apps/electron"],
+
+    "@openducktor/evals": ["@openducktor/evals@workspace:packages/evals"],
 
     "@openducktor/frontend": ["@openducktor/frontend@workspace:packages/frontend"],
 

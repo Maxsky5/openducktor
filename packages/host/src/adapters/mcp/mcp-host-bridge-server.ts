@@ -1,3 +1,4 @@
+import type { McpRequestObserver } from "@openducktor/mcp-server";
 import { randomUUID } from "node:crypto";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { type HostMcpBridgeStatus } from "@openducktor/contracts";
@@ -49,6 +50,7 @@ export type CreateMcpHostBridgeServerInput = {
   /** Receives each status change, so clients see it without reading again. */
   onStatusChanged: (status: HostMcpBridgeStatus) => void;
   token?: string;
+  observe?: McpRequestObserver;
 };
 
 type StartedMcpHostBridge = {
@@ -128,10 +130,11 @@ export const createMcpHostBridgeServer = ({
   workspaceSettingsService,
   onStatusChanged,
   token = randomUUID(),
+  observe,
 }: CreateMcpHostBridgeServerInput): McpHostBridgeServer => {
   const respond = createBridgeResponder(bridgeService, workflowsService, token);
   const handleBridgeRequest = createBridgeRequestHandler(respond);
-  const handleMcpRequest = createMcpHttpHandler(respond, token);
+  const handleMcpRequest = createMcpHttpHandler(respond, token, observe);
   let running: StartedMcpHostBridge | null = null;
   /** Gives the base URL to every caller that waits for the current startup. */
   let startupFlight: Deferred.Deferred<string, HostOperationErrorAggregate> | null = null;

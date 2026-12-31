@@ -6,8 +6,11 @@ import type {
   OdtToolErrorCode,
   OdtToolErrorIssue,
   OdtToolErrorPayload,
+  SubagentModelPage,
+  SubagentModelSearch,
 } from "@openducktor/contracts";
 import {
+  modelSearchGuidance,
   fitsModelToolResponse,
   isSubagentModelTool,
   odtStructuredToolResult,
@@ -21,6 +24,16 @@ export type McpToolPayload = JSONType;
 
 export const mcpToolPayloadSchema = z.json();
 const structuredToolPayloadSchema = z.record(z.string(), mcpToolPayloadSchema);
+
+export function withModelSearchNext(
+  { query, cursor }: SubagentModelSearch,
+  page: SubagentModelPage,
+): SubagentModelPage {
+  const next = modelSearchGuidance({ query, cursor }, page);
+  if (!next) return page;
+  const guided = { ...page, next };
+  return fitsModelToolResponse(odtStructuredToolResult(guided)) ? guided : page;
+}
 
 export type OdtToolErrorDetails = NonNullable<OdtToolErrorPayload["error"]["details"]>;
 
