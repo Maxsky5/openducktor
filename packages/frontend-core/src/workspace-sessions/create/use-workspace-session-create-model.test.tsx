@@ -463,61 +463,82 @@ describe("useWorkspaceSessionCreateModel", () => {
     }
   });
 
-  test("waits for a refreshing cached catalog before rejecting a preserved model", async () => {
-    const connection = createTestClientConnection();
-    const remoteRef = {
-      runnerId: REMOTE_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "opencode" as const,
-      workingDirectory: "/remote/repo",
-    };
-    connection.queryClient.setQueryData(
-      runtimeCatalogQueryKeys.catalog(remoteRef),
-      createRuntimeCatalogFixture({ models: catalog }),
-      { updatedAt: 0 },
-    );
-    const refreshDeferred = Promise.withResolvers<AgentRuntimeCatalog>();
-    const definitions = definitionsWith(async ({ runnerId }) =>
-      runnerId === TEST_RUNNER_ID
-        ? createRuntimeCatalogFixture({ models: LOCAL_WITH_SONNET })
-        : refreshDeferred.promise,
-    );
-    const harness = createRuntimeHookHarness(
-      (target: WorkspaceRunnerRef | null) => {
-        const [controlled, setControlled] = useState<AgentModelSelection | null>(null);
-        return useWorkspaceSessionCreateModel(
-          target,
-          { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-          { selection: controlled, onSelectionChange: setControlled },
+  test.each<{
+    name: string;
+    cachedCatalog: AgentModelCatalog;
+    refreshedCatalog: AgentModelCatalog;
+    expectedModelId: string;
+  }>([
+    {
+      name: "keeps preserved model when refresh adds it to a stale cache that omitted it",
+      cachedCatalog: catalog,
+      refreshedCatalog: LOCAL_WITH_SONNET,
+      expectedModelId: "claude-sonnet",
+    },
+    {
+      name: "resets preserved model when refresh removes it from a stale cache that included it",
+      cachedCatalog: LOCAL_WITH_SONNET,
+      refreshedCatalog: catalog,
+      expectedModelId: "gpt-5",
+    },
+  ])(
+    "cached catalog refresh: $name",
+    async ({ cachedCatalog, refreshedCatalog, expectedModelId }) => {
+      const connection = createTestClientConnection();
+      const remoteRef = {
+        runnerId: REMOTE_RUNNER_ID,
+        workspaceId: "workspace-1",
+        runtimeKind: "opencode" as const,
+        workingDirectory: "/remote/repo",
+      };
+      connection.queryClient.setQueryData(
+        runtimeCatalogQueryKeys.catalog(remoteRef),
+        createRuntimeCatalogFixture({ models: cachedCatalog }),
+        { updatedAt: 0 },
+      );
+      const refreshDeferred = Promise.withResolvers<AgentRuntimeCatalog>();
+      const definitions = definitionsWith(async ({ runnerId }) =>
+        runnerId === TEST_RUNNER_ID
+          ? createRuntimeCatalogFixture({ models: LOCAL_WITH_SONNET })
+          : refreshDeferred.promise,
+      );
+      const harness = createRuntimeHookHarness(
+        (target: WorkspaceRunnerRef | null) => {
+          const [controlled, setControlled] = useState<AgentModelSelection | null>(null);
+          return useWorkspaceSessionCreateModel(
+            target,
+            { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
+            { selection: controlled, onSelectionChange: setControlled },
+          );
+        },
+        testWorkspaceCheckout("/repo"),
+        { connection, runtimeDefinitionsContext: definitions },
+      );
+      try {
+        await harness.mount();
+        await harness.waitFor((state) =>
+          state.runtimes.every((entry) => entry.resource.status === "ready"),
         );
-      },
-      testWorkspaceCheckout("/repo"),
-      { connection, runtimeDefinitionsContext: definitions },
-    );
-    try {
-      await harness.mount();
-      await harness.waitFor((state) =>
-        state.runtimes.every((entry) => entry.resource.status === "ready"),
-      );
-      await harness.run((state) =>
-        state.selectModel({
-          runtimeKind: "opencode",
-          providerId: "anthropic",
-          modelId: "claude-sonnet",
-        }),
-      );
-      await harness.update(REMOTE_CHECKOUT);
-      expect(harness.getLatest().selection?.modelId).toBe("claude-sonnet");
-      expect(harness.getLatest().isLoading).toBe(true);
-      await harness.run(() =>
-        refreshDeferred.resolve(createRuntimeCatalogFixture({ models: LOCAL_WITH_SONNET })),
-      );
-      await harness.waitFor(
-        (state) => !state.isLoading && state.selection?.modelId === "claude-sonnet",
-      );
-    } finally {
-      refreshDeferred.resolve(createRuntimeCatalogFixture({ models: LOCAL_WITH_SONNET }));
-      await harness.unmount();
-    }
-  });
+        await harness.run((state) =>
+          state.selectModel({
+            runtimeKind: "opencode",
+            providerId: "anthropic",
+            modelId: "claude-sonnet",
+          }),
+        );
+        await harness.update(REMOTE_CHECKOUT);
+        expect(harness.getLatest().selection?.modelId).toBe("claude-sonnet");
+        expect(harness.getLatest().isLoading).toBe(true);
+        await harness.run(() =>
+          refreshDeferred.resolve(createRuntimeCatalogFixture({ models: refreshedCatalog })),
+        );
+        await harness.waitFor(
+          (state) => !state.isLoading && state.selection?.modelId === expectedModelId,
+        );
+      } finally {
+        refreshDeferred.resolve(createRuntimeCatalogFixture({ models: refreshedCatalog }));
+        await harness.unmount();
+      }
+    },
+  );
 });

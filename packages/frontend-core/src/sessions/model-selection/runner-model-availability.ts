@@ -86,14 +86,13 @@ function evaluateSelectionOnRunner(
   if (!resource) return PENDING;
   // An enabled profile with `unavailableReason` failed to start; keep the model so the error shows.
   if (resource.unavailableReason) return PENDING_ERROR;
+  if (resource.isRefreshing) return PENDING;
   if (resource.catalog) {
     const coerced = isCatalogModelDisabled(resource.catalog, selection)
       ? null
       : coerceVisibleSelectionToCatalog(resource.catalog, selection);
     if (coerced) return { status: "available", selection: coerced };
-    if (resource.isRefreshing) return PENDING;
-    if (resource.error) return PENDING_ERROR;
-    return UNAVAILABLE;
+    return resource.error ? PENDING_ERROR : UNAVAILABLE;
   }
   return resource.error ? PENDING_ERROR : PENDING;
 }
