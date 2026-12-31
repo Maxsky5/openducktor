@@ -11,7 +11,11 @@ import { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation
 import { workspaceCatalogQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useTerminalTransport } from "@openducktor/frontend-core/terminals/use-terminal-transport";
-import type { FlashListProps } from "@shopify/flash-list";
+import {
+  MOTION_EASE_OUT_POINTS,
+  SESSION_LIST_MOTION,
+} from "@openducktor/theme/session-list-motion";
+import type { FlashListProps, FlashListRef } from "@shopify/flash-list";
 import { FlashList } from "@/ui/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -26,13 +30,21 @@ import {
   type PropsWithChildren,
   type ReactElement,
   useCallback,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { Platform, ScrollView, type TextInput, View } from "react-native";
+import { findNodeHandle, Platform, ScrollView, type TextInput, View } from "react-native";
 import { GestureDetector, useTapGesture } from "react-native-gesture-handler";
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, {
+  Easing,
+  FadeOut,
+  useReducedMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { scheduleOnRN } from "react-native-worklets";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
@@ -73,30 +85,145 @@ import {
   sessionEntryDestination,
   sessionsScreenState,
 } from "./session-list-model";
-import { SessionRow } from "./session-row";
+import { SessionRow, SessionRowCopy } from "./session-row";
 import { useSwipeRowGroup } from "./swipe-row";
 import { useSessionActions } from "./use-session-actions";
 import { useSessionPreload } from "./use-session-preload";
 import { useSkeletonCover } from "./use-skeleton-cover";
 import { useAllSessionNavigation, useSessionListGrouping } from "./session-navigation-provider";
 import { readSessionScope, type SessionScope, saveSessionScope } from "./session-scope";
+import { redrawOnScroll } from "../../../modules/openducktor-scroll";
+import { SessionCell, SessionExits } from "./session-cell";
+import {
+  createSessionListTransitions,
+  SessionCells,
+  type SessionExit,
+  type SessionListView,
+  sessionListKey,
+} from "./session-list-transitions";
 
-const keyOf = (item: SessionListItem): string => item.key;
+// Removing the last session unmounts the list, including its row copies.
+const SESSION_LIST_EXIT = FadeOut.duration(SESSION_LIST_MOTION.exit * 1000).easing(
+  Easing.bezier(...MOTION_EASE_OUT_POINTS),
+);
+
 const typeOf = (item: SessionListItem): string => item.type;
 
 function SessionsList({
   onFirstDraw,
+  isListMoving,
+  ListFooterComponent: footer,
+  header,
+  renderItem,
+  view,
+  data: items,
   ...props
-}: FlashListProps<SessionListItem> & { onFirstDraw: () => void }): ReactElement {
+}: FlashListProps<SessionListItem> & {
+  onFirstDraw: () => void;
+  isListMoving: () => boolean;
+  ListFooterComponent: ReactElement;
+  contentContainerStyle: { paddingBottom: number };
+  header: ReactElement;
+  renderItem: (info: { item: SessionListItem; exiting?: boolean }) => ReactElement;
+  view: SessionListView;
+  data: SessionListItem[];
+}): ReactElement {
+  const reducedMotion = useReducedMotion();
+  const navigation = useNavigation();
+  const [transitions] = useState(createSessionListTransitions);
+  const listRef = useRef<FlashListRef<SessionListItem>>(null);
+  const footerHeight = useRef(0);
+  const { paddingBottom } = props.contentContainerStyle;
+  const resolveAnchorCorrection = useCallback(
+    (offset: number, diff: number) => {
+      if (Platform.OS !== "android") return transitions.resolveAnchorCorrection(offset, diff);
+      const list = listRef.current!;
+      return transitions.resolveAnchorCorrection(offset, diff, {
+        header: list.getFirstItemOffset(),
+        rows: list.getChildContainerDimensions().height,
+        footer: footerHeight.current,
+        paddingBottom,
+        viewport: list.getWindowSize().height,
+      });
+    },
+    [paddingBottom, transitions],
+  );
+  const exitsRef = useRef<(exits: readonly SessionExit[]) => void>(null);
+  const canAnimate = useCallback(
+    () => !isListMoving() && navigation.isFocused(),
+    [isListMoving, navigation],
+  );
+  // Android can draw a recycled cell before the header shows its copy. Mount the
+  // copies behind the old rows for one frame before giving FlashList the shorter list.
+  const removal = useMemo(() => {
+    if (reducedMotion || Platform.OS !== "android") return null;
+    const change = transitions.prepareRemoval(items, view);
+    return change && canAnimate() ? change : null;
+  }, [canAnimate, items, reducedMotion, transitions, view]);
+  const [prepared, setPrepared] = useState<readonly SessionExit[] | null>(null);
+  const preparing = removal && prepared !== removal.exits;
+  const data = preparing ? removal.previous : items;
+  useLayoutEffect(() => {
+    if (!preparing) return;
+    const frame = requestAnimationFrame(() => setPrepared(removal.exits));
+    return () => cancelAnimationFrame(frame);
+  }, [preparing, removal]);
+  const commit = useCallback(() => {
+    if (preparing) return;
+    const exits = transitions.commit(items, canAnimate(), view);
+    if (exits.length || removal) exitsRef.current?.(exits);
+  }, [canAnimate, items, preparing, removal, transitions, view]);
   const [drawnKey, setDrawnKey] = useState<number | null>(null);
   // Until its first layout commits, FlashList can reuse item positions from a different row
   // count, so a new count mounts the list again.
-  const key = drawnKey ?? props.data?.length ?? 0;
+  const key = drawnKey ?? data.length;
   const onFirstLayout = useCallback(() => {
+    // Android otherwise draws the new positions one frame before the anchor correction.
+    if (Platform.OS === "android") {
+      const tag = findNodeHandle(listRef.current?.getNativeScrollRef() ?? null);
+      if (tag != null) void redrawOnScroll(tag);
+    }
     setDrawnKey(key);
     onFirstDraw();
   }, [key, onFirstDraw]);
-  return <FlashList {...props} key={key} onFirstLayout={onFirstLayout} />;
+  return (
+    <SessionCells value={transitions}>
+      <FlashList
+        {...props}
+        ref={listRef}
+        data={data}
+        renderItem={renderItem}
+        ListFooterComponent={
+          Platform.OS === "android" ? (
+            <View
+              onLayout={(event) => {
+                footerHeight.current = event.nativeEvent.layout.height;
+              }}
+            >
+              {footer}
+            </View>
+          ) : (
+            footer
+          )
+        }
+        ListHeaderComponent={
+          <>
+            {header}
+            {!reducedMotion && (
+              <SessionExits preview={removal?.exits} ref={exitsRef} renderItem={renderItem} />
+            )}
+          </>
+        }
+        key={key}
+        onFirstLayout={onFirstLayout}
+        resolveAnchorCorrection={resolveAnchorCorrection}
+        {...(!reducedMotion && {
+          CellRendererComponent: SessionCell,
+          onCommitLayoutEffect: commit,
+        })}
+      />
+    </SessionCells>
+  );
 }
 
 function SourceIssue({
@@ -348,6 +475,7 @@ export function SessionsScreen(): ReactElement {
   // built it, not the current one.
   const {
     model: everyModel,
+    listGrouping,
     retrySource,
     refresh,
     loaded,
@@ -396,8 +524,14 @@ export function SessionsScreen(): ReactElement {
       return next;
     });
   }, []);
-  const { onPressIn, onPressCancel, onListDragStart, onListDragEnd, onListMomentumEnd } =
-    useSessionPreload();
+  const {
+    onPressIn,
+    onPressCancel,
+    isListMoving,
+    onListDragStart,
+    onListDragEnd,
+    onListMomentumEnd,
+  } = useSessionPreload();
   const startDrag = useCallback(() => {
     onListDragStart();
     swipeGroup.closeOpenRow();
@@ -436,7 +570,7 @@ export function SessionsScreen(): ReactElement {
   const rowState = useMemo(() => ({ pendingRecordId, failure }), [failure, pendingRecordId]);
 
   const renderItem = useCallback(
-    ({ item }: { item: SessionListItem }): ReactElement => {
+    ({ item, exiting }: { item: SessionListItem; exiting?: boolean }): ReactElement => {
       if (item.type === "issue") return <SourceIssue issue={item.issue} onRetry={retrySource} />;
       if (item.type === "header") {
         return (
@@ -451,15 +585,26 @@ export function SessionsScreen(): ReactElement {
       }
       const { entry } = item;
       const recordId = entry.context.kind === "workspace" ? entry.context.session.id : null;
+      const starting = recordId !== null && rowState.pendingRecordId === recordId;
+      const failure =
+        recordId !== null && rowState.failure?.recordId === recordId
+          ? rowState.failure.failure
+          : null;
+      if (exiting) {
+        return (
+          <SessionRowCopy
+            entry={entry}
+            starting={starting}
+            failure={failure}
+            onDismissFailure={clearFailure}
+          />
+        );
+      }
       return (
         <SessionRow
           entry={entry}
-          starting={recordId !== null && rowState.pendingRecordId === recordId}
-          failure={
-            recordId !== null && rowState.failure?.recordId === recordId
-              ? rowState.failure.failure
-              : null
-          }
+          starting={starting}
+          failure={failure}
           snoozeSupported={snooze.supported}
           swipeGroup={swipeGroup}
           onOpen={open}
@@ -486,6 +631,11 @@ export function SessionsScreen(): ReactElement {
 
   const grouped = grouping.grouping === "task";
   const { changeGrouping, disabled: groupingDisabled } = grouping;
+  const scopedWorkspace = scope === "current" ? workspaceId : null;
+  const view = useMemo(
+    () => ({ scope, workspaceId: scopedWorkspace, query, grouped: listGrouping === "task" }),
+    [scope, scopedWorkspace, query, listGrouping],
+  );
   const searchOptions = useHeaderSearchOptions();
   const demo = useIsDemo();
   const options = useMemo(
@@ -533,20 +683,27 @@ export function SessionsScreen(): ReactElement {
       {/* A wide window, such as a phone in landscape, keeps the rows at a readable width. */}
       <View style={styles.column}>
         {Platform.OS === "ios" ? <SessionsSearch query={query} onChangeQuery={setQuery} /> : null}
-        <View style={styles.body}>
+        {/* Only the empty state replaces the list body. Loading keeps the same skeleton. */}
+        <Animated.View
+          key={state === "no_sessions" ? "empty" : "content"}
+          style={styles.body}
+          exiting={state === "list" ? SESSION_LIST_EXIT : undefined}
+        >
           {state === "list" ? (
             <SessionCommandsProvider>
               <SessionsList
                 onFirstDraw={markListDrawn}
                 data={items}
-                keyExtractor={keyOf}
+                isListMoving={isListMoving}
+                view={view}
+                keyExtractor={sessionListKey}
                 getItemType={typeOf}
                 renderItem={renderItem}
                 // A row holds its swipe, menu, and press gestures, so it takes a moment to render. The
                 // list renders about one screen ahead, so a fast fling does not show empty space.
                 drawDistance={Platform.OS === "android" ? 400 : SESSION_LIST_DRAW_DISTANCE}
                 extraData={rowState}
-                ListHeaderComponent={header}
+                header={header}
                 contentInsetAdjustmentBehavior="automatic"
                 contentContainerStyle={{ paddingBottom: tabBarSpace }}
                 // New rows above show at once while the list is at the top, and keep their place below.
@@ -587,7 +744,7 @@ export function SessionsScreen(): ReactElement {
               <SessionListSkeleton header={header} />
             </View>
           ) : null}
-        </View>
+        </Animated.View>
       </View>
       <CustomSnoozeSheet target={customSnooze} onClose={closeCustomSnooze} />
     </Screen>
