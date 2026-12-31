@@ -403,6 +403,21 @@ describe("useWorkspaceSessionCreateModel", () => {
     }
   });
 
+  const useControlledCreateModel = (target: WorkspaceRunnerRef | null) => {
+    const [controlled, setControlled] = useState<AgentModelSelection | null>(null);
+    return useWorkspaceSessionCreateModel(
+      target,
+      { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
+      { selection: controlled, onSelectionChange: setControlled },
+    );
+  };
+  const REMOTE_OPENCODE_REF = {
+    runnerId: REMOTE_RUNNER_ID,
+    workspaceId: "workspace-1",
+    runtimeKind: "opencode" as const,
+    workingDirectory: "/remote/repo",
+  };
+
   test("keeps chosen model and exposes runtime error when an enabled runtime fails to start", async () => {
     const codexCatalog: AgentModelCatalog = {
       runtime: CODEX_RUNTIME_DESCRIPTOR,
@@ -430,14 +445,7 @@ describe("useWorkspaceSessionCreateModel", () => {
       },
     });
     const harness = createRuntimeHookHarness(
-      (target: WorkspaceRunnerRef | null) => {
-        const [controlled, setControlled] = useState<AgentModelSelection | null>(null);
-        return useWorkspaceSessionCreateModel(
-          target,
-          { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-          { selection: controlled, onSelectionChange: setControlled },
-        );
-      },
+      useControlledCreateModel,
       testWorkspaceCheckout("/repo"),
       {
         runtimeDefinitionsContext: definitions,
@@ -468,6 +476,7 @@ describe("useWorkspaceSessionCreateModel", () => {
     cachedCatalog: AgentModelCatalog;
     refreshedCatalog: AgentModelCatalog;
     expectedModelId: string;
+    failFirstRefresh?: boolean;
   }>([
     {
       name: "keeps preserved model when refresh adds it to a stale cache that omitted it",
@@ -481,36 +490,34 @@ describe("useWorkspaceSessionCreateModel", () => {
       refreshedCatalog: catalog,
       expectedModelId: "gpt-5",
     },
+    {
+      name: "resets preserved model when retry after failed refresh removes it",
+      cachedCatalog: LOCAL_WITH_SONNET,
+      refreshedCatalog: catalog,
+      expectedModelId: "gpt-5",
+      failFirstRefresh: true,
+    },
   ])(
     "cached catalog refresh: $name",
-    async ({ cachedCatalog, refreshedCatalog, expectedModelId }) => {
+    async ({ cachedCatalog, refreshedCatalog, expectedModelId, failFirstRefresh }) => {
       const connection = createTestClientConnection();
-      const remoteRef = {
-        runnerId: REMOTE_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "opencode" as const,
-        workingDirectory: "/remote/repo",
-      };
       connection.queryClient.setQueryData(
-        runtimeCatalogQueryKeys.catalog(remoteRef),
+        runtimeCatalogQueryKeys.catalog(REMOTE_OPENCODE_REF),
         createRuntimeCatalogFixture({ models: cachedCatalog }),
         { updatedAt: 0 },
       );
       const refreshDeferred = Promise.withResolvers<AgentRuntimeCatalog>();
-      const definitions = definitionsWith(async ({ runnerId }) =>
-        runnerId === TEST_RUNNER_ID
-          ? createRuntimeCatalogFixture({ models: LOCAL_WITH_SONNET })
-          : refreshDeferred.promise,
-      );
+      let remoteAttempts = 0;
+      const definitions = definitionsWith(async ({ runnerId }) => {
+        if (runnerId === TEST_RUNNER_ID) {
+          return createRuntimeCatalogFixture({ models: LOCAL_WITH_SONNET });
+        }
+        remoteAttempts += 1;
+        if (remoteAttempts === 1) return refreshDeferred.promise;
+        return createRuntimeCatalogFixture({ models: refreshedCatalog });
+      });
       const harness = createRuntimeHookHarness(
-        (target: WorkspaceRunnerRef | null) => {
-          const [controlled, setControlled] = useState<AgentModelSelection | null>(null);
-          return useWorkspaceSessionCreateModel(
-            target,
-            { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-            { selection: controlled, onSelectionChange: setControlled },
-          );
-        },
+        useControlledCreateModel,
         testWorkspaceCheckout("/repo"),
         { connection, runtimeDefinitionsContext: definitions },
       );
@@ -529,9 +536,16 @@ describe("useWorkspaceSessionCreateModel", () => {
         await harness.update(REMOTE_CHECKOUT);
         expect(harness.getLatest().selection?.modelId).toBe("claude-sonnet");
         expect(harness.getLatest().isLoading).toBe(true);
-        await harness.run(() =>
-          refreshDeferred.resolve(createRuntimeCatalogFixture({ models: refreshedCatalog })),
-        );
+        if (failFirstRefresh) {
+          await harness.run(() => refreshDeferred.reject(new Error("refresh failed")));
+          await harness.waitFor((state) => !state.isLoading && state.resources[0]?.error !== null);
+          expect(harness.getLatest().selection?.modelId).toBe("claude-sonnet");
+          await harness.run((state) => state.resources[0]?.retry());
+        } else {
+          await harness.run(() =>
+            refreshDeferred.resolve(createRuntimeCatalogFixture({ models: refreshedCatalog })),
+          );
+        }
         await harness.waitFor(
           (state) => !state.isLoading && state.selection?.modelId === expectedModelId,
         );
@@ -544,14 +558,8 @@ describe("useWorkspaceSessionCreateModel", () => {
 
   test("waits for a starting runtime before validating a stale cached catalog", async () => {
     const connection = createTestClientConnection();
-    const remoteRef = {
-      runnerId: REMOTE_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "opencode" as const,
-      workingDirectory: "/remote/repo",
-    };
     connection.queryClient.setQueryData(
-      runtimeCatalogQueryKeys.catalog(remoteRef),
+      runtimeCatalogQueryKeys.catalog(REMOTE_OPENCODE_REF),
       createRuntimeCatalogFixture({ models: LOCAL_WITH_SONNET }),
       { updatedAt: 0 },
     );
@@ -567,14 +575,7 @@ describe("useWorkspaceSessionCreateModel", () => {
       },
     });
     const harness = createRuntimeHookHarness(
-      (target: WorkspaceRunnerRef | null) => {
-        const [controlled, setControlled] = useState<AgentModelSelection | null>(null);
-        return useWorkspaceSessionCreateModel(
-          target,
-          { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-          { selection: controlled, onSelectionChange: setControlled },
-        );
-      },
+      useControlledCreateModel,
       testWorkspaceCheckout("/repo"),
       {
         connection,
