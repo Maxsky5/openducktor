@@ -38,6 +38,7 @@ import { usageReportQueryOptions } from "../queries/usage";
 import { createRemoteHostConnection } from "./remote-host-connection";
 import { getProductionTaskViewSync } from "../queries/task-view-sync";
 import { repoTaskDataQueryOptions, taskQueryKeys } from "../queries/tasks";
+import { workflowQueryKeys } from "../queries/workflows";
 import { createTaskStreamController } from "../tasks/task-stream-controller";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import {
@@ -148,7 +149,11 @@ test.each([
       void taskViewSync.loadWorkspace(workspace).catch((cause) => {
         if (!isCancelledError(cause)) failures.push(cause);
       });
-    await waitForExpectation(() => expect(held).toBe(true));
+    // Only the held reply is lost. The client sends each interrupted read again after it reconnects.
+    await waitForExpectation(() => {
+      expect(held).toBe(true);
+      expect(queryClient.getQueryState(workflowQueryKeys.catalog)?.status).toBe("success");
+    });
     host.remote.setActive(false);
     if (source === "workspace load") await controller.start();
     // An open board keeps an active observer throughout recovery.
