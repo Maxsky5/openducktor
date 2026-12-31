@@ -40,7 +40,7 @@ async function checkSubmodule(dir: string, file: string): Promise<void> {
 }
 
 type SourceIndex = {
-  entriesByPath: Map<string, { tag: string; executable: boolean }>;
+  entriesByPath: Map<string, { tag: string; mode: string }>;
   skippedPaths: string[];
   indexInfo: string;
 };
@@ -61,8 +61,9 @@ async function readIndex(dir: string): Promise<SourceIndex> {
       continue;
     }
     indexInfo.push(entry + "\0");
-    entriesByPath.set(file, { tag, executable: entry.startsWith("100755 ") });
-    const submodule = entry.startsWith("160000 ");
+    const mode = entry.slice(0, entry.indexOf(" "));
+    entriesByPath.set(file, { tag, mode });
+    const submodule = mode === "160000";
     // diff-files can omit assume-unchanged (h) and skip-worktree (S or s) paths.
     if (tag !== "H") {
       if (submodule)
@@ -98,6 +99,9 @@ async function writeStagedTree(dir: string, index: string, indexInfo: string): P
   return staged;
 }
 
+const gitFlagEnabled = async (dir: string, key: "core.filemode" | "core.symlinks") =>
+  (await run(dir, ["config", "--type=bool", "--default", "true", "--get", key])) === "true";
+
 async function writeWorkingTree(
   dir: string,
   index: string,
@@ -105,9 +109,8 @@ async function writeWorkingTree(
   entriesByPath: SourceIndex["entriesByPath"],
   oidLength: number,
 ): Promise<string> {
-  const trustMode =
-    (await run(dir, ["config", "--type=bool", "--default", "true", "--get", "core.filemode"])) ===
-    "true";
+  const trustMode = await gitFlagEnabled(dir, "core.filemode");
+  let symlinks: boolean | undefined;
   const removals: string[] = [];
   const remove = (file: string) => removals.push(`0 ${"0".repeat(oidLength)}\t${file}\0`);
   const updates = new Map<string, string>();
@@ -121,8 +124,9 @@ async function writeWorkingTree(
     }
     const target = await fileAt(dir, file);
     const entry = await statIfPresent(target);
+    const indexed = entriesByPath.get(file);
     // An absent skip-worktree file is not a deletion in a sparse checkout.
-    if (!entry && entriesByPath.get(file)?.tag.toUpperCase() === "S") continue;
+    if (!entry && indexed?.tag.toUpperCase() === "S") continue;
     if (!entry || entry.isDirectory()) {
       remove(file);
       continue;
@@ -133,8 +137,13 @@ async function writeWorkingTree(
       mode = "120000";
       input = await readlink(target, { encoding: "buffer" });
     } else if (entry.isFile()) {
-      const executable = trustMode ? entry.mode & 0o100 : entriesByPath.get(file)?.executable;
-      mode = executable ? "100755" : "100644";
+      const indexedLink = indexed?.mode === "120000";
+      if (indexedLink) symlinks ??= await gitFlagEnabled(dir, "core.symlinks");
+      if (indexedLink && !symlinks) mode = "120000";
+      else {
+        const executable = trustMode ? entry.mode & 0o100 : indexed?.mode === "100755";
+        mode = executable ? "100755" : "100644";
+      }
       input = await readFile(target);
     } else {
       throw new Error("Unsupported file mode for " + file);
