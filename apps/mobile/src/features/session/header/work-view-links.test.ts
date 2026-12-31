@@ -11,6 +11,7 @@ describe("buildWorkViewLinks", () => {
       "Artifacts",
       "CI Checks",
       "Terminals",
+      "Browser",
     ]);
     expect(new Set(links.map((link) => link.icon)).size).toBe(links.length);
     expect(links[2]?.route).toEqual({
@@ -28,7 +29,7 @@ describe("buildWorkViewLinks", () => {
       workingDirectory: "/repo",
     };
     const links = buildWorkViewLinks(owner);
-    expect(links.map((link) => link.label)).toEqual(["Changes", "Files", "Terminals"]);
+    expect(links.map((link) => link.label)).toEqual(["Changes", "Files", "Terminals", "Browser"]);
     expect(links[0]?.route).toEqual({ pathname: "/work/changes", params: owner });
   });
 

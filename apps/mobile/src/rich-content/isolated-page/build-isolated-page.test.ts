@@ -106,12 +106,11 @@ describe("buildIsolatedPages", () => {
 
   // This test runs the real bundler on Words, Pele, xterm.js, and their fonts.
   test("builds the pages without external loads or built-ins that old WebViews lack", async () => {
-    for (const name of ["rich-block", "rich-diagram", "terminal"]) {
+    for (const name of ["rich-block", "rich-diagram", "terminal", "browser"]) {
       const html = await buildIsolatedPage(path.join(PAGE_SOURCE_DIRECTORY, `${name}.ts`));
       expectSelfContained(html);
       expect(unsuppliedBuiltIns(html)).toEqual([]);
-      // Each page inlines its fonts as TrueType.
-      expect(styleText(html)).toContain("src:url(data:font/ttf;base64,");
+      if (name !== "browser") expect(styleText(html)).toContain("src:url(data:font/ttf;base64,");
       expect(html).toContain('<div id="root"></div>');
     }
   }, 10_000);

@@ -3,7 +3,7 @@ import { routes, type WorkOwnerParams } from "@/navigation/routes";
 import { buildTerminalRouteParams } from "@/navigation/terminal-route-params";
 import type { IconName } from "@/ui/icon";
 
-type WorkViewLinkKey = "changes" | "files" | "artifacts" | "checks" | "terminals";
+type WorkViewLinkKey = "changes" | "files" | "artifacts" | "checks" | "browser" | "terminals";
 
 export type WorkViewLink = {
   key: WorkViewLinkKey;
@@ -14,6 +14,7 @@ export type WorkViewLink = {
     | ReturnType<typeof routes.files>
     | ReturnType<typeof routes.artifacts>
     | ReturnType<typeof routes.checks>
+    | ReturnType<typeof routes.browser>
     | ReturnType<typeof routes.terminals>;
 };
 
@@ -23,8 +24,7 @@ export type WorkViewLinkSessionContext = {
 };
 
 /**
- * The work views of a session owner. A task has Changes, Files, Artifacts, CI Checks, and
- * Terminals. A chat has Changes, Files, and Terminals.
+ * The work views of a session owner. Only tasks have Artifacts and CI Checks.
  */
 export const buildWorkViewLinks = (
   owner: WorkOwnerParams | null,
@@ -62,5 +62,6 @@ export const buildWorkViewLinks = (
       }),
     ),
   });
+  links.push({ key: "browser", label: "Browser", icon: "globe", route: routes.browser(owner) });
   return links;
 };

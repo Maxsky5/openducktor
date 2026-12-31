@@ -194,6 +194,8 @@ export const routes = {
   /** The MCP servers of a session. */
   mcpServers: (workspaceId: string, identity: AgentSessionIdentity) =>
     ({ pathname: "/work/mcp-servers", params: sessionParams(workspaceId, identity) }) as const,
+  browser: (owner: WorkOwnerParams, address?: string) =>
+    ({ pathname: "/work/browser", params: { ...owner, ...(address && { address }) } }) as const,
   terminals: (owner: WorkOwnerParams | TerminalRouteParams) =>
     ({ pathname: "/work/terminals", params: owner }) as const,
   terminal: (owner: WorkOwnerParams | TerminalRouteParams, tabId: string) =>

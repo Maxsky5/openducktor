@@ -13,6 +13,7 @@ import {
   FileDiff,
   Files,
   Folder,
+  Globe,
   Link,
   Maximize2,
   MessagesSquare,
@@ -53,6 +54,7 @@ export const SESSION_ACTIONS = [
   { id: "artifacts", title: "Artifacts", icon: Files },
   { id: "checks", title: "CI Checks", icon: CircleCheck },
   { id: "terminals", title: "Terminals", icon: Terminal },
+  { id: "browser", title: "Browser", icon: Globe },
   { id: "mcp-servers", title: "MCP Servers", icon: Cable },
   { id: "side-chats", title: "Side chats", icon: MessagesSquare },
 ] as const satisfies readonly MenuAction[];

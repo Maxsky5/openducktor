@@ -9,10 +9,11 @@ type StageLocalAttachmentInput = Parameters<HostClient["workspaceStageLocalAttac
 /** Copy a device file to the selected runner only when the user submits it. */
 export const createAttachmentStager =
   (client: Pick<HostClient, "workspaceStageLocalAttachment">): AttachmentStager =>
-  async (file, runnerId) => {
+  async (file, runnerId, browserUpload) => {
     const base64Data = await attachmentBase64(file);
     const input: StageLocalAttachmentInput = {
       runnerId,
+      ...(browserUpload && { browserUpload }),
       name: file.name,
       base64Data,
     };
