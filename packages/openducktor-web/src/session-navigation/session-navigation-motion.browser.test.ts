@@ -319,19 +319,33 @@ test("a session that goes to a collapsed group fades out at its place", async ()
 }, 20_000);
 
 test("a change that keeps the place of a moving session does not restart its move", async () => {
-  const groups = { running: ["delta", "alpha", "beta"], recent: ["gamma", "epsilon"] };
-  const frames = await sample(
-    { running: ["alpha", "beta"], recent: ["gamma", "delta", "epsilon"] },
-    "Chat delta",
-    "Recent",
-    groups,
-    { groups, after: 100 },
-  );
-  const to = frames.at(-1)!.rows[0]!.top;
-  const landed = frames.find((frame) => Math.abs(frame.rows[0]!.top - to) < 0.005)!;
-  // The move lasts 320 ms. A restart at 100 ms would end it after 420 ms.
-  expect(landed.time).toBeLessThan(370);
-  const tops = frames.map((frame) => frame.rows[0]!.top);
+  await openGroups({ running: ["alpha", "beta"], recent: ["gamma", "delta", "epsilon"] });
+  // Advance the actual move on its timeline. A delayed browser frame must not count as a restart.
+  const { continued, tops } = await view.evaluate<{ continued: boolean; tops: number[] }>(`(() => {
+    const row = () => document.querySelector('li button[aria-label^="Chat delta,"]').closest("li");
+    const top = () => row().getBoundingClientRect().top;
+    const groups = { running: ["delta", "alpha", "beta"], recent: ["gamma", "epsilon"] };
+    const tops = [top()];
+    setSessionGroups(groups);
+    const move = row().getAnimations().find((animation) =>
+      animation.effect.getKeyframes().some((frame) => frame.transform),
+    );
+    let continued = false;
+    for (let time = 20; time < move.effect.getTiming().duration; time += 20) {
+      move.currentTime = time;
+      tops.push(top());
+      if (time === 100) {
+        setSessionGroups({ ...groups });
+        continued = row().getAnimations().includes(move) && move.currentTime === time;
+        tops.push(top());
+      }
+    }
+    move.finish();
+    tops.push(top());
+    return { continued, tops };
+  })()`);
+  expect(continued).toBe(true);
+  expect(tops.some((top) => top < tops[0]! && top > tops.at(-1)!)).toBe(true);
   for (let index = 1; index < tops.length; index += 1) {
     expect(tops[index]!).toBeLessThanOrEqual(tops[index - 1]! + 0.5);
   }
