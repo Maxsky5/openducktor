@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evaluate } from "./adapters/chat-completions";
@@ -55,7 +55,8 @@ Use --dry-run to inspect the Chat Completions input or set ODT_EVAL_URL and pass
     }
     return;
   }
-  const cwd = await mkdtemp(join(tmpdir(), "odt-eval-"));
+  // The host compares canonical repository paths. The macOS temporary folder is behind a symlink.
+  const cwd = await mkdtemp(join(await realpath(tmpdir()), "odt-eval-"));
   try {
     let model: string;
     let run: Evaluate;
