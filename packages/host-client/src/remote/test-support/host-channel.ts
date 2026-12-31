@@ -155,13 +155,9 @@ export const createFakeHostChannel = (options: FakeHostChannelOptions = {}) => {
     // happy-dom runs the timers that are due together in one task, so each frame schedules the next.
     const frames: Uint8Array[] = [];
     const deliverFrame = () => {
-      const frame = frames[0];
-      try {
-        if (frame && client.readyState === 1) client.onmessage?.({ data: frame.slice().buffer });
-      } finally {
-        frames.shift();
-        if (frames.length > 0) later(deliverFrame);
-      }
+      const frame = frames.shift();
+      if (frames.length > 0) later(deliverFrame);
+      if (frame && client.readyState === 1) client.onmessage?.({ data: frame.slice().buffer });
     };
     const host: FakeHostChannelSocket = {
       protocols,
