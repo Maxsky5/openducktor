@@ -10,8 +10,9 @@ export function bindPageInput(
 ) {
   const lifetime = new AbortController();
   const options = { signal: lifetime.signal };
+  const localMac = /Mac/.test(navigator.platform);
+  const swap = mac !== localMac;
   const modifiers = (e: MouseEvent | KeyboardEvent) => {
-    const swap = mac !== /Mac/.test(navigator.platform);
     return {
       ctrl: swap ? e.metaKey : e.ctrlKey,
       meta: swap ? e.ctrlKey : e.metaKey,
@@ -69,6 +70,13 @@ export function bindPageInput(
           if (name === "keydown") leave();
           return;
         }
+        // Let beforeinput commit AltGr text. Some layouts report only Ctrl+Alt.
+        if (
+          !localMac &&
+          (e.getModifierState("AltGraph") || (e.ctrlKey && e.altKey)) &&
+          Array.from(e.key).length === 1
+        )
+          return;
         const shortcut = e.metaKey || e.ctrlKey;
         if (shortcut && e.code === "KeyV") return;
         e.preventDefault();
