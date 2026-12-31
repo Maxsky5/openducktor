@@ -40,7 +40,7 @@ type ChromeForTestingInstallationInput = {
   readonly configRoot: string;
   readonly archive: ChromeForTestingArchive;
   readonly fetch: ChromeForTestingFetch;
-  readonly extract: ChromeArchiveExtractor;
+  readonly resolveExtractor: Effect.Effect<ChromeArchiveExtractor, ChromeForTestingInstallError>;
 };
 
 /** The install of the pinned version on this host. */
@@ -201,6 +201,7 @@ export const createChromeForTestingInstallation = (
       yield* fileOperation(`Could not create ${extractDirectory}`, () =>
         mkdir(extractDirectory, { recursive: true }),
       );
+      const extract = yield* input.resolveExtractor;
       const downloaded = yield* download(report);
       report({ kind: "verifying", version: CHROME_FOR_TESTING_VERSION });
       if (downloaded.receivedBytes !== archive.sizeBytes || downloaded.sha256 !== archive.sha256) {
@@ -208,7 +209,7 @@ export const createChromeForTestingInstallation = (
           `The Chrome for Testing download does not match the pinned SHA-256 checksum (expected ${archive.sha256}, got ${downloaded.sha256}). OpenDucktor deleted the file. Retry the download.`,
         );
       }
-      yield* input.extract(archiveFile, extractDirectory);
+      yield* extract(archiveFile, extractDirectory);
       const extractedExecutable = path.join(extractDirectory, ...archive.executable);
       yield* fileOperation(
         `The Chrome for Testing archive has no browser file ${archive.executable.join("/")}`,

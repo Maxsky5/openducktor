@@ -294,9 +294,9 @@ The local web app keeps user tabs on its own runner in frames. Agent tabs and re
 
 ### Browser setup
 
-The first live page starts the Chrome for Testing download. To prepare it before use, run `openducktor browser setup` on the runner. Use the same `--profile <name>` or `--config-dir <root>` as the runner. For a web runner, specify its config root. Registration is optional.
+The first live page starts the Chrome for Testing download. To prepare it before use, run `npx @openducktor/web browser setup` on the runner. If you installed the CLI, use `openducktor browser setup`. Use the same `--profile <name>` or `--config-dir <root>` as the runner. For a web runner, specify its config root. Registration is optional.
 
-On Linux x64 and ARM64, setup checks libraries and fonts and tries a sandboxed start. Debian and Ubuntu users can confirm the package command in a terminal. Other distributions and noninteractive runs need manual installation. Missing fonts give a warning. A failed start returns an error. For a sandbox error, follow the instructions for the runner account, container or [AppArmor profile](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). Setup never changes a security rule.
+On Linux x64 and ARM64, setup checks libraries and fonts and tries a sandboxed start. The first download needs `unzip`. On Debian and Ubuntu, setup can install it with the other dependencies. Setup asks before it updates the APT lists. It uses those lists to select the package names and asks before it installs the packages. Other distributions and noninteractive runs need manual installation. Missing fonts give a warning. A failed start returns an error. For a sandbox error, follow the instructions for the runner account, container or [AppArmor profile](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). Setup never changes a security rule.
 
 Keep the sandbox on. The runner and web runner accept `--no-browser-sandbox` for one run only. A harmful page can then get the access of the runner account.
 

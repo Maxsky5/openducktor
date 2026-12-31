@@ -8,81 +8,58 @@ import {
 
 const EXTRACT_TIMEOUT_MS = 10 * 60_000;
 
-/** Extracts the browser archive with the archive tool of the host. */
-export const createSystemArchiveExtractor =
-  (input: {
-    readonly systemCommands: SystemCommandPort;
-    readonly platform: NodeJS.Platform;
-    readonly systemRoot: string | undefined;
-  }): ChromeArchiveExtractor =>
-  (archivePath, destination) =>
-    Effect.gen(function* () {
-      const tool = extractTool({
-        platform: input.platform,
-        systemRoot: input.systemRoot,
-        archivePath,
-        destination,
-      });
-      const resolved = yield* input.systemCommands.resolveCommandPath(tool.command).pipe(
-        Effect.mapError(
-          (cause) =>
-            new ChromeForTestingInstallError({
-              message: `Could not find ${tool.name} to extract Chrome for Testing: ${cause.message}`,
-              cause,
-            }),
-        ),
-      );
-      if (resolved === null) {
-        return yield* new ChromeForTestingInstallError({
-          message: `OpenDucktor needs ${tool.name} to extract Chrome for Testing, but this host has no ${tool.name}. ${tool.install}`,
-        });
-      }
-      const result = yield* input.systemCommands
-        .runCommandAllowFailure(resolved, [...tool.args], { timeoutMs: EXTRACT_TIMEOUT_MS })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new ChromeForTestingInstallError({
-                message: `${tool.name} could not extract Chrome for Testing: ${cause.message}`,
-                cause,
-              }),
-          ),
-        );
-      if (!result.ok) {
-        return yield* new ChromeForTestingInstallError({
-          message: `${tool.name} could not extract Chrome for Testing (exit code ${result.exitCode ?? "unknown"}): ${result.stderr.trim() || "no error output"}`,
-        });
-      }
-    });
-
-type ExtractTool = {
-  readonly name: string;
-  readonly command: string;
-  readonly args: readonly string[];
-  readonly install: string;
-};
-
-/**
- * The archive tool of the host: `unzip` on macOS and Linux, and the `tar.exe` of Windows 10 and
- * later, which reads zip files. The full path skips other `tar` programs on the Windows PATH.
- */
-const extractTool = (input: {
+export const resolveSystemArchiveExtractor = (input: {
+  readonly systemCommands: SystemCommandPort;
   readonly platform: NodeJS.Platform;
   readonly systemRoot: string | undefined;
-  readonly archivePath: string;
-  readonly destination: string;
-}): ExtractTool =>
-  input.platform === "win32"
-    ? {
-        name: "tar.exe",
-        command: path.win32.join(input.systemRoot ?? "C:\\Windows", "System32", "tar.exe"),
-        args: ["-xf", input.archivePath, "-C", input.destination],
-        install: "Windows 10 and later include tar.exe. Update Windows, then retry.",
-      }
-    : {
-        name: "unzip",
-        command: "unzip",
-        args: ["-q", "-o", input.archivePath, "-d", input.destination],
-        install:
-          "Install unzip, then retry. On Debian or Ubuntu, run: sudo apt-get install -y unzip",
-      };
+  readonly setupAdvice: string;
+}): Effect.Effect<ChromeArchiveExtractor, ChromeForTestingInstallError> =>
+  Effect.gen(function* () {
+    const windows = input.platform === "win32";
+    const name = windows ? "tar.exe" : "unzip";
+    // Use the Windows tool that supports ZIP files even if another tar is on PATH.
+    const command = windows
+      ? path.win32.join(input.systemRoot ?? "C:\\Windows", "System32", name)
+      : name;
+    const resolved = yield* input.systemCommands.resolveCommandPath(command).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ChromeForTestingInstallError({
+            message: `Could not find ${name} to extract Chrome for Testing: ${cause.message}`,
+            cause,
+          }),
+      ),
+    );
+    if (resolved === null) {
+      const advice = windows
+        ? "Windows 10 and later include tar.exe. Update Windows, then retry."
+        : input.platform === "linux"
+          ? `On Debian or Ubuntu, setup can install unzip. ${input.setupAdvice}`
+          : "Install unzip, then retry.";
+      return yield* new ChromeForTestingInstallError({
+        message: `OpenDucktor cannot find ${name} to extract Chrome for Testing. ${advice}`,
+      });
+    }
+    return (archivePath: string, destination: string) =>
+      Effect.gen(function* () {
+        const args = windows
+          ? ["-xf", archivePath, "-C", destination]
+          : ["-q", "-o", archivePath, "-d", destination];
+        const result = yield* input.systemCommands
+          .runCommandAllowFailure(resolved, args, { timeoutMs: EXTRACT_TIMEOUT_MS })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ChromeForTestingInstallError({
+                  message: `${name} could not extract Chrome for Testing: ${cause.message}`,
+                  cause,
+                }),
+            ),
+          );
+        if (!result.ok) {
+          return yield* new ChromeForTestingInstallError({
+            message: `${name} could not extract Chrome for Testing (exit code ${result.exitCode ?? "unknown"}): ${result.stderr.trim() || "no error output"}`,
+          });
+        }
+      });
+  });

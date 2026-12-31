@@ -129,12 +129,12 @@ For the settings of each computer, see [Runners](/settings-reference/#runners).
 The first [live tab](/coding-sessions/web-pages/#apps) downloads Chrome for Testing. To check the browser in advance on Linux x64 or ARM64, run this command on the runner computer.
 
 ```sh title="Runner computer"
-openducktor browser setup
+npx @openducktor/web browser setup
 ```
 
-Use the same `--profile` or `--config-dir` option as the runner. For a local web runner, specify its config folder. You can run setup before registration.
+If you installed the CLI, you can run `openducktor browser setup`. Use the same `--profile` or `--config-dir` option as the runner. For a local web runner, specify its config folder. You can run setup before registration.
 
-On Ubuntu or Debian, review the package list and confirm the install in the terminal. On other systems or without a terminal, install the missing libraries yourself. Missing fonts give a warning. If the sandbox fails, follow the instructions for your account, container or system policy and run setup again.
+On Linux, the first download needs `unzip`. On Ubuntu or Debian, setup can install it with the other dependencies. Confirm the package list update. Then review the install command and confirm it in the terminal. On other systems or without a terminal, install the missing libraries yourself. Missing fonts give a warning. If the sandbox fails, follow the instructions for your account, container or system policy and run setup again.
 
 Keep the sandbox on. The runner and the web runner accept `--no-browser-sandbox` for one run only. A harmful page can then get the access of the runner account.
 

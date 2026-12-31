@@ -1,4 +1,4 @@
-import { missingBrowserPackages } from "./browser-setup";
+import { browserPackageNames, missingBrowserPackages } from "./browser-setup";
 import { expect, test } from "bun:test";
 import { randomUUID, randomBytes } from "node:crypto";
 import { parseServiceOptions } from "./service-options";
@@ -92,13 +92,23 @@ test("browser setup uses the runner folder options and always checks the sandbox
   });
   expect(parseServiceOptions(["runner"])).not.toHaveProperty("noSandbox");
 });
-test("the Linux package list uses the distribution names and skips installed libraries", () => {
-  const missing = missingBrowserPackages(
-    new Set(["libglib2.0-0t64", "libgbm1"]),
-    new Set(["libcups2t64"]),
-  );
-  expect(missing).toContain("libcups2t64");
-  expect(missing).not.toContain("libcups2");
+
+test("browser setup accepts installed libraries under either Debian name", () => {
+  const installed = new Set(["libglib2.0-0t64", "libgbm1"]);
+  const missing = missingBrowserPackages(installed, true);
+  expect(missing).toContain("unzip");
+  expect(missingBrowserPackages(installed, false)).not.toContain("unzip");
+  expect(missing).toContain("libcups2");
   expect(missing).not.toContain("libglib2.0-0");
   expect(missing).not.toContain("libgbm1");
+});
+
+test("browser setup needs an index and prefers real t64 packages over virtual names", () => {
+  const missing = ["libasound2", "libnspr4"];
+  expect(browserPackageNames(missing, new Set())).toBeNull();
+  expect(browserPackageNames(missing, new Set(missing))).toEqual(missing);
+  expect(browserPackageNames(missing, new Set([...missing, "libasound2t64"]))).toEqual([
+    "libasound2t64",
+    "libnspr4",
+  ]);
 });

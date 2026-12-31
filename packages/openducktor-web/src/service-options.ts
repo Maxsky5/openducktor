@@ -49,7 +49,7 @@ const id = (value: string | undefined, flag: string) => {
 export const parseServiceOptions = ([mode, ...args]: string[]): ServiceOptions => {
   if (mode === "runner" || mode === "browser") {
     if (mode === "browser" && args.shift() !== "setup")
-      throw new Error("Use openducktor browser setup.");
+      throw new Error("Use npx @openducktor/web browser setup.");
     const flags = readFlags(
       args,
       mode === "browser"

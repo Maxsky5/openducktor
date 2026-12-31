@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, basename, dirname } from "node:path";
@@ -13,55 +14,68 @@ import {
 
 const execute = promisify(execFile);
 
-export function missingBrowserPackages(installed: Set<string>, available: Set<string>) {
-  return CHROME_FOR_TESTING_DEBIAN_PACKAGES.flatMap((name) => {
-    const newer = name + "t64";
-    if (installed.has(name) || installed.has(newer)) return [];
-    return [available.has(newer) ? newer : name];
-  });
+export function missingBrowserPackages(installed: Set<string>, needsDownload: boolean) {
+  const required = needsDownload
+    ? ["unzip", ...CHROME_FOR_TESTING_DEBIAN_PACKAGES]
+    : CHROME_FOR_TESTING_DEBIAN_PACKAGES;
+  return required.filter((name) => !installed.has(name) && !installed.has(name + "t64"));
 }
 
-async function prepareLinux(executable: string) {
-  const release = await readFile("/etc/os-release", "utf8");
-  if (/^ID=["']?(ubuntu|debian)["']?$/m.test(release)) {
-    const packages = await execute("dpkg-query", ["-W", "-f=${Package} ${db:Status-Status}\\n"], {
-      maxBuffer: 8 * 1024 * 1024,
-    });
-    const installed = new Set(
-      packages.stdout
-        .split("\n")
-        .filter((line) => line.endsWith(" installed"))
-        .map((line) => line.slice(0, -10)),
-    );
-    const index = await execute("apt-cache", ["pkgnames"], { maxBuffer: 16 * 1024 * 1024 });
-    const missing = missingBrowserPackages(installed, new Set(index.stdout.split("\n")));
-    if (missing.length) {
-      const cmd = [...(process.getuid?.() === 0 ? [] : ["sudo"]), "apt-get", "install", ...missing];
-      console.log("Missing packages", missing.join(", "));
-      console.log(cmd.join(" "));
-      if (process.stdin.isTTY && process.stdout.isTTY) {
-        const reader = createInterface({ input: process.stdin, output: process.stdout });
-        let confirmed = false;
-        try {
-          confirmed = /^y(es)?$/i.test(
-            (await reader.question("Install these packages? [y/N] ")).trim(),
-          );
-        } finally {
-          reader.close();
-        }
-        if (confirmed)
-          await new Promise<void>((resolve, reject) => {
-            const child = spawn(cmd[0]!, cmd.slice(1), { stdio: "inherit" });
-            child.once("error", reject);
-            child.once("exit", (code) =>
-              code === 0
-                ? resolve()
-                : reject(new Error("Package installation failed. Check the apt output.")),
-            );
-          });
-      }
-    }
+export function browserPackageNames(missing: string[], available: Set<string>) {
+  const names: string[] = [];
+  for (const name of missing) {
+    if (available.has(name + "t64")) names.push(name + "t64");
+    else if (available.has(name)) names.push(name);
+    else return null;
   }
+  return names;
+}
+
+async function confirmApt(args: string[], question: string | null) {
+  const command = process.getuid?.() === 0 ? "apt-get" : "sudo";
+  const options = command === "sudo" ? ["apt-get", ...args] : args;
+  console.log([command, ...options].join(" "));
+  if (!question || !process.stdin.isTTY || !process.stdout.isTTY) return false;
+  const reader = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    if (!/^y(es)?$/i.test((await reader.question(question + " [y/N] ")).trim())) return false;
+  } finally {
+    reader.close();
+  }
+  const [code] = await once(spawn(command, options, { stdio: "inherit" }), "exit");
+  if (code !== 0) throw new Error(`apt-get ${args[0]} failed. Check the apt output.`);
+  return true;
+}
+
+async function prepareLinuxPackages(needsDownload: boolean) {
+  const release = await readFile("/etc/os-release", "utf8");
+  if (!/^ID=["']?(ubuntu|debian)["']?$/m.test(release)) return;
+  const packages = await execute("dpkg-query", ["-W", "-f=${Package} ${db:Status-Status}\\n"], {
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  const installed = new Set(
+    packages.stdout
+      .split("\n")
+      .filter((line) => line.endsWith(" installed"))
+      .map((line) => line.slice(0, -10)),
+  );
+  const missing = missingBrowserPackages(installed, needsDownload);
+  if (!missing.length) return;
+  console.log("Missing browser dependencies", missing.join(", "));
+  const updated = await confirmApt(["update"], "Refresh package lists?");
+  const index = await execute("apt-cache", ["pkgnames"], { maxBuffer: 16 * 1024 * 1024 });
+  const names = browserPackageNames(missing, new Set(index.stdout.split("\n")));
+  if (!names) {
+    console.warn(
+      "The package lists do not contain all browser dependencies. Check your APT sources, update the lists and run browser setup again.",
+    );
+    return;
+  }
+  const args = ["install", "--no-install-recommends", ...names];
+  await confirmApt(args, updated ? "Install these packages?" : null);
+}
+
+async function checkLinuxLibraries(executable: string) {
   const libraries = await execute("ldd", [executable]);
   const missing = libraries.stdout.split("\n").filter((line) => line.includes("not found"));
   if (missing.length) console.warn("Install the missing libraries", missing.join("\n"));
@@ -102,13 +116,17 @@ export async function setupBrowser(configRoot: string) {
   });
   if (!installation)
     throw new Error(`Chrome for Testing does not support ${process.platform} ${process.arch}.`);
+  if (process.platform === "linux") {
+    const installed = await Effect.runPromise(installation.isInstalled);
+    await prepareLinuxPackages(!installed);
+  }
   await Effect.runPromise(
     installation.install((state) => {
       if (state.kind === "verifying") console.log("Checking the browser download.");
     }),
   );
   const executable = installation.executable;
-  if (process.platform === "linux") await prepareLinux(executable);
+  if (process.platform === "linux") await checkLinuxLibraries(executable);
   const profileDirectory = await mkdtemp(join(tmpdir(), "odt-browser-setup-"));
   try {
     const result = await Effect.runPromise(

@@ -17,7 +17,7 @@ import {
   type BrowserInstaller,
 } from "../../../ports/browser-engine-port";
 import { createSystemCommandRunner } from "../../system/system-command-runner";
-import { createSystemArchiveExtractor } from "./chrome-archive-extract";
+import { resolveSystemArchiveExtractor } from "./chrome-archive-extract";
 import {
   type ChromeForTestingInstallation,
   createChromeForTestingInstallation,
@@ -91,12 +91,15 @@ export const createChromeForTestingBrowserEngine = (
             ? error
             : new ChromeLaunchError({
                 ...error,
-                message: `${error.message} Run openducktor browser setup --config-dir '${options.configRoot.replaceAll("'", "'\\''")}'.`,
+                message: `${error.message} ${setupAdvice(options.configRoot)}`,
               }),
         ),
       ),
   });
 };
+
+const setupAdvice = (configRoot: string) =>
+  `Run npx @openducktor/web browser setup --config-dir '${configRoot.replaceAll("'", "'\\''")}'.`;
 
 export { CHROME_FOR_TESTING_DEBIAN_PACKAGES } from "./chrome-for-testing-pin";
 export { launchChromeProcess } from "./chrome-process";
@@ -108,7 +111,8 @@ export const chromeInstallation = (options: ChromeForTestingBrowserEngineOptions
         configRoot: options.configRoot,
         archive,
         fetch: (url, init) => fetch(url, init),
-        extract: createSystemArchiveExtractor({
+        resolveExtractor: resolveSystemArchiveExtractor({
+          setupAdvice: setupAdvice(options.configRoot),
           systemCommands: createSystemCommandRunner({ platform: options.platform }),
           platform: options.platform,
           systemRoot: process.env.SystemRoot,
