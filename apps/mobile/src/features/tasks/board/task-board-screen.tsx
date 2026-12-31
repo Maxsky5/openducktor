@@ -39,7 +39,7 @@ import { BoardFilterSheet } from "./board-filter-sheet";
 import { BoardPager } from "./board-pager";
 import { BoardWide, BoardWidePlaceholder } from "./board-wide";
 import type { TaskCardAction, TaskCardModel } from "./task-card-model";
-import { useBoardAvailability } from "./use-board-availability";
+import { BoardAvailabilityReads, useBoardAvailability } from "./use-board-availability";
 import { type TaskBoardView, taskBoardView } from "./task-board-state";
 import { useTaskBoard } from "./use-task-board";
 
@@ -287,6 +287,7 @@ function TaskBoardContent({
 
   return (
     <View style={styles.root}>
+      <BoardAvailabilityReads workspace={workspace} />
       <Stack.Screen options={screenOptions} />
       <View style={styles.board}>
         <MergedPullRequestNotice />

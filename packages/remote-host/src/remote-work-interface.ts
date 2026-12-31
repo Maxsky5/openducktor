@@ -6,9 +6,13 @@ import {
   runnerCommandCapability,
   agentModelFavoriteEditSchema,
   HOST_COMMAND_NAMES,
+  hostChannelEventsOpenSchema,
   type HostCommandInputRecord,
   isDefaultRuntimeProfileId,
+  parseJsonWith,
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_HOST_CHANNEL_OPEN_CAPABILITY,
+  REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
   REMOTE_RUNNER_CAPABILITIES,
   runnerSecretSchema,
   runnerRegistrationSchema,
@@ -130,6 +134,8 @@ const readNegotiationBody = async (request: Request): Promise<RemoteConnectionRe
 
 const HOST_CAPABILITIES: readonly string[] = [
   ...REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_HOST_CHANNEL_OPEN_CAPABILITY,
+  REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
   ...REMOTE_RUNNER_CAPABILITIES,
   REMOTE_SUBAGENTS_CAPABILITY,
   REMOTE_MODEL_SELECTION_CAPABILITY,
@@ -610,6 +616,30 @@ export const createRemoteWorkInterface = (
             ),
             cors,
           );
+        let initialEvents = null;
+        if (route === "/channel" && url.search) {
+          if (!connection.capabilities.has(REMOTE_HOST_CHANNEL_OPEN_CAPABILITY))
+            return remoteFailureResponse(
+              remoteFailure(
+                "function_unavailable",
+                "This connection did not negotiate opening events during the channel upgrade.",
+                "Open events after the upgrade or reconnect with channel open support.",
+              ),
+              cors,
+            );
+          const events = url.searchParams.get("events");
+          if (url.searchParams.size === 1 && events !== null)
+            initialEvents = parseJsonWith(hostChannelEventsOpenSchema, events);
+          if (!initialEvents)
+            return remoteFailureResponse(
+              remoteFailure(
+                "invalid_protocol",
+                "The channel upgrade query is invalid.",
+                "Send one events parameter with a valid events.open request.",
+              ),
+              cors,
+            );
+        }
         ownStream(id, connection, signal);
         const upgraded = server.upgrade({
           data:
@@ -619,10 +649,12 @@ export const createRemoteWorkInterface = (
                     previews: mediaPreviews,
                     origin: connection.nativeClient ? "" : (origin ?? ""),
                   },
+                  initialEvents,
                   hostEvents: services.eventBus.stream(),
                   notifications: services.notificationStream,
                   leases: connection.leases,
                   maxLeases: MAX_LEASES_PER_CONNECTION,
+                  probeEnabled: connection.capabilities.has(REMOTE_HOST_CHANNEL_PROBE_CAPABILITY),
                   invoke: (command, args, signal) =>
                     invoke(command, args, signal, connection.capabilities),
                   maxReplyBytes: REMOTE_MAX_REPLY_BYTES,

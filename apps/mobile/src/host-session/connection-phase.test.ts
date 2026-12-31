@@ -102,6 +102,9 @@ describe("connection phase", () => {
       deviceOnline: true,
       resuming: true,
     };
+    expect(
+      commandsAllowed(connectionPhase({ ...input, state: { status: "connected", generation: 2 } })),
+    ).toBe(false);
     const reconnecting: ConnectionPhase = { kind: "reconnecting", failure: null };
     expect(
       connectionPhase({ ...input, state: { status: "disconnected", generation: 2, failure } }),

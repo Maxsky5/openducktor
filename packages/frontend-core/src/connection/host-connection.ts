@@ -124,5 +124,7 @@ export type HostConnection = {
     onFrame: (frame: TaskStreamFrame) => void,
     onTerminalFailure?: (cause: unknown) => void,
     signal?: AbortSignal,
+    /** A remote subscription survives a disconnect, but its unfinished snapshot does not. */
+    onDisconnect?: () => void,
   ) => Promise<TaskStreamSubscription>;
 };

@@ -580,7 +580,7 @@ describe("TaskViewSync", () => {
     await sync.reconcileStreamSnapshot([workspaceRefFixture("repo")]);
 
     expect(loadFreshDocument).not.toHaveBeenCalled();
-    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"));
+    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"), expect.any(AbortSignal));
     expect(
       queryClient.getQueryState(
         documentQueryKeys.document(workspaceRefFixture("repo"), "deleted-task", "spec"),
@@ -605,7 +605,7 @@ describe("TaskViewSync", () => {
         failures: new Map(),
       });
 
-      expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"));
+      expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"), expect.any(AbortSignal));
       expect(listTasks).toHaveBeenCalledTimes(1);
       expect(loadFreshDocument).toHaveBeenCalledTimes(1);
       expect(queryClient.getQueryData(documentKey)).toEqual({
@@ -750,8 +750,11 @@ describe("TaskViewSync", () => {
 
     await sync.reconcileStreamSnapshot([workspaceRefFixture("repo")]);
 
-    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"));
-    expect(listTasks).not.toHaveBeenCalledWith(workspaceRefFixture("inactive"));
+    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"), expect.any(AbortSignal));
+    expect(listTasks).not.toHaveBeenCalledWith(
+      workspaceRefFixture("inactive"),
+      expect.any(AbortSignal),
+    );
     expect(loadFreshDocument).not.toHaveBeenCalled();
     expect(
       queryClient.getQueryState(
@@ -774,7 +777,7 @@ describe("TaskViewSync", () => {
   });
 
   test("reconciles the task list and observed documents of every open workspace", async () => {
-    const listTasks = mock(async ({ workspaceId }: WorkspaceRef) => [
+    const listTasks = mock<TaskViewSyncPorts["listTasks"]>(async ({ workspaceId }) => [
       createTaskCardFixture({ id: `${workspaceId}-task` }),
     ]);
     const loadFreshDocument = mock(async () => ({
@@ -806,8 +809,8 @@ describe("TaskViewSync", () => {
       });
 
       expect(listTasks.mock.calls).toEqual([
-        [workspaceRefFixture("repo-a")],
-        [workspaceRefFixture("repo-b")],
+        [workspaceRefFixture("repo-a"), expect.any(AbortSignal)],
+        [workspaceRefFixture("repo-b"), expect.any(AbortSignal)],
       ]);
       expect(
         queryClient.getQueryData<RepoTaskData>(
@@ -886,7 +889,7 @@ describe("TaskViewSync", () => {
   });
 
   test("reads the lists of every open workspace again after a retention change", async () => {
-    const listTasks = mock(async ({ workspaceId }: WorkspaceRef) => [
+    const listTasks = mock<TaskViewSyncPorts["listTasks"]>(async ({ workspaceId }) => [
       createTaskCardFixture({ id: `${workspaceId}-task` }),
     ]);
     const { queryClient, sync } = createSync(createPorts({ listTasks }));
@@ -902,8 +905,8 @@ describe("TaskViewSync", () => {
     ]);
 
     expect(listTasks.mock.calls).toEqual([
-      [workspaceRefFixture("repo-a")],
-      [workspaceRefFixture("repo-b")],
+      [workspaceRefFixture("repo-a"), expect.any(AbortSignal)],
+      [workspaceRefFixture("repo-b"), expect.any(AbortSignal)],
     ]);
     expect(
       queryClient.getQueryData<RepoTaskData>(taskQueryKeys.repoData(workspaceRefFixture("repo-b")))

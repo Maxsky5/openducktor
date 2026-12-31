@@ -378,6 +378,22 @@ const createBlockingHost = () => {
 const readCommand = "workspace_get_git_provider_context";
 const writeCommand = "workspace_update_sidebar_session_grouping";
 
+test("answers a channel probe while a host read is still pending", async () => {
+  const { host, commands } = createBlockingHost();
+  const socket = host.connect();
+  const read = socket.request({ method: "invoke", command: readCommand, args: {} });
+  const probe = socket.request({ method: "probe" });
+
+  expect(socket.reply(probe)).toMatchObject({
+    header: { type: "result", id: probe },
+    body: "null",
+  });
+  expect(socket.reply(read)).toBeUndefined();
+  commands.get(readCommand)!.finish();
+  await Promise.resolve();
+  expect(socket.result(read)).toBe("done");
+});
+
 test("interrupts a cancelled host read and ignores its late result", async () => {
   const { host, commands } = createBlockingHost();
   const socket = host.connect();
@@ -477,6 +493,24 @@ test("sends a large result in parts, and other replies pass between parts on a s
   expect(indexOfReply(socket, small)).toBeLessThan(indexOfReply(socket, read));
   expect(socket.result(read)).toBe(large);
   expect(socket.result(small)).toBe("small");
+});
+
+test("a probe can pass before the first full block of a large reply", async () => {
+  const large = "x".repeat(2 * HOST_CHANNEL_RESULT_PART_BYTES);
+  const socket = createHost({
+    probeEnabled: true,
+    invoke: async () => ({ result: large }),
+  }).connect();
+  socket.stall();
+  const read = socket.request({ method: "invoke", command: "read", args: {} });
+  await waitFor(() => socket.ofType("result_part").length > 0, "the start of the reply");
+  const probe = socket.request({ method: "probe" });
+  // At 1 Mbit/s the first 256 KiB alone would take longer than the 1.5 s probe limit.
+  expect(socket.ofType("result_part")[0]!.body?.length).toBe(1);
+  expect(socket.result(probe)).toBeNull();
+  expect(socket.reply(read)).toBeUndefined();
+  socket.flush();
+  expect(socket.result(read)).toBe(large);
 });
 
 test("a client session joins a large result in parts over a real socket", async () => {

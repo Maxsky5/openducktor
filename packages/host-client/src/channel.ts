@@ -98,6 +98,9 @@ export type HostChannelHandlers = {
 
 export type HostChannelSessionOptions = {
   send(frame: Uint8Array): void;
+  onRequest?:
+    | ((request: HostChannelRequest, bytes: number) => (() => void) | undefined)
+    | undefined;
   handlers: HostChannelHandlers;
   /** Reports a handler failure. Handler failures do not end the channel. */
   onHandlerError(cause: unknown): void;
@@ -105,6 +108,7 @@ export type HostChannelSessionOptions = {
 
 /** The protocol state of one open host channel socket. */
 export type HostChannelSession = {
+  hasPartialResult(): boolean;
   /**
    * Sends one request and resolves with its result. Rejects with `HostChannelRequestError` when the
    * host answers without a result, with the close cause when the channel ends first, and with the
@@ -134,10 +138,11 @@ export type HostChannelSession = {
 
 export const createHostChannelSession = ({
   send,
+  onRequest,
   handlers,
   onHandlerError,
 }: HostChannelSessionOptions): HostChannelSession => {
-  const requester = createChannelRequester<HostChannelRequest>({ send });
+  const requester = createChannelRequester<HostChannelRequest>({ send, onRequest });
   const taskHandlers = new Map<string, (frame: TaskEventStreamFrame) => void>();
 
   // A host of the same build gets the exact contract schemas, so data that it does not know fails.
@@ -170,6 +175,7 @@ export const createHostChannelSession = ({
   };
 
   return {
+    hasPartialResult: requester.hasPartialResult,
     // The host interrupts a cancelled read and sends no answer.
     request: (request, signal) => requester.request(request, { signal }),
     subscribeTaskEvents: async (input, onFrame) => {
@@ -286,7 +292,10 @@ export type OpenHostChannelOptions = {
   open(
     onFrame: (frame: Uint8Array) => void,
     onClose: (cause?: unknown) => void,
+    events?: Uint8Array,
   ): Promise<RemoteSocketConnection>;
+  /** Carry events.open on the socket upgrade when the host agreed to process it there. */
+  openWithEvents?: boolean;
   /** The lifetime of this channel. Its abort closes the session. */
   signal: AbortSignal;
   cursors: HostChannelCursors;
@@ -294,6 +303,7 @@ export type OpenHostChannelOptions = {
   onHandlerError(cause: unknown): void;
   /** Runs once a received frame arrives, before the session reads it. */
   onFrame?(): void;
+  onRequest?: HostChannelSessionOptions["onRequest"];
   /** Runs for each loss. The owner ends the channel and decides how to reconnect. */
   onLost(loss: HostChannelLoss): void;
   schedule?(callback: () => void, delayMs: number): () => void;
@@ -320,11 +330,13 @@ const scheduleTimeout = (callback: () => void, delayMs: number): (() => void) =>
  */
 export const openHostChannel = async ({
   open,
+  openWithEvents,
   signal,
   cursors,
   handlers,
   onHandlerError,
   onFrame,
+  onRequest,
   onLost,
   schedule = scheduleTimeout,
 }: OpenHostChannelOptions): Promise<OpenedHostChannel> => {
@@ -334,8 +346,11 @@ export const openHostChannel = async ({
     cancelSilence?.();
     cancelSilence = schedule(() => onLost({ reason: "silent" }), HOST_CHANNEL_SILENCE_LIMIT_MS);
   };
+  const initial = openWithEvents ? Promise.withResolvers<Uint8Array>() : null;
   const session = createHostChannelSession({
+    onRequest,
     send: (frame) => {
+      if (!socket && initial) return initial.resolve(frame);
       if (!socket) throw new Error("The host channel is not open.");
       void socket.send(frame).catch((cause: unknown) => onLost({ reason: "send_failed", cause }));
     },
@@ -361,35 +376,47 @@ export const openHostChannel = async ({
     },
     { once: true },
   );
-  socket = await open(
-    (frame) => {
-      onFrame?.();
-      watchSilence();
-      try {
-        session.receive(frame);
-      } catch (cause) {
-        onLost({ reason: "unreadable", cause });
-      }
+  const connect = async (events?: Uint8Array) => {
+    socket = await open(
+      (frame) => {
+        if (signal.aborted) return;
+        onFrame?.();
+        watchSilence();
+        try {
+          session.receive(frame);
+        } catch (cause) {
+          onLost({ reason: "unreadable", cause });
+        }
+      },
+      (cause) => onLost({ reason: "closed", cause }),
+      events,
+    );
+    signal.throwIfAborted();
+    watchSilence();
+  };
+  if (!initial) await connect();
+  // Register the request before the upgrade. The first reply can arrive in the same packet.
+  const replay = session.request(
+    {
+      method: "events.open",
+      cursor: cursors.hostEvents,
+      notificationCursor: cursors.notifications,
     },
-    (cause) => onLost({ reason: "closed", cause }),
+    signal,
   );
-  watchSilence();
+  const reply = initial
+    ? (await Promise.all([replay, initial.promise.then(connect)]))[0]
+    : await replay;
   const opened = (handlers.newerHostData === null ? readExact : readWire)(
     hostEventsOpenedSchema,
-    await session.request(
-      {
-        method: "events.open",
-        cursor: cursors.hostEvents,
-        notificationCursor: cursors.notifications,
-      },
-      signal,
-    ),
+    reply,
   );
   if (opened.status !== "read")
     throw new HostChannelProtocolError(
       "The host sent an invalid events.open result.",
       opened.status === "invalid" ? { cause: opened.error } : undefined,
     );
+  signal.throwIfAborted();
   cursors.hostEvents = { hostEpoch: opened.data.hostEpoch, hostEventId: opened.data.hostEventId };
   return {
     session,

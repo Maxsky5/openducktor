@@ -72,11 +72,73 @@ test.each([false, true])("recovery replaces a waiting read (listener: %s)", asyn
     ]);
 
     expect(queryClient.getQueryData(queryKey)).toBe("recovered");
+    expect(calls).toBe(2);
   } finally {
     clearTimeout(timeout);
     releaseWaitingRead();
     stop();
     queryClient.clear();
+  }
+});
+
+test("recovery still reads a locally patched query and a query invalidated after a full read", async () => {
+  const client = new QueryClient();
+  const reads = { host: 0, device: 0 };
+  const stops = observeReads(client, reads);
+  try {
+    await client.refetchQueries();
+    await synchronizeConnectionState(
+      client,
+      [],
+      true,
+      { hostChanged: false, missedEventNames: [] },
+      async () => {
+        client.setQueryData(["host"], 999);
+      },
+    );
+    expect(client.getQueryData(["host"])).toBe(2);
+    await synchronizeConnectionState(
+      client,
+      [() => client.invalidateQueries({ queryKey: ["host"], refetchType: "none" })],
+      true,
+      { hostChanged: false, missedEventNames: [] },
+      () => client.refetchQueries({ queryKey: ["host"] }),
+    );
+    expect(client.getQueryData(["host"])).toBe(4);
+  } finally {
+    for (const stop of stops) stop();
+    client.clear();
+  }
+});
+
+test("invalidation during a snapshot makes its pending response insufficient for recovery", async () => {
+  const client = new QueryClient();
+  const key = ["board"];
+  const before = Promise.withResolvers<string>();
+  let reads = 0;
+  const stop = new QueryObserver(client, {
+    queryKey: key,
+    initialData: "cached",
+    staleTime: Infinity,
+    queryFn: async () => (++reads === 1 ? before.promise : "current"),
+  }).subscribe(() => {});
+  try {
+    await synchronizeConnectionState(
+      client,
+      [],
+      true,
+      { hostChanged: false, missedEventNames: [] },
+      async () => {
+        const reading = client.refetchQueries({ queryKey: key });
+        await client.invalidateQueries({ queryKey: key, refetchType: "none" });
+        before.resolve("before the change");
+        await reading;
+      },
+    );
+    expect(client.getQueryData(key)).toBe("current");
+  } finally {
+    stop();
+    client.clear();
   }
 });
 
@@ -153,5 +215,55 @@ test("a return to connected refetches active host reads until the watch stops", 
     stopRecovery();
     for (const stop of stops) stop();
     queryClient.clear();
+  }
+});
+
+test("recovery waits for a catalog invalidated while other reads finish", async () => {
+  const client = new QueryClient();
+  const started = Promise.withResolvers<void>();
+  const blocking = Promise.withResolvers<string>();
+  const catalog = Promise.withResolvers<string>();
+  let reads = 0;
+  let admitted = false;
+  const observe = (key: string, queryFn: () => Promise<string>) =>
+    new QueryObserver(client, {
+      queryKey: [key],
+      queryFn,
+      initialData: "cached",
+      staleTime: Infinity,
+    }).subscribe(() => {});
+  const stopCatalog = observe("catalog", () => {
+    reads++;
+    return catalog.promise;
+  });
+  const stopOther = observe("other", () => {
+    started.resolve();
+    return blocking.promise;
+  });
+  try {
+    const recovery = synchronizeConnectionState(
+      client,
+      [],
+      false,
+      { hostChanged: false, missedEventNames: [] },
+      undefined,
+      ["catalog"],
+    ).then(() => {
+      admitted = true;
+    });
+    await started.promise;
+    void client.invalidateQueries({ queryKey: ["catalog"] });
+    blocking.resolve("done");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(admitted).toBe(false);
+    expect(reads).toBe(2);
+    catalog.resolve("current");
+    await recovery;
+    expect(client.getQueryData(["catalog"])).toBe("current");
+  } finally {
+    catalog.resolve("current");
+    stopCatalog();
+    stopOther();
+    client.clear();
   }
 });

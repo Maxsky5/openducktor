@@ -35,7 +35,8 @@ export const connectionPhase = ({
   deviceOnline,
   resuming,
 }: ConnectionPhaseInput): ConnectionPhase => {
-  if (resuming && state.status !== "connected" && state.status !== "synchronizing") {
+  if (resuming && state.status === "connected" && deviceOnline) return { kind: "restoring" };
+  if (resuming && state.status !== "failed" && state.status !== "synchronizing") {
     if (!deviceOnline) return { kind: "offline" };
     return connectedBefore ? { kind: "reconnecting", failure: null } : { kind: "connecting" };
   }

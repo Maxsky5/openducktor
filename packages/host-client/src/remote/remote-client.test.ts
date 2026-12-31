@@ -9,11 +9,12 @@ import {
   type FakeHostChannelOptions,
   type FakeHostChannelReply,
 } from "./test-support/host-channel";
-import { expect, onTestFinished, spyOn, test } from "bun:test";
+import { expect, jest, onTestFinished, spyOn, test } from "bun:test";
 import {
   HOST_CHANNEL_SILENCE_LIMIT_MS,
   HOST_CHANNEL_SUBPROTOCOL,
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
   REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_CONNECTION_HEADER,
@@ -158,7 +159,7 @@ const spyOnClearTimeout = (implementation: (timer: Timer | undefined) => void) =
 const skipReconnectDelay = () => {
   const original = globalThis.setTimeout;
   const timers = spyOnSetTimeout((callback, delay, ...args) =>
-    original(callback, delay === 500 ? 0 : delay, ...args),
+    original(callback, delay !== undefined && delay >= 125 && delay <= 500 ? 0 : delay, ...args),
   );
   onTestFinished(() => {
     timers.mockRestore();
@@ -166,12 +167,12 @@ const skipReconnectDelay = () => {
 };
 
 /** The callbacks of the timers that a test starts with `delay`. The timers still run. */
-const captureTimers = (delay: number): Array<() => void> => {
+const captureTimers = (...delays: number[]): Array<() => void> => {
   const callbacks: Array<() => void> = [];
   const original = globalThis.setTimeout;
   const timers = spyOnSetTimeout((callback, wait, ...args) => {
     const timer = original(callback, wait, ...args);
-    if (wait === delay)
+    if (wait !== undefined && delays.includes(wait))
       callbacks.push(() => {
         clearTimeout(timer);
         callback(...args);
@@ -492,7 +493,7 @@ test.each(["idle", "synchronizing", "disconnected"])(
     const original = globalThis.setTimeout;
     const timers = spyOnSetTimeout((callback, delay, ...args) => {
       const timer = original(callback, delay, ...args);
-      if (delay === 500)
+      if (delay !== undefined && delay >= 125 && delay <= 250)
         retry.resolve(() => {
           clearTimeout(timer);
           callback(...args);
@@ -1278,6 +1279,35 @@ test("retry connects again without waiting for the release of the old admission"
   }
 });
 
+test("a failed handshake schedules recovery while the old admission is still closing", async () => {
+  const f = fixture();
+  const releasing = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const request = f.transport.request;
+  f.transport.request = async (...args) => {
+    if (args[0] === "DELETE") {
+      releasing.resolve();
+      await released.promise;
+    }
+    return request(...args);
+  };
+  f.transport.openSocket = async () => {
+    throw new Error("The network changed.");
+  };
+  const remote = f.client();
+  const retries = captureTimers(500);
+  const attempt = remote.connect().catch((cause: unknown) => cause);
+  try {
+    await releasing.promise;
+    expect(remote.readState().status).toBe("disconnected");
+    expect(retries).toHaveLength(1);
+  } finally {
+    released.resolve();
+    await attempt;
+    await remote.disconnect();
+  }
+});
+
 test("ends the empty body of the connection release", async () => {
   const f = fixture();
   let open = 0;
@@ -1674,6 +1704,128 @@ test("a startup failure keeps progress and its existing typed validation detail"
   }
 });
 
+test("a task read survives a long background pause", async () => {
+  const f = fixture();
+  const sent = Promise.withResolvers<void>();
+  f.setInvoke(() => {
+    sent.resolve();
+    return "none";
+  });
+  const remote = f.client();
+  try {
+    await remote.connect();
+    const tasks = remote.client.tasksList({ workspaceId: "workspace-1" });
+    await sent.promise;
+    jest.useFakeTimers();
+    remote.setActive(false);
+    await jest.advanceTimersByTimeAsync(120_000);
+    jest.useRealTimers();
+    f.setInvoke(() => ({ result: [] }));
+    remote.setActive(true);
+    expect(await tasks).toEqual([]);
+  } finally {
+    jest.useRealTimers();
+    await remote.disconnect();
+  }
+});
+
+test("a paused read stops when the caller cancels it", async () => {
+  const f = fixture();
+  const remote = f.client();
+  try {
+    await remote.connect();
+    remote.setActive(false);
+    const caller = new AbortController();
+    const cancelled = remote.client.tasksList({ workspaceId: "workspace-1" }, caller.signal);
+    caller.abort(new Error("Board closed"));
+    await expect(cancelled).rejects.toBe(caller.signal.reason);
+  } finally {
+    await remote.disconnect();
+  }
+});
+
+test("a read keeps its remaining reconnect time across a suspension", async () => {
+  const f = fixture();
+  f.transport.request = async () => {
+    throw new Error("Offline");
+  };
+  const remote = f.client();
+  jest.useFakeTimers();
+  try {
+    await remote.connect().catch(() => {});
+    const failures: unknown[] = [];
+    const tasks = remote.client
+      .tasksList({ workspaceId: "workspace-1" })
+      .catch((cause) => failures.push(cause));
+    await jest.advanceTimersByTimeAsync(20_000);
+    remote.setActive(false);
+    await jest.advanceTimersByTimeAsync(120_000);
+    remote.setActive(true);
+    await jest.advanceTimersByTimeAsync(9_999);
+    expect(failures).toEqual([]);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(failures).toMatchObject([
+      { failure: { code: "transport_failure", message: "Offline" } },
+    ]);
+    await tasks;
+  } finally {
+    await remote.disconnect();
+    jest.useRealTimers();
+  }
+});
+
+test.each(["retry", "reactivate"])(
+  "%s resets the delay after repeated connection failures",
+  async (action) => {
+    const f = fixture();
+    let attempts = 0;
+    f.transport.request = async () => {
+      attempts += 1;
+      throw new Error("Offline");
+    };
+    const remote = f.client();
+    jest.useFakeTimers();
+    try {
+      await remote.connect().catch(() => {});
+      await jest.advanceTimersByTimeAsync(1_500);
+      expect(attempts).toBe(3);
+      if (action === "retry") await remote.retry().catch(() => {});
+      else {
+        remote.setActive(false);
+        remote.setActive(true);
+      }
+      await jest.advanceTimersByTimeAsync(499);
+      expect(attempts).toBe(4);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(attempts).toBe(5);
+    } finally {
+      await remote.disconnect();
+      jest.useRealTimers();
+    }
+  },
+);
+
+test("a task read follows the replacement connection during the startup handshake", async () => {
+  const f = fixture();
+  f.setInvoke(() => ({ result: [] }));
+  const opening = Promise.withResolvers<void>();
+  const openSocket = f.transport.openSocket;
+  f.transport.openSocket = (...args) => {
+    opening.resolve();
+    return openSocket(...args);
+  };
+  const remote = f.client();
+  try {
+    const startup = remote.connect().catch(() => {});
+    await opening.promise;
+    const tasks = remote.client.tasksList({ workspaceId: "workspace-1" });
+    const [result] = await Promise.all([tasks, remote.retry(), startup]);
+    expect(result).toEqual([]);
+  } finally {
+    await remote.disconnect();
+  }
+});
+
 test("a read during a manual retry waits for the new connection", async () => {
   const f = fixture();
   f.setInvoke(() => ({ result: [] }));
@@ -1772,6 +1924,216 @@ test("replacement and scoped gaps survive failed synchronization until reported"
     expect(opens[1]).toMatchObject({ cursor: null, notificationCursor: null });
   } finally {
     await remote.disconnect();
+  }
+});
+
+const probingClient = (options: FakeHostChannelOptions) => {
+  const f = fixture([REMOTE_HOST_CHANNEL_PROBE_CAPABILITY], options);
+  const remote = createRemoteHostClient(
+    "https://host.example/remote",
+    helloWith(REMOTE_HOST_CHANNEL_PROBE_CAPABILITY),
+    f.transport,
+    async () => {},
+  );
+  return { ...f, remote };
+};
+
+test("a resume shares one probe and ignores frames queued before the pause", async () => {
+  const { remote, channel } = probingClient({
+    answer: (request) => (request.method === "probe" ? "none" : undefined),
+  });
+  const now = spyOn(Date, "now").mockReturnValue(0);
+  const deadlines = captureTimers(350);
+  try {
+    await remote.connect();
+    const first = remote.confirmEventStream();
+    const second = remote.confirmEventStream();
+    const socket = channel.sockets[0]!;
+    socket.send({ type: "heartbeat" });
+    const delivered = Promise.withResolvers<void>();
+    remote.subscribeHostEvents(() => delivered.resolve());
+    channel.emit(runtimeEvent);
+    await delivered.promise;
+    expect(channel.requests.filter((request) => request.method === "probe")).toHaveLength(1);
+    deadlines.at(-1)!();
+    expect(await Promise.all([first, second])).toEqual([false, false]);
+    expect(remote.readState().status).toBe("disconnected");
+    expect(socket.closed).toBe(true);
+  } finally {
+    now.mockRestore();
+    await remote.disconnect();
+  }
+});
+
+test("a silent invocation detects a dead channel and never repeats a mutation", async () => {
+  const f = probingClient({
+    answer: (request) => (request.method === "probe" ? "none" : undefined),
+  });
+  const watches = captureTimers(1_000, 5_000);
+  try {
+    await f.remote.connect();
+    f.setInvoke(() => "none");
+    const result = f.remote.client.setTheme("dark").catch((cause: unknown) => cause);
+    watches.at(-1)!();
+    expect(f.channel.requests.at(-1)?.method).toBe("probe");
+    watches.at(-1)!();
+    expect(await result).toMatchObject({ failure: { code: "outcome_unknown" } });
+    await f.remote.connect();
+    expect(f.channel.requests.filter((r) => r.method === "invoke")).toHaveLength(1);
+  } finally {
+    await f.remote.disconnect();
+  }
+});
+
+test("a slow command survives a successful channel probe", async () => {
+  const f = probingClient({});
+  const watches = captureTimers(1_000);
+  try {
+    await f.remote.connect();
+    f.setInvoke(() => "none");
+    const result = f.remote.client.setTheme("dark");
+    const command = f.channel.requests.at(-1)!;
+    watches.at(-1)!();
+    expect(await f.remote.confirmEventStream()).toBe(true);
+    f.channel.sockets[0]!.send({ type: "result", id: command.id }, "null");
+    await result;
+    expect(f.connections()).toBe(1);
+  } finally {
+    await f.remote.disconnect();
+  }
+});
+
+test("returning on another link cancels the previous check and requires a fresh reply", async () => {
+  const { remote, channel } = probingClient({
+    answer: (request) => (request.method === "probe" ? "none" : undefined),
+  });
+  try {
+    await remote.connect();
+    const first = new AbortController();
+    const previous = remote.confirmEventStream(first.signal);
+    first.abort();
+    const current = remote.confirmEventStream(new AbortController().signal);
+    const probes = channel.requests.filter((request) => request.method === "probe");
+    expect(probes).toHaveLength(2);
+    expect(await previous).toBe(false);
+    channel.sockets[0]!.send({ type: "result", id: probes[1]!.id }, "null");
+    expect(await current).toBe(true);
+    expect(remote.readState().status).toBe("connected");
+  } finally {
+    await remote.disconnect();
+  }
+});
+
+test("a slow probe gives the next idle resume more time on the same channel", async () => {
+  const f = probingClient({
+    answer: (request) => (request.method === "probe" ? "none" : undefined),
+  });
+  const now = spyOn(Date, "now").mockReturnValue(0);
+  const deadlines = captureTimers(700);
+  try {
+    await f.remote.connect();
+    const first = f.remote.confirmEventStream();
+    expect(deadlines).toHaveLength(0);
+    now.mockReturnValue(300);
+    f.channel.sockets[0]!.send({ type: "result", id: f.channel.requests.at(-1)!.id }, "null");
+    expect(await first).toBe(true);
+    const next = f.remote.confirmEventStream();
+    expect(deadlines).toHaveLength(1);
+    deadlines[0]!();
+    expect(await next).toBe(false);
+  } finally {
+    now.mockRestore();
+    await f.remote.disconnect();
+  }
+});
+
+test("a resume keeps the longer deadline until the last command completes", async () => {
+  const f = probingClient({});
+  const idle = captureTimers(350, 700);
+  try {
+    await f.remote.connect();
+    f.setInvoke(() => "none");
+    const result = f.remote.client.setTheme("dark");
+    const command = f.channel.requests.at(-1)!;
+    expect(await f.remote.confirmEventStream()).toBe(true);
+    expect(idle).toHaveLength(0);
+    f.channel.sockets[0]!.send({ type: "result", id: command.id }, "null");
+    await result;
+    expect(await f.remote.confirmEventStream()).toBe(true);
+    expect(idle).toHaveLength(1);
+  } finally {
+    await f.remote.disconnect();
+  }
+});
+
+test("a multipart reply can delay a pending resume probe", async () => {
+  const f = probingClient({
+    answer: (request) => (request.method === "probe" ? "none" : undefined),
+  });
+  const deadlines = captureTimers(1_500);
+  try {
+    await f.remote.connect();
+    f.setInvoke(() => "none");
+    const result = f.remote.client.setTheme("dark").catch((cause: unknown) => cause);
+    const command = f.channel.requests.at(-1)!;
+    const check = f.remote.confirmEventStream();
+    const probe = f.channel.requests.at(-1)!;
+    const socket = f.channel.sockets[0]!;
+    socket.send({ type: "result_part", id: command.id }, "nu");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    deadlines[0]!();
+    expect(f.remote.readState().status).toBe("connected");
+    socket.send({ type: "result", id: command.id }, "ll");
+    socket.send({ type: "result", id: probe.id }, "null");
+    expect(await check).toBe(true);
+    expect(await result).toBeUndefined();
+  } finally {
+    await f.remote.disconnect();
+  }
+});
+
+test("a probe queued behind a large upload gets the channel silence budget", async () => {
+  const f = probingClient({
+    answer: (request) => (request.method === "probe" ? "none" : undefined),
+  });
+  const shortTimers = captureTimers(350, 700, 1_000, 1_500, 5_000);
+  try {
+    await f.remote.connect();
+    f.setInvoke(() => "none");
+    const command = f.remote.client
+      .taskCreate(
+        { workspaceId: "workspace-1" },
+        { title: "Upload", issueType: "task", priority: 2, description: "a".repeat(300_000) },
+      )
+      .catch((cause: unknown) => cause);
+    const sending = f.channel.requests.at(-1)!;
+    expect(sending.method).toBe("invoke");
+    const check = f.remote.confirmEventStream();
+    expect(shortTimers).toHaveLength(0);
+    const socket = f.channel.sockets[0]!;
+    socket.send({ type: "result", id: f.channel.requests.at(-1)!.id }, "null");
+    expect(await check).toBe(true);
+    socket.send({ type: "error", id: sending.id, error: refused("function_unavailable") });
+    expect(await command).toMatchObject({ failure: { code: "function_unavailable" } });
+    expect(f.remote.readState().status).toBe("connected");
+  } finally {
+    await f.remote.disconnect();
+  }
+});
+
+test("a replaced probe cannot fail the new channel", async () => {
+  const f = probingClient({
+    answer: (request) => (request.method === "probe" ? "none" : undefined),
+  });
+  try {
+    await f.remote.connect();
+    const old = f.remote.confirmEventStream();
+    await f.remote.retry();
+    expect(await old).toBe(false);
+    expect(f.remote.readState().status).toBe("connected");
+    expect(f.connections()).toBe(2);
+  } finally {
+    await f.remote.disconnect();
   }
 });
 

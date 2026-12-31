@@ -55,14 +55,18 @@ const COMPRESS_MIN_BYTES = 256;
 const TASK_FRAME_BUFFER_BYTES = 1024 * 1024;
 /** A client that lets this many bytes of events queue up cannot keep up, so its channel closes. */
 const EVENT_BUFFER_LIMIT_BYTES = 64 * 1024 * 1024;
+type EventsOpenRequest = Extract<HostChannelRequestMessage, { method: "events.open" }>;
 
 export type HostChannelOptions = {
   media?: { previews: MediaPreviews; origin: string };
+  initialEvents?: EventsOpenRequest | null;
   hostEvents: BufferedHostEventStream;
   notifications: EffectNodeHostCommandRouter["notificationStream"];
   /** Task leases of this admission or local operator. */
   leases: TaskEventLeaseManager;
   maxLeases?: number;
+  /** Remote clients negotiate probes. Local channels use the same build and always support them. */
+  probeEnabled?: boolean;
   /**
    * Runs a command under the policy of this listener. `signal` aborts when the client cancels a
    * host read or the socket closes during one. It never aborts for a command that can change state.
@@ -156,6 +160,7 @@ const createResponder = (socket: HostChannelSocket): HostChannelResponder<HostCh
       ? options.media.previews.attach(options, options.media.origin, socket.data.stops)
       : options.invoke,
     isCancellable: isHostReadCommand,
+    announceLargeResults: options.probeEnabled === true,
     refusal: () => options.refusal(),
     reportFailure: (cause) => options.reportFailure(cause),
   };
@@ -205,10 +210,7 @@ const forkUntilClose = <A>(
   return stop;
 };
 
-const openEvents = (
-  socket: HostChannelSocket,
-  request: Extract<HostChannelRequestMessage, { method: "events.open" }>,
-): void => {
+const openEvents = (socket: HostChannelSocket, request: EventsOpenRequest): void => {
   const { hostEvents, notifications, refusal, reportFailure } = socket.data.options;
   if (socket.data.eventsOpened) {
     responderOf(socket).refuse(
@@ -346,6 +348,20 @@ const observeRemoteAccess = (socket: HostChannelSocket, id: number): void => {
 const handleRequest = (socket: HostChannelSocket, request: HostChannelRequestMessage): void => {
   const { leases } = socket.data.options;
   switch (request.method) {
+    case "probe":
+      if (socket.data.options.probeEnabled === false) {
+        responderOf(socket).refuse(
+          request.id,
+          remoteFailure(
+            "function_unavailable",
+            "This connection did not request channel probes.",
+            "Reconnect with channel probe support.",
+          ),
+        );
+        return;
+      }
+      sendResult(socket, request.id, null);
+      return;
     case "events.open":
       openEvents(socket, request);
       return;
@@ -410,12 +426,14 @@ export const hostChannelWebSocketHandler = {
     );
     heartbeat.unref?.();
     socket.data.stops.add(() => clearInterval(heartbeat));
-    const signal = socket.data.options.signal;
-    if (!signal) return;
-    const ended = () => closeChannel(socket, 1001, "Remote connection ended.");
-    signal.addEventListener("abort", ended, { once: true });
-    socket.data.stops.add(() => signal.removeEventListener("abort", ended));
-    if (signal.aborted) ended();
+    const { signal, initialEvents } = socket.data.options;
+    if (signal) {
+      const ended = () => closeChannel(socket, 1001, "Remote connection ended.");
+      if (signal.aborted) return ended();
+      signal.addEventListener("abort", ended, { once: true });
+      socket.data.stops.add(() => signal.removeEventListener("abort", ended));
+    }
+    if (initialEvents) openEvents(socket, initialEvents);
   },
   message(socket: HostChannelSocket, raw: string | Buffer): void {
     if (socket.data.closed) return;

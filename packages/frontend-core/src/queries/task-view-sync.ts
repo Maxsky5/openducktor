@@ -5,6 +5,7 @@ import {
   queryMatchesWorkspace,
 } from "./workspace-scope";
 import {
+  TASK_CLOSED_STATE,
   type ExternalTaskSyncEvent,
   type TaskArtifactChange,
   workflowArtifactId,
@@ -50,11 +51,13 @@ import {
 const queryKeyStringSchema = z.string();
 
 export type TaskViewSyncPorts = {
-  listTasks: (workspace: WorkspaceRef) => Promise<TaskCard[]>;
+  listTasks: (workspace: WorkspaceRef, signal: AbortSignal) => Promise<TaskCard[]>;
   loadFreshDocument: TaskDocumentReader;
 };
 
 export type TaskViewSync = {
+  /** Stop the reads that a new task snapshot replaces before it enters the workspace queue. */
+  cancelSnapshotReads: () => void;
   loadWorkspace: (workspace: WorkspaceRef, options?: { forceFresh?: boolean }) => Promise<void>;
   refreshManually: (workspace: WorkspaceRef) => Promise<void>;
   /** Read the lists of every open workspace again. Other cached lists read when a view needs them. */
@@ -88,6 +91,23 @@ type PendingPatch =
   | { kind: "board"; changes: TaskQueryChanges<TaskCard[]> }
   | { kind: "ids"; changes: TaskQueryChanges<string[]> };
 
+// A list that misses changes outside the task stream waits for a full read.
+const incompleteLists = new WeakSet<Query>();
+
+/** Closed cards can expire during a pause even if the host sends no task event. */
+export const canReplayTaskBoard = (client: QueryClient, query: Query): boolean => {
+  const scope = queryWorkspaceScope(query);
+  if (
+    !scope ||
+    query.queryKey.length !== 3 ||
+    query.queryKey[1] !== "repo-data" ||
+    incompleteLists.has(query)
+  )
+    return false;
+  const data = client.getQueryData<RepoTaskData>(taskQueryKeys.repoData(scope));
+  return data !== undefined && data.tasks.every((card) => card.status !== TASK_CLOSED_STATE);
+};
+
 export const createTaskViewSync = ({
   queryClient,
   ports,
@@ -96,6 +116,8 @@ export const createTaskViewSync = ({
   ports: TaskViewSyncPorts;
 }): TaskViewSync => {
   const repoRefreshes = new Map<string, Promise<unknown>>();
+  // The stream still needs the list after the last board observer unmounts.
+  let listReads = new AbortController();
   // Each release of a workspace advances its epoch and supersedes the reads requested before it.
   const workspaceEpochs = new Map<string, number>();
   const workspaceEpochOf = (workspace: WorkspaceRef): number =>
@@ -120,7 +142,7 @@ export const createTaskViewSync = ({
     const queryKey = taskQueryKeys.repoData(workspace);
     const taskData = await queryClient.fetchQuery({
       queryKey,
-      queryFn: async () => ({ tasks: await ports.listTasks(workspace) }),
+      queryFn: async () => ({ tasks: await ports.listTasks(workspace, listReads.signal) }),
       staleTime: 0,
     });
     const cardById = new Map(taskData.tasks.map((card) => [card.id, card]));
@@ -133,8 +155,6 @@ export const createTaskViewSync = ({
 
   // Wait for the first full board read before applying events to it.
   const waitingPatches = new Map<Query, PendingPatch>();
-  // A list that misses changes made outside the task stream also waits for a full read.
-  const incompleteLists = new WeakSet<Query>();
   const applyPatch = (query: Query, patch: PendingPatch): void => {
     if (queryClient.getQueryCache().find({ queryKey: query.queryKey, exact: true }) !== query)
       return;
@@ -450,6 +470,22 @@ export const createTaskViewSync = ({
     });
 
   return {
+    cancelSnapshotReads: () => {
+      // These reads can wait for the connection that needs the replacement snapshot.
+      void queryClient.cancelQueries(
+        {
+          fetchStatus: "fetching",
+          predicate: ({ queryKey: [root] }) =>
+            root === taskQueryKeys.all[0] ||
+            root === documentQueryKeys.all[0] ||
+            root === artifactQueryKeys.all[0] ||
+            root === workflowQueryKeys.all[0],
+        },
+        { silent: true },
+      );
+      listReads.abort();
+      listReads = new AbortController();
+    },
     loadWorkspace: (workspace, options) =>
       runListRead(workspace, async (request) => {
         const state = queryClient.getQueryState(taskQueryKeys.repoData(workspace));
@@ -649,7 +685,8 @@ export const getProductionTaskViewSync = (queryClient: QueryClient): TaskViewSyn
   const taskViewSync = createTaskViewSync({
     queryClient,
     ports: {
-      listTasks: (scope) => resolveTaskCards(queryClient, scope, host.tasksList(scope)),
+      listTasks: (scope, signal) =>
+        resolveTaskCards(queryClient, scope, host.tasksList(scope, signal)),
       loadFreshDocument: (workspace, taskId, code) =>
         host.workflowArtifactGet(workspace, taskId, code),
     },

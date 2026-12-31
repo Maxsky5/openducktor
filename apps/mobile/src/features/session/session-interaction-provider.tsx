@@ -15,8 +15,12 @@ import {
 } from "./session-target";
 import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import { useSessionPreparation } from "./use-session-preparation";
+import { historyNeedsRefresh } from "./session-transcript-state";
 
-const selectPresent = (session: AgentSessionState | null): boolean => session !== null;
+const selectSessionAccess = (session: AgentSessionState | null) => ({
+  sessionPresent: session !== null,
+  historyNeedsRefresh: session !== null && historyNeedsRefresh(session),
+});
 
 export function SessionInteractionProvider({
   target,
@@ -51,7 +55,7 @@ export function SessionInteractionProvider({
     }),
     [readiness.isLoadingChecks, readiness.message, readiness.refreshChecks, readiness.state],
   );
-  const sessionPresent = useSessionSelector(target.identity, selectPresent, Object.is);
+  const access = useSessionSelector(target.identity, selectSessionAccess);
   const readModelState = readModel.sessionReadModelLoadState;
   const readModelReady = readModelState.kind === "ready";
   const { isPreloaded } = useRoute();
@@ -60,7 +64,7 @@ export function SessionInteractionProvider({
     !isPreloaded &&
       !closing &&
       gate.open &&
-      sessionPresent &&
+      access.sessionPresent &&
       readModelReady &&
       runtimeReadiness.state === "ready",
   );
@@ -73,7 +77,7 @@ export function SessionInteractionProvider({
     runtimeReadiness,
     readModelReady,
     readModelFailure: readModelState.kind === "failed" ? readModelState.message : null,
-    sessionPresent,
+    ...access,
     faultMessage,
     preparation,
   });

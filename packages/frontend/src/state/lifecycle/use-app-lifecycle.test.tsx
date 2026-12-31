@@ -13,6 +13,7 @@ import {
   createTaskViewSync,
   type TaskSnapshotResult,
   type TaskViewSync,
+  type TaskViewSyncPorts,
 } from "@openducktor/frontend-core/queries/task-view-sync";
 import type { AgentSessionViewSync } from "@openducktor/frontend-core/queries/agent-session-view-sync";
 import {
@@ -59,6 +60,7 @@ const lifecycleArgs = {
 };
 
 const taskViewSync: TaskViewSync = {
+  cancelSnapshotReads: () => {},
   loadWorkspace: async () => {},
   refreshManually: async () => {},
   refreshAfterTaskRetentionChange: async () => {},
@@ -585,7 +587,7 @@ describe("useAppLifecycle open workspaces", () => {
     const queryClient = createConnectedQueryClient({
       defaultOptions: { queries: { retry: false, gcTime: 0 } },
     });
-    const tasksList = mock(async ({ workspaceId }: WorkspaceRef) => [
+    const tasksList = mock<TaskViewSyncPorts["listTasks"]>(async ({ workspaceId }) => [
       createTaskCardFixture({ id: `${workspaceId}-task`, title: "Before" }),
     ]);
     const taskViewSync = createTaskViewSync({
@@ -624,7 +626,7 @@ describe("useAppLifecycle open workspaces", () => {
         ).toBe("success"),
       );
       // The active workspace waits for its task store check.
-      expect(tasksList.mock.calls).toEqual([[lifecycleScope("/repo-b")]]);
+      expect(tasksList.mock.calls).toEqual([[lifecycleScope("/repo-b"), expect.any(AbortSignal)]]);
       // The list stays cached but does not join the reads of active queries, such as a reconnect.
       const inactiveList = queryClient
         .getQueryCache()
@@ -670,8 +672,8 @@ describe("useAppLifecycle open workspaces", () => {
       // The first workspace lost focus before its first load. It now loads as an inactive one.
       await waitFor(() =>
         expect(tasksList.mock.calls).toEqual([
-          [lifecycleScope("/repo-b")],
-          [lifecycleScope("/repo-a")],
+          [lifecycleScope("/repo-b"), expect.any(AbortSignal)],
+          [lifecycleScope("/repo-a"), expect.any(AbortSignal)],
         ]),
       );
     } finally {

@@ -1,7 +1,8 @@
 import { isConnectionFailure, runnerUnavailableFor } from "../lib/command-outcome";
 import { errorMessage } from "../lib/errors";
+import { runtimeCatalogQueryKeys } from "../queries/runtime-catalog";
 import { clearUsageReports, refreshUsageReports } from "../queries/usage";
-import { refreshWorkflowMetadata, workflowQueryKeys } from "../queries/workflows";
+import { restoreTaskViews } from "./task-recovery";
 import type {
   AgentSessionLiveAttachInput,
   HostEventEnvelope,
@@ -9,6 +10,8 @@ import type {
 } from "@openducktor/contracts";
 import {
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
+  REMOTE_HOST_CHANNEL_OPEN_CAPABILITY,
   REMOTE_RUNNER_CAPABILITIES,
   REMOTE_PROTOCOL_VERSION,
   REMOTE_HISTORY_SUBAGENTS_CAPABILITY,
@@ -54,13 +57,16 @@ import {
   type RemoteAuthorizationStore,
   type RemoteConnectInput,
 } from "@openducktor/host-client/remote";
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 import {
   type ConnectionControlListener,
   type HostConnection,
   logListenerFailure,
 } from "../connection/host-connection";
-import { connectionStreamWarningEvent } from "./connection-control-events";
+import {
+  connectionReconnectedEvent,
+  connectionStreamWarningEvent,
+} from "./connection-control-events";
 import { createNotificationFrameRelay } from "./notification-frame-relay";
 import { remoteConnectionState } from "./remote-connection-state";
 import { synchronizeConnectionState } from "./state-recovery";
@@ -97,12 +103,15 @@ export type RemoteHostConnectionOptions = {
   initialConnect?: RemoteConnectInput | undefined;
 };
 
-const remoteClientHello = (version: string) => ({
+const remoteClientHello = (version: string, clientKind: RemoteClientKind) => ({
   appVersion: version,
   supportedProtocolVersions: [REMOTE_PROTOCOL_VERSION],
   requiredCapabilities: [...REMOTE_BASELINE_CAPABILITIES],
   // Without composer predictions, the client hides their setting.
   optionalCapabilities: [
+    ...(clientKind === "mobile"
+      ? [REMOTE_HOST_CHANNEL_PROBE_CAPABILITY, REMOTE_HOST_CHANNEL_OPEN_CAPABILITY]
+      : []),
     ...REMOTE_RUNNER_CAPABILITIES,
     REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
     REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
@@ -152,7 +161,7 @@ export const confirmRemoteAccess = async ({
 }): Promise<void> => {
   const remote = createRemoteHostClient(
     endpoint,
-    remoteClientHello(version),
+    remoteClientHello(version, clientKind),
     transport,
     // The check restores no work, so the admission needs no state recovery.
     async () => {},
@@ -182,6 +191,8 @@ export const createRemoteHostConnection = ({
   const live = new Set<LiveOwner>();
   const recoveryOwners = new Set<RemoteRecoveryOwner>();
   const controls = new Set<ConnectionControlListener>();
+  const runtimeControls = new Set<ConnectionControlListener>();
+  let workflowsChanged = false;
   const waitForAdmission = (signal?: AbortSignal) => waitForRemoteAdmission(remote, signal);
   /** Attaches the owner. `gap` drops the changes held since the connection dropped. */
   const restoreLive = (owner: LiveOwner, gap: boolean): Promise<void> => {
@@ -227,58 +238,88 @@ export const createRemoteHostConnection = ({
     // before any recovery step that can fail. `context.hostChanged` covers a new instance ID, and
     // it stays set until a synchronization succeeds, so a retry clears them too.
     if (hostChanged) void clearUsageReports(queryClient);
-    if (queryClient.getQueryData(workflowQueryKeys.catalog))
-      await refreshWorkflowMetadata(queryClient);
-    // State owners must apply stream snapshots before current-state reads.
-    await taskOwners.synchronize();
-    const gaps = new Set(context.hostReplay.gaps);
-    await Promise.all(
-      [...live].map(async (owner) => {
-        const id = owner.input.runnerId;
-        try {
-          if (
-            hostChanged ||
-            gaps.has(liveSessionStreamEventName(owner.input)) ||
-            (!owner.attached && !owner.restoring)
-          )
-            await restoreLive(owner, true);
-          else {
-            owner.attachment.resume();
-            await owner.restoring;
+    const missed =
+      hostChanged ||
+      context.previousHostInstanceId !== context.host.hostInstanceId ||
+      context.hostReplay.hostChanged ||
+      context.hostReplay.gaps.length > 0;
+    const coverage = { hostChanged, missedEventNames: context.hostReplay.gaps };
+    const restoreOwners = async (replayed: Set<Query>) => {
+      const reuse =
+        clientKind === "mobile" &&
+        !missed &&
+        !workflowsChanged &&
+        !remote.readState().newerHostData;
+      await restoreTaskViews(
+        queryClient,
+        taskOwners,
+        context.signal,
+        reuse ? context.host.hostInstanceId : null,
+        replayed,
+      );
+      context.signal.throwIfAborted();
+      const gaps = new Set(context.hostReplay.gaps);
+      await Promise.all(
+        [...live].map(async (owner) => {
+          const id = owner.input.runnerId;
+          try {
+            if (
+              hostChanged ||
+              gaps.has(liveSessionStreamEventName(owner.input)) ||
+              (!owner.attached && !owner.restoring)
+            )
+              await restoreLive(owner, true);
+            else {
+              owner.attachment.resume();
+              await owner.restoring;
+            }
+          } catch (error) {
+            if (!runnerUnavailableFor(error, id)) throw error;
+            // The refreshed checkout inventory releases this owner, or its runner returns first.
           }
-        } catch (error) {
-          if (!runnerUnavailableFor(error, id)) throw error;
-          // The refreshed checkout inventory releases this owner, or its runner returns first.
-        }
-      }),
-    );
-    await Promise.all([...recoveryOwners].map((recover) => recover(context.signal)));
-    context.signal.throwIfAborted();
+        }),
+      );
+      await Promise.all([...recoveryOwners].map((recover) => recover(context.signal)));
+      context.signal.throwIfAborted();
+    };
     // Fresh bootstrap reads can await connect; later attempts must recover owners that failed.
     if (context.generation > 1 || context.previousHostInstanceId !== null) {
-      const missed =
-        context.previousHostInstanceId === null ||
-        context.previousHostInstanceId !== context.host.hostInstanceId ||
-        context.hostReplay.hostChanged ||
-        context.hostReplay.gaps.length > 0;
-      await synchronizeConnectionState(queryClient, controls, missed, {
-        hostChanged,
-        missedEventNames: context.hostReplay.gaps,
-      });
+      // Only a warm mobile return with complete host replay can start its runtime read early.
+      // Initial recovery and terminal owners require task delivery before the runtime baseline.
+      const warmMobile = clientKind === "mobile" && !missed;
+      const parallel = warmMobile && recoveryOwners.size === 0;
+      const event = connectionReconnectedEvent(missed, coverage);
+      await synchronizeConnectionState(
+        queryClient,
+        parallel || runtimeControls.size === 0 ? controls : [...controls, ...runtimeControls],
+        missed,
+        coverage,
+        async (replayed) => {
+          if (parallel)
+            await Promise.all([
+              restoreOwners(replayed),
+              ...Array.from(runtimeControls, async (listener) => listener(event)),
+            ]);
+          else await restoreOwners(replayed);
+          if (workflowsChanged || remote.readState().newerHostData) replayed.clear();
+        },
+        warmMobile ? runtimeCatalogQueryKeys.allCatalogs : undefined,
+      );
       context.signal.throwIfAborted();
       // A reset report reads again by itself; a kept one reads again after admission.
       if (!hostChanged) refreshUsageReports(queryClient);
-    }
+    } else await restoreOwners(new Set());
   };
   const remote = createRemoteHostClient(
     endpoint,
-    remoteClientHello(version),
+    remoteClientHello(version, clientKind),
     transport,
     synchronize,
     { store: authorizationStore, clientKind },
   );
   const taskOwners = createRemoteTaskSubscriptions(remote);
   remote.subscribeState((state) => {
+    if (state.status === "connected") workflowsChanged = false;
     // Usage shows host-wide history. It must not stay on screen once access ends. A retry or a
     // pause of the same host keeps it.
     if (isRemotePairingFailure(state.failure?.code)) void clearUsageReports(queryClient);
@@ -293,12 +334,17 @@ export const createRemoteHostConnection = ({
       }
       taskOwners.invalidate();
       for (const owner of live) owner.attachment.suspend();
-      for (const listener of controls)
+      for (const listener of [...controls, ...runtimeControls])
         logListenerFailure(listener(connectionStreamWarningEvent(state.failure?.message)));
     }
   });
   remote.subscribeNotifications((frame) => notifications.accept(frame));
   remote.subscribeHostEvents((event) => {
+    if (
+      event.channel === "openducktor://workflow-library-changed" &&
+      event.payload.scope !== "draft"
+    )
+      workflowsChanged = true;
     if (event.channel === "openducktor://agent-session-live-event")
       for (const owner of live) owner.attachment.accept(event.payload);
     if (event.channel === "openducktor://runners-changed") restoreReturnedRunners(event.payload);
@@ -306,12 +352,13 @@ export const createRemoteHostConnection = ({
   const subscribe = async (
     listener: (event: HostEventEnvelope) => void,
     controlListener?: ConnectionControlListener,
+    group = controls,
   ) => {
     const stop = remote.subscribeHostEvents(listener);
-    if (controlListener) controls.add(controlListener);
+    if (controlListener) group.add(controlListener);
     return () => {
       stop();
-      if (controlListener) controls.delete(controlListener);
+      if (controlListener) group.delete(controlListener);
     };
   };
   const subscribeConnected = async (...args: Parameters<typeof subscribe>) => {
@@ -353,10 +400,14 @@ export const createRemoteHostConnection = ({
           logListenerFailure(listener(event));
       }, listener),
     subscribeRuntimeChanges: (listener) =>
-      subscribe((event) => {
-        if (event.channel === "openducktor://runtime-changed")
-          logListenerFailure(listener(event.payload));
-      }, listener),
+      subscribe(
+        (event) => {
+          if (event.channel === "openducktor://runtime-changed")
+            logListenerFailure(listener(event.payload));
+        },
+        listener,
+        clientKind === "mobile" ? runtimeControls : controls,
+      ),
     subscribeTaskMergeStatusUpdates: (listener) =>
       subscribe((event) => {
         if (event.channel === "openducktor://task-merge-status-updated")

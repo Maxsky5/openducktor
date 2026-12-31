@@ -83,6 +83,7 @@ Runtime catalog reads follow these rules:
 - The server knows no folder on an offline runner. A new session draft for it reads nothing from the runner. Its controls keep their place, disabled, with the last known branches, models, and settings, or with the settings that the server has.
 - A model catalog preview does not use the shared runtime. It does not wait for readiness.
 - Keep cached models visible and selectable during a background refresh.
+- After a complete mobile replay on the same host, refresh active runtime catalogs with valid cached data in the background. If another reconnect occurs during the refresh, keep the same read. Wait for the runtime status and for missing or invalidated catalogs before accepting commands.
 - A new worktree can show cached models from the same runner, workspace, and profile while it reads its own catalog.
 - A view that only describes one model, such as the session preview, passes `describedModel` to `useRuntimeModelCatalogQuery`. It starts no read when a fresh catalog of the same profile on the same runner lists that model.
 - A model picker never shows a loading indicator. Show each catalog as soon as it is available. Wait for the first read to finish before showing an empty result.
@@ -96,7 +97,7 @@ Runtime catalog reads follow these rules:
 
 | Data | Stale time |
 |---|---:|
-| Workflow catalog and workspace board | Infinity, invalidated on recovery |
+| Workflow catalog and workspace board | Infinity, subject to the recovery rules below |
 | Workspace board in the new task form | 0, because Git changes the repository workflows and sends no event |
 | Task list and runs | 30 sec |
 | Runs | 30 sec |
@@ -111,7 +112,9 @@ Runtime catalog reads follow these rules:
 | Workflow document, task moves, role impact, and export | 0, not kept after the view closes |
 | Agent asset lists and MCP connections | 0, invalidated by agent asset writes and runtime catalog events |
 
-The connection owns the workflow catalog and each workspace board in `workflows.ts`. Every task projection resolves its exact workflow ID and revision before it enters the task cache. The board has the workflow files of an only checkout on the embedded runner. The new task form reads the files of any other checkout with a key that has the runner ID. It uses an only checkout without a question. When a workspace has several, the form reads each online checkout while it is open. The workflow step asks for a checkout only when one of them has a workflow for the issue type. The server workflows stay available during these reads. A read that ends changes the steps and the question only when the user moves to another step. Recovery reloads the catalog and invalidates board reads. Each workspace reloads its board within its own task recovery, so a failed board does not block the other workspaces. Closing a workspace cancels and removes its board query. Missing definitions or invalid board metadata fail the affected read without a built-in substitution.
+The connection owns the workflow catalog and each workspace board in `workflows.ts`. Every task projection resolves its exact workflow ID and revision before it enters the task cache. The board has the workflow files of an only checkout on the embedded runner. The new task form reads the files of any other checkout with a key that has the runner ID. It uses an only checkout without a question. When a workspace has several, the form reads each online checkout while it is open. The workflow step asks for a checkout only when one of them has a workflow for the issue type. The server workflows stay available during these reads. A read that ends changes the steps and the question only when the user moves to another step. Recovery normally reloads a previously requested catalog before task replay and invalidates board reads. A task snapshot can reuse that catalog until a library change invalidates it. Each workspace reloads its board within its own task recovery, so a failed board does not block the other workspaces. Closing a workspace cancels and removes its board query. Missing definitions or invalid board metadata fail the affected read without a built-in substitution.
+
+On a mobile reconnect, a complete replay from the same host can confirm the cached workflow catalog. A workflow commit, a gap or unknown host data requires a new read. Only a continuous task subscription that acknowledges its replay can confirm an active task board. The client reads an incomplete or invalidated board again. The client checks the current Done retention setting in parallel with task replay. A change to this setting or a board with closed tasks requires a new read. A closed task can leave the retention window during the pause.
 
 The workflow library reads in `workflow-library.ts` use the key prefix `workflow-library`. The event `openducktor://workflow-library-changed` marks them stale, and only the reads that a view observes read again.
 

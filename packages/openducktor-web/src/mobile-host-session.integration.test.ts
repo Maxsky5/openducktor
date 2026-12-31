@@ -8,7 +8,18 @@ import { Effect, Option, Stream } from "effect";
 import type { RemoteHttpResponse, RemoteTransport } from "@openducktor/host-client/remote";
 import { remoteError } from "@openducktor/host-client/remote";
 import { openRemoteSocket } from "@openducktor/host-client/remote/socket";
-import { HOST_CHANNEL_SUBPROTOCOL } from "@openducktor/contracts";
+import {
+  HOST_CHANNEL_SUBPROTOCOL,
+  REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
+  REMOTE_HOST_CHANNEL_OPEN_CAPABILITY,
+} from "@openducktor/contracts";
+import {
+  startLifecycleController,
+  BACKGROUND_GRACE_MS,
+  type AppActivity,
+  type DeviceNetwork,
+} from "../../../apps/mobile/src/host-session/lifecycle-controller";
+import { manualSource } from "../../../apps/mobile/src/test-support/manual-source";
 import { createHostSessionOwner } from "../../../apps/mobile/src/host-session/host-session-owner";
 import {
   createMemoryDeviceStore,
@@ -139,6 +150,8 @@ test(
 
         const appStore = createMemoryDeviceStore();
         const hostStores = createMemoryHostStores();
+        const activity = manualSource<AppActivity>("foreground");
+        const network = manualSource<DeviceNetwork>({ isConnected: true, type: "WIFI" });
         const owner = createHostSessionOwner({
           appStore,
           openHostStore: hostStores.open,
@@ -152,13 +165,17 @@ test(
           createAttachmentStager: () => async () => {
             throw new Error("No attachment in this fixture.");
           },
-          startLifecycle: () => ({
-            deviceOnline: () => true,
-            subscribeDeviceOnline: () => () => {},
-            resuming: () => false,
-            subscribeResuming: () => () => {},
-            stop: () => {},
-          }),
+          startLifecycle: (session) =>
+            startLifecycleController(
+              activity,
+              network,
+              {
+                remote: session.remote.remote,
+                saveDrafts: () => session.connection.saveDrafts(),
+                onDraftSaveFailure: assert.fail,
+              },
+              BACKGROUND_GRACE_MS,
+            ),
           createDemoSession: () => {
             throw new Error("No demo in this fixture.");
           },
@@ -220,9 +237,20 @@ test(
 
           // Retry reconnects to the same host instance.
           const generation = remote.remote.readState().generation;
+          assert.ok(
+            remote.remote.readState().capabilities?.includes(REMOTE_HOST_CHANNEL_PROBE_CAPABILITY),
+          );
+          activity.emit("background");
+          activity.emit("foreground");
+          assert.equal(state.session.lifecycle.resuming(), true);
+          assert.equal(await remote.remote.confirmEventStream(), true);
+          assert.equal(state.session.lifecycle.resuming(), false);
+          assert.equal(remote.remote.readState().generation, generation);
+
           await remote.remote.retry();
           const reconnected = remote.remote.readState();
           assert.equal(reconnected.status, "connected");
+          assert.ok(reconnected.capabilities?.includes(REMOTE_HOST_CHANNEL_OPEN_CAPABILITY));
           assert.ok(reconnected.generation > generation);
           await waitForConnectedClients(1);
           assert.equal(

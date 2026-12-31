@@ -70,6 +70,7 @@ type SubscriptionRecord = {
   acknowledge: ReturnType<typeof mock<(cursor: TaskEventCursor) => Promise<void>>>;
   input: { cursor: TaskEventCursor | null };
   listener: (frame: TaskStreamFrame) => void;
+  onDisconnect: () => void;
   onTerminalFailure: (cause: unknown) => void;
   unsubscribe: ReturnType<typeof mock<() => Promise<void>>>;
 };
@@ -122,6 +123,7 @@ const createHarness = ({
 } = {}) => {
   const records: SubscriptionRecord[] = [];
   const taskViewSync: TaskViewSync = {
+    cancelSnapshotReads: () => {},
     loadWorkspace: async () => {},
     refreshManually: async () => {},
     refreshAfterTaskRetentionChange: async () => {},
@@ -150,11 +152,12 @@ const createHarness = ({
   };
   const transport = {
     subscribeNotificationStream: async () => () => {},
-    subscribeTaskStream: mock(async (input, listener, onTerminalFailure) => {
+    subscribeTaskStream: mock(async (input, listener, onTerminalFailure, _signal, onDisconnect) => {
       const record: SubscriptionRecord = {
         acknowledge: mock(async (_cursor: TaskEventCursor) => {}),
         input,
         listener,
+        onDisconnect,
         onTerminalFailure: onTerminalFailure ?? (() => {}),
         unsubscribe: mock(async () => {}),
       };
@@ -196,6 +199,37 @@ const createHarness = ({
 };
 
 describe("task stream controller recovery", () => {
+  test("a disconnect releases an interrupted change so replay can acknowledge it", async () => {
+    const held = Promise.withResolvers<void>();
+    let reads = 0;
+    const harness = createHarness({
+      taskViewSync: {
+        reconcileExternalEvent: async () => {
+          if (++reads === 1) await held.promise;
+        },
+        cancelSnapshotReads: () => held.resolve(),
+      },
+    });
+    try {
+      await harness.controller.start();
+      const frame = { type: "change" as const, cursor: cursor(0), event: event("task-1") };
+      harness.emit(0, frame);
+      await flush();
+      expect(reads).toBe(1);
+      const owner = harness.records[0]!;
+      owner.onDisconnect();
+      await flush();
+      expect(owner.acknowledge).not.toHaveBeenCalled();
+      harness.emit(0, frame);
+      await flush();
+      expect(reads).toBe(2);
+      expect(owner.acknowledge).toHaveBeenCalledWith(cursor(0));
+    } finally {
+      held.resolve();
+      await harness.controller.stop();
+    }
+  });
+
   test("claims the open repositories before a snapshot and acknowledges it after its refresh", async () => {
     const snapshotRefresh = Promise.withResolvers<void>();
     const harness = createHarness({

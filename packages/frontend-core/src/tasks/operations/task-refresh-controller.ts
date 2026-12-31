@@ -1,4 +1,5 @@
 import type { WorkspaceRef } from "@openducktor/contracts";
+import { isCancelledError } from "@tanstack/react-query";
 import type { TaskRefreshOptions } from "../../app-state/app-state-contexts";
 import type { ClientFeedback } from "../../platform/client-feedback";
 import { summarizeTaskLoadError } from "../task-load-errors";
@@ -69,6 +70,7 @@ export const createTaskRefreshController = ({
         await promise;
         lastTaskRefreshToastRef.current = null;
       } catch (error) {
+        if (isCancelledError(error)) return;
         const description = summarizeTaskLoadError({ error });
         lastTaskLoadErrorToastRef.current = { workspaceId, description };
         const lastToast = lastTaskRefreshToastRef.current;

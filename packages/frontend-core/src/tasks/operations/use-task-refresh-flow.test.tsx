@@ -1,5 +1,6 @@
 import "../../test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
+import { CancelledError } from "@tanstack/react-query";
 import { act, createRef } from "react";
 import { createFeedbackFake } from "../../test-support/feedback-fake";
 import { IsolatedQueryWrapper } from "../../test-support/isolated-query-wrapper";
@@ -139,6 +140,19 @@ describe("task refresh flow", () => {
       { title: "Could not refresh tasks", description: "task read failed" },
       { title: "Could not refresh tasks", description: "task read failed" },
     ]);
+  });
+
+  test("a snapshot that replaces a manual refresh ends loading without a failure notice", async () => {
+    const { controller, errors, loadingStates } = createController();
+    await controller.refresh({
+      workspaceId: "workspace-1",
+      trigger: "manual",
+      refreshTaskData: async () => {
+        throw new CancelledError({ silent: true });
+      },
+    });
+    expect(loadingStates).toEqual([true, false]);
+    expect(errors()).toEqual([]);
   });
 
   test("manual refresh reports a task read failure", async () => {

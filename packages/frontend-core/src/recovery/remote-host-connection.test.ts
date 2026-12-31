@@ -21,15 +21,29 @@ import {
 } from "@openducktor/contracts";
 import { liveSessionStreamEventName } from "@openducktor/host-client";
 import type { RemoteTransport } from "@openducktor/host-client/remote";
-import { QueryObserver } from "@tanstack/react-query";
+import { isCancelledError, QueryObserver } from "@tanstack/react-query";
 import { createClientQueryClient } from "../connection/client-query-client";
 import {
   createChannelTestTransport,
   testRemoteDescriptor,
 } from "../test-support/remote-channel-transport";
 import { waitForExpectation } from "../test-support/wait-for-expectation";
+import {
+  createSettingsSnapshotFixture,
+  createTaskCardFixture,
+} from "../test-support/shared-test-fixtures";
+import { settingsSnapshotQueryOptions } from "../queries/workspace";
+import { runtimeCatalogQueryKeys } from "../queries/runtime-catalog";
 import { usageReportQueryOptions } from "../queries/usage";
 import { createRemoteHostConnection } from "./remote-host-connection";
+import { getProductionTaskViewSync } from "../queries/task-view-sync";
+import { repoTaskDataQueryOptions, taskQueryKeys } from "../queries/tasks";
+import { createTaskStreamController } from "../tasks/task-stream-controller";
+import { createTestClientConnection } from "../test-support/test-client-connection";
+import {
+  builtinWorkflowCatalogFixture,
+  builtinWorkspaceWorkflowFixture,
+} from "../test-support/workflow-fixtures";
 
 /** A transport whose discovery waits until its read stops, or fails at once with `failure`. */
 const discoveryTransport = (failure: Error | null): RemoteTransport => ({
@@ -81,6 +95,239 @@ describe("createRemoteHostConnection", () => {
   });
 });
 
+test.each([
+  ["snapshot", "tasks_list"],
+  ["snapshot", "workspace_workflow_get"],
+  ["workspace load", "tasks_list"],
+])("a task snapshot recovers after a %s loses the reply to %s", async (source, interrupted) => {
+  const workspace = { workspaceId: "workspace-1" };
+  let lists = 0;
+  let catalogs = 0;
+  let held = false;
+  const channel = createFakeHostChannel({
+    initialTaskFrames: (cursor) => [{ type: "snapshot_required", cursor, reason: "buffer_gap" }],
+    invoke(command) {
+      if (command === "tasks_list") lists++;
+      if (command === interrupted && !held) {
+        held = true;
+        return "none";
+      }
+      if (command === "workflow_catalog_get") {
+        catalogs++;
+        return { result: builtinWorkflowCatalogFixture };
+      }
+      if (command === "workspace_workflow_get") return { result: builtinWorkspaceWorkflowFixture };
+      if (command === "tasks_list") return { result: [] };
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+  const queryClient = createClientQueryClient();
+  const host = connectTo(createChannelTestTransport({ channel }).transport, queryClient);
+  const connection = createTestClientConnection({ host, queryClient });
+  const taskViewSync = getProductionTaskViewSync(queryClient);
+  let stopWatching: (() => void) | undefined;
+  const failures: unknown[] = [];
+  const controller = createTaskStreamController({
+    transport: host,
+    taskViewSync,
+    agentSessionViewSync: {
+      cancelReads: () => {},
+      releaseWorkspace: async () => {},
+      reconcileStreamSnapshot: async () => new Map(),
+      admitExternalEvent: async () => ({ workspace, changedTaskIds: [] }),
+      completeExternalEvents: async () => {},
+    },
+    getOpenWorkspaces: () => [workspace],
+    onDegraded: (cause) => failures.push(cause),
+    onWorkspaceFailures: (errors) => failures.push(errors),
+  });
+  try {
+    await host.remote.connect();
+    if (source === "snapshot") await controller.start();
+    else
+      void taskViewSync.loadWorkspace(workspace).catch((cause) => {
+        if (!isCancelledError(cause)) failures.push(cause);
+      });
+    await waitForExpectation(() => expect(held).toBe(true));
+    host.remote.setActive(false);
+    if (source === "workspace load") await controller.start();
+    // An open board keeps an active observer throughout recovery.
+    stopWatching = new QueryObserver(queryClient, repoTaskDataQueryOptions(workspace)).subscribe(
+      () => {},
+    );
+    const before = catalogs;
+    host.remote.setActive(true);
+    await waitForExpectation(() => expect(host.remote.readState().status).toBe("connected"), 500);
+    expect(queryClient.getQueryData(taskQueryKeys.repoData(workspace))).toEqual({ tasks: [] });
+    expect(lists).toBe(2);
+    expect(catalogs - before).toBe(1);
+    expect(failures).toEqual([]);
+  } finally {
+    stopWatching?.();
+    await controller.stop();
+    await host.remote.disconnect();
+    await connection.dispose();
+  }
+});
+
+test.each(["cached", "invalidated", "new host"])(
+  "mobile waits only for runtime catalogs that need a baseline (%s)",
+  async (scenario) => {
+    let instance = "one";
+    const client = createClientQueryClient();
+    const host = connectTo(
+      createChannelTestTransport({
+        descriptor: () => testRemoteDescriptor({ hostInstanceId: instance }),
+      }).transport,
+      client,
+    );
+    await host.remote.connect();
+    const stopRecovery = host.subscribeRecovery(async () => {});
+    const key = runtimeCatalogQueryKeys.catalog({
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      workingDirectory: "/repo",
+      runtimeKind: "opencode",
+    });
+    const refresh = Promise.withResolvers<string>();
+    const replacement = Promise.withResolvers<string>();
+    let reads = 0;
+    const stop = new QueryObserver(client, {
+      queryKey: key,
+      initialData: "cached",
+      staleTime: Infinity,
+      queryFn: () => (++reads === 1 ? refresh.promise : replacement.promise),
+    }).subscribe(() => {});
+    try {
+      await host.remote.retry();
+      expect(reads).toBe(1);
+      // The first refresh still runs when the phone loses the link again.
+      host.remote.setActive(false);
+      if (scenario === "invalidated")
+        await client.invalidateQueries({ queryKey: key, refetchType: "none" });
+      if (scenario === "new host") instance = "two";
+      host.remote.setActive(true);
+      if (scenario === "cached") {
+        await waitForExpectation(() => expect(host.remote.readState().status).toBe("connected"));
+        expect(reads).toBe(1);
+      } else {
+        await waitForExpectation(() => expect(reads).toBe(2));
+        expect(host.remote.readState().status).toBe("synchronizing");
+      }
+      expect(client.getQueryData(key)).toBe("cached");
+      refresh.resolve(scenario === "cached" ? "current" : "obsolete");
+      replacement.resolve("current");
+      await host.remote.connect();
+      await waitForExpectation(() => expect(client.getQueryData(key)).toBe("current"));
+    } finally {
+      refresh.resolve("current");
+      replacement.resolve("current");
+      stop();
+      stopRecovery();
+      await host.remote.disconnect();
+      client.clear();
+    }
+  },
+);
+
+test("mobile replay checks retention, closed cards and workflow changes before keeping a board", async () => {
+  const workspace = { workspaceId: "workspace-1" };
+  const cursor = { epoch: crypto.randomUUID(), sequence: 3 };
+  const reads: string[] = [];
+  let doneVisibleDays = 1;
+  const channel = createFakeHostChannel({
+    taskBoundary: cursor,
+    invoke(command) {
+      if (command === "workspace_get_settings_snapshot")
+        return { result: createSettingsSnapshotFixture({ kanban: { doneVisibleDays } }) };
+      reads.push(command);
+      if (command === "workflow_catalog_get") return { result: builtinWorkflowCatalogFixture };
+      if (command === "workspace_workflow_get") return { result: builtinWorkspaceWorkflowFixture };
+      if (command === "tasks_list") return { result: [] };
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+  const queryClient = createClientQueryClient();
+  const host = connectTo(
+    createChannelTestTransport({
+      channel,
+      descriptor: () =>
+        testRemoteDescriptor({ hostInstanceId: builtinWorkflowCatalogFixture.hostInstanceId }),
+    }).transport,
+    queryClient,
+  );
+  const connection = createTestClientConnection({ host, queryClient });
+  const board = repoTaskDataQueryOptions(workspace);
+  const settings = settingsSnapshotQueryOptions();
+  let stopSettings: (() => void) | undefined;
+  let stop: (() => void) | undefined;
+  try {
+    await host.remote.connect();
+    const lease = await host.subscribeTaskStream(
+      { cursor },
+      () => {},
+      () => {},
+    );
+    await queryClient.fetchQuery(settings);
+    stopSettings = new QueryObserver(queryClient, settings).subscribe(() => {});
+    await queryClient.fetchQuery(board);
+    stop = new QueryObserver(queryClient, board).subscribe(() => {});
+    reads.length = 0;
+    const runtime = Promise.withResolvers<void>();
+    const listening = await host.subscribeRuntimeChanges((event) => {
+      if ("__openducktorConnectionControl" in event && event.kind === "reconnected")
+        return runtime.promise;
+    });
+    host.remote.setActive(false);
+    await queryClient.invalidateQueries({ queryKey: settings.queryKey, refetchType: "none" });
+    host.remote.setActive(true);
+    await waitForExpectation(() =>
+      expect(
+        channel.sockets[1]?.requests.some((request) => request.method === "task_events.subscribe"),
+      ).toBe(true),
+    );
+    expect(host.remote.readState().status).toBe("synchronizing");
+    runtime.resolve();
+    await host.remote.connect();
+    listening();
+    expect(reads).toEqual([]);
+
+    host.remote.setActive(false);
+    doneVisibleDays = 7;
+    host.remote.setActive(true);
+    await host.remote.connect();
+    expect(reads.splice(0).sort()).toEqual(["tasks_list", "workspace_workflow_get"]);
+
+    host.remote.setActive(false);
+    const stopReplay = await host.subscribeRuntimeChanges((event) => {
+      if ("__openducktorConnectionControl" in event && event.kind === "reconnected")
+        queryClient.setQueryData(board.queryKey, {
+          tasks: [createTaskCardFixture({ status: "closed" })],
+        });
+    });
+    host.remote.setActive(true);
+    await host.remote.connect();
+    stopReplay();
+    expect(reads.splice(0).sort()).toEqual(["tasks_list", "workspace_workflow_get"]);
+    expect(queryClient.getQueryData(board.queryKey)).toEqual({ tasks: [] });
+
+    host.remote.setActive(false);
+    channel.emit({
+      channel: "openducktor://workflow-library-changed",
+      payload: { scope: "commit" },
+    });
+    host.remote.setActive(true);
+    await host.remote.connect();
+    expect(reads.sort()).toEqual(["tasks_list", "workflow_catalog_get", "workspace_workflow_get"]);
+    await lease.unsubscribe();
+  } finally {
+    stopSettings?.();
+    stop?.();
+    await host.remote.disconnect();
+    await connection.dispose();
+  }
+});
+
 const reconnectAfterChannelClose = async (
   channel: FakeHostChannel,
   connection: ReturnType<typeof createRemoteHostConnection>,
@@ -91,10 +338,10 @@ const reconnectAfterChannelClose = async (
     channel.closeAll();
     // Deliver the fake socket's close event before advancing its reconnect deadline.
     jest.advanceTimersToNextTimer();
-    jest.advanceTimersByTime(499);
+    jest.advanceTimersByTime(124);
     expect(connection.remote.readState().status).toBe("disconnected");
     expect(channel.sockets).toHaveLength(1);
-    jest.advanceTimersByTime(1);
+    jest.advanceTimersByTime(126);
     expect(connection.remote.readState().status).toBe("connecting");
   } finally {
     jest.useRealTimers();

@@ -1,5 +1,5 @@
 import { HOST_CHANNEL_SUBPROTOCOL, remoteConnectionRequestSchema } from "@openducktor/contracts";
-import { expect, test } from "bun:test";
+import { expect, onTestFinished, test } from "bun:test";
 import {
   REMOTE_BASELINE_CAPABILITIES,
   REMOTE_PROTOCOL_VERSION,
@@ -27,7 +27,7 @@ const hello = {
   requiredCapabilities: [...REMOTE_BASELINE_CAPABILITIES],
   optionalCapabilities: [],
 };
-const fixture = () => {
+const fixture = (clientKind: "browser" | "mobile" = "browser") => {
   const channel = createFakeHostChannel({
     invoke: (command) => ({ result: command === "system_get_platform" ? "linux" : null }),
   });
@@ -114,7 +114,7 @@ const fixture = () => {
   const create = () =>
     createRemoteHostClient(endpoint, hello, transport, async () => {}, {
       store,
-      clientKind: "browser",
+      clientKind,
     });
   return {
     store,
@@ -168,6 +168,86 @@ test("code entry saves the grant before work and a new client restores saved acc
     gate.resolve();
     await first.disconnect();
   }
+});
+
+const pairedMobile = async () => {
+  const f = fixture("mobile");
+  const remote = f.create();
+  onTestFinished(() => remote.disconnect());
+  await remote.connect({ pairingCode: "123456" });
+  await remote.disconnect();
+  f.requests.length = 0;
+  return { ...f, remote };
+};
+
+test("mobile reconnect reads access once during discovery and waits for the host before sending it", async () => {
+  const f = await pairedMobile();
+  const discovery = Promise.withResolvers<void>();
+  const request = f.transport.request;
+  f.transport.request = async (...args) => {
+    const response = await request(...args);
+    if (args[0] === "GET") await discovery.promise;
+    return response;
+  };
+  let reads = 0;
+  f.store.read = async () => {
+    reads++;
+    return f.saved();
+  };
+  const connecting = f.remote.connect();
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(reads).toBe(1);
+    expect(f.requests.map(({ path }) => path)).toEqual(["/"]);
+    expect(f.requests[0]?.headers.authorization).toBeUndefined();
+  } finally {
+    discovery.resolve();
+    await connecting;
+  }
+  expect(reads).toBe(1);
+  expect(f.requests[1]?.headers.authorization).toBe(`Bearer ${f.saved()!.authorization.token}`);
+});
+
+test("mobile reconnect sends no proof to a different host at the paired endpoint", async () => {
+  const f = await pairedMobile();
+  f.host.hostId = crypto.randomUUID();
+  await expect(f.remote.connect()).rejects.toMatchObject({
+    failure: { code: "authorization_rejected" },
+  });
+  expect(f.requests.map(({ path }) => path)).toEqual(["/"]);
+});
+
+test.each([
+  { policy: "pairing", code: "authorization_storage_failed" },
+  { policy: "network_reach", code: "protocol_mismatch" },
+] as const)(
+  "mobile reconnect reports $code when storage fails during $policy discovery",
+  async ({ policy, code }) => {
+    const f = await pairedMobile();
+    f.host.accessPolicy = policy;
+    f.store.read = async () => {
+      throw new Error("Cannot read the keychain.");
+    };
+    await expect(f.remote.connect()).rejects.toMatchObject({ failure: { code } });
+    expect(f.requests.map(({ path }) => path)).toEqual(["/"]);
+  },
+);
+
+test("canceling a mobile reconnect stops negotiation while the device is still reading access", async () => {
+  const f = await pairedMobile();
+  const read = Promise.withResolvers<SavedRemoteAuthorization | null>();
+  f.store.read = () => read.promise;
+  const abort = new AbortController();
+  const connecting = f.remote.connect({ signal: abort.signal }).catch((cause: unknown) => cause);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  abort.abort(new Error("Canceled"));
+  try {
+    expect(await connecting).toBe(abort.signal.reason);
+  } finally {
+    read.resolve(f.saved());
+  }
+  expect(f.remote.readState().status).toBe("idle");
+  expect(f.requests.map(({ path }) => path)).toEqual(["/"]);
 });
 
 test("refused credentials stop being reused and a supplied code is submitted once", async () => {
@@ -303,25 +383,31 @@ test("disconnect during credential storage releases the private admission withou
   }
 });
 
-test("legacy discovery refuses access before reading or sending saved proof", async () => {
-  const f = fixture();
-  f.host.accessPolicy = "network_reach";
-  let reads = 0;
-  f.store.read = async () => {
-    reads++;
-    return null;
-  };
-  const remote = f.create();
-  try {
-    await expect(remote.connect({ pairingCode: "123456" })).rejects.toMatchObject({
-      failure: { code: "protocol_mismatch", updateSide: "host" },
-    });
-    expect(reads).toBe(0);
-    expect(f.requests).toHaveLength(1);
-  } finally {
-    await remote.disconnect();
-  }
-});
+test.each([
+  { clientKind: "browser", input: { pairingCode: "123456" } },
+  { clientKind: "mobile", input: {} },
+] as const)(
+  "initial $clientKind discovery refuses legacy access before reading or sending saved proof",
+  async ({ clientKind, input }) => {
+    const f = fixture(clientKind);
+    f.host.accessPolicy = "network_reach";
+    let reads = 0;
+    f.store.read = async () => {
+      reads++;
+      return null;
+    };
+    const remote = f.create();
+    try {
+      await expect(remote.connect(input)).rejects.toMatchObject({
+        failure: { code: "protocol_mismatch", updateSide: "host" },
+      });
+      expect(reads).toBe(0);
+      expect(f.requests).toHaveLength(1);
+    } finally {
+      await remote.disconnect();
+    }
+  },
+);
 
 test.each([
   { host: "newer", version: REMOTE_PROTOCOL_VERSION + 1, updateSide: "client" },

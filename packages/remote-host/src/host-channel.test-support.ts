@@ -7,6 +7,7 @@ import {
   splitHostChannelFrame,
   type HostChannelMessage,
   type HostChannelRequest,
+  type HostChannelRequestMessage,
   type JsonValue,
 } from "@openducktor/contracts";
 import { WebSocket } from "ws";
@@ -133,9 +134,12 @@ export const openRemoteChannelClient = async (
   base: string,
   admission: { connectionId: string; connectionToken: string },
   headers: Record<string, string> = {},
+  events?: Extract<HostChannelRequestMessage, { method: "events.open" }>,
 ) => {
+  const url = new URL(`${base.replace(/^http/, "ws")}/channel`);
+  if (events) url.searchParams.set("events", JSON.stringify(events));
   const socket = new WebSocket(
-    `${base.replace(/^http/, "ws")}/channel`,
+    url.href,
     [
       HOST_CHANNEL_SUBPROTOCOL,
       `${REMOTE_SOCKET_CONNECTION_PREFIX}${admission.connectionId}`,

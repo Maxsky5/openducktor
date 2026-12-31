@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import type { RemoteFailure } from "@openducktor/contracts";
+import { afterEach, describe, expect, jest, setSystemTime, test } from "bun:test";
+import { REMOTE_HOST_CHANNEL_PROBE_CAPABILITY, type RemoteFailure } from "@openducktor/contracts";
 import type { RemoteConnectionState } from "@openducktor/host-client/remote";
 import { manualSource } from "../test-support/manual-source";
 import {
@@ -37,6 +37,7 @@ const setup = ({
   let retryFailure: Error | null = null;
   let streamCheck = Promise.resolve(true);
   let streamChecks = 0;
+  let checkSignal: AbortSignal | undefined;
   const controller = startLifecycleController(
     activitySource satisfies AppActivitySource,
     networkSource satisfies DeviceNetworkSource,
@@ -50,7 +51,8 @@ const setup = ({
           if (retryFailure) throw retryFailure;
         },
         readState: connection.current,
-        confirmEventStream: () => {
+        confirmEventStream: (signal) => {
+          checkSignal = signal;
           streamChecks += 1;
           return streamCheck;
         },
@@ -78,6 +80,12 @@ const setup = ({
     failRetries(cause: Error) {
       retryFailure = cause;
     },
+    holdCheck() {
+      const check = Promise.withResolvers<boolean>();
+      streamCheck = check.promise;
+      return check;
+    },
+    currentSignal: () => checkSignal,
     silenceStream() {
       streamCheck = Promise.resolve(false);
     },
@@ -193,6 +201,95 @@ describe("lifecycle controller", () => {
     controller.stop();
   });
 
+  test("a stream check from the old link leaves the new attempt running", async () => {
+    const { activitySource, networkSource, connection, calls, silenceStream, controller } = setup({
+      backgroundGraceMs: 60_000,
+    });
+    silenceStream();
+    activitySource.emit("background");
+    setSystemTime(new Date(Date.now() + 20_000));
+    activitySource.emit("foreground");
+    networkSource.emit({ isConnected: true, type: "CELLULAR" });
+    connection.emit({ status: "connected", generation: 2 });
+    await flush();
+    expect(calls).toEqual(["setActive:true", "saveDrafts", "retry"]);
+    controller.stop();
+  });
+
+  test("a short return holds actions until the current channel answers", async () => {
+    const { activitySource, connection, calls, controller, streamCheckCount } = setup({
+      backgroundGraceMs: 60_000,
+    });
+    connection.emit({
+      status: "connected",
+      generation: 1,
+      capabilities: [REMOTE_HOST_CHANNEL_PROBE_CAPABILITY],
+    });
+    activitySource.emit("background");
+    activitySource.emit("foreground");
+    expect(controller.resuming()).toBe(true);
+    expect(streamCheckCount()).toBe(1);
+    await flush();
+    expect(controller.resuming()).toBe(false);
+    expect(calls).toEqual(["setActive:true", "saveDrafts"]);
+    controller.stop();
+  });
+
+  test("only the current link can confirm a resume, even when host metadata changes", async () => {
+    const f = setup({ backgroundGraceMs: 60_000 });
+    const state = {
+      status: "connected" as const,
+      generation: 1,
+      capabilities: [REMOTE_HOST_CHANNEL_PROBE_CAPABILITY],
+    };
+    f.connection.emit(state);
+    const wifi = f.holdCheck();
+    f.activitySource.emit("background");
+    f.activitySource.emit("foreground");
+    const previous = f.currentSignal();
+    const cellular = f.holdCheck();
+    f.networkSource.emit({ isConnected: true, type: "CELLULAR" });
+    expect(previous?.aborted).toBe(true);
+    f.connection.emit({ ...state, newerHostData: true });
+    wifi.resolve(true);
+    await flush();
+    expect(f.controller.resuming()).toBe(true);
+    cellular.resolve(true);
+    await flush();
+    expect(f.controller.resuming()).toBe(false);
+    expect(f.calls).toEqual(["setActive:true", "saveDrafts"]);
+    f.controller.stop();
+  });
+
+  test("a permanent failure stays visible after the background grace", async () => {
+    const f = setup();
+    f.connection.emit({
+      status: "failed",
+      generation: 1,
+      failure: { ...unreachable, code: "invalid_endpoint" },
+    });
+    f.activitySource.emit("background");
+    await f.resolveSave();
+    await flush();
+    f.activitySource.emit("foreground");
+    expect(f.calls).not.toContain("retry");
+    expect(f.controller.resuming()).toBe(false);
+    f.controller.stop();
+  });
+
+  test("a brief return preserves an opening connection, a long suspension replaces it", () => {
+    const { activitySource, connection, calls, controller } = setup({ backgroundGraceMs: 60_000 });
+    connection.emit({ status: "connecting", generation: 1 });
+    activitySource.emit("background");
+    activitySource.emit("foreground");
+    expect(calls).toEqual(["setActive:true", "saveDrafts"]);
+    activitySource.emit("background");
+    setSystemTime(new Date(Date.now() + 15_000));
+    activitySource.emit("foreground");
+    expect(calls).toEqual(["setActive:true", "saveDrafts", "saveDrafts", "retry"]);
+    controller.stop();
+  });
+
   test("checks no stream after a short absence", async () => {
     const { activitySource, calls, streamCheckCount, resolveSave, controller } = setup({
       backgroundGraceMs: 60_000,
@@ -239,16 +336,17 @@ describe("lifecycle controller", () => {
     expect(calls).toEqual(["setActive:true", "saveDrafts"]);
   });
 
-  test("restarts a connection that failed in the background and resumes until an outcome", () => {
+  test("pauses reconnects when the host drops in the background and resumes on return", async () => {
     const { activitySource, connection, calls, controller } = setup({ backgroundGraceMs: 60_000 });
     const resuming: boolean[] = [];
     controller.subscribeResuming((value) => resuming.push(value));
     activitySource.emit("background");
     // Android blocks the network of the app in the background, so the stream fails.
     connection.emit({ status: "disconnected", generation: 1, failure: unreachable });
-    expect(controller.resuming()).toBe(false);
+    await flush();
+    expect(calls).toEqual(["setActive:true", "saveDrafts", "setActive:false"]);
     activitySource.emit("foreground");
-    expect(calls).toEqual(["setActive:true", "saveDrafts", "retry"]);
+    expect(calls.at(-1)).toBe("setActive:true");
     expect(controller.resuming()).toBe(true);
     // The restart publishes states without a failure first.
     connection.emit({ status: "idle", generation: 2 });
@@ -271,6 +369,29 @@ describe("lifecycle controller", () => {
     connection.emit({ status: "connected", generation: 3 });
     expect(controller.resuming()).toBe(false);
     controller.stop();
+  });
+
+  test("a slow link change never reports the old probe as the current attempt's failure", () => {
+    jest.useFakeTimers();
+    const f = setup();
+    try {
+      f.connection.emit({
+        status: "connected",
+        generation: 1,
+        capabilities: [REMOTE_HOST_CHANNEL_PROBE_CAPABILITY],
+      });
+      f.holdCheck();
+      f.networkSource.emit({ isConnected: true, type: "CELLULAR" });
+      f.connection.emit({ status: "disconnected", generation: 1, failure: unreachable });
+      f.connection.emit({ status: "connecting", generation: 2 });
+      jest.advanceTimersByTime(RESUME_GRACE_MS + 1);
+      expect(f.controller.resuming()).toBe(true);
+      f.connection.emit({ status: "disconnected", generation: 2, failure: unreachable });
+      expect(f.controller.resuming()).toBe(false);
+    } finally {
+      f.controller.stop();
+      jest.useRealTimers();
+    }
   });
 
   test("ends resuming with a failure after the grace, so the phase shows it", () => {

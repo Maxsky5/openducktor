@@ -40,14 +40,21 @@ export const hostEventCursorSchema = z.strictObject({
 });
 export type HostEventCursor = z.infer<typeof hostEventCursorSchema>;
 
+export const hostChannelEventsOpenSchema = z.strictObject({
+  type: z.literal("request"),
+  id: hostChannelRequestIdSchema,
+  method: z.literal("events.open"),
+  cursor: hostEventCursorSchema.nullable(),
+  notificationCursor: notificationCursorSchema.nullable(),
+});
+
 export const hostChannelRequestSchema = z.discriminatedUnion("method", [
   z.strictObject({
     type: z.literal("request"),
     id: hostChannelRequestIdSchema,
-    method: z.literal("events.open"),
-    cursor: hostEventCursorSchema.nullable(),
-    notificationCursor: notificationCursorSchema.nullable(),
+    method: z.literal("probe"),
   }),
+  hostChannelEventsOpenSchema,
   z.strictObject({
     type: z.literal("request"),
     id: hostChannelRequestIdSchema,

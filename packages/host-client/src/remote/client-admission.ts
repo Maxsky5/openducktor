@@ -13,10 +13,11 @@ import {
   type RemoteAuthorizationStore,
   type SavedRemoteAuthorization,
 } from "./authorization";
-import { newerHostError, RemoteConnectionError, remoteError } from "./transport";
+import { newerHostError, RemoteConnectionError, remoteError, waitWithAbort } from "./transport";
 import { readWire } from "@openducktor/contracts/wire-reader";
 
 type AcceptedNegotiation = Extract<RemoteNegotiationResult, { status: "accepted" }>;
+type SavedAccess = SavedRemoteAuthorization | null | RemoteConnectionError;
 
 /** Sends one negotiation to the host: `proof` is the saved access token, or null to pair. */
 export type NegotiationPost = (
@@ -115,19 +116,25 @@ export const createClientAdmission = (options: {
   /** The token of the current admission, so a later refusal can mark it. */
   let currentToken: string | null = null;
 
-  /** The saved token for `hostId`, or null when the client pairs with a code. */
-  const readProof = async (hostId: string, pairingCode: string | undefined) => {
-    let saved: SavedRemoteAuthorization | null;
+  // Discovery can fail or be cancelled before the client awaits this read. Keep its error
+  // with the result until discovery confirms that we can use saved access.
+  const readSaved = async (): Promise<SavedAccess> => {
     try {
-      saved = await options.store.read(options.base);
+      return await options.store.read(options.base);
     } catch (cause) {
-      if (!isRejectedAccess(cause))
-        throw remoteError(
-          "authorization_storage_failed",
-          "Could not read saved access on this device.",
-          "Check device storage permissions, then retry.",
-        );
-      if (pairingCode === undefined) throw cause;
+      if (isRejectedAccess(cause)) return cause;
+      return remoteError(
+        "authorization_storage_failed",
+        "Could not read saved access on this device.",
+        "Check device storage permissions, then retry.",
+      );
+    }
+  };
+
+  /** The saved token for `hostId`, or null when the client pairs with a code. */
+  const proofFor = (saved: SavedAccess, hostId: string, pairingCode: string | undefined) => {
+    if (saved instanceof RemoteConnectionError) {
+      if (!isRejectedAccess(saved) || pairingCode === undefined) throw saved;
       return null;
     }
     if (saved === null) return null;
@@ -162,24 +169,25 @@ export const createClientAdmission = (options: {
   };
 
   return {
-    /**
-     * Negotiates one connection with the saved token or the pairing code. `aborted` stops a retry
-     * with the code after the host refused the token.
-     */
+    readSaved,
+    /** Negotiates one connection with the saved token or the pairing code. */
     negotiate: async (input: {
       hostId: string;
       pairingCode: string | undefined;
+      pendingRead: Promise<SavedAccess> | undefined;
       post: NegotiationPost;
-      aborted(): boolean;
+      signal: AbortSignal;
     }): Promise<ClientAdmissionResult> => {
-      let proof = await readProof(input.hostId, input.pairingCode);
+      const saved = await waitWithAbort(input.pendingRead ?? readSaved(), input.signal);
+      input.signal.throwIfAborted();
+      let proof = proofFor(saved, input.hostId, input.pairingCode);
       let result: RemoteNegotiationResult;
       try {
         result = await negotiate(input.post, proof, input.pairingCode);
       } catch (cause) {
         if (!isRejectedAccess(cause) || !proof) throw cause;
         refusedTokens.add(proof);
-        if (input.pairingCode === undefined || input.aborted()) throw cause;
+        if (input.pairingCode === undefined || input.signal.aborted) throw cause;
         proof = null;
         result = await negotiate(input.post, null, input.pairingCode);
       }

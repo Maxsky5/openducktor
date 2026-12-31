@@ -117,6 +117,9 @@ export const SessionTranscript = memo(function SessionTranscript({
     notice,
     rowCount: rows.length,
   });
+  // The list opens at its latest message. Keep a failed refresh and Retry in view there.
+  const historyWarning =
+    body.kind === "list" && notice?.kind === "session_history_warning" ? notice : null;
   const exitingSkeletonLabel = useTranscriptSkeletonExit({
     skeletonLabel: body.kind === "skeleton" ? body.label : null,
     rowsShow: body.kind === "list",
@@ -128,6 +131,11 @@ export const SessionTranscript = memo(function SessionTranscript({
     <DisclosureStoreProvider value={disclosures}>
       <TranscriptSessionsContext value={transcriptSessions}>
         <View style={styles.fill}>
+          {historyWarning ? (
+            <ScrollView style={styles.warning} keyboardShouldPersistTaps="handled">
+              <TranscriptNotice notice={historyWarning} />
+            </ScrollView>
+          ) : null}
           {/* Before the rows, so the rows draw above the skeleton that leaves. */}
           {exitingSkeletonLabel === null ? null : (
             <TranscriptSkeleton label={exitingSkeletonLabel} exits />
@@ -144,7 +152,7 @@ export const SessionTranscript = memo(function SessionTranscript({
                 rows={rows}
                 managed={managed}
                 activeStreamingMessageId={transcriptState.activeStreamingAssistantMessageId}
-                notice={notice}
+                notice={historyWarning ? null : notice}
                 startupAttemptId={startupAttemptId}
                 presentToolCall={runtimePresentation.presentToolCall}
                 subagentPendingCountBySessionKey={subagentPendingCountBySessionKey}
@@ -254,5 +262,6 @@ function EmptyOrLoadingWithStartup({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  warning: { flexGrow: 0, maxHeight: "50%" },
   emptyContent: { flexGrow: 1 },
 });
