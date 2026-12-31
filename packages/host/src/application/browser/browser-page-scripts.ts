@@ -143,10 +143,14 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
   let watching = false;
   let previousState = "";
   const textFields = "textarea,input:not([type]),input:is([type=text],[type=search],[type=email],[type=password],[type=url],[type=tel],[type=number])";
-  globalThis.__odtEditable = () => {
-    let field = document.activeElement;
+  const focusedDocument = () => {
+    let doc = document;
     // A cross-origin frame exposes no contentDocument.
-    while (field?.localName === "iframe") field = field.contentDocument?.activeElement;
+    while (doc?.activeElement?.localName === "iframe") doc = doc.activeElement.contentDocument;
+    return doc;
+  };
+  globalThis.__odtEditable = () => {
+    const field = focusedDocument()?.activeElement;
     return !!field && (field.isContentEditable ||
       (field.matches(textFields) && !field.disabled && !field.readOnly));
   };
@@ -275,39 +279,41 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
     send({ type: "reveal_box",view, box: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } });
   };
 
-  globalThis.__odtSelectedText = () => {
-    const active = document.activeElement;
-    if ((active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) &&
-        active.selectionStart !== null && active.selectionStart !== active.selectionEnd) {
+  const selectedText = (doc) => {
+    const active = doc?.activeElement;
+    if (active?.matches("input,textarea") && active.selectionStart !== null &&
+        active.selectionStart !== active.selectionEnd) {
       return active.value.slice(active.selectionStart, active.selectionEnd);
     }
-    const text = String(getSelection() || "");
+    const text = String(doc?.getSelection() || "");
     return text.length > 0 ? text : null;
   };
+  globalThis.__odtSelectedText = () => selectedText(focusedDocument());
 
   // Keep the selection identity in the isolated world. A navigation drops it.
   const cuts = new Map();
   globalThis.__odtPrepareCut = (view, requestId) => {
-    const field = document.activeElement;
-    const selection = getSelection();
-    const text = globalThis.__odtSelectedText();
+    const doc = focusedDocument();
+    const text = selectedText(doc);
     cuts.delete(view);
     if (!text || text.length > ${BROWSER_TEXT_LIMIT}) return text;
-    const input = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
+    const field = doc.activeElement;
+    const selection = doc.getSelection();
+    const input = field?.matches("input,textarea");
     const start = input ? field.selectionStart : selection?.anchorOffset;
     const end = input ? field.selectionEnd : selection?.focusOffset;
     const anchor = selection?.anchorNode;
     const focus = selection?.focusNode;
     cuts.set(view, {requestId, remove() {
-      if (field !== document.activeElement || globalThis.__odtSelectedText() !== text) return false;
+      if (doc !== focusedDocument() || field !== doc.activeElement || selectedText(doc) !== text) return false;
       if (input) {
         if (field.readOnly || field.disabled || start !== field.selectionStart || end !== field.selectionEnd) return false;
       } else {
-        const current = getSelection();
+        const current = doc.getSelection();
         if (!field?.isContentEditable || !current || anchor !== current.anchorNode || focus !== current.focusNode ||
             start !== current.anchorOffset || end !== current.focusOffset) return false;
       }
-      return document.execCommand("delete");
+      return doc.execCommand("delete");
     }});
     return text;
   };

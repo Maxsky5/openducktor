@@ -378,6 +378,24 @@ describe.skipIf(configRoot === undefined)("Chrome for Testing engine conformance
         yield encodeBrowserViewFrame({ type: "copy", cut: false, requestId: 5 });
         await waitUntil(() => replies.length === 6);
         expect(replies[5]).toEqual({ type: "copied", requestId: 5, text: "" });
+        await evaluate(`const frame = document.body.appendChild(document.createElement("iframe"));
+          frame.contentDocument.body.innerHTML = "<textarea>inside</textarea>";
+          window.innerField = frame.contentDocument.querySelector("textarea");
+          innerField.select()`);
+        yield encodeBrowserViewFrame({ type: "copy", cut: false, requestId: 6 });
+        await waitUntil(() => replies.length === 7);
+        expect(replies[6]).toEqual({ type: "copied", requestId: 6, text: "inside" });
+        yield cut(7);
+        await waitUntil(() => replies.length === 8);
+        await evaluate("fields[0].select()");
+        yield ack(7, true);
+        await waitUntil(() => replies.length === 9);
+        expect(replies[8]).toMatchObject({ type: "protocol_error" });
+        expect(await evaluate("innerField.value")).toMatchObject({ result: { value: "inside" } });
+        await evaluate("innerField.select()");
+        yield cut(8);
+        await waitUntil(() => replies.length === 10);
+        yield ack(8, true);
       }
       const frames = inputFrames();
       await run(
@@ -395,6 +413,7 @@ describe.skipIf(configRoot === undefined)("Chrome for Testing engine conformance
         }),
       );
       expect(await lengths()).toMatchObject({ result: { value: [65536, 0] } });
+      expect(await evaluate("innerField.value")).toMatchObject({ result: { value: "" } });
     } finally {
       await run(service.closeTab(id));
       await run(service.dispose());
