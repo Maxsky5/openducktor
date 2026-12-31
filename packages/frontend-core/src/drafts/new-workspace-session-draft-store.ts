@@ -21,6 +21,7 @@ import { z } from "zod";
 import type { ClientStorage } from "../platform/client-storage";
 import type { AgentChatDraftPersistence } from "../sessions/send/agent-chat-draft-scope";
 import type { StartupAttemptStore } from "../sessions/startup/startup-attempt-store";
+import { isSameModelIdentity } from "../sessions/model-selection/runner-model-availability";
 import { firstMessageOutcome } from "../sessions/startup/first-message-outcome";
 import { findDraftStartupAttempt, startupIsPending } from "../sessions/startup/startup-navigation";
 import {
@@ -194,6 +195,8 @@ type DraftRecord = {
   draft: WorkspaceSessionDraft;
   initialLocation: WorkspaceSessionLocation;
   persistedStorageKey: string | null;
+  /** True when a runner switch kept `selectedModel` and it has not yet been validated on the new runner. */
+  modelValidationPending: boolean;
   /**
    * The items of each kind. Null: the page of a loaded draft has not reported the kind yet. The
    * draft stays until then, because it can have terminals or web pages.
@@ -209,6 +212,7 @@ const newDraftRecord = (
   draft,
   initialLocation,
   persistedStorageKey: loaded?.storageKey ?? null,
+  modelValidationPending: false,
   toolItems: new Map(loaded?.unreportedKinds.map((kind) => [kind, null])),
 });
 
@@ -259,6 +263,8 @@ export type NewWorkspaceSessionDraftStore = {
     patch: Partial<WorkspaceSessionDraftOptions>,
   ): WorkspaceSessionDraft | null;
   switchRunner(draftId: string, runnerId: string): { removedReferenceCount: number };
+  isModelValidationPending(draftId: string): boolean;
+  confirmModelValidation(draftId: string): void;
   switchWorkspace(draftId: string, nextWorkspaceId: string): { removedReferenceCount: number };
   composerPersistence(draftId: string): AgentChatDraftPersistence;
   attachDraftView(draftId: string): () => void;
@@ -675,6 +681,12 @@ export const createNewWorkspaceSessionDraftStore = ({
           );
         }
       }
+      if (
+        patch.selectedModel !== undefined &&
+        !isSameModelIdentity(record.draft.options.selectedModel, patch.selectedModel)
+      ) {
+        record.modelValidationPending = false;
+      }
       changeDraft(record, { options: nextOptions, updatedAt: now().getTime() });
       persistMetadata(record);
       publish();
@@ -689,21 +701,34 @@ export const createNewWorkspaceSessionDraftStore = ({
         record.draft.composer,
         true,
       );
-      const { location, customAgentRoleId } = record.draft.options;
+      const { location, customAgentRoleId, selectedModel } = record.draft.options;
       // The panel items belong to the first runner, so they do not move.
       record.toolItems.clear();
+      record.modelValidationPending = selectedModel !== null;
       record.draft = {
         ...record.draft,
         options: {
           ...DEFAULT_WORKSPACE_SESSION_DRAFT_OPTIONS,
           location,
           customAgentRoleId,
+          selectedModel,
           runnerId,
         },
       };
       updateComposer(draftId, composer);
       if (removedReferenceCount) notifyComposer(draftId);
       return { removedReferenceCount };
+    },
+    isModelValidationPending(draftId) {
+      ensureHydrated();
+      return records.get(draftId)?.modelValidationPending ?? false;
+    },
+    confirmModelValidation(draftId) {
+      ensureHydrated();
+      const record = records.get(draftId);
+      if (!record?.modelValidationPending) return;
+      record.modelValidationPending = false;
+      publish();
     },
     switchWorkspace(draftId, nextWorkspaceId) {
       ensureHydrated();
@@ -726,6 +751,7 @@ export const createNewWorkspaceSessionDraftStore = ({
       }
       // The panel items belong to the first workspace, so they do not move.
       record.toolItems.clear();
+      record.modelValidationPending = false;
       changeDraft(record, {
         workspaceId: nextWorkspaceId,
         composer: nextComposer,

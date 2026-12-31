@@ -9,6 +9,7 @@ import {
   type AgentModelSelection,
   coerceVisibleSelectionToCatalog,
   disabledSelectionMessage,
+  isSameSelection,
   STANDARD_SPEED,
 } from "@openducktor/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -31,6 +32,7 @@ import {
   SPEED_RESET_TO_STANDARD_NOTICE,
 } from "../../sessions/model-selection/model-picker-presentation";
 import { resolveModelSelectionOptions } from "../../sessions/model-selection/model-selection-options";
+import { useRunnerSwitchModelValidation } from "../../sessions/model-selection/runner-model-availability";
 import { useModelSelectionActions } from "../../sessions/model-selection/use-model-selection-actions";
 import { useSpeedControl } from "../../sessions/model-selection/use-speed-control";
 import { useHostRuntimeStatusContext } from "../../sessions/session-contexts";
@@ -93,6 +95,43 @@ const useRuntimeBlockedReason = (
   return readiness.state === "blocked" ? readiness.message : null;
 };
 
+const resolveProfileId = (selection: AgentModelSelection | null): RuntimeProfileId | null =>
+  selection?.runtimeKind
+    ? resolveRuntimeProfileId(selection.runtimeKind, selection.runtimeProfileId)
+    : null;
+
+const resolveCatalogDefault = (
+  defaultSelection: AgentModelSelection | null,
+  defaultCatalog: ReturnType<typeof catalogForProfile>,
+  isOffline: boolean,
+): AgentModelSelection | null => {
+  if (defaultSelection && defaultCatalog) {
+    return coerceVisibleSelectionToCatalog(defaultCatalog, defaultSelection);
+  }
+  // No read can check the default against the models of an offline runner.
+  return isOffline ? defaultSelection : null;
+};
+
+const resolveCreateModelDisabledReason = (
+  effectiveDraftSelection: AgentModelSelection | null,
+  catalog: ReturnType<typeof catalogForProfile>,
+  defaultCatalog: ReturnType<typeof catalogForProfile>,
+  defaultSelection: AgentModelSelection | null,
+): string | null =>
+  effectiveDraftSelection
+    ? disabledSelectionMessage(catalog, effectiveDraftSelection)
+    : disabledSelectionMessage(defaultCatalog, defaultSelection);
+
+const resolveSupportsProfiles = (
+  availableRuntimeDefinitions: readonly {
+    kind: string;
+    capabilities: { optionalSurfaces: { supportsProfiles: boolean } };
+  }[],
+  runtimeKind: string | null,
+): boolean =>
+  availableRuntimeDefinitions.find((entry) => entry.kind === runtimeKind)?.capabilities
+    .optionalSurfaces.supportsProfiles ?? false;
+
 /**
  * The model of a new workspace session: the repository Default Model, checked against its runtime
  * profile catalog, or the model that the user chose, with its effort, speed, and agent. A new
@@ -105,36 +144,64 @@ export function useWorkspaceSessionCreateModel(
   controlled?: {
     selection: AgentModelSelection | null;
     onSelectionChange: (selection: AgentModelSelection | null) => void;
+    pendingValidation?: boolean;
+    onConfirmValidation?: (() => void) | undefined;
   },
 ) {
   const { feedback } = useClientConnection();
   const checkout = readableCheckout(target);
+  const workspaceId = target?.workspaceId ?? null;
   const runnerId = target?.runnerId ?? null;
   const {
-    runtime: { availableRuntimeDefinitions, loadRepoRuntimeCatalog },
+    runtime,
     hostProfiles: allProfiles,
     runtimeProfiles,
     runtimeKinds,
     resources,
   } = useWorkspaceModelCatalogs(target);
+  const { availableRuntimeDefinitions, loadRepoRuntimeCatalog } = runtime;
   const [localSelection, setLocalSelection] = useState<AgentModelSelection | null>(null);
-  const draftSelection = controlled ? controlled.selection : localSelection;
-  const setDraftSelection = controlled ? controlled.onSelectionChange : setLocalSelection;
-  const defaultProfileId = defaultSelection?.runtimeKind
-    ? resolveRuntimeProfileId(defaultSelection.runtimeKind, defaultSelection.runtimeProfileId)
-    : null;
+  const draftSelection = controlled?.selection ?? localSelection;
+  const setDraftSelection = controlled?.onSelectionChange ?? setLocalSelection;
+  const onConfirmValidation = controlled?.onConfirmValidation;
+  const runtimesPending = useAreRuntimesPending(runnerId);
+  const handleRunnerSwitchAvailable = useCallback(
+    (next: AgentModelSelection) => {
+      onConfirmValidation?.();
+      if (!isSameSelection(draftSelection, next)) {
+        setDraftSelection(next);
+      }
+    },
+    [draftSelection, onConfirmValidation, setDraftSelection],
+  );
+  const handleRunnerSwitchUnavailable = useCallback(() => {
+    setDraftSelection(null);
+  }, [setDraftSelection]);
+  const runnerValidation = useRunnerSwitchModelValidation({
+    scopeKey: workspaceId,
+    runnerId,
+    enabled: draftSelection !== null,
+    externalPending: controlled?.pendingValidation ?? false,
+    selection: draftSelection,
+    isOnline: checkout !== null,
+    runtime,
+    runtimeProfiles,
+    catalogResources: resources,
+    onAvailable: handleRunnerSwitchAvailable,
+    onUnavailable: handleRunnerSwitchUnavailable,
+  });
+  const effectiveDraftSelection = runnerValidation.effectiveSelection;
+  const defaultProfileId = resolveProfileId(defaultSelection);
   const defaultCatalog = catalogForProfile(resources, defaultProfileId);
   const isOffline = target !== null && checkout === null;
-  const catalogDefault = useMemo(() => {
-    if (defaultSelection && defaultCatalog)
-      return coerceVisibleSelectionToCatalog(defaultCatalog, defaultSelection);
-    // No read can check the default against the models of an offline runner.
-    return isOffline ? defaultSelection : null;
-  }, [defaultCatalog, defaultSelection, isOffline]);
+  const catalogDefault = useMemo(
+    () => resolveCatalogDefault(defaultSelection, defaultCatalog, isOffline),
+    [defaultCatalog, defaultSelection, isOffline],
+  );
   const notifiedUnsupportedDefaultKey = useRef<string | null>(null);
   const unsupportedDefaultSpeedKey = resolveUnsupportedDefaultSpeedKey({
     workspaceId: target?.workspaceId ?? "",
-    draftSelection,
+    draftSelection: effectiveDraftSelection,
     defaultSelection,
     catalogDefault,
   });
@@ -150,16 +217,13 @@ export function useWorkspaceSessionCreateModel(
       description: SPEED_RESET_TO_STANDARD_DESCRIPTION,
     });
   }, [feedback, unsupportedDefaultSpeedKey]);
-  const selection = draftSelection ?? catalogDefault;
+  const selection = effectiveDraftSelection ?? catalogDefault;
   const runtimeKind = selection?.runtimeKind ?? null;
-  const runtimeProfileId = runtimeKind
-    ? resolveRuntimeProfileId(runtimeKind, selection?.runtimeProfileId)
-    : null;
+  const runtimeProfileId = resolveProfileId(selection);
   const catalog = catalogForProfile(resources, runtimeProfileId);
   const blockedReason = useRuntimeBlockedReason(selection ?? defaultSelection, runnerId);
   // The runtimes of an offline runner stopped with it, so its own reason explains the state.
   const runtimeBlockedReason = isOffline ? null : blockedReason;
-  const runtimesPending = useAreRuntimesPending(runnerId);
   const runtimes = useMemo(
     () =>
       buildModelPickerRuntimesFromCatalogs({
@@ -194,7 +258,7 @@ export function useWorkspaceSessionCreateModel(
     runtimeKind,
     catalog,
     selection,
-    disabled: false,
+    disabled: runnerValidation.isValidating,
     onSelect: handleSelectSpeed,
   });
   const speedBlockedReason = blockedSpeedReason(speed);
@@ -219,9 +283,12 @@ export function useWorkspaceSessionCreateModel(
     }
   }, [checkout, refreshRuntimeCatalog, runtimeProfiles]);
   return {
-    disabledReason: draftSelection
-      ? disabledSelectionMessage(catalog, draftSelection)
-      : disabledSelectionMessage(defaultCatalog, defaultSelection),
+    disabledReason: resolveCreateModelDisabledReason(
+      effectiveDraftSelection,
+      catalog,
+      defaultCatalog,
+      defaultSelection,
+    ),
     runnerId,
     selection,
     catalog,
@@ -238,10 +305,10 @@ export function useWorkspaceSessionCreateModel(
     /** The model catalog read of each runtime profile that a new session can use. */
     resources,
     runtimes,
-    supportsProfiles:
-      availableRuntimeDefinitions.find((entry) => entry.kind === runtimeKind)?.capabilities
-        .optionalSurfaces.supportsProfiles ?? false,
-    isLoading: isCatalogLoadingForCreate(resources, runtimeProfileId ?? defaultProfileId),
+    supportsProfiles: resolveSupportsProfiles(availableRuntimeDefinitions, runtimeKind),
+    isLoading:
+      runnerValidation.isValidating ||
+      isCatalogLoadingForCreate(resources, runtimeProfileId ?? defaultProfileId),
     ...options,
     ...actions,
     speed,
@@ -249,6 +316,6 @@ export function useWorkspaceSessionCreateModel(
     selectModel,
     onCatalogSelectorOpen,
     /** True after the user changed the model, its effort, its speed, or its agent. */
-    changed: draftSelection !== null,
+    changed: effectiveDraftSelection !== null,
   };
 }

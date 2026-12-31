@@ -105,6 +105,7 @@ export function useAgentStudioOrchestrationController({
 
   const chatComposer = useAgentStudioChatComposer({
     sideChats,
+    activeWorkspaceId,
     workspaceCheckout,
     selectedSession: view.selectedSession,
     taskId: view.taskId,

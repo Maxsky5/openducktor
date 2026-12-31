@@ -10,7 +10,7 @@ import {
   resolveModelSelectionForProfileChange,
   resolveModelSelectionForVariantChange,
 } from "@openducktor/core";
-import { type Dispatch, type SetStateAction, useCallback, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import type { ModelPickerValue } from "../model-selection/model-picker-model";
 
 type UseSessionStartModalSelectionStateArgs = {
@@ -22,7 +22,7 @@ type UseSessionStartModalSelectionStateArgs = {
   selectedRuntimeKind: RuntimeKind | null;
   selectedRuntimeProfileId?: RuntimeProfileId | null | undefined;
   selectedStartMode: "fresh" | "reuse" | "fork";
-  setSelection: Dispatch<SetStateAction<AgentModelSelection | null>>;
+  setSelection: (selection: AgentModelSelection | null) => void;
 };
 
 type UseSessionStartModalSelectionStateResult = {

@@ -76,13 +76,24 @@ describe("NewWorkspaceSessionDraftStore", () => {
       targetBranch: { branch: "old" },
       selectedModel: { runtimeKind: "codex", providerId: "acme", modelId: "old" },
     });
+    expect(next.store.isModelValidationPending(id)).toBe(false);
     next.store.switchRunner(id, TEST_RUNNER_ID);
+    expect(next.store.isModelValidationPending(id)).toBe(true);
+    next.store.updateOptions(id, {
+      selectedModel: { runtimeKind: "codex", providerId: "acme", modelId: "old", speed: "fast" },
+    });
+    expect(next.store.isModelValidationPending(id)).toBe(true);
+    next.store.updateOptions(id, {
+      selectedModel: { runtimeKind: "codex", providerId: "acme", modelId: "old" },
+    });
+    next.store.confirmModelValidation(id);
+    expect(next.store.isModelValidationPending(id)).toBe(false);
     await next.chatDrafts.saveAll();
     const last = createStores({ storage, deviceFiles });
     const restored = last.store.getDraft(id)!;
     expect(restored.options).toMatchObject({
       runnerId: TEST_RUNNER_ID,
-      selectedModel: null,
+      selectedModel: { runtimeKind: "codex", providerId: "acme", modelId: "old" },
       targetBranch: null,
     });
     expect(workspaceSessionDraftTitle(restored)).toBe("See here");

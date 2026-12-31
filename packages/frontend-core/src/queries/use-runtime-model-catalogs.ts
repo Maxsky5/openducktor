@@ -60,6 +60,8 @@ export type RuntimeModelCatalogResource = {
   catalog: AgentModelCatalog | null;
   /** No catalog is shown yet, and a read runs or waits for the runtime to become ready. */
   isLoading: boolean;
+  /** A background refresh runs while an earlier cached catalog stays visible. */
+  isRefreshing?: boolean;
   isEnabled: boolean;
   error: string | null;
   /** Why a live read cannot run, such as a runtime that failed to start. */
@@ -524,6 +526,7 @@ const toRuntimeModelCatalogResource = ({
   return {
     catalog: surface.catalog,
     isLoading: isEnabled && surface.catalog === null && (query.isFetching || isWaitingForRuntime),
+    isRefreshing: isEnabled && (query.isFetching || isWaitingForRuntime),
     isEnabled,
     error: readiness?.state === "ready" ? surface.error : null,
     unavailableReason: readiness?.state === "blocked" ? readiness.message : null,

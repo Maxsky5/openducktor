@@ -1,9 +1,14 @@
 import type { AgentModelSelection } from "@openducktor/core";
 import { useCallback, useEffect, useReducer } from "react";
 
+type StoredDraftSelection = {
+  selection: AgentModelSelection;
+  runnerId: string | null;
+};
+
 type DraftModelSelectionState = {
   contextKey: string | null;
-  draftSelections: Partial<Record<string, AgentModelSelection | null>>;
+  draftSelections: Partial<Record<string, StoredDraftSelection>>;
 };
 
 type DraftModelSelectionAction =
@@ -15,6 +20,7 @@ type DraftModelSelectionAction =
       type: "selectionApplied";
       contextKey: string | null;
       selection: AgentModelSelection | null;
+      runnerId: string | null;
       selectionKey: string;
     };
 
@@ -45,22 +51,29 @@ const draftModelSelectionReducer = (
     return draftStateForContext(state, action.contextKey);
   }
   const currentState = draftStateForContext(state, action.contextKey);
+  if (action.selection === null) {
+    if (!(action.selectionKey in currentState.draftSelections)) return currentState;
+    const { [action.selectionKey]: _removed, ...rest } = currentState.draftSelections;
+    return { ...currentState, draftSelections: rest };
+  }
   return {
     ...currentState,
     draftSelections: {
       ...currentState.draftSelections,
-      [action.selectionKey]: action.selection,
+      [action.selectionKey]: { selection: action.selection, runnerId: action.runnerId },
     },
   };
 };
 
 export const useDraftModelSelectionState = ({
   contextKey,
+  runnerId = null,
   defaultSelection,
   isDefaultSelectionReady,
   selectionKey,
 }: {
   contextKey: string | null;
+  runnerId?: string | null | undefined;
   defaultSelection: AgentModelSelection | null;
   isDefaultSelectionReady: boolean;
   selectionKey: string;
@@ -74,10 +87,10 @@ export const useDraftModelSelectionState = ({
     dispatchDraftState({ type: "contextChanged", contextKey });
   }, [contextKey]);
   const currentDraftState = draftStateForContext(draftState, contextKey);
-  const storedDraftSelection = currentDraftState.draftSelections[selectionKey];
+  const storedDraftEntry = currentDraftState.draftSelections[selectionKey];
   const draftSelection =
-    storedDraftSelection !== undefined
-      ? storedDraftSelection
+    storedDraftEntry !== undefined
+      ? storedDraftEntry.selection
       : contextKey && !isDefaultSelectionReady
         ? null
         : defaultSelection;
@@ -88,19 +101,22 @@ export const useDraftModelSelectionState = ({
         type: "selectionApplied",
         contextKey,
         selection,
+        runnerId: runnerId ?? null,
         selectionKey,
       });
     },
-    [contextKey, selectionKey],
+    [contextKey, runnerId, selectionKey],
   );
 
   return {
     draftSelection,
-    explicitDraftSelection: storedDraftSelection ?? null,
+    explicitDraftSelection: storedDraftEntry?.selection ?? null,
+    explicitDraftRunnerId: storedDraftEntry?.runnerId ?? null,
     applyDraftSelection,
   } satisfies {
     draftSelection: AgentModelSelection | null;
     explicitDraftSelection: AgentModelSelection | null;
+    explicitDraftRunnerId: string | null;
     applyDraftSelection: (selection: AgentModelSelection | null) => void;
   };
 };
