@@ -87,7 +87,19 @@ const isSessionDraftOwner = (
 ): boolean =>
   owner.kind === "workspace_session" && drafts.hasDraft(owner.workspaceId, owner.sessionId);
 
-export const BrowserRuntimeContext = createContext<BrowserRuntime | null>(null);
+const BrowserRuntimeContext = createContext<BrowserRuntime | null>(null);
+
+export function BrowserRuntimeScope({
+  runtime,
+  children,
+}: {
+  runtime: BrowserRuntime;
+  children: ReactNode;
+}) {
+  return (
+    <BrowserRuntimeContext.Provider value={runtime}>{children}</BrowserRuntimeContext.Provider>
+  );
+}
 
 const BrowserRunners = createContext<ReadonlyMap<string, BrowserRuntime>>(new Map());
 export const useBrowserRunners = () => useContext(BrowserRunners);
@@ -218,7 +230,7 @@ export function BrowserRuntimeProvider({ children }: { children: ReactNode }) {
       {data?.runners.map((runner) => (
         <RunnerSync key={runner.runnerId} runtime={cache.get(runner.runnerId)!} runner={runner} />
       ))}
-      <BrowserRuntimeContext.Provider value={local}>{children}</BrowserRuntimeContext.Provider>
+      <BrowserRuntimeScope runtime={local}>{children}</BrowserRuntimeScope>
     </BrowserRunners.Provider>
   );
 }

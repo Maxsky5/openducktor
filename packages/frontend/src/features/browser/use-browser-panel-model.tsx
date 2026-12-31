@@ -20,7 +20,7 @@ import {
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { BrowserBridge } from "@/lib/shell-bridge";
 
-import { BrowserRuntimeContext, useBrowserRunners, useBrowserRuntime } from "./browser-runtime";
+import { BrowserRuntimeScope, useBrowserRunners, useBrowserRuntime } from "./browser-runtime";
 import { BrowserTabContent } from "./browser-tab-content";
 import { browserTabPanelOwner } from "./browser-tab-placement";
 import type { BrowserTabsSnapshot } from "@openducktor/frontend-core/browser/browser-tabs-store";
@@ -104,9 +104,7 @@ export const useBrowserPanelModel = (
       source,
       scopeKey: sessionPanelOwnerKey(panelOwner),
       tabView: (props) => (
-        <BrowserRuntimeContext.Provider value={runtime}>
-          {renderBrowserPanelTab(props)}
-        </BrowserRuntimeContext.Provider>
+        <BrowserRuntimeScope runtime={runtime}>{renderBrowserPanelTab(props)}</BrowserRuntimeScope>
       ),
       tabs,
       isSynced: !!runner && snapshot.status === "ready" && engine !== null,
