@@ -37,10 +37,13 @@ Set OPENDUCKTOR_CONFIG_DIR to the runner directory. Use --allow-production-confi
 Use --dry-run to inspect the Chat Completions input or set ODT_EVAL_URL and pass --model alone for Chat Completions.`);
     return;
   }
-  const selected = scenarios.filter((s) => !values.case || s.id === values.case);
-  if (!selected.length) throw new Error("Unknown case. Select SUB-01 through SUB-12.");
   const samples = z.coerce.number().int().positive().parse(values.samples);
   const native = values.runtime || values.profile;
+  const matching = scenarios.filter((s) => !values.case || s.id === values.case);
+  if (!matching.length) throw new Error("Unknown case. Select SUB-01 through SUB-13.");
+  const selected = matching.filter((s) => native || !s.native);
+  if (!selected.length && !values.list)
+    throw new Error(values.case + " needs a runner profile. Pass --runtime or --profile.");
   const mode = native ? "workspace" : "chat-completions";
   if (values["dry-run"]) {
     if (native)

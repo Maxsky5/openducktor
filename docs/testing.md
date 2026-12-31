@@ -161,7 +161,7 @@ ODT_LIVE_CLAUDE="/path/to/claude" \
 
 ## Subagent tool evaluations
 
-The [12 scenarios](../packages/evals/src/subagents/scenarios.ts) test [subagent tools](external-mcp.md#subagent-tools) with the delegation instructions and MCP tool definitions from this checkout. A real parent model calls the local MCP server. The evaluator records each tool call before MCP input validation. It simulates the catalog, child launches, and follow-up replies. Other OpenDucktor tool calls fail the sample. The provider can charge for parent model requests.
+The [13 scenarios](../packages/evals/src/subagents/scenarios.ts) test [subagent tools](external-mcp.md#subagent-tools) with the delegation instructions and MCP tool definitions from this checkout. A real parent model calls the local MCP server. The evaluator records each tool call before MCP input validation. It simulates the catalog, child launches, and follow-up replies. Other OpenDucktor tool calls fail the sample. The provider can charge for parent model requests.
 
 ### Use a runner profile
 
@@ -205,6 +205,8 @@ The report counts catalog calls for each sample and for the full run. Each call 
 The original `extraLookups` metric counts calls beyond the number that the scenario expects. It can differ from the sum of the three metrics. For example, a search with the wrong filter can require a second search to find the target. Neither search repeats a conclusive result.
 
 The evaluator uses the same catalog guidance as the MCP server. The simulated host also returns the automatic delivery note for a message to an existing subagent. When comparing with older reports that omitted this note, check the follow-up case `SUB-11` separately.
+
+`SUB-13` asks for a native subagent. It passes only if the runtime launches one and the parent calls no OpenDucktor tool. In the other cases, a native subagent fails the sample. `nativeSubagents` counts these launches. Chat Completions has no native subagents, so this mode omits `SUB-13` and reports `null`.
 
 The evaluator checks tool order and polling. It checks English unavailability reports with a text pattern.
 

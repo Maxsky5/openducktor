@@ -2,10 +2,12 @@ import { createHostEventBus } from "../events/host-event-bus";
 import { withTimeout } from "../infrastructure/with-timeout";
 import type { SecretRedactor } from "../domain/runtimes/secret-redaction";
 
+export type TurnOutcome = { answer: string; nativeSubagents: number };
+
 // A sample owns one host and one parent session. Subscribe before startup so fast turns cannot be lost.
 export function observeTurn(profileId: string, redact: SecretRedactor) {
   const ready = Promise.withResolvers<Error | null>();
-  const done = Promise.withResolvers<Error | string>();
+  const done = Promise.withResolvers<Error | TurnOutcome>();
   function fail(message: string) {
     const error = new Error(redact(message));
     ready.resolve(error);
@@ -13,9 +15,13 @@ export function observeTurn(profileId: string, redact: SecretRedactor) {
   }
   const eventBus = createHostEventBus({ report: ({ cause }) => fail(String(cause)) });
   let answer = "";
+  const children = new Set<string>();
+  const launches = new Set<string>();
   eventBus.subscribe("openducktor://agent-session-live-event", ({ payload }) => {
     if (payload.type === "fault") fail(payload.message);
     if (payload.type === "session_upsert") {
+      const { ref, parentExternalSessionId } = payload.session;
+      if (parentExternalSessionId) children.add(ref.externalSessionId);
       const approval = payload.session.pendingApprovals[0];
       if (approval)
         fail("The turn needs approval for " + (approval.tool?.name ?? approval.requestType));
@@ -23,6 +29,10 @@ export function observeTurn(profileId: string, redact: SecretRedactor) {
     }
     if (payload.type !== "transcript_event") return;
     const event = payload.event;
+    // A native subagent finishes its own turn before the parent answers.
+    if (children.has(event.externalSessionId)) return;
+    if (event.type === "assistant_part" && event.part.kind === "subagent")
+      launches.add(event.part.correlationKey);
     if (event.type === "assistant_message") answer = event.message;
     if (
       event.type === "session_error" ||
@@ -34,7 +44,8 @@ export function observeTurn(profileId: string, redact: SecretRedactor) {
       event.type === "session_turn_finished" ||
       (event.type === "session_idle" && event.turnOutcome)
     ) {
-      if (event.turnOutcome === "completed") done.resolve(answer);
+      if (event.turnOutcome === "completed")
+        done.resolve({ answer, nativeSubagents: launches.size });
       else fail("The turn ended with " + event.turnOutcome);
     }
   });

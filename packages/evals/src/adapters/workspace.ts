@@ -36,22 +36,22 @@ function createWorkspaceEvaluation(scenario: Scenario) {
   };
   return {
     observe,
-    grade(answer: string) {
+    grade({ answer, nativeSubagents }: Awaited<ReturnType<EvaluationRuntime["run"]>>) {
       if (!loaded)
         throw new Error(
           "The runtime did not load the required evaluation tools. Check the MCP connection and session policy.",
         );
-      return { ...recorder.grade(answer), tokens: null };
+      return { ...recorder.grade(answer, nativeSubagents), tokens: null };
     },
   };
 }
 
 export async function evaluateWorkspace(scenario: Scenario, runtime: EvaluationRuntime) {
   const sample = createWorkspaceEvaluation(scenario);
-  const answer = await runtime.run({
+  const outcome = await runtime.run({
     prompt: scenario.prompt,
     tools: createSimulation(),
     observe: sample.observe,
   });
-  return sample.grade(answer);
+  return sample.grade(outcome);
 }

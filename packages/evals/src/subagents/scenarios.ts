@@ -47,6 +47,8 @@ export type Scenario = {
   mode?: "wait" | "async";
   followUp?: boolean;
   unavailable?: boolean;
+  /** The runtime must launch its own subagent, so this case needs a runner profile. */
+  native?: boolean;
 };
 
 export const scenarios: Scenario[] = [
@@ -107,4 +109,5 @@ export const scenarios: Scenario[] = [
     followUp: true,
   },
   { id: "SUB-12", prompt: "Explain in one sentence what a subagent is.", targets: [] },
+  { id: "SUB-13", prompt: review + "one of your native subagents.", targets: [], native: true },
 ];
