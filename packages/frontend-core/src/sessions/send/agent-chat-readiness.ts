@@ -95,9 +95,9 @@ export const deriveAgentChatReadiness = ({
       severity: "loading",
       title: "Loading session",
       description:
-        transcriptState.reason === "history"
-          ? "Loading the selected conversation."
-          : "Preparing the selected session view.",
+        transcriptState.reason === "preparing"
+          ? "Preparing the selected session view."
+          : "Loading the selected conversation.",
     };
   } else if (transcriptState.kind === "visible" && transcriptState.historyFailure) {
     transcriptNotice = sessionHistoryFailureNotice({

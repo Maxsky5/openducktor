@@ -39,7 +39,10 @@ type WorkspaceHistoryState = {
   ready: boolean;
   epoch: number;
   revisions: Map<string, SessionHistoryVersion["revision"]>;
-  sessions: Map<string, { parent: AgentSessionIdentity | null; historyFingerprint: string }>;
+  sessions: Map<
+    string,
+    { runnerId: string; parent: AgentSessionIdentity | null; historyFingerprint: string }
+  >;
 };
 
 type SessionHistoryMetadata = WorkspaceHistoryState["sessions"];
@@ -58,6 +61,7 @@ const updateSessionHistoryMetadata = (
   ]);
   const changed = sessions.get(key)?.historyFingerprint !== historyFingerprint;
   sessions.set(key, {
+    runnerId: ref.runnerId,
     parent: parentExternalSessionId ? { ...ref, externalSessionId: parentExternalSessionId } : null,
     historyFingerprint,
   });
@@ -72,7 +76,9 @@ const applyHistoryEvent = (
   let previousParent: AgentSessionIdentity | undefined;
   switch (envelope.type) {
     case "snapshot":
-      sessions.clear();
+      // A history progress tracker follows every runner of its workspace.
+      for (const [key, { runnerId }] of sessions)
+        if (runnerId === envelope.runnerId) sessions.delete(key);
       for (const session of envelope.sessions) updateSessionHistoryMetadata(sessions, session);
       return [];
     case "transcript_event":

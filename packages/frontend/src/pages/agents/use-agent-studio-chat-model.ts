@@ -33,6 +33,7 @@ import { useFailedTranscriptAction } from "@openducktor/frontend-core/sessions/t
 import { deriveAgentChatReadiness } from "@openducktor/frontend-core/sessions/send/agent-chat-readiness";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
 import { resolveAgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-presentation";
+import { useTranscriptStateOnScreen } from "@openducktor/frontend-core/sessions/transcript/use-transcript-state-on-screen";
 import { useAgentChatPresentation } from "@openducktor/frontend-core/sessions/transcript/use-agent-chat-presentation";
 import { resolveAgentSessionAccentColor } from "@/components/features/agents/agent-accent-color";
 import { useAgentChatSurfaceModel } from "@/components/features/agents/agent-chat/use-agent-chat-surface-model";
@@ -336,7 +337,6 @@ export function useAgentStudioChatModel({
   const sessionAccentColor = resolveAgentSessionAccentColor({
     runtimeKind: selectedSessionIdentity?.runtimeKind ?? null,
   });
-  const selectedSessionTranscriptState = selectedSessionState.transcriptState;
   const selectedSessionAuxiliaryError = selectedSessionState.sessionAuxiliaryError;
   const runtimeReadiness = selectedSessionState.runtimeReadiness;
   const pendingQuestions = selectedSession.pendingInput.pendingQuestions;
@@ -344,6 +344,10 @@ export function useAgentStudioChatModel({
   const selectedSessionKey = selectedSessionIdentity
     ? agentSessionIdentityKey(selectedSessionIdentity)
     : null;
+  const selectedSessionTranscriptState = useTranscriptStateOnScreen(
+    selectedSessionKey,
+    selectedSessionState.transcriptState,
+  );
   const stableSelectedSessionIdentity = useStableAgentSessionIdentity(selectedSessionIdentity);
   const transcriptTarget = useMemo(
     () =>

@@ -43,7 +43,10 @@ import { toInlineCommentDraftStorageKey } from "@openducktor/frontend-core/draft
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { browserAnnotationStoreOf } from "@/features/browser-annotations/browser-annotation-store";
 import { buildCapture } from "@/features/browser-annotations/browser-annotation-test-support";
-import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
+import {
+  appendSessionMessage,
+  createSessionMessagesState,
+} from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import { loadSessionHistoryIntoStore } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/session-history-loader";
 import { createSessionHistoryReadGeneration } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/session-history-read-generation";
 import {
@@ -1296,6 +1299,82 @@ test("workspace chat reuses its loaded transcript when the view remounts", async
     await view.findByText("Retained answer", {}, { timeout: 2000 });
     expect(counters.baselineLoads).toBe(0);
     expect(counters.revalidations).toBe(0);
+  } finally {
+    view.unmount();
+  }
+}, 5000);
+
+test("workspace chat keeps its messages on screen while it reads a stale history again", async () => {
+  const { Harness, session, store } = createPresentationScenario("opencode", [
+    buildMessage("assistant", "Shown answer", { id: "assistant-1" }),
+  ]);
+  const setHistory = (update: Partial<AgentSessionState>) =>
+    act(async () => {
+      store.updateSession(session, (current) => ({ ...current, ...update }));
+    });
+
+  const view = await act(async () => render(<Harness />));
+  try {
+    const shown = await view.findByText("Shown answer", {}, { timeout: 2000 });
+    for (const historyLoadState of ["stale", "refreshing"] as const) {
+      await setHistory({ historyLoadState });
+      expect(view.getByText("Shown answer")).toBe(shown);
+    }
+    await setHistory({
+      historyLoadState: "loaded",
+      messages: appendSessionMessage(
+        session,
+        buildMessage("assistant", "Missed answer", { id: "assistant-2" }),
+      ),
+    });
+    await view.findByText("Missed answer", {}, { timeout: 2000 });
+    expect(view.getByText("Shown answer")).toBe(shown);
+  } finally {
+    view.unmount();
+  }
+}, 5000);
+
+test("workspace chat offers Resume only after it read a stale history again", async () => {
+  const { Harness, session, store } = createPresentationScenario(
+    "opencode",
+    [buildMessage("user", "Inspect the task", { id: "user-1" })],
+    { session: { status: "running" } },
+  );
+  const resume = () => view.queryByRole("button", { name: "Resume" });
+  const setSession = (update: Partial<AgentSessionState>) =>
+    act(async () => {
+      store.updateSession(session, (current) => ({ ...current, ...update }));
+    });
+
+  const view = await act(async () => render(<Harness />));
+  try {
+    await view.findByText("Inspect the task", {}, { timeout: 2000 });
+    for (const historyLoadState of ["stale", "refreshing"] as const) {
+      await setSession({ status: "idle", historyLoadState });
+      expect(view.queryByText("Inspect the task")).not.toBeNull();
+      expect(resume()).toBeNull();
+    }
+    await setSession({ historyLoadState: "loaded" });
+    expect(resume()).not.toBeNull();
+  } finally {
+    view.unmount();
+  }
+}, 5000);
+
+test("workspace chat opens a stale transcript only with its current messages", async () => {
+  const { Harness, session, store } = createPresentationScenario(
+    "opencode",
+    [buildMessage("assistant", "Old answer", { id: "assistant-1" })],
+    { session: { historyLoadState: "stale" } },
+  );
+
+  const view = await act(async () => render(<Harness />));
+  try {
+    expect(view.queryByText("Old answer")).toBeNull();
+    await act(async () => {
+      store.updateSession(session, (current) => ({ ...current, historyLoadState: "loaded" }));
+    });
+    await view.findByText("Old answer", {}, { timeout: 2000 });
   } finally {
     view.unmount();
   }

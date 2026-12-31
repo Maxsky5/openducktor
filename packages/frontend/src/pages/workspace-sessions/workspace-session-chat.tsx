@@ -1,3 +1,4 @@
+import { isAgentSessionTranscriptLoading } from "@openducktor/frontend-core/sessions/agent-orchestrator/transcript/session-transcript-state";
 import { useSessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import { useSessionBackgroundTasks } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
 import {
@@ -288,8 +289,10 @@ function useWorkspaceSessionChatSurface({
     recordsError,
     targetFault: chatState.targetFault,
   });
+  // The end of the turn can be among the messages that a history read adds.
   const canResumeSession =
     canInteract &&
+    !isAgentSessionTranscriptLoading(chatState.transcriptState) &&
     canResumeWorkspaceSession({
       identity,
       isStarting,

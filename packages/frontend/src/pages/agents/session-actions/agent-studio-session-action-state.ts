@@ -5,6 +5,7 @@ import {
   canResumeInterruptedTurn,
   isAwaitingReportedTurn,
 } from "@openducktor/frontend-core/lib/agent-session-interrupted-turn";
+import { isAgentSessionTranscriptLoading } from "@openducktor/frontend-core/sessions/agent-orchestrator/transcript/session-transcript-state";
 import type { AgentStudioSelectedSessionState } from "../selected-session/selected-session-state";
 
 type AgentStudioSessionActionStateArgs = {
@@ -31,12 +32,15 @@ export function deriveAgentStudioSessionActionState({
   const isWaitingInput = selectedSession.loadedSession
     ? isAgentSessionBlockedOnInput(selectedSession.loadedSession)
     : false;
-  const canResumeSession = canResumeInterruptedTurn({
-    awaitsTurn: isAwaitingReportedTurn(selectedSession.loadedSession),
-    activityState: selectedSession.activityState,
-    messages: selectedSession.loadedSession?.messages.items ?? [],
-    runtimeDescriptor: currentRuntimeDescriptor,
-  });
+  // The end of the turn can be among the messages that a history read adds.
+  const canResumeSession =
+    !isAgentSessionTranscriptLoading(selectedSession.transcriptState) &&
+    canResumeInterruptedTurn({
+      awaitsTurn: isAwaitingReportedTurn(selectedSession.loadedSession),
+      activityState: selectedSession.activityState,
+      messages: selectedSession.loadedSession?.messages.items ?? [],
+      runtimeDescriptor: currentRuntimeDescriptor,
+    });
 
   return {
     isSessionWorking,

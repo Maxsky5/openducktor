@@ -79,7 +79,7 @@ Task sessions, workspace sessions, and dialogs for registered sessions share one
 
 Each open workspace keeps its own attachment and transcript projection while another workspace is selected. Returning to that workspace uses its current history without another attachment. A connection snapshot checks history coverage against the observation epoch and session revision. A recorded change that a transcript misses, an observation failure, or a scoped runtime fault makes affected history stale. Cancel older query reads before an open transcript can refresh. Hidden sessions stay stale until opened. Do not reload every retained transcript after a gap.
 
-A replay gap or unknown coverage makes loaded history `unverified`. The snapshot of the same envelope settles it in `buildAgentSessionLiveCollection` with `settleUnverifiedSessionHistory`. For a workspace chat that the snapshot omits, `projectWorkspaceSessionRecord` settles it. The host gives a session a new execution episode each time it starts to work. The transcript stays `loaded` when the session did not work when coverage ended, does not work now, and keeps its execution episode and its pending input. Otherwise it is `stale`.
+A replay gap or unknown coverage makes loaded history `unverified`. It affects only the sessions of the runner that lost its stream. The snapshot of the same envelope settles it in `buildAgentSessionLiveCollection` with `settleUnverifiedSessionHistory`. For a workspace chat that the snapshot omits, `projectWorkspaceSessionRecord` settles it. The host gives a session a new execution episode each time it starts to work. The transcript stays `loaded` when the session did not work when coverage ended, does not work now, and keeps its execution episode and its pending input. Otherwise it is `stale`.
 
 A remote connection that drops holds the live changes of each repository. When the host replay has every missed change of a repository, the transport delivers them in order without a new attachment, so loaded transcripts stay current. A replay gap or another host instance attaches again with `historyReplayGap`.
 
@@ -371,7 +371,7 @@ Rules:
 - Combine live summaries and durable records before selection. Resolve one candidate.
 - `selected-session-view-projection.ts` walks the facts once. Do not repeat its branch logic in hooks.
 - The view is passive. History and runtime-data owners make requests.
-- A transcript stays in loading until it has a baseline or live rows. `loaded` and `unverified` show the baseline. A `stale` or `refreshing` transcript misses messages, so it shows the loader until the new read ends. A failed refresh shows the baseline with its error state.
+- A transcript stays in loading until it has a baseline or live rows. `loaded` and `unverified` show the baseline. A `stale` or `refreshing` transcript misses messages. When it is on screen, `useTranscriptStateOnScreen` keeps its messages, and the new read adds the missed ones in place. When it opens, it shows the loader until the new read ends. A failed refresh shows the baseline with its error state.
 - `transcript/session-transcript-state.ts` owns runtime waiting, session loading, visible, and failed states.
 - Use `selectedSessionIdentity !== null` for existence. Do not add `hasSession`.
 - Keep `selectedSessionActivityState`, selected role, and `selectedSessionModel` as separate facts.

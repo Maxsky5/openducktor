@@ -152,6 +152,13 @@ export const createFakeHostChannel = (options: FakeHostChannelOptions = {}) => {
       client.readyState = 3;
       later(() => client.onclose?.());
     };
+    // happy-dom runs the timers that are due together in one task, so each frame schedules the next.
+    const frames: Uint8Array[] = [];
+    const deliverFrame = () => {
+      const frame = frames.shift();
+      if (frames.length > 0) later(deliverFrame);
+      if (frame && client.readyState === 1) client.onmessage?.({ data: frame.slice().buffer });
+    };
     const host: FakeHostChannelSocket = {
       protocols,
       requests: socketRequests,
@@ -160,10 +167,8 @@ export const createFakeHostChannel = (options: FakeHostChannelOptions = {}) => {
       },
       send(header, body) {
         if (client.readyState !== 1) return;
-        const frame = encodeHostChannelFrame(header, body);
-        later(() => {
-          if (client.readyState === 1) client.onmessage?.({ data: frame.slice().buffer });
-        });
+        frames.push(encodeHostChannelFrame(header, body));
+        if (frames.length === 1) later(deliverFrame);
       },
       close: () => deliverClose(),
     };

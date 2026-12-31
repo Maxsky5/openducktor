@@ -20,35 +20,34 @@ export const markSessionHistoryStale = (session: AgentSessionState): AgentSessio
     : session;
 };
 
-export const markSessionHistoriesStale = (
+const updateRunnerSessions = (
   collection: AgentSessionCollection,
-  runnerId?: string,
+  runnerId: string,
+  update: (session: AgentSessionState) => AgentSessionState,
 ): AgentSessionCollection => {
   let next = collection;
   for (const session of listAgentSessions(collection)) {
-    if (runnerId && runnerId !== session.runnerId) continue;
-    next = replaceAgentSession(next, markSessionHistoryStale(session));
+    if (session.runnerId === runnerId) next = replaceAgentSession(next, update(session));
   }
   return next;
 };
 
+export const markSessionHistoriesStale = (
+  collection: AgentSessionCollection,
+  runnerId: string,
+): AgentSessionCollection => updateRunnerSessions(collection, runnerId, markSessionHistoryStale);
+
 /** Preserve pending input and busy state until the same runner confirms the current turn. */
-export function loseRunnerCoverage(
+export const loseRunnerCoverage = (
   collection: AgentSessionCollection,
   runnerId: string,
   reason: string,
-) {
-  let next = collection;
-  for (const session of listAgentSessions(collection)) {
-    if (session.runnerId !== runnerId) continue;
-    next = replaceAgentSession(next, {
-      ...markSessionHistoryStale(session),
-      livePresence: "unobserved",
-      statusUnavailableReason: reason,
-    });
-  }
-  return next;
-}
+): AgentSessionCollection =>
+  updateRunnerSessions(collection, runnerId, (session) => ({
+    ...markSessionHistoryStale(session),
+    livePresence: "unobserved",
+    statusUnavailableReason: reason,
+  }));
 
 /**
  * Keep the transcript baseline when live coverage ends, as after a replay gap. The next live
@@ -62,15 +61,9 @@ export const markSessionHistoryUnverified = (session: AgentSessionState): AgentS
 
 export const markSessionHistoriesUnverified = (
   collection: AgentSessionCollection,
-  runnerId?: string,
-): AgentSessionCollection => {
-  let next = collection;
-  for (const session of listAgentSessions(collection)) {
-    if (runnerId && runnerId !== session.runnerId) continue;
-    next = replaceAgentSession(next, markSessionHistoryUnverified(session));
-  }
-  return next;
-};
+  runnerId: string,
+): AgentSessionCollection =>
+  updateRunnerSessions(collection, runnerId, markSessionHistoryUnverified);
 
 const pendingRequestKey = (input: {
   pendingApprovals: readonly { requestId: string }[];

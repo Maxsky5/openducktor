@@ -181,5 +181,15 @@ describe("deriveAgentStudioSessionActionState", () => {
       runtimeDefinitions: [RUNTIME_DESCRIPTORS_BY_KIND.claude],
     });
     expect(withDefinitions.canResumeSession).toBe(true);
+
+    // The end of the turn can be among the messages that the history read adds.
+    const whileHistoryLoads = deriveAgentStudioSessionActionState({
+      selectedSession: {
+        ...selectedSessionState,
+        transcriptState: { kind: "session_loading", reason: "refresh" },
+      },
+      runtimeDefinitions: [RUNTIME_DESCRIPTORS_BY_KIND.claude],
+    });
+    expect(whileHistoryLoads.canResumeSession).toBe(false);
   });
 });

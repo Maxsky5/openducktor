@@ -3,6 +3,7 @@ import { useSharedValue } from "@openducktor/frontend-core/lib/use-shared-value"
 import { deriveAgentChatReadiness } from "@openducktor/frontend-core/sessions/send/agent-chat-readiness";
 import { resolveAgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-presentation";
 import { useFailedTranscriptAction } from "@openducktor/frontend-core/sessions/transcript/use-failed-transcript-action";
+import { useTranscriptStateOnScreen } from "@openducktor/frontend-core/sessions/transcript/use-transcript-state-on-screen";
 import type { RuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import type { AgentSessionTransientFault } from "@openducktor/frontend-core/types/agent-session-transient-fault";
 import type { HandoffLink, WorkspaceRef } from "@openducktor/contracts";
@@ -62,9 +63,10 @@ export function useWorkspaceSessionTranscript({
     skills,
     runtimeReadiness,
   });
+  const transcriptState = useTranscriptStateOnScreen(state.sessionKey, state.transcriptState);
   const recovery = useFailedTranscriptAction({
     scopeKey: workspaceId,
-    transcriptState: state.transcriptState,
+    transcriptState,
     identity: transcriptTarget,
     hasLoadedSession: state.transcriptSession !== null,
     observationFailed: readModel.sessionReadModelLoadState.kind === "failed" || fault !== null,
@@ -76,12 +78,12 @@ export function useWorkspaceSessionTranscript({
   const readiness = useMemo(
     () =>
       deriveAgentChatReadiness({
-        transcriptState: state.transcriptState,
+        transcriptState,
         runtimeReadiness,
         runtimeBlockedAction: presentation.runtimeBlockedAction,
         failedTranscriptAction: recovery.action,
       }),
-    [presentation.runtimeBlockedAction, recovery.action, runtimeReadiness, state.transcriptState],
+    [presentation.runtimeBlockedAction, recovery.action, runtimeReadiness, transcriptState],
   );
   const targetFaultMessage = state.targetFault?.message ?? null;
   const notice = useMemo(() => {
@@ -107,14 +109,14 @@ export function useWorkspaceSessionTranscript({
         sessionKey: state.sessionKey,
         session: presentation.transcriptSession,
         target: transcriptTarget,
-        state: state.transcriptState,
+        state: transcriptState,
         notice,
       }),
     [
       notice,
       presentation.transcriptSession,
       state.sessionKey,
-      state.transcriptState,
+      transcriptState,
       transcriptTarget,
       workspaceId,
     ],

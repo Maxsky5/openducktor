@@ -8,7 +8,8 @@ import {
 } from "./session-transcript-content";
 
 export type AgentSessionTranscriptEmptyReason = "inactive" | "sessionless" | "unavailable";
-export type AgentSessionTranscriptLoadingReason = "preparing" | "history";
+/** `refresh` reads the history of a transcript again, which has messages but misses newer ones. */
+export type AgentSessionTranscriptLoadingReason = "preparing" | "history" | "refresh";
 
 type AgentSessionTranscriptNonEmptyState =
   | { kind: "runtime_waiting" }
@@ -71,8 +72,8 @@ export const deriveLoadedAgentSessionTranscriptState = ({
   }
 
   const historyFailure = session.historyLoadFailure;
-  // A stale transcript misses messages. Its old messages do not show while it reads them again.
-  // After a failed read, the old messages show with the failure.
+  // A stale transcript misses messages, so it does not open on its old ones. After a failed read,
+  // the old messages show with the failure.
   const missesMessages =
     (session.historyLoadState === "stale" || session.historyLoadState === "refreshing") &&
     !historyFailure;
@@ -81,7 +82,7 @@ export const deriveLoadedAgentSessionTranscriptState = ({
   }
 
   return deriveRuntimeBoundTranscriptLoadingState({
-    reason: "history",
+    reason: missesMessages ? "refresh" : "history",
     runtimeReadinessState,
   });
 };
