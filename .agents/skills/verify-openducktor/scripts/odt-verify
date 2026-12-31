@@ -15,7 +15,8 @@ WORKSPACE_NAME=verify-scratch
 PRODUCTION_DIR=$(cd ~ && pwd -P)/.openducktor
 SEED_DIR=${ODT_VERIFY_SEED_DIR:-$HOME/.openducktor-dev}
 # Onboarding needs an empty run. Session start bills usage. Transfer needs an isolated scratch chat.
-EXPLICIT_JOURNEYS="onboarding session-start runner-transfer"
+# Remote browser downloads Chrome for Testing.
+EXPLICIT_JOURNEYS="onboarding session-start runner-transfer remote-browser"
 
 fail() {
   printf 'FAIL %s\n' "$*" >&2

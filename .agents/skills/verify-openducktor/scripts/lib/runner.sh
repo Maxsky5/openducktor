@@ -122,3 +122,23 @@ link_scratch_checkout() {
   press "Link folder"
   wait_for "the link dialog closes" --fn "document.querySelectorAll('[role=dialog]').length === 1"
 }
+
+# Link the scratch repository to a new runner. The terminal journey checks the path in other_repo.
+open_linked_draft() {
+  ensure_scratch_workspace
+  connect_runner
+  link_scratch_checkout
+
+  open_board "$WORKSPACE_NAME"
+  press "More actions for $WORKSPACE_NAME"
+  press "New session"
+  wait_for "the draft page opens" --url "**/sessions?*draft=*"
+}
+
+# The label of the runner list is another element, which press does not read.
+choose_draft_runner() {
+  local option="[...document.querySelectorAll('[role=option]')].find((option) => option.textContent.includes($(js_string "$RUNNER_NAME")))"
+  ab find role button click --name "Runner" --exact >/dev/null || fail "Could not open the runner list."
+  wait_for "the runner list shows '$RUNNER_NAME'" --fn "!!$option"
+  ab eval "$option.click()" >/dev/null || fail "Could not choose '$RUNNER_NAME'."
+}

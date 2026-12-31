@@ -2,12 +2,7 @@
 # command in the terminal of a new session draft, and move the draft to the second runner. Proves that
 # the move asks first and stops the command, that the next terminal opens in the folder of the second
 # runner, and that a stopped runner keeps the draft. It sends no message, so it bills no model usage.
-ensure_scratch_workspace
-connect_runner
-link_scratch_checkout
-
 JS_TERMINAL_TAB="[...document.querySelectorAll('main [role=tab]')].some((tab) => tab.closest('[data-panel]')?.id.includes('terminal'))"
-JS_RUNNER_OPTION="[...document.querySelectorAll('[role=option]')].find((option) => option.textContent.includes($(js_string "$RUNNER_NAME")))"
 # A unique time finds the command of this try in the process list.
 sleep_time="1$(date +%H%M%S)"
 running_command() { pgrep -f "^sleep $sleep_time\$" || true; }
@@ -22,18 +17,12 @@ run_command_in_terminal() {
   fail "The command did not start in the terminal of the draft within 10 s."
 }
 
-open_board "$WORKSPACE_NAME"
-press "More actions for $WORKSPACE_NAME"
-press "New session"
-wait_for "the draft page opens" --url "**/sessions?*draft=*"
+open_linked_draft
 press "Show bottom panel"
 run_command_in_terminal "$E/70-first-folder.txt"
 expect_equal "folder of the first terminal" "$REPO_DIR" "$(cat "$E/70-first-folder.txt")"
 
-# The label of the runner list is another element, which `press` does not read.
-ab find role button click --name "Runner" --exact >/dev/null || fail "Could not open the runner list."
-wait_for "the runner list shows '$RUNNER_NAME'" --fn "!!$JS_RUNNER_OPTION"
-ab eval "$JS_RUNNER_OPTION.click()" >/dev/null || fail "Could not choose '$RUNNER_NAME'."
+choose_draft_runner
 wait_for "the app asks before it closes the terminal" --text "1 terminal runs a command"
 ab screenshot "$E/71-move-question.png" >/dev/null
 press "Close tabs"
