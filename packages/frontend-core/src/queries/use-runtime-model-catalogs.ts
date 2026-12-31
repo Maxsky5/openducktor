@@ -526,7 +526,7 @@ const toRuntimeModelCatalogResource = ({
   return {
     catalog: surface.catalog,
     isLoading: isEnabled && surface.catalog === null && (query.isFetching || isWaitingForRuntime),
-    isRefreshing: isEnabled && query.isFetching,
+    isRefreshing: isEnabled && (query.isFetching || isWaitingForRuntime),
     isEnabled,
     error: readiness?.state === "ready" ? surface.error : null,
     unavailableReason: readiness?.state === "blocked" ? readiness.message : null,

@@ -541,4 +541,72 @@ describe("useWorkspaceSessionCreateModel", () => {
       }
     },
   );
+
+  test("waits for a starting runtime before validating a stale cached catalog", async () => {
+    const connection = createTestClientConnection();
+    const remoteRef = {
+      runnerId: REMOTE_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: "opencode" as const,
+      workingDirectory: "/remote/repo",
+    };
+    connection.queryClient.setQueryData(
+      runtimeCatalogQueryKeys.catalog(remoteRef),
+      createRuntimeCatalogFixture({ models: LOCAL_WITH_SONNET }),
+      { updatedAt: 0 },
+    );
+    const definitions = definitionsWith(async ({ runnerId }) =>
+      createRuntimeCatalogFixture({
+        models: runnerId === TEST_RUNNER_ID ? LOCAL_WITH_SONNET : catalog,
+      }),
+    );
+    const localStatus = createHostRuntimeStatusContextValue();
+    let remoteStatus = createHostRuntimeStatusContextValue({
+      statusByKind: {
+        opencode: createHostRuntimeStatusFixture({ kind: "opencode", state: "starting" }),
+      },
+    });
+    const harness = createRuntimeHookHarness(
+      (target: WorkspaceRunnerRef | null) => {
+        const [controlled, setControlled] = useState<AgentModelSelection | null>(null);
+        return useWorkspaceSessionCreateModel(
+          target,
+          { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
+          { selection: controlled, onSelectionChange: setControlled },
+        );
+      },
+      testWorkspaceCheckout("/repo"),
+      {
+        connection,
+        runtimeDefinitionsContext: definitions,
+        hostRuntimeStatusContext: createHostRuntimeStatusContextValue({
+          forRunner: (id) => (id === REMOTE_RUNNER_ID ? remoteStatus : localStatus),
+        }),
+      },
+    );
+    try {
+      await harness.mount();
+      await harness.waitFor((state) =>
+        state.runtimes.every((entry) => entry.resource.status === "ready"),
+      );
+      await harness.run((state) =>
+        state.selectModel({
+          runtimeKind: "opencode",
+          providerId: "anthropic",
+          modelId: "claude-sonnet",
+        }),
+      );
+      await harness.update(REMOTE_CHECKOUT);
+      expect(harness.getLatest().selection?.modelId).toBe("claude-sonnet");
+      expect(harness.getLatest().isLoading).toBe(true);
+
+      remoteStatus = localStatus;
+      await harness.update({ ...REMOTE_CHECKOUT });
+      await harness.waitFor(
+        (state) => !state.isLoading && !state.changed && state.selection?.modelId === "gpt-5",
+      );
+    } finally {
+      await harness.unmount();
+    }
+  });
 });
