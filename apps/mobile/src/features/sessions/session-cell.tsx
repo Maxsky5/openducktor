@@ -4,6 +4,7 @@ import {
 } from "@openducktor/theme/session-list-motion";
 import { useFlashListContext } from "@shopify/flash-list";
 import {
+  type ComponentRef,
   type ReactElement,
   type Ref,
   use,
@@ -13,7 +14,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Platform, View, type ViewProps, type ViewStyle } from "react-native";
+import { findNodeHandle, Platform, View, type ViewProps, type ViewStyle } from "react-native";
 import Animated, {
   cancelAnimation,
   cubicBezier,
@@ -22,6 +23,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
+import { RowPicture } from "../../../modules/openducktor-scroll";
 import type { SessionListItem } from "./session-list-model";
 import {
   SessionCells,
@@ -49,13 +51,16 @@ const RESHOW = { duration: SESSION_LIST_MOTION.reshow * 1000, easing };
 function ExitCopy({
   exit,
   pending,
-  children,
+  renderItem,
 }: {
   exit: SessionExit;
   pending: boolean;
-  children: ReactElement;
+  renderItem: RenderExit;
 }): ReactElement | null {
   const cells = use(SessionCells);
+  // Only the preview still owns the original cell. Keep its picture through the committed fade.
+  // react-doctor-disable-next-line react-doctor/no-derived-useState
+  const [source] = useState(exit.source);
   // A returning cell takes over this value. It must outlive the copy that started the fade.
   const [opacity] = useState(() => makeMutable(1));
   const [removed, setRemoved] = useState(false);
@@ -82,7 +87,11 @@ function ExitCopy({
         },
       ]}
     >
-      {children}
+      {source && RowPicture ? (
+        <RowPicture style={{ height: source.height }} sourceTag={source.tag} />
+      ) : (
+        renderItem({ item: exit.item, exiting: true })
+      )}
     </Animated.View>
   );
 }
@@ -110,9 +119,12 @@ function FadingRows({
   return (
     <>
       {batch.exits.map((exit) => (
-        <ExitCopy key={sessionListKey(exit.item)} exit={exit} pending={pending}>
-          {renderItem({ item: exit.item, exiting: true })}
-        </ExitCopy>
+        <ExitCopy
+          key={sessionListKey(exit.item)}
+          exit={exit}
+          pending={pending}
+          renderItem={renderItem}
+        />
       ))}
     </>
   );
@@ -192,7 +204,19 @@ export function SessionCell({
       setMotion(next);
     }
   }, []);
-  useLayoutEffect(() => cells?.register(index, top, play, active), [cells, index, play, top]);
+  const content = useRef<ComponentRef<typeof View>>(null);
+  useLayoutEffect(() => {
+    const tag = RowPicture && findNodeHandle(content.current);
+    // Read the measured height only on removal, before the next layout reassigns the index.
+    const readSource =
+      tag == null
+        ? undefined
+        : () => {
+            const layout = list?.getRef()?.getLayout(index);
+            return layout && { tag, height: layout.height };
+          };
+    return cells?.register(index, top, play, active, readSource);
+  }, [cells, index, list, play, top]);
   const moving = motion?.kind === "move" || motion?.kind === "return";
   useLayoutEffect(() => {
     active.current =
@@ -233,6 +257,7 @@ export function SessionCell({
     // Keep the native parent stable while FlashList recycles cells during a move.
     <View {...props} collapsable={false} style={layer ? [style, layer] : style}>
       <Animated.View
+        ref={content}
         style={
           moving
             ? [

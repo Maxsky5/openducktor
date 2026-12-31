@@ -170,7 +170,10 @@ function SessionsList({
   }, [preparing, removal]);
   const commit = useCallback(() => {
     if (preparing) return;
-    const exits = transitions.commit(items, canAnimate(), view);
+    const list = listRef.current!;
+    const bottom =
+      list.getAbsoluteLastScrollOffset() - list.getFirstItemOffset() + list.getWindowSize().height;
+    const exits = transitions.commit(items, canAnimate(), view, bottom);
     if (exits.length || removal) exitsRef.current?.(exits);
   }, [canAnimate, items, preparing, removal, transitions, view]);
   const [drawnKey, setDrawnKey] = useState<number | null>(null);

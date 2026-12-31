@@ -436,7 +436,9 @@ describe("session list transitions", () => {
       (item) => item.type !== "entry" || item.entry.title !== "Blocked task",
     );
     const neighbor = mock();
-    const release = list.register(2, 160, mock());
+    const source = { tag: 21, height: 80 };
+    const readSource = mock(() => source);
+    const release = list.register(2, 160, mock(), undefined, readSource);
     const releaseNeighbor = list.register(3, 240, neighbor);
     list.commit(before, true);
 
@@ -448,17 +450,41 @@ describe("session list transitions", () => {
         grouped: true,
       }),
     ).toBeNull();
+    expect(readSource).not.toHaveBeenCalled();
     const removal = list.prepareRemoval(after)!;
     expect(removal.previous).toBe(before);
     const pending = removal.exits;
     expect(pending.map(({ item, top }) => [item.key, top])).toEqual([[before[2]!.key, 160]]);
+    expect(pending[0]?.source).toEqual(source);
     expect(neighbor).not.toHaveBeenCalled();
     release();
     releaseNeighbor();
     list.register(2, 160, neighbor);
-    expect(list.commit(after, true)).toEqual(pending);
+    const committed = list.commit(after, true);
+    expect(committed).toEqual([{ ...pending[0]!, source: undefined }]);
+    expect(readSource).toHaveBeenCalledTimes(1);
     expect(list.prepareRemoval(after)).toBeNull();
     expect(neighbor).toHaveBeenCalledWith({ kind: "move", offset: 80, lift: false });
+  });
+
+  test("a buffered row skips motion below the screen but moves across the edge in either direction", () => {
+    const list = createSessionListTransitions();
+    const row = mock();
+    const items = buildSessionListItems(mergedModel(), OPEN);
+    const place = (top: number) => {
+      list.register(3, top, row);
+      list.commit([...items], true, undefined, 600);
+    };
+    place(760);
+    place(680);
+    place(600);
+    expect(row).not.toHaveBeenCalled();
+    place(520);
+    place(600);
+    expect(row.mock.calls).toEqual([
+      [{ kind: "move", offset: 80, lift: false }],
+      [{ kind: "move", offset: -80, lift: false }],
+    ]);
   });
 
   test("shrinking the last row without replacing data cannot replay a scroll correction", () => {

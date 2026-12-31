@@ -1,6 +1,6 @@
 # OpenDucktor scroll
 
-This local Android Expo module makes a scroll view redraw in the frame of each scroll.
+This local Android Expo module makes a scroll view redraw in the frame of each scroll and records a row before FlashList reuses its cell.
 Expo autolinking finds the module in `apps/mobile/modules`.
 
 ## Why
@@ -15,6 +15,12 @@ Without this module, the rows show one frame at the wrong place.
 `index.ts` exports `redrawOnScroll(viewTag)`.
 Call it once with the view tag of a native scroll view.
 Fabric reports the layout of a view before it mounts the view, so a view that is not mounted yet gets the redraw after the next mount.
+
+`RowPicture` takes the native `sourceTag` of the row content and the measured height of the cell.
+Mount it while the source still shows the departing row.
+It records the drawing commands in an Android `Picture` so the exit animation does not have to mount a second set of text and icon views.
+The picture stays in memory only for the life of the view.
+Rebuild the Android app after a change to the native module.
 
 ## Platforms
 

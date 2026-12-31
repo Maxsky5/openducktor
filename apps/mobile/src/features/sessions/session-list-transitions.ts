@@ -24,15 +24,18 @@ export type SessionCellMotion =
 
 type Reclaim = (animate: boolean) => ExitFade;
 type SetMotion = (motion: SessionCellMotion | null) => void;
+type RowSource = { tag: number; height: number };
 export type SessionExit = {
   item: Exclude<SessionListItem, { type: "issue" }>;
   top: number;
   translation: SharedValue<number> | undefined;
+  source?: RowSource | undefined;
 };
 type Cell = {
   top: number;
   setMotion: SetMotion;
   glide: RefObject<SessionGlide | null> | undefined;
+  readSource: (() => RowSource | undefined) | undefined;
 };
 type Place = Cell & { item: SessionExit["item"] };
 const NO_EXITS: readonly SessionExit[] = [];
@@ -70,16 +73,17 @@ export function createSessionListTransitions() {
     setMotion(motion);
   }
 
-  function collectExits(next: Map<string, unknown>): readonly SessionExit[] {
+  function collectExits(next: Map<string, unknown>, preparing: boolean): readonly SessionExit[] {
     const exits: SessionExit[] = [];
 
-    for (const [key, { item, top, glide }] of places) {
+    for (const [key, { item, top, glide, readSource }] of places) {
       if (key !== sessionListKey(item) || findRow(next, item, key)) continue;
       const active = glide?.current;
       exits.push({
         item,
         top: top + anchorCorrection + (active?.offset ?? 0),
         translation: active?.translation,
+        source: preparing ? readSource?.() : undefined,
       });
     }
     return exits;
@@ -95,7 +99,7 @@ export function createSessionListTransitions() {
         const item = items[index];
         if (item && item.type !== "issue") indexRow(next, item, sessionListKey(item), true);
       }
-      const exits = collectExits(next);
+      const exits = collectExits(next, true);
       return exits.length ? { previous, exits } : null;
     },
     resolveAnchorCorrection(
@@ -145,9 +149,15 @@ export function createSessionListTransitions() {
       };
       return unregister;
     },
-    register(index: number, top: number, setMotion: SetMotion, glide?: Cell["glide"]) {
+    register(
+      index: number,
+      top: number,
+      setMotion: SetMotion,
+      glide?: Cell["glide"],
+      readSource?: Cell["readSource"],
+    ) {
       changed = true;
-      cells.set(index, { top, setMotion, glide });
+      cells.set(index, { top, setMotion, glide, readSource });
       return () => {
         changed = true;
         cells.delete(index);
@@ -157,6 +167,7 @@ export function createSessionListTransitions() {
       items: readonly SessionListItem[],
       enabled: boolean,
       view?: SessionListView,
+      viewportBottom = Infinity,
     ): readonly SessionExit[] {
       const sameView = previousView === view;
       previousView = view;
@@ -164,15 +175,21 @@ export function createSessionListTransitions() {
       changed = false;
       const animate = enabled && sameView && previous !== undefined && previous !== items;
       const next = new Map<string, Place>();
-      for (const [index, { top, setMotion, glide }] of cells) {
+      for (const [index, cell] of cells) {
+        const { top, setMotion } = cell;
         const item = items[index];
         if (!item || item.type === "issue") continue;
         const key = sessionListKey(item);
         const from = findRow(places, item, key);
         // The scroll anchor moves the content by the opposite of the scroll correction.
-        const place = { item, top: top - anchorCorrection, setMotion, glide };
+        const place = { ...cell, item, top: top - anchorCorrection };
         indexRow(next, item, key, place);
         const copy = fading.size > 0 && !from ? findRow(fading, item, key) : undefined;
+        // FlashList also mounts rows below the screen. A move can cross the edge in either direction.
+        const inRange =
+          top < viewportBottom ||
+          (from && from.top + anchorCorrection < viewportBottom) ||
+          from?.glide?.current;
         if (copy && !animate) {
           copy.reclaim(false);
           setMotion(null);
@@ -184,9 +201,9 @@ export function createSessionListTransitions() {
             lift: copy.exit.item.groupId !== item.groupId,
             ...copy.reclaim(true),
           });
-        } else if (animate && !from) {
+        } else if (animate && inRange && !from) {
           startMotion(setMotion, { kind: "enter", delay: item.type === "entry" });
-        } else if (animate && from && from.top !== place.top) {
+        } else if (animate && inRange && from && from.top !== place.top) {
           const active = from.glide?.current;
           startMotion(setMotion, {
             kind: "move",
@@ -198,7 +215,7 @@ export function createSessionListTransitions() {
           setMotion(null);
         }
       }
-      const exits = animate ? collectExits(next) : NO_EXITS;
+      const exits = animate ? collectExits(next, false) : NO_EXITS;
       previous = items;
       places = next;
       return exits;
