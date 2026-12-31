@@ -22,6 +22,9 @@ describe("runtime-profile-rules", () => {
     ["opencode", "ODT_HOST_URL", "ODT_HOST_URL"],
     ["claude", "odt_allowed_tools", "reserved"],
     ["codex", "CODEX_MANAGED_FOO", "CODEX_MANAGED_FOO"],
+    ["antigravity", "AGY_ACP_FORCE_FILE_STORAGE", "AGY_ACP_FORCE_FILE_STORAGE"],
+    ["antigravity", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"],
+    ["antigravity", "agy_cli_force_file_token_storage", "agy_cli_force_file_token_storage"],
   ])("validates %s variable %s", (kind, name, expectedError) => {
     const error =
       validateRuntimeProfileVariableNameIssue(kind, name, "Work")?.summaryMessage ?? null;

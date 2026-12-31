@@ -6,7 +6,6 @@ import {
   type RuntimeExecutableProbeError,
   type RuntimeExecutableProbePort,
 } from "../../ports/runtime-executable-probe-port";
-import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
 import {
   incompatibleRuntimeExecutableMessage,
   type RuntimeExecutableGuidance,
@@ -23,6 +22,7 @@ import {
   ANTIGRAVITY_MINIMUM_VERSION,
   checkAntigravityAgentContract,
 } from "./antigravity-native-contract";
+import { withAntigravityProcessEnvironment } from "./antigravity-process-env";
 
 const ANTIGRAVITY_GUIDANCE: RuntimeExecutableGuidance = {
   kind: "antigravity",
@@ -86,7 +86,7 @@ export const createAntigravityExecutableProbe = ({
       Effect.sync(() =>
         spawnAntigravityAcp({
           executablePath,
-          env: withoutOpenDucktorMcpEnvironment(launch?.env ?? readEnv()),
+          env: withAntigravityProcessEnvironment(launch?.env ?? readEnv()),
           cwd: homedir(),
           handlers: idleHandlers,
         }),

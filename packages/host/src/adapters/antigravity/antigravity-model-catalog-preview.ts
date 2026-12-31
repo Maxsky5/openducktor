@@ -5,9 +5,9 @@ import { redactError } from "../../domain/runtimes/secret-redaction";
 import { toHostOperationError } from "../../effect/host-errors";
 import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
-import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
 import { resolveRuntimePreviewLaunch } from "../runtimes/runtime-preview-launch";
 import { readAntigravityModelCatalog } from "./antigravity-models";
+import { withAntigravityProcessEnvironment } from "./antigravity-process-env";
 
 /**
  * Reads the Antigravity models for a repository that is not a workspace yet. `agy models` needs no
@@ -29,7 +29,7 @@ export const createAntigravityModelCatalogPreview =
         runtimeProfileService,
         toolDiscovery,
       });
-      const env = withoutOpenDucktorMcpEnvironment(preview.env);
+      const env = withAntigravityProcessEnvironment(preview.env);
       return yield* Effect.tryPromise({
         try: () =>
           readAntigravityModelCatalog({

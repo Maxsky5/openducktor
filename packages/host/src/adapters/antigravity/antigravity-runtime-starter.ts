@@ -13,7 +13,6 @@ import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-l
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import type { AntigravityLiveSessionAdapterPreparer } from "../agent-sessions/antigravity-live-session-adapter";
-import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
 import { createRuntimeCleanup } from "../runtimes/runtime-cleanup";
 import {
   createLiveSessionAttachment,
@@ -26,6 +25,7 @@ import {
 } from "./antigravity-acp-process";
 import { verifyAntigravityAcp } from "./antigravity-executable-probe";
 import { antigravityClientCapabilities } from "./antigravity-native-contract";
+import { withAntigravityProcessEnvironment } from "./antigravity-process-env";
 
 const CONNECTION_CLOSED = "closed its ACP connection";
 
@@ -68,7 +68,7 @@ export const createAntigravityRuntimeStarter = ({
       const launch = yield* runtimeProfileService.resolveLaunchSettings(input.profile, {
         includeSecrets: true,
       });
-      const processEnv = withoutOpenDucktorMcpEnvironment(launch.env);
+      const processEnv = withAntigravityProcessEnvironment(launch.env);
       const nextRuntimeId = runtimeId();
       const runtime = yield* createRuntimeSummary({
         kind: "antigravity",

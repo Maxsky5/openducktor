@@ -196,7 +196,11 @@ export const RUNTIME_PROFILE_RULES = {
   antigravity: {
     loginFolderVariable: null,
     acceptsArguments: false,
-    refusedVariables: [...COMMON_REFUSED_VARIABLES],
+    refusedVariables: [
+      ...COMMON_REFUSED_VARIABLES,
+      "AGY_ACP_FORCE_FILE_STORAGE",
+      "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
+    ],
     refusedVariablePrefixes: [...COMMON_REFUSED_VARIABLE_PREFIXES],
     blockedOptions: [],
     blockedTokens: [],

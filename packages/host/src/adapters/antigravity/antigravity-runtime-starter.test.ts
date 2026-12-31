@@ -18,8 +18,27 @@ import { AntigravityRuntimeSessions } from "./antigravity-runtime-sessions";
 import { createWorkflowsMcpReadiness } from "../../application/mcp/workflows/workflows-mcp-readiness";
 
 // A fake `agy acp`. Its script answers `initialize` as FAKE_AGY_INITIALIZE says and exits at
-// `session/new`. The shell then closes the stdout pipe and keeps running.
+// `session/new`. The shell then closes the stdout pipe and keeps running. For `agy models`, it
+// prints one model and exits.
 const FAKE_AGY_SCRIPT = `
+const fs = require("node:fs");
+const path = require("node:path");
+const recordEnv = (name) => {
+  if (process.env.FAKE_AGY_ENV_DIR)
+    fs.writeFileSync(
+      path.join(process.env.FAKE_AGY_ENV_DIR, name + ".json"),
+      JSON.stringify({
+        tokenStorage: process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE,
+        workspace: process.env.ODT_WORKSPACE_ID,
+      }),
+    );
+};
+if (process.argv[2] === "models") {
+  recordEnv("models");
+  process.stdout.write("gemini-3.8-flash-high\\tGemini 3.8 Flash (High)\\n");
+  process.exit(0);
+}
+recordEnv("acp");
 const mode = process.env.FAKE_AGY_INITIALIZE;
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
 let buffer = "";
@@ -61,7 +80,16 @@ beforeAll(() => {
   writeFileSync(join(fixtureDirectory, "fake-agy.js"), FAKE_AGY_SCRIPT);
   writeFileSync(
     fakeAgyPath,
-    `#!/bin/sh\n"${process.execPath}" "${join(fixtureDirectory, "fake-agy.js")}"\nexec 1>&-\nexec sleep 30\n`,
+    [
+      "#!/bin/sh",
+      'if [ "$1" = "models" ]; then',
+      `  exec "${process.execPath}" "${join(fixtureDirectory, "fake-agy.js")}" "$@"`,
+      "fi",
+      `"${process.execPath}" "${join(fixtureDirectory, "fake-agy.js")}" "$@"`,
+      "exec 1>&-",
+      "exec sleep 30",
+      "",
+    ].join("\n"),
   );
   chmodSync(fakeAgyPath, 0o755);
 });
@@ -80,7 +108,7 @@ const toolDiscovery: ToolDiscoveryPort = {
 
 const createStarter = (
   initialize: "v1" | "v2" | "auth",
-  { composerPredictions = false, capabilitiesFile = "" } = {},
+  { composerPredictions = false, capabilitiesFile = "", envDirectory = "" } = {},
 ) => {
   const released: string[] = [];
   const registered: AgentSessionLiveAdapterPort[] = [];
@@ -100,6 +128,7 @@ const createStarter = (
     ...process.env,
     FAKE_AGY_INITIALIZE: initialize,
     FAKE_AGY_CAPABILITIES_FILE: capabilitiesFile,
+    FAKE_AGY_ENV_DIR: envDirectory,
   });
   const starter = createAntigravityRuntimeStarter({
     toolDiscovery,
@@ -225,6 +254,36 @@ describeOnPosix("createAntigravityRuntimeStarter", () => {
       expect(capabilities.session.promptSuggestions).toEqual(promptSuggestions);
     },
   );
+
+  test("forces file token storage for the ACP process and the model catalog", async () => {
+    const envDirectory = mkdtempSync(join(fixtureDirectory, "env-"));
+    const { start, registered, runCleanups } = createStarter("v1", { envDirectory });
+    try {
+      const handle = await Effect.runPromise(start);
+      const adapter = registered[0];
+      if (!adapter) throw new Error("Expected a session adapter.");
+      const { models } = await Effect.runPromise(
+        adapter.queries.loadRuntimeCatalog({
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "workspace-1",
+          runtimeKind: "antigravity",
+          workingDirectory: fixtureDirectory,
+        }),
+      );
+      await Effect.runPromise(handle.stop());
+
+      const recordedEnv = (name: string) =>
+        JSON.parse(readFileSync(join(envDirectory, `${name}.json`), "utf8"));
+      expect(recordedEnv("acp")).toEqual({ tokenStorage: "1" });
+      expect(recordedEnv("models")).toEqual({ tokenStorage: "1" });
+      expect(models).toMatchObject({
+        status: "available",
+        catalog: { models: [{ modelId: "gemini-3.8-flash-high" }] },
+      });
+    } finally {
+      await runCleanups();
+    }
+  });
 
   test("refuses a runtime that answers with another ACP version", async () => {
     const { start, runCleanups } = createStarter("v2");
