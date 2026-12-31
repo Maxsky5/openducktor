@@ -161,6 +161,20 @@ export const draftToUserMessageParts = (draft: OutgoingComposerDraft): AgentUser
   ),
 ];
 
+/** The parts of a draft before its files upload. Each file keeps its local copy and has no path. */
+export const draftToUnsentMessageParts = (draft: OutgoingComposerDraft): AgentUserMessagePart[] => [
+  ...draftContentParts(draft),
+  ...unsentAttachmentParts(draft),
+];
+
+export const unsentAttachmentParts = ({
+  attachments = [],
+}: OutgoingComposerDraft): AgentUserMessagePart[] =>
+  attachments.map((file) => {
+    const attachment = { ...file, path: file.path ?? "" };
+    return { kind: "attachment", attachment };
+  });
+
 export const resolveDraftToUserMessageParts = async (
   draft: OutgoingComposerDraft,
   resolveAttachmentPath: (attachment: AgentChatComposerAttachment) => Promise<string>,

@@ -20,8 +20,10 @@ import {
 } from "../../drafts/agent-chat-composer-draft";
 import {
   draftHasMeaningfulContent,
+  draftToUnsentMessageParts,
   draftToUserMessageParts,
   resolveDraftToUserMessageParts,
+  unsentAttachmentParts,
 } from "../../drafts/agent-chat-composer-message-parts";
 import { resolveReusablePromptDraftToUserMessageParts } from "./agent-chat-reusable-prompts";
 import type { AttachmentStager } from "../../platform/device-file";
@@ -130,13 +132,9 @@ export const draftToShownParts = ({
   const promptParts = literal
     ? null
     : resolveReusablePromptDraftToUserMessageParts(draft, reusablePrompts);
-  return [
-    ...(promptParts ?? draftToUserMessageParts({ ...draft, attachments: [] })),
-    ...(draft.attachments ?? []).map((file): AgentUserMessagePart => {
-      const attachment = { ...file, path: file.path ?? "" };
-      return { kind: "attachment", attachment };
-    }),
-  ];
+  return promptParts
+    ? [...promptParts, ...unsentAttachmentParts(draft)]
+    : draftToUnsentMessageParts(draft);
 };
 
 type SubmissionScope =

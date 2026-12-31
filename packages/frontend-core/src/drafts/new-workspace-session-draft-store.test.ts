@@ -95,6 +95,19 @@ describe("NewWorkspaceSessionDraftStore", () => {
     expect(stored.size).toBe(0);
   });
 
+  test("titles a submitted message as the host titles its session", () => {
+    const composer = {
+      ...draftWithText("Look at this\n\nand fix it"),
+      attachments: [{ id: "a", name: "sun.png", kind: "image" as const }],
+    };
+    expect(workspaceSessionDraftTitle({ composer })).toBe("Look at this");
+    expect(workspaceSessionDraftTitle({ composer }, composer)).toBe(
+      "Look at this and fix it sun.png",
+    );
+    const long = draftWithText("word ".repeat(40));
+    expect(workspaceSessionDraftTitle({ composer: long }, long)).toBe(`${"word ".repeat(23)}word…`);
+  });
+
   test("keeps focus on open untouched draft and creates new independent drafts otherwise", () => {
     const { store } = createStores();
     const first = store.ensureDraftForNewSession("ws-1", null);

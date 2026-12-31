@@ -7,13 +7,13 @@ import {
   formatReviewCommentsBlock,
   formatModelMention,
   formatMessageContextText,
+  shortenWorkspaceSessionTitle,
+  visibleMessageText,
 } from "@openducktor/contracts";
 import {
   acceptedMessageInput,
   planRuntimeTitleRename,
   runtimeTitle,
-  shortenWorkspaceSessionTitle,
-  visibleMessageText,
 } from "./workspace-session-title";
 
 const titleOf = (accepted: AcceptedAgentUserMessage) =>

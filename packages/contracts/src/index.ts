@@ -184,6 +184,7 @@ export * from "./terminal-protocol";
 export * from "./terminal-schemas";
 export * from "./workspace-agent-studio-state-schemas";
 export * from "./workspace-session-schemas";
+export * from "./workspace-session-title";
 export * from "./workspace-session-automatic-worktree";
 export * from "./workspace-session-command-schemas";
 export * from "./workspace-lifecycle-schemas";
