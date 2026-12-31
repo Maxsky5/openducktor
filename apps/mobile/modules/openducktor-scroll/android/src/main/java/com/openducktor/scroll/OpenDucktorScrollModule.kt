@@ -18,6 +18,12 @@ class OpenDucktorScrollModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("OpenDucktorScroll")
 
+    View(RowPicture::class) {
+      Prop("sourceTag") { view: RowPicture, tag: Int ->
+        view.capture(appContext.findView<View>(tag))
+      }
+    }
+
     // `View.scrollTo` redraws on the next frame, so a scroll that keeps content in place after a
     // layout change shows one frame late. See the README. A view that is not mounted yet gets the
     // listener after the next mount.

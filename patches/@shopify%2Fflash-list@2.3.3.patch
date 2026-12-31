@@ -1,3 +1,14 @@
+diff --git a/dist/FlashListProps.d.ts b/dist/FlashListProps.d.ts
+index 5e90a5c153033480bdc422de8cef017bb42f89b7..84b8e717767460ffcad40895013f7458a74a8ba9 100644
+--- a/dist/FlashListProps.d.ts
++++ b/dist/FlashListProps.d.ts
+@@ -30,4 +30,6 @@ export interface ViewabilityConfigCallbackPair<TItem> {
+ export type ViewabilityConfigCallbackPairs<TItem> = ViewabilityConfigCallbackPair<TItem>[];
+ export interface FlashListProps<TItem> extends Omit<ScrollViewProps, "maintainVisibleContentPosition"> {
++    /** Return the final scroll offset and the native anchor shift for a layout change. */
++    resolveAnchorCorrection?: (offset: number, diff: number) => { target: number; shift: number };
+     /**
+      * Takes an item from `data` and renders it into the list. Typical usage:
 diff --git a/dist/FlashListRef.d.ts b/dist/FlashListRef.d.ts
 index 08b83f3e9baf5cf5c2229237b9c0d12fab030a3b..5f2f098c72fe1788c45d2f7fafbe5e7e51a368d3 100644
 --- a/dist/FlashListRef.d.ts
@@ -17,9 +28,18 @@ index 08b83f3e9baf5cf5c2229237b9c0d12fab030a3b..5f2f098c72fe1788c45d2f7fafbe5e7e
       * Clears the layout cache on update.
       * Call this when you want to clear the layout cache on update.
 diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.js
-index 6799c8a61bff4607633196097da35c7a6975f0b6..9bdab1e3be0889641503619bc61b06001b65734a 100644
+index 6799c8a61bff4607633196097da35c7a6975f0b6..e4d571d646af0ad2b2ba405136e02c4569f36928 100644
 --- a/dist/recyclerview/RecyclerView.js
 +++ b/dist/recyclerview/RecyclerView.js
+@@ -28,7 +28,7 @@ import { RenderTimeTracker } from "./helpers/RenderTimeTracker";
+ const RecyclerViewComponent = (props, ref) => {
+     var _a, _b, _c, _d, _e;
+     // Destructure props and initialize refs
+-    const { horizontal, renderItem, data, extraData, onLoad, CellRendererComponent, overrideProps, refreshing, onRefresh, progressViewOffset, ListEmptyComponent, ListHeaderComponent, ListHeaderComponentStyle, ListFooterComponent, ListFooterComponentStyle, ItemSeparatorComponent, renderScrollComponent, style, stickyHeaderIndices, maintainVisibleContentPosition, onCommitLayoutEffect, onChangeStickyIndex, stickyHeaderConfig, inverted, ...rest } = props;
++    const { horizontal, renderItem, data, extraData, onLoad, CellRendererComponent, overrideProps, refreshing, onRefresh, progressViewOffset, ListEmptyComponent, ListHeaderComponent, ListHeaderComponentStyle, ListFooterComponent, ListFooterComponentStyle, ItemSeparatorComponent, renderScrollComponent, style, stickyHeaderIndices, maintainVisibleContentPosition, onCommitLayoutEffect, resolveAnchorCorrection, onChangeStickyIndex, stickyHeaderConfig, inverted, ...rest } = props;
+     const [renderTimeTracker] = useState(() => new RenderTimeTracker());
+     renderTimeTracker.startTracking();
+     // Sticky header config
 @@ -173,6 +173,10 @@ const RecyclerViewComponent = (props, ref) => {
              if (recyclerViewManager.updateScrollOffset(scrollOffset, velocity)) {
                  setRenderId((prev) => prev + 1);
@@ -123,7 +143,7 @@ index 8e3db51b445ff1826368354c355e2c46142b5f3c..53b8caab650f74bf2439b9e280ee4b2b
  //# sourceMappingURL=ViewHolderCollection.js.map
 \ No newline at end of file
 diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recyclerview/hooks/useRecyclerViewController.js
-index 08724d1f33824ef563948cff17904d7f497739d4..9436370afa52d2f12aeaef8318c5f72197d36e15 100644
+index 08724d1f33824ef563948cff17904d7f497739d4..41e9111e04145f36c28b415ca54bb6b1770cc7fe 100644
 --- a/dist/recyclerview/hooks/useRecyclerViewController.js
 +++ b/dist/recyclerview/hooks/useRecyclerViewController.js
 @@ -1,5 +1,5 @@
@@ -133,7 +153,15 @@ index 08724d1f33824ef563948cff17904d7f497739d4..9436370afa52d2f12aeaef8318c5f721
  import { adjustOffsetForRTL } from "../utils/adjustOffsetForRTL";
  import { PlatformConfig } from "../../native/config/PlatformHelper";
  import { WarningMessages } from "../../errors/WarningMessages";
-@@ -61,8 +61,14 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -24,6 +24,7 @@ import { useUnmountAwareTimeout } from "./useUnmountAwareCallbacks";
+ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRef, scrollAnchorRef) {
+     const isUnmounted = useUnmountFlag();
+     const [_, setRenderId] = useState(0);
++    const lastContentHeight = useRef(0);
+     const pauseOffsetCorrection = useRef(false);
+     const lastDataLengthRef = useRef(recyclerViewManager.getDataLength());
+     const { setTimeout } = useUnmountAwareTimeout();
+@@ -61,8 +62,14 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
              recyclerViewManager.hasStableDataKeys() &&
              recyclerViewManager.getDataLength() > 0 &&
              recyclerViewManager.shouldMaintainVisibleContentPosition()) {
@@ -150,39 +178,116 @@ index 08724d1f33824ef563948cff17904d7f497739d4..9436370afa52d2f12aeaef8318c5f721
              if (firstVisibleIndex !== undefined && firstVisibleIndex >= 0) {
                  firstVisibleItemKey.current =
                      recyclerViewManager.getDataKey(firstVisibleIndex);
-@@ -127,7 +133,17 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
-                         // console.log("diff", diff, firstVisibleItemKey.current);
-                         if (PlatformConfig.supportsOffsetCorrection) {
-                             // console.log("scrollBy", diff);
+@@ -91,6 +98,7 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+             currentDataLength > 0 &&
+             recyclerViewManager.shouldMaintainVisibleContentPosition()) {
+             const hasDataChanged = currentDataLength !== lastDataLengthRef.current;
++            let diff = 0;
+             // If we have a tracked first visible item, maintain its position
+             if (firstVisibleItemKey.current) {
+                 // Try engaged indices first (fast O(n) over rendered items), then
+@@ -112,43 +120,65 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+                     : undefined);
+                 if (currentIndexOfFirstVisibleItem !== undefined &&
+                     currentIndexOfFirstVisibleItem >= 0) {
+-                    // Calculate the difference in position and apply the offset
+-                    const diff = horizontal
+-                        ? recyclerViewManager.getLayout(currentIndexOfFirstVisibleItem).x -
+-                            firstVisibleItemLayout.current.x
+-                        : recyclerViewManager.getLayout(currentIndexOfFirstVisibleItem).y -
+-                            firstVisibleItemLayout.current.y;
+-                    firstVisibleItemLayout.current = {
+-                        ...recyclerViewManager.getLayout(currentIndexOfFirstVisibleItem),
+-                    };
+-                    if (diff !== 0 &&
+-                        !pauseOffsetCorrection.current &&
+-                        !recyclerViewManager.animationOptimizationsEnabled) {
+-                        // console.log("diff", diff, firstVisibleItemKey.current);
+-                        if (PlatformConfig.supportsOffsetCorrection) {
+-                            // console.log("scrollBy", diff);
 -                            (_b = scrollAnchorRef.current) === null || _b === void 0 ? void 0 : _b.scrollBy(diff);
-+                            // The anchor moves the list from its native offset. An Android list that shrinks
-+                            // under the reader at its end clamps that offset first, so the anchor moves only
-+                            // the rest. iOS keeps the offset when the content shrinks.
-+                            const lastScrollOffset = recyclerViewManager.getAbsoluteLastScrollOffset();
-+                            const clampedScrollOffset = Platform.OS === "android"
-+                                ? Math.min(lastScrollOffset, recyclerViewManager.getMaxScrollOffset())
-+                                : lastScrollOffset;
-+                            const anchorShift = lastScrollOffset + diff - clampedScrollOffset;
-+                            if (anchorShift !== 0) {
-+                                (_b = scrollAnchorRef.current) === null || _b === void 0 ? void 0 : _b.scrollBy(anchorShift);
-+                            }
-                         }
-                         else {
-                             const scrollToParams = horizontal
-@@ -141,8 +157,11 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
-                                 };
-                             (_c = scrollViewRef.current) === null || _c === void 0 ? void 0 : _c.scrollTo(scrollToParams);
-                         }
+-                        }
+-                        else {
+-                            const scrollToParams = horizontal
+-                                ? {
+-                                    x: recyclerViewManager.getAbsoluteLastScrollOffset() + diff,
+-                                    animated: false,
+-                                }
+-                                : {
+-                                    y: recyclerViewManager.getAbsoluteLastScrollOffset() + diff,
+-                                    animated: false,
+-                                };
+-                            (_c = scrollViewRef.current) === null || _c === void 0 ? void 0 : _c.scrollTo(scrollToParams);
+-                        }
 -                        if (hasDataChanged) {
-+                        if (hasDataChanged || recyclerViewManager.props.inverted) {
-+                            // Render the items that the correction brings into view in the same frame.
-                             updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
-+                        }
-+                        if (hasDataChanged) {
-                             recyclerViewManager.ignoreScrollEvents = true;
-                             setTimeout(() => {
-                                 recyclerViewManager.ignoreScrollEvents = false;
-@@ -450,6 +469,52 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+-                            updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
+-                            recyclerViewManager.ignoreScrollEvents = true;
+-                            setTimeout(() => {
+-                                recyclerViewManager.ignoreScrollEvents = false;
+-                            }, 100);
++                    const layout = recyclerViewManager.getLayout(currentIndexOfFirstVisibleItem);
++                    if (!pauseOffsetCorrection.current && !recyclerViewManager.animationOptimizationsEnabled) {
++                        diff = horizontal
++                            ? layout.x - firstVisibleItemLayout.current.x
++                            : layout.y - firstVisibleItemLayout.current.y;
++                    }
++                    firstVisibleItemLayout.current = { ...layout };
++                }
++            }
++            // Android can clamp the offset even if the anchor stayed in place or disappeared.
++            const resolve = recyclerViewManager.props.resolveAnchorCorrection;
++            let shrank = false;
++            if (Platform.OS === "android" && resolve) {
++                const height = recyclerViewManager.getChildContainerDimensions().height;
++                shrank = height < lastContentHeight.current;
++                lastContentHeight.current = height;
++            }
++            if (diff !== 0 || shrank) {
++                const offset = recyclerViewManager.getAbsoluteLastScrollOffset();
++                const correction = resolve && resolve(offset, diff);
++                const target = correction ? correction.target : offset + diff;
++                if (diff === 0) {
++                    if (target !== offset)
++                        updateScrollOffsetWithCallback(target, () => { });
++                }
++                else {
++                    if (PlatformConfig.supportsOffsetCorrection) {
++                        // Android clamps the old offset first when the list shrinks.
++                        const anchorShift = correction
++                            ? correction.shift
++                            : target - (Platform.OS === "android"
++                                    ? Math.min(offset, recyclerViewManager.getMaxScrollOffset())
++                                    : offset);
++                        if (anchorShift !== 0) {
++                            (_b = scrollAnchorRef.current) === null || _b === void 0 ? void 0 : _b.scrollBy(anchorShift);
+                         }
+                     }
++                    else {
++                        const scrollToParams = horizontal
++                            ? {
++                                x: target,
++                                animated: false,
++                            }
++                            : {
++                                y: target,
++                                animated: false,
++                            };
++                        (_c = scrollViewRef.current) === null || _c === void 0 ? void 0 : _c.scrollTo(scrollToParams);
++                    }
++                    if (hasDataChanged || recyclerViewManager.props.inverted) {
++                        // Render the items that the correction brings into view in the same frame.
++                        updateScrollOffsetWithCallback(target, () => { });
++                    }
++                    if (hasDataChanged) {
++                        recyclerViewManager.ignoreScrollEvents = true;
++                        setTimeout(() => {
++                            recyclerViewManager.ignoreScrollEvents = false;
++                        }, 100);
++                    }
+                 }
+             }
+             computeFirstVisibleIndexForOffsetCorrection();
+@@ -450,6 +480,52 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
                  }
                  recyclerViewManager.animationOptimizationsEnabled = true;
              },
@@ -235,7 +340,7 @@ index 08724d1f33824ef563948cff17904d7f497739d4..9436370afa52d2f12aeaef8318c5f721
          };
      }, [
          recyclerViewManager,
-@@ -457,6 +522,7 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -457,6 +533,7 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
          setTimeout,
          isUnmounted,
          updateScrollOffsetWithCallback,
@@ -243,6 +348,17 @@ index 08724d1f33824ef563948cff17904d7f497739d4..9436370afa52d2f12aeaef8318c5f721
      ]);
      const applyInitialScrollIndex = useCallback(() => {
          var _a, _b, _c;
+diff --git a/src/FlashListProps.ts b/src/FlashListProps.ts
+index 1dba06cdc60e69be63119fc26fcb6c5f00a50dc4..6030e349aa6d1bc9568eb1be07349385d39d339a 100644
+--- a/src/FlashListProps.ts
++++ b/src/FlashListProps.ts
+@@ -55,4 +55,6 @@ export type ViewabilityConfigCallbackPairs<TItem> =
+ export interface FlashListProps<TItem>
+   extends Omit<ScrollViewProps, "maintainVisibleContentPosition"> {
++  /** Return the final scroll offset and the native anchor shift for a layout change. */
++  resolveAnchorCorrection?: (offset: number, diff: number) => { target: number; shift: number };
+   /**
+    * Takes an item from `data` and renders it into the list. Typical usage:
 diff --git a/src/FlashListRef.ts b/src/FlashListRef.ts
 index 07bac2aa20ea35ee3e85f0295a54569bc175da59..59b07a73abf7a8e0bfb91d69e0159d823c889d8c 100644
 --- a/src/FlashListRef.ts
@@ -262,10 +378,18 @@ index 07bac2aa20ea35ee3e85f0295a54569bc175da59..59b07a73abf7a8e0bfb91d69e0159d82
    /**
     * Clears the layout cache on update.
 diff --git a/src/recyclerview/RecyclerView.tsx b/src/recyclerview/RecyclerView.tsx
-index 3c25e7e893004932b8a13072e01fe2a940d365d4..b760bb549841e58130a6abf347221b50c87766ef 100644
+index 3c25e7e893004932b8a13072e01fe2a940d365d4..f841ae25e58e59e6c1cf786d9e25cacc2dab51d5 100644
 --- a/src/recyclerview/RecyclerView.tsx
 +++ b/src/recyclerview/RecyclerView.tsx
-@@ -299,6 +299,10 @@ const RecyclerViewComponent = <T,>(
+@@ -85,6 +85,7 @@ const RecyclerViewComponent = <T,>(
+     stickyHeaderIndices,
+     maintainVisibleContentPosition,
+     onCommitLayoutEffect,
++    resolveAnchorCorrection,
+     onChangeStickyIndex,
+     stickyHeaderConfig,
+     inverted,
+@@ -299,6 +300,10 @@ const RecyclerViewComponent = <T,>(
            if (recyclerViewManager.updateScrollOffset(scrollOffset, velocity)) {
              setRenderId((prev) => prev + 1);
            }
@@ -276,7 +400,7 @@ index 3c25e7e893004932b8a13072e01fe2a940d365d4..b760bb549841e58130a6abf347221b50
          }
        );
  
-@@ -374,7 +378,11 @@ const RecyclerViewComponent = <T,>(
+@@ -374,7 +379,11 @@ const RecyclerViewComponent = <T,>(
     */
    const validateItemSize = useCallback(
      (index: number, size: RVDimension) => {
@@ -367,7 +491,7 @@ index a652beb166da2f4b8f2bfdb796e06a0501ea09d3..371179eea4c4c963fc7942ac7ff244dc
            );
          })}
 diff --git a/src/recyclerview/hooks/useRecyclerViewController.tsx b/src/recyclerview/hooks/useRecyclerViewController.tsx
-index 3689830d995ff4f11c9fba6b3f54d9962d481726..7350b44afe0c850a5666556249f479cca63ceb55 100644
+index 3689830d995ff4f11c9fba6b3f54d9962d481726..b83225dcc196e1c10a2203c29c7925ab49a0ea0f 100644
 --- a/src/recyclerview/hooks/useRecyclerViewController.tsx
 +++ b/src/recyclerview/hooks/useRecyclerViewController.tsx
 @@ -6,7 +6,7 @@ import {
@@ -379,7 +503,15 @@ index 3689830d995ff4f11c9fba6b3f54d9962d481726..7350b44afe0c850a5666556249f479cc
  
  import {
    ScrollToOffsetParams,
-@@ -96,11 +96,16 @@ export function useRecyclerViewController<T>(
+@@ -50,6 +50,7 @@ export function useRecyclerViewController<T>(
+ ) {
+   const isUnmounted = useUnmountFlag();
+   const [_, setRenderId] = useState(0);
++  const lastContentHeight = useRef(0);
+   const pauseOffsetCorrection = useRef(false);
+   const lastDataLengthRef = useRef(recyclerViewManager.getDataLength());
+   const { setTimeout } = useUnmountAwareTimeout();
+@@ -96,11 +97,16 @@ export function useRecyclerViewController<T>(
        recyclerViewManager.getDataLength() > 0 &&
        recyclerViewManager.shouldMaintainVisibleContentPosition()
      ) {
@@ -401,47 +533,123 @@ index 3689830d995ff4f11c9fba6b3f54d9962d481726..7350b44afe0c850a5666556249f479cc
        if (firstVisibleIndex !== undefined && firstVisibleIndex >= 0) {
          firstVisibleItemKey.current =
            recyclerViewManager.getDataKey(firstVisibleIndex);
-@@ -183,7 +188,22 @@ export function useRecyclerViewController<T>(
-             // console.log("diff", diff, firstVisibleItemKey.current);
-             if (PlatformConfig.supportsOffsetCorrection) {
-               // console.log("scrollBy", diff);
+@@ -134,6 +140,7 @@ export function useRecyclerViewController<T>(
+       recyclerViewManager.shouldMaintainVisibleContentPosition()
+     ) {
+       const hasDataChanged = currentDataLength !== lastDataLengthRef.current;
++      let diff = 0;
+       // If we have a tracked first visible item, maintain its position
+       if (firstVisibleItemKey.current) {
+         // Try engaged indices first (fast O(n) over rendered items), then
+@@ -166,50 +173,67 @@ export function useRecyclerViewController<T>(
+           currentIndexOfFirstVisibleItem !== undefined &&
+           currentIndexOfFirstVisibleItem >= 0
+         ) {
+-          // Calculate the difference in position and apply the offset
+-          const diff = horizontal
+-            ? recyclerViewManager.getLayout(currentIndexOfFirstVisibleItem).x -
+-              firstVisibleItemLayout.current!.x
+-            : recyclerViewManager.getLayout(currentIndexOfFirstVisibleItem).y -
+-              firstVisibleItemLayout.current!.y;
+-          firstVisibleItemLayout.current = {
+-            ...recyclerViewManager.getLayout(currentIndexOfFirstVisibleItem),
+-          };
+-          if (
+-            diff !== 0 &&
+-            !pauseOffsetCorrection.current &&
+-            !recyclerViewManager.animationOptimizationsEnabled
+-          ) {
+-            // console.log("diff", diff, firstVisibleItemKey.current);
+-            if (PlatformConfig.supportsOffsetCorrection) {
+-              // console.log("scrollBy", diff);
 -              scrollAnchorRef.current?.scrollBy(diff);
-+              // The anchor moves the list from its native offset. An Android list that shrinks
-+              // under the reader at its end clamps that offset first, so the anchor moves only
-+              // the rest. iOS keeps the offset when the content shrinks.
-+              const lastScrollOffset =
-+                recyclerViewManager.getAbsoluteLastScrollOffset();
-+              const clampedScrollOffset =
-+                Platform.OS === "android"
-+                  ? Math.min(
-+                      lastScrollOffset,
-+                      recyclerViewManager.getMaxScrollOffset()
-+                    )
-+                  : lastScrollOffset;
-+              const anchorShift = lastScrollOffset + diff - clampedScrollOffset;
-+              if (anchorShift !== 0) {
-+                scrollAnchorRef.current?.scrollBy(anchorShift);
-+              }
-             } else {
-               const scrollToParams = horizontal
-                 ? {
-@@ -196,11 +216,14 @@ export function useRecyclerViewController<T>(
-                   };
-               scrollViewRef.current?.scrollTo(scrollToParams);
-             }
+-            } else {
+-              const scrollToParams = horizontal
+-                ? {
+-                    x: recyclerViewManager.getAbsoluteLastScrollOffset() + diff,
+-                    animated: false,
+-                  }
+-                : {
+-                    y: recyclerViewManager.getAbsoluteLastScrollOffset() + diff,
+-                    animated: false,
+-                  };
+-              scrollViewRef.current?.scrollTo(scrollToParams);
+-            }
 -            if (hasDataChanged) {
-+            if (hasDataChanged || recyclerViewManager.props.inverted) {
-+              // Render the items that the correction brings into view in the same frame.
-               updateScrollOffsetWithCallback(
-                 recyclerViewManager.getAbsoluteLastScrollOffset() + diff,
-                 () => {}
-               );
-+            }
-+            if (hasDataChanged) {
-               recyclerViewManager.ignoreScrollEvents = true;
-               setTimeout(() => {
-                 recyclerViewManager.ignoreScrollEvents = false;
-@@ -563,6 +586,57 @@ export function useRecyclerViewController<T>(
+-              updateScrollOffsetWithCallback(
+-                recyclerViewManager.getAbsoluteLastScrollOffset() + diff,
+-                () => {}
+-              );
+-              recyclerViewManager.ignoreScrollEvents = true;
+-              setTimeout(() => {
+-                recyclerViewManager.ignoreScrollEvents = false;
+-              }, 100);
++          const layout = recyclerViewManager.getLayout(currentIndexOfFirstVisibleItem);
++          if (!pauseOffsetCorrection.current && !recyclerViewManager.animationOptimizationsEnabled) {
++            diff = horizontal
++              ? layout.x - firstVisibleItemLayout.current!.x
++              : layout.y - firstVisibleItemLayout.current!.y;
++          }
++          firstVisibleItemLayout.current = { ...layout };
++        }
++      }
++      // Android can clamp the offset even if the anchor stayed in place or disappeared.
++      const resolve = recyclerViewManager.props.resolveAnchorCorrection;
++      let shrank = false;
++      if (Platform.OS === "android" && resolve) {
++        const height = recyclerViewManager.getChildContainerDimensions().height;
++        shrank = height < lastContentHeight.current;
++        lastContentHeight.current = height;
++      }
++      if (diff !== 0 || shrank) {
++        const offset = recyclerViewManager.getAbsoluteLastScrollOffset();
++        const correction = resolve && resolve(offset, diff);
++        const target = correction ? correction.target : offset + diff;
++        if (diff === 0) {
++          if (target !== offset) updateScrollOffsetWithCallback(target, () => {});
++        } else {
++          if (PlatformConfig.supportsOffsetCorrection) {
++            // Android clamps the old offset first when the list shrinks.
++            const anchorShift = correction
++              ? correction.shift
++              : target - (Platform.OS === "android"
++                  ? Math.min(offset, recyclerViewManager.getMaxScrollOffset())
++                  : offset);
++            if (anchorShift !== 0) {
++              scrollAnchorRef.current?.scrollBy(anchorShift);
+             }
++          } else {
++            const scrollToParams = horizontal
++              ? {
++                  x: target,
++                  animated: false,
++                }
++              : {
++                  y: target,
++                  animated: false,
++                };
++            scrollViewRef.current?.scrollTo(scrollToParams);
++          }
++          if (hasDataChanged || recyclerViewManager.props.inverted) {
++            // Render the items that the correction brings into view in the same frame.
++            updateScrollOffsetWithCallback(
++              target,
++              () => {}
++            );
++          }
++          if (hasDataChanged) {
++            recyclerViewManager.ignoreScrollEvents = true;
++            setTimeout(() => {
++              recyclerViewManager.ignoreScrollEvents = false;
++            }, 100);
+           }
+         }
+       }
+-
+       computeFirstVisibleIndexForOffsetCorrection();
+     }
+     lastDataLengthRef.current = recyclerViewManager.getDataLength();
+@@ -563,6 +587,57 @@ export function useRecyclerViewController<T>(
          }
          recyclerViewManager.animationOptimizationsEnabled = true;
        },
@@ -499,7 +707,7 @@ index 3689830d995ff4f11c9fba6b3f54d9962d481726..7350b44afe0c850a5666556249f479cc
      };
    }, [
      recyclerViewManager,
-@@ -570,6 +644,7 @@ export function useRecyclerViewController<T>(
+@@ -570,6 +645,7 @@ export function useRecyclerViewController<T>(
      setTimeout,
      isUnmounted,
      updateScrollOffsetWithCallback,

@@ -2,6 +2,10 @@ import type { TerminalContext } from "@openducktor/contracts";
 import type { WorkflowStepTone } from "../../types/agent-workflow";
 import type { SessionNavigationEntry } from "./session-navigation-read-model";
 
+/** The key of a row in its list and in its motion. A draft keeps it when it saves. */
+export const sessionMotionKey = (entry: SessionNavigationEntry): string =>
+  entry.listKey ?? entry.key;
+
 /**
  * The state of the role or chat icon of a session row: the attention of a session that needs you,
  * at full strength or read, a workflow tone, or muted. Each client maps the tone to its own color.

@@ -208,40 +208,21 @@ function SessionContextBadge({ entry }: { entry: SessionNavigationEntry }): Reac
   return null;
 }
 
-/**
- * One session as the desktop sidebar row: the read dot, the workspace, the task status, and what
- * the session asks or when it last worked on the first line; the role or chat icon, the title, and
- * the runtime mark on the second. The row takes the warning color when the session needs you and
- * the running color while it works. A long press opens the session menu. A swipe to the left
- * shows Archive or Discard. A swipe to the right shows Snooze.
- */
-export const SessionRow = memo(function SessionRow({
-  entry,
-  starting,
-  failure,
-  snoozeSupported,
-  swipeGroup,
-  onOpen,
-  onPressIn,
-  onPressCancel,
-  onAction,
-  onDismissFailure,
-}: {
+type SessionRowContentProps = {
   entry: SessionNavigationEntry;
   /** True while a chat starts its runtime session before it opens. */
   starting: boolean;
-  /** False when the host has no session snoozes: the menu then offers no snooze action. */
-  snoozeSupported: boolean;
   /** Why the last open of this chat failed. */
   failure: CommandFailure | null;
-  swipeGroup: SwipeRowGroup;
-  onOpen: (entry: SessionNavigationEntry) => void;
-  /** The finger touches the row, before a tap opens it. */
-  onPressIn: (entry: SessionNavigationEntry) => void;
-  onPressCancel: () => void;
-  onAction: RunSessionAction;
   onDismissFailure: () => void;
-}): ReactElement {
+};
+
+function useSessionRowContent({
+  entry,
+  starting,
+  failure,
+  onDismissFailure,
+}: SessionRowContentProps) {
   const theme = useAppTheme();
   const runnerId = sessionEntryRunnerId(entry);
   const runner = useRunnerIdentity(runnerId);
@@ -258,6 +239,102 @@ export const SessionRow = memo(function SessionRow({
         : null,
     [entry.runtimeKind, entry.runtimeProfileId, profiles],
   );
+  const isDraftStarting = entry.context.kind === "workspace_draft" && entry.context.isStarting;
+  const rowStarting = starting || isDraftStarting;
+  const commandCount = useSessionCommandCount(entry);
+  const surface = styles[SURFACE_STYLES[sessionRowSurface(entry)]];
+
+  const content = (
+    <>
+      <View style={styles.line}>
+        <SessionStatusDot entry={entry} unread={unread} />
+        <Text numberOfLines={1} style={styles.workspace}>
+          {entry.workspace.workspaceName}
+        </Text>
+        <SessionContextBadge entry={entry} />
+        <RowMetadata entry={entry} starting={rowStarting} runnerProblem={!!runner?.problem} />
+      </View>
+      <View style={styles.line}>
+        <View style={styles.iconFrame}>
+          <EntryIcon entry={entry} unread={unread} />
+        </View>
+        <Text
+          numberOfLines={2}
+          style={[
+            styles.title,
+            // A session that you did not read has a bold title, as on desktop.
+            unread ? styles.titleUnread : styles.titleRead,
+            colorStyles(theme, sessionEntryTitleColor(entry, unread)).text,
+          ]}
+        >
+          {entry.title}
+        </Text>
+        {commandCount > 0 ? (
+          // The desktop active command mark: a terminal in the running foreground.
+          <Icon name="square-terminal" size={14} colorStyle={styles.commandMark} />
+        ) : null}
+        {entry.runtimeKind ? (
+          <View style={styles.runtimeMark}>
+            {profileBadge?.kind === "removed" ? (
+              <Badge label={profileBadge.text} tone="warning" />
+            ) : profileBadge?.kind === "profile" ? (
+              <Text numberOfLines={1} style={styles.profileName}>
+                {profileBadge.text}
+              </Text>
+            ) : null}
+            <RuntimeIcon runtimeKind={entry.runtimeKind} size={15} />
+          </View>
+        ) : null}
+      </View>
+      {runner ? <RunnerName identity={runner} iconStyle={styles.iconFrame} /> : null}
+    </>
+  );
+  const error = failure ? <RowFailure failure={failure} onDismiss={onDismissFailure} /> : null;
+  return { content, error, surface, unread, rowStarting, runner, commandCount };
+}
+
+/** A fading copy has the same layout without swipe, menu, or press handlers. */
+export function SessionRowCopy(props: SessionRowContentProps): ReactElement {
+  const { content, surface, error } = useSessionRowContent(props);
+  return (
+    <View style={styles.cell}>
+      <View style={[styles.row, surface]}>{content}</View>
+      {error}
+    </View>
+  );
+}
+
+/**
+ * One session as the desktop sidebar row: the read dot, the workspace, the task status, and what
+ * the session asks or when it last worked on the first line; the role or chat icon, the title, and
+ * the runtime mark on the second. The row takes the warning color when the session needs you and
+ * the running color while it works. A long press opens the session menu. A swipe to the left
+ * shows Archive or Discard. A swipe to the right shows Snooze.
+ */
+export const SessionRow = memo(function SessionRow(
+  props: SessionRowContentProps & {
+    /** False when the host has no session snoozes: the menu then offers no snooze action. */
+    snoozeSupported: boolean;
+    swipeGroup: SwipeRowGroup;
+    onOpen: (entry: SessionNavigationEntry) => void;
+    /** The finger touches the row, before a tap opens it. */
+    onPressIn: (entry: SessionNavigationEntry) => void;
+    onPressCancel: () => void;
+    onAction: RunSessionAction;
+  },
+): ReactElement {
+  const {
+    entry,
+    starting,
+    snoozeSupported,
+    swipeGroup,
+    onOpen,
+    onPressIn,
+    onPressCancel,
+    onAction,
+  } = props;
+  const { content, error, surface, unread, rowStarting, runner, commandCount } =
+    useSessionRowContent(props);
   const items = useMemo(
     () => sessionMenuItems(entry, unread, { snoozeSupported }),
     [entry, snoozeSupported, unread],
@@ -287,17 +364,12 @@ export const SessionRow = memo(function SessionRow({
     swipeGroup.closeOpenRow();
     onOpen(entry);
   }, [entry, onOpen, swipeGroup]);
-  const isDraftStarting = entry.context.kind === "workspace_draft" && entry.context.isStarting;
-  const rowStarting = starting || isDraftStarting;
   const swipes = sessionSwipeActions(items, { starting: rowStarting, connected });
   const notStarted = sessionEntryDestination(entry).kind === "not_started";
-  const commandCount = useSessionCommandCount(entry);
   const label =
     useMinuteClockLabel((now) =>
       sessionRowAccessibleLabel(entry, { commandCount, unread, starting: rowStarting, now }),
     ) ?? undefined;
-  const surface = styles[SURFACE_STYLES[sessionRowSurface(entry)]];
-
   return (
     <View style={styles.cell}>
       <SwipeRow resetKey={entry.key} group={swipeGroup} onAction={select} {...swipes}>
@@ -324,51 +396,11 @@ export const SessionRow = memo(function SessionRow({
             onAccessibilityAction={runAccessibilityAction}
             style={[styles.row, surface]}
           >
-            <View style={styles.line}>
-              <SessionStatusDot entry={entry} unread={unread} />
-              <Text numberOfLines={1} style={styles.workspace}>
-                {entry.workspace.workspaceName}
-              </Text>
-              <SessionContextBadge entry={entry} />
-              <RowMetadata entry={entry} starting={rowStarting} runnerProblem={!!runner?.problem} />
-            </View>
-            <View style={styles.line}>
-              <View style={styles.iconFrame}>
-                <EntryIcon entry={entry} unread={unread} />
-              </View>
-              <Text
-                numberOfLines={2}
-                style={[
-                  styles.title,
-                  // A session that you did not read has a bold title, as on desktop.
-                  unread ? styles.titleUnread : styles.titleRead,
-                  colorStyles(theme, sessionEntryTitleColor(entry, unread)).text,
-                ]}
-              >
-                {entry.title}
-              </Text>
-              {commandCount > 0 ? (
-                // The desktop active command mark: a terminal in the running foreground.
-                <Icon name="square-terminal" size={14} colorStyle={styles.commandMark} />
-              ) : null}
-              {entry.runtimeKind ? (
-                <View style={styles.runtimeMark}>
-                  {profileBadge?.kind === "removed" ? (
-                    <Badge label={profileBadge.text} tone="warning" />
-                  ) : profileBadge?.kind === "profile" ? (
-                    <Text numberOfLines={1} style={styles.profileName}>
-                      {profileBadge.text}
-                    </Text>
-                  ) : null}
-                  <RuntimeIcon runtimeKind={entry.runtimeKind} size={15} />
-                </View>
-              ) : null}
-            </View>
-            {runner ? <RunnerName identity={runner} iconStyle={styles.iconFrame} /> : null}
+            {content}
           </SessionListPress>
         </ActionMenu>
       </SwipeRow>
-      {failure ? <RowFailure failure={failure} onDismiss={onDismissFailure} /> : null}
+      {error}
     </View>
   );
 });

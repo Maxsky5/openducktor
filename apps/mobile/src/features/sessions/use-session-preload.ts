@@ -48,6 +48,7 @@ export const useSessionPreload = () => {
         preloaded.current = false;
         findAncestorStack(navigation, SESSION_SCREEN).dispatchSync(dropSessionPreloadAction);
       },
+      isListMoving: listMotion.isMoving,
       onListDragStart: listMotion.dragStarted,
       onListDragEnd: (event: NativeSyntheticEvent<NativeScrollEvent>): void =>
         listMotion.dragEnded(event.nativeEvent.velocity?.y ?? 0),

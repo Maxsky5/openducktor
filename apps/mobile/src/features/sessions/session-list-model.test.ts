@@ -3,7 +3,8 @@ import {
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
+import { createSessionListTransitions } from "./session-list-transitions";
 import type {
   AgentChatRef,
   AgentSessionRecord,
@@ -270,6 +271,374 @@ const entryTitled = (title: string, model = mergedModel()) => {
   if (!entry) throw new Error(`No entry ${title}`);
   return entry;
 };
+
+describe("session list transitions", () => {
+  const taskItems = (waiting: boolean) =>
+    buildSessionListItems(
+      buildSessionNavigationModel(
+        [
+          sources({
+            id: "alpha",
+            tasks: [createTaskCardFixture({ id: "task", status: "in_progress" })],
+            sessionsByTask: { task: [record("alpha", "build")] },
+            liveState: live([
+              [
+                liveKey("build", "codex", "/repos/alpha"),
+                facts(
+                  waiting
+                    ? { activityState: "waiting_input", pendingPermission: true }
+                    : { activityState: "running" },
+                ),
+              ],
+            ]),
+          }),
+        ],
+        "task",
+      ),
+      OPEN,
+    );
+
+  test("a task that needs permission moves above the Running header and can turn back", () => {
+    const list = createSessionListTransitions();
+    const row = mock();
+    const header = mock();
+    const commit = (waiting: boolean) => {
+      list.register(1, 64, waiting ? row : header);
+      list.register(2, waiting ? 152 : 128, waiting ? header : row);
+      list.commit(taskItems(waiting), true);
+    };
+    commit(false);
+    expect(row).not.toHaveBeenCalled();
+    commit(true);
+    commit(true);
+    commit(false);
+    expect(row.mock.calls).toEqual([
+      [{ kind: "move", offset: 64, lift: true }],
+      [{ kind: "move", offset: -64, lift: true }],
+    ]);
+    expect(header.mock.calls).toEqual([
+      [{ kind: "move", offset: -88, lift: false }],
+      [{ kind: "move", offset: 88, lift: false }],
+    ]);
+  });
+
+  const sharedNumber = (value: number) => ({
+    value,
+    get: mock(),
+    set: mock(),
+    modify: mock(),
+    addListener: mock(),
+    removeListener: mock(),
+  });
+
+  test("a task reverses from its visible position and leaves there during a glide", () => {
+    const list = createSessionListTransitions();
+    const row = mock();
+    const translation = sharedNumber(-24);
+    const glide = { current: { offset: 64, translation } };
+    const release = list.register(1, 64, row, glide);
+    list.commit(taskItems(true), true);
+    // The row is 24 points into its move from 128 to 64.
+    release();
+    const back = { current: { offset: 0, translation } };
+    const releaseBack = list.register(2, 128, row, back);
+    list.commit(taskItems(false), true);
+    expect(row).toHaveBeenCalledWith({ kind: "move", offset: 0, translation, lift: true });
+    translation.value = -12;
+    releaseBack();
+    const [exit] = list.commit([], true);
+    expect(exit?.translation).toBe(translation);
+    expect(exit!.top + translation.value).toBe(116);
+    expect(translation.get).not.toHaveBeenCalled();
+  });
+
+  test("a task and its session share one fading copy until it expires", () => {
+    const list = createSessionListTransitions();
+    const running = taskItems(false);
+    const waiting = taskItems(true);
+    const release = list.register(2, 128, mock());
+    list.commit(running, true);
+    release();
+    const exits = list.commit([], true);
+    expect(exits).toHaveLength(1);
+    const unregister = list.registerExit(exits[0]!, mock());
+    expect(list.isFading(waiting[1])).toBe(true);
+    unregister();
+    expect(list.isFading(running[2])).toBe(false);
+    expect(list.isFading(waiting[1])).toBe(false);
+  });
+
+  const longList = (state: "running" | "waiting_input" | "idle") => {
+    const chats = Array.from({ length: 50 }, (_, i) =>
+      chat("alpha", String(i), { lastActivityAt: minutesAgo(i + 1) }),
+    );
+    const activity = facts(
+      state === "waiting_input"
+        ? { activityState: state, pendingPermission: true }
+        : { activityState: state },
+    );
+    const model = buildSessionNavigationModel([
+      sources({
+        id: "alpha",
+        chats,
+        liveState: live([[liveKey("native-4", "claude", "/repos/alpha"), activity]]),
+      }),
+    ]);
+    return buildSessionListItems(model, { collapsed: new Set(["needs_you"]), query: "" });
+  };
+
+  test("after a scroll stops, an anchor correction keeps stationary rows still", () => {
+    const list = createSessionListTransitions();
+    const before = longList("idle");
+    const after = longList("running");
+    const row = mock();
+    const header = mock();
+    const oldIndex = before.findIndex(
+      (item) => item.type === "entry" && item.entry.title === "Chat 2",
+    );
+    const newIndex = after.findIndex(
+      (item) => item.type === "entry" && item.entry.title === "Chat 2",
+    );
+    const release = list.register(oldIndex, 534, row);
+    list.register(1, 50, header);
+    list.commit(before, false);
+    release();
+    list.register(newIndex, 614, row);
+    list.resolveAnchorCorrection(400, 80);
+    list.commit(after, true);
+    expect(row).not.toHaveBeenCalled();
+    expect(header).toHaveBeenCalledWith({ kind: "move", offset: 80, lift: false });
+  });
+
+  const runningPair = (
+    first: "running" | "idle" | "waiting_input",
+    second: "running" | "waiting_input",
+  ) => {
+    const chats = Array.from({ length: 7 }, (_, i) =>
+      chat("alpha", String(i), { lastActivityAt: minutesAgo(i + 1) }),
+    );
+    const liveState = live(
+      [first, second].map((activityState, index) => [
+        liveKey(`native-${index}`, "claude", "/repos/alpha"),
+        facts({ activityState, pendingPermission: activityState === "waiting_input" }),
+      ]),
+    );
+    const model = buildSessionNavigationModel([sources({ id: "alpha", chats, liveState })]);
+    return buildSessionListItems(model, { collapsed: new Set(["needs_you"]), query: "" });
+  };
+
+  const androidList = { header: 64, rows: 710, footer: 0, paddingBottom: 104, viewport: 704 };
+
+  test("a closed task stays visible while FlashList measures the shorter list", () => {
+    const list = createSessionListTransitions();
+    const before = buildSessionListItems(mergedModel(), OPEN);
+    const after = before.filter(
+      (item) => item.type !== "entry" || item.entry.title !== "Blocked task",
+    );
+    const neighbor = mock();
+    const source = { tag: 21, height: 80 };
+    const readSource = mock(() => source);
+    const release = list.register(2, 160, mock(), undefined, readSource);
+    const releaseNeighbor = list.register(3, 240, neighbor);
+    list.commit(before, true);
+
+    expect(
+      list.prepareRemoval(after, {
+        scope: "all",
+        workspaceId: null,
+        query: "search",
+        grouped: true,
+      }),
+    ).toBeNull();
+    expect(readSource).not.toHaveBeenCalled();
+    const removal = list.prepareRemoval(after)!;
+    expect(removal.previous).toBe(before);
+    const pending = removal.exits;
+    expect(pending.map(({ item, top }) => [item.key, top])).toEqual([[before[2]!.key, 160]]);
+    expect(pending[0]?.source).toEqual(source);
+    expect(neighbor).not.toHaveBeenCalled();
+    release();
+    releaseNeighbor();
+    list.register(2, 160, neighbor);
+    const committed = list.commit(after, true);
+    expect(committed).toEqual([{ ...pending[0]!, source: undefined }]);
+    expect(readSource).toHaveBeenCalledTimes(1);
+    expect(list.prepareRemoval(after)).toBeNull();
+    expect(neighbor).toHaveBeenCalledWith({ kind: "move", offset: 80, lift: false });
+  });
+
+  test("a buffered row skips motion below the screen but moves across the edge in either direction", () => {
+    const list = createSessionListTransitions();
+    const row = mock();
+    const items = buildSessionListItems(mergedModel(), OPEN);
+    const place = (top: number) => {
+      list.register(3, top, row);
+      list.commit([...items], true, undefined, 600);
+    };
+    place(760);
+    place(680);
+    place(600);
+    expect(row).not.toHaveBeenCalled();
+    place(520);
+    place(600);
+    expect(row.mock.calls).toEqual([
+      [{ kind: "move", offset: 80, lift: false }],
+      [{ kind: "move", offset: -80, lift: false }],
+    ]);
+  });
+
+  test("shrinking the last row without replacing data cannot replay a scroll correction", () => {
+    const list = createSessionListTransitions();
+    const items = runningPair("running", "running");
+    const row = mock();
+    list.register(2, 100, row);
+    list.commit(items, true);
+    list.resolveAnchorCorrection(174, 0, { ...androidList, rows: 630 });
+    list.commit(items, true);
+    list.commit([...items], true);
+    expect(row).not.toHaveBeenCalled();
+  });
+
+  test.each([0, 60, 130])(
+    "a finishing session has %i points of scroll space on Android",
+    (space) => {
+      const list = createSessionListTransitions();
+      const finishing = mock();
+      const recent = mock();
+      const release = list.register(2, 100, finishing);
+      list.register(5, 310, recent);
+      list.commit(runningPair("running", "running"), true);
+      release();
+      list.register(4, 230, finishing);
+      const correction = list.resolveAnchorCorrection(174 - space, 130, androidList);
+      expect(correction).toEqual({ target: 174, shift: space });
+      list.commit(runningPair("idle", "running"), true);
+      expect(finishing.mock.calls).toEqual(
+        space === 130 ? [] : [[{ kind: "move", offset: space - 130, lift: true }]],
+      );
+      expect(recent.mock.calls).toEqual(
+        space === 0 ? [] : [[{ kind: "move", offset: space, lift: false }]],
+      );
+    },
+  );
+
+  test.each([
+    { departing: 2, screenTop: -10 },
+    { departing: 3, screenTop: 70 },
+  ])(
+    "Running row $departing leaves at its old screen position when Android clamps the list",
+    ({ departing, screenTop }) => {
+      const list = createSessionListTransitions();
+      const before = runningPair("running", "running");
+      const after =
+        departing === 2
+          ? runningPair("waiting_input", "running")
+          : runningPair("running", "waiting_input");
+      const recent = mock();
+      list.register(2, 100, mock());
+      const releaseRunning = list.register(3, 180, mock());
+      const releaseRecent = list.register(5, 310, recent);
+      list.commit(before, true);
+      releaseRunning();
+      releaseRecent();
+      list.register(4, 230, recent);
+      // The first visible row either disappears or keeps its top. Only the scroll limit changes.
+      const { target, shift } = list.resolveAnchorCorrection(174, 0, { ...androidList, rows: 630 });
+      expect({ target, shift }).toEqual({ target: 94, shift: 0 });
+      const exits = list.commit(after, true);
+      expect(exits.map(({ item, top }) => [item.key, top + androidList.header - target])).toEqual([
+        [before[departing]!.key, screenTop],
+      ]);
+      expect(recent).not.toHaveBeenCalled();
+      expect(list.commit(after, true)).toEqual([]);
+    },
+  );
+
+  test("a session entering a folded group fades at its old place even if its cell is reused", () => {
+    const list = createSessionListTransitions();
+    const running = longList("running");
+    const waiting = longList("waiting_input");
+    const cells = Array.from({ length: 20 }, () => mock());
+    for (const [index, cell] of cells.entries()) list.register(index, index * 80, cell);
+    list.commit(running, true);
+    // FlashList assigns the old Running cell to the new last row of the mounted window.
+    for (let i = 2; i < 19; i++) list.register(i, i * 80, cells[i + 1]!);
+    const release = list.register(19, 19 * 80, cells[2]!);
+    const exits = list.commit(waiting, true);
+    expect(exits.map(({ item, top }) => [item.key, top])).toEqual([[running[2]!.key, 160]]);
+    release();
+    list.register(20, 20 * 80, cells[2]!);
+    expect(list.commit(waiting, true)).toEqual([]);
+  });
+
+  test("a session that returns during its exit resumes the fade from the copy's position", () => {
+    const list = createSessionListTransitions();
+    const row = mock();
+    const running = longList("running");
+    const waiting = longList("waiting_input");
+    const release = list.register(2, 160, row);
+    list.commit(running, true);
+    release();
+    const [exit] = list.commit(waiting, true);
+    const opacity = sharedNumber(0.35);
+    const removeCopy = mock();
+    const resume = mock((_animate: boolean) => ({ opacity, removeCopy }));
+    const finished = list.registerExit(exit!, resume);
+    expect(list.isFading(running[2])).toBe(true);
+    list.register(2, 200, row);
+    list.commit(running, true);
+    expect(resume.mock.calls).toEqual([[true]]);
+    expect(list.isFading(running[2])).toBe(false);
+    expect(row).toHaveBeenCalledWith({
+      kind: "return",
+      offset: -40,
+      lift: false,
+      opacity,
+      removeCopy,
+    });
+    finished();
+    list.commit(waiting, true);
+    list.commit(running, true);
+    expect(row).toHaveBeenLastCalledWith({ kind: "enter", delay: true });
+  });
+
+  test("an exit follows the native scroll when the list shrinks past the requested target", () => {
+    const list = createSessionListTransitions();
+    const before = longList("running");
+    const release = list.register(2, 160, mock());
+    list.commit(before, true);
+    release();
+    // Android moves from 220 to 140 as the content shrinks. The requested target of 170
+    // is out of range, so no additional anchor shift is possible.
+    const correction = list.resolveAnchorCorrection(220, -50, {
+      header: 64,
+      rows: 636,
+      footer: 40,
+      paddingBottom: 104,
+      viewport: 704,
+    });
+    expect(correction).toEqual({ target: 140, shift: 0 });
+    const exits = list.commit(longList("waiting_input"), true);
+    expect(exits.map(({ item, top }) => [item.key, top])).toEqual([[before[2]!.key, 80]]);
+  });
+
+  test("a recycled cell drops a running animation and scrolling starts none", () => {
+    const items = buildSessionListItems(mergedModel(), OPEN);
+    const list = createSessionListTransitions();
+    const row = mock();
+    list.register(0, 0, mock());
+    list.commit(items.slice(0, 1), true);
+    const release = list.register(1, 64, row);
+    list.commit(items, true);
+    expect(row).toHaveBeenCalledWith({ kind: "enter", delay: true });
+    release();
+    list.register(2, 150, row);
+    list.commit(items, true);
+    expect(row).toHaveBeenLastCalledWith(null);
+    list.commit(items.slice(1), false);
+    expect(row).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("sessionEntryDestination", () => {
   // The title fills the navigation bar on the first frame of the push.

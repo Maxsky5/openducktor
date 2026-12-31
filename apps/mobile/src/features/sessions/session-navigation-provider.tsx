@@ -26,6 +26,8 @@ export type SessionNavigation = SessionNavigationModelResult & {
   loaded: boolean;
   /** The number of workspaces that built the model. */
   workspaceCount: number;
+  /** The grouping of these rows. The switch can already show the next value. */
+  listGrouping: SessionGrouping["grouping"];
 };
 
 /** The model that the Sessions stack reads until the first load ends. */
@@ -60,8 +62,8 @@ export function SessionNavigationProvider({ children }: PropsWithChildren): Reac
   const shownModel = loaded ? model : LOADING_MODEL;
   const workspaceCount = workspaces.length;
   const value = useMemo(
-    () => ({ model: shownModel, retrySource, refresh, loaded, workspaceCount }),
-    [loaded, refresh, retrySource, shownModel, workspaceCount],
+    () => ({ model: shownModel, retrySource, refresh, loaded, workspaceCount, listGrouping }),
+    [listGrouping, loaded, refresh, retrySource, shownModel, workspaceCount],
   );
   // Show the first complete model at once. Defer live changes so list and badge updates give way
   // to touches and frames, including during a swipe back.
