@@ -127,10 +127,18 @@ describe("browser tab viewport", () => {
       try {
         expect(await other.resize(390)).toBe(740);
         expect(await reloaded.resize(950)).toBe(950);
+        const fit = () =>
+          run(harness.service.setViewport({ runnerId: TEST_RUNNER_ID, tabId: id, viewport: null }));
+        expect((await fit()).fitSize).toEqual({ width: 950, height: 600 });
+        expect(await reloaded.resize(910)).toBe(910);
         await run(
           harness.service.setViewport({ runnerId: TEST_RUNNER_ID, tabId: id, viewport: DESKTOP }),
         );
         expect(await reloaded.resize(800)).toBe(1280);
+        expect(await other.resize(390)).toBe(1280);
+        expect((await fit()).fitSize).toEqual({ width: 800, height: 600 });
+        expect(await other.resize(420)).toBe(800);
+        expect(await reloaded.resize(850)).toBe(850);
       } finally {
         await Promise.all([other.close(), reloaded.close()]);
       }

@@ -27,7 +27,10 @@ export const createBrowserTabViewports = ({
   registry: BrowserTabRegistry;
   engine: Pick<BrowserEnginePort, "setViewport">;
 }) => {
-  const owners = new Map<string, { clientId: string; viewId: string | null }>();
+  const owners = new Map<
+    string,
+    { clientId: string; viewId: string | null; size: BrowserPageSize }
+  >();
   registry.onTabChange((prev, next) => {
     if (prev && !next) owners.delete(prev.tabId);
   });
@@ -59,33 +62,39 @@ export const createBrowserTabViewports = ({
             tabId,
           });
         }
-        const ownsFit = fit && owners.get(tabId)?.viewId === fit.viewId;
-        if (fit && !fit.claim && !ownsFit) return { summary: record.summary, changed: false };
-        const size = fit?.size ?? viewport;
-        if (
-          sameBrowserViewport(record.summary.fitSize ?? record.summary.viewport, size) &&
-          !!fit === !!record.summary.fitSize
-        ) {
-          if (fit && !ownsFit) owners.set(tabId, { clientId: fit.clientId, viewId: fit.viewId });
-          return { summary: record.summary, changed: false };
+        const owner = owners.get(tabId);
+        if (fit && !fit.claim) {
+          if (owner?.viewId !== fit.viewId) return { summary: record.summary, changed: false };
+          // Keep the latest area for when the agent clears the fixed viewport.
+          if (record.summary.viewport) {
+            owner.size = fit.size;
+            return { summary: record.summary, changed: false };
+          }
         }
-        const changed = record.summary.started
-          ? yield* engine.setViewport(tabId, size).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new BrowserServiceError({
-                    code: "browser_engine_error",
-                    operation,
-                    message: `The browser could not change the page size: ${cause.message}`,
-                    tabId,
-                    cause,
-                  }),
-              ),
-            )
-          : false;
-        if (fit) owners.set(tabId, { clientId: fit.clientId, viewId: fit.viewId });
-        else owners.delete(tabId);
-        registry.update(tabId, (summary) => ({ ...summary, viewport, fitSize: fit?.size ?? null }));
+        const fitSize = viewport
+          ? null
+          : (fit?.size ?? owner?.size ?? record.summary.fitSize ?? null);
+        const size = fitSize ?? viewport;
+        const same =
+          sameBrowserViewport(record.summary.viewport, viewport) &&
+          sameBrowserViewport(record.summary.fitSize ?? null, fitSize);
+        const changed =
+          !same && record.summary.started
+            ? yield* engine.setViewport(tabId, size).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new BrowserServiceError({
+                      code: "browser_engine_error",
+                      operation,
+                      message: `The browser could not change the page size: ${cause.message}`,
+                      tabId,
+                      cause,
+                    }),
+                ),
+              )
+            : false;
+        if (fit) owners.set(tabId, { clientId: fit.clientId, viewId: fit.viewId, size: fit.size });
+        if (!same) registry.update(tabId, (summary) => ({ ...summary, viewport, fitSize }));
         return { summary: registry.get(tabId)?.summary ?? record.summary, changed };
       }),
     );
