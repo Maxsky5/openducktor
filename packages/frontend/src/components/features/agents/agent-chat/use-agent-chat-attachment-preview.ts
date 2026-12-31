@@ -1,11 +1,13 @@
 import { useChatFileLinks } from "./agent-chat-file-link-context";
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { embeddedRunner } from "@openducktor/frontend-core/connection/runner-selection";
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import type { AgentChatComposerAttachment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { AgentAttachmentReference } from "@openducktor/core";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { resolveLocalAttachmentPreview, toBrowserFile } from "@/lib/local-attachment-files";
+import { useFileUrl } from "@/lib/use-file-url";
 import { useResourceSource } from "@/lib/use-resource-source";
 import { isPreviewableAttachmentKind } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
 import { useShellPlatform } from "@/lib/shell-platform";
@@ -22,6 +24,7 @@ export type AgentChatAttachmentPreviewTarget = Pick<
   path?: string;
   file?: DeviceFileReference;
   localPreviewAvailable?: boolean | undefined;
+  stagedPath?: string | undefined;
 };
 
 export type AgentChatAttachmentPreviewState = {
@@ -35,8 +38,15 @@ export type AgentChatAttachmentPreviewState = {
   markPreviewUnavailable: (failingSrc?: string) => void;
 };
 
-type FileSource = { file: DeviceFileReference; src: string };
 type PreviewFailure = { id: string; src: string | null; message: string };
+
+/** The file on this device: of the draft, or behind the uploaded copy that the message names. */
+function useLocalFile(attachment: AgentChatAttachmentPreviewTarget): DeviceFileReference | null {
+  const { stagedFiles } = useClientConnection();
+  const runnerId = useChatFileLinks()?.runnerId;
+  if (attachment.file) return attachment.file;
+  return runnerId ? stagedFiles.localFile(runnerId, attachment) : null;
+}
 
 function useAttachmentSource(attachment: AgentChatAttachmentPreviewTarget, previewable: boolean) {
   const { resolveLocalAttachmentPreview: readPreview } = useShellPlatform();
@@ -50,7 +60,7 @@ function useAttachmentSource(attachment: AgentChatAttachmentPreviewTarget, previ
     source
       ? ["device-attachment", source.draftKey, attachment.deviceFileId!]
       : ["attachment-preview", runnerId ?? "", attachment.path ?? ""],
-    !previewable || attachment.file
+    !previewable
       ? undefined
       : source
         ? async () => ({ kind: "blob", blob: toBrowserFile(await source.read()) })
@@ -69,27 +79,17 @@ export const useAgentChatAttachmentPreview = ({
   externalError?: string | null;
 }): AgentChatAttachmentPreviewState => {
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [fileSource, setFileSource] = useState<FileSource | null>(null);
   const [failure, setFailure] = useState<PreviewFailure | null>(null);
+  const file = useLocalFile(attachment);
   const previewable =
     isPreviewableAttachmentKind(attachment.kind) && attachment.localPreviewAvailable !== false;
-  const resource = useAttachmentSource(attachment, previewable);
-  useEffect(() => {
-    if (!attachment.file || !previewable) {
-      setFileSource(null);
-      return;
-    }
-    const file = toBrowserFile(attachment.file);
-    const src = URL.createObjectURL(file);
-    setFileSource({ file, src });
-    return () => URL.revokeObjectURL(src);
-  }, [attachment.file, previewable]);
-
+  const fileSrc = useFileUrl(file && previewable ? toBrowserFile(file) : null);
+  const resource = useAttachmentSource(attachment, previewable && !file);
   const { src: resolvedPreviewSrc, error: previewError } = previewSource(
     attachment,
     previewable,
-    fileSource,
-    resource,
+    file ? fileSrc : resource.src,
+    resource.error ? errorMessage(resource.error) : null,
     failure,
   );
   const markPreviewUnavailable = (failingSrc?: string): void => {
@@ -102,7 +102,7 @@ export const useAgentChatAttachmentPreview = ({
     setDialogOpen(false);
   };
   const isResolvingPreview =
-    previewable && (attachment.file ? resolvedPreviewSrc === null : resource.isLoading);
+    previewable && (file ? resolvedPreviewSrc === null : resource.isLoading);
   const showResolvedPreview = Boolean(resolvedPreviewSrc) && !previewError;
   const requestPreviewOpen = (): string | null => {
     if (isResolvingPreview) return null;
@@ -133,14 +133,12 @@ export const readAttachmentPreviewLoadFailureMessage = (attachmentName: string):
 function previewSource(
   attachment: AgentChatAttachmentPreviewTarget,
   previewable: boolean,
-  fileSource: FileSource | null,
-  resource: Pick<ReturnType<typeof useResourceSource>, "src" | "error">,
+  source: string | null,
+  sourceError: string | null,
   failure: PreviewFailure | null,
 ) {
-  let src = resource.src;
-  if (!previewable) src = null;
-  else if (attachment.file) src = fileSource?.file === attachment.file ? fileSource.src : null;
-  let error = resource.error ? errorMessage(resource.error) : null;
+  const src = previewable ? source : null;
+  let error = sourceError;
   if (previewable && !attachment.file && !attachment.source && !attachment.path)
     error = "Attachment preview is unavailable because the local file path is missing.";
   if (failure?.id === attachment.id && failure.src === src) error = failure.message;

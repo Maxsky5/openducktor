@@ -51,7 +51,7 @@ export function TerminalViewport({
   onForgotten,
   onTitleChange,
 }: TerminalViewportProps): ReactElement {
-  const { host, stageAttachment } = useClientConnection();
+  const { host, stagedFiles } = useClientConnection();
   const openExternalUrl = useOpenExternalUrl();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<TerminalViewportMount | null>(null);
@@ -95,7 +95,7 @@ export function TerminalViewport({
         isShown,
         getPlatform,
         openExternalUrl,
-        stageFile: (file) => stageAttachment(file, runnerId),
+        stageFile: (file) => stagedFiles.stage(file, runnerId),
         preparePathInput: async (paths) => {
           const response = await host.client.terminalPreparePathInput({
             runnerId,
@@ -125,7 +125,7 @@ export function TerminalViewport({
       mountRef.current = null;
       if (interactionToastShown) toast.dismiss(interactionToastId);
     };
-  }, [controller, host, openExternalUrl, runnerId, stageAttachment, terminalId]);
+  }, [controller, host, openExternalUrl, runnerId, stagedFiles, terminalId]);
 
   useLayoutEffect(() => {
     mountRef.current?.setShown(shown);

@@ -248,7 +248,7 @@ async function prepareQuestion(
     reusablePrompts: [],
     modelDescriptor: descriptor,
     supportsAttachments: !!descriptor?.attachmentSupport,
-    stageAttachment: createAgentChatSendAttachmentStager(connection.stageAttachment, runnerId),
+    stageAttachment: createAgentChatSendAttachmentStager(connection.stagedFiles.stage, runnerId),
     onInvalidAttachment: (reason) => {
       throw new Error(reason);
     },

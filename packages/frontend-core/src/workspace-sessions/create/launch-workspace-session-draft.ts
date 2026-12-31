@@ -192,7 +192,7 @@ export async function submitWorkspaceSessionDraft({
     modelDescriptor,
     supportsAttachments,
     stageAttachment: createAgentChatSendAttachmentStager(
-      connection.stageAttachment,
+      connection.stagedFiles.stage,
       checkout.runnerId,
     ),
     onInvalidAttachment: (reason) => {

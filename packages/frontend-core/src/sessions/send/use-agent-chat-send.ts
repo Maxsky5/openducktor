@@ -172,15 +172,15 @@ export function useAgentChatSend({
 }: UseAgentChatSendArgs): AgentChatSend {
   const literal = use(SideChatContext)?.kind === "delegated";
   const connection = useClientConnection();
-  const { stageAttachment, queryClient, feedback, chatStarts } = connection;
+  const { stagedFiles, queryClient, feedback, chatStarts } = connection;
   const runnerId = identity?.runnerId ?? draftRunnerId ?? null;
   const onInvalidAttachment = useCallback(
     (description: string) => feedback.show("warning", "Check the attachment", { description }),
     [feedback],
   );
   const stageSendAttachment = useMemo(
-    () => createAgentChatSendAttachmentStager(stageAttachment, runnerId),
-    [stageAttachment, runnerId],
+    () => createAgentChatSendAttachmentStager(stagedFiles.stage, runnerId),
+    [stagedFiles, runnerId],
   );
   // A send carries the current session references: links that are still text and chip titles.
   const resolveReferences = useCallback(

@@ -1,3 +1,4 @@
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { UserAttachmentPart } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import { useQuery } from "@tanstack/react-query";
@@ -12,7 +13,7 @@ import {
 import { useActiveSession } from "@/host-session/active-session-context";
 import type { DeviceFileReference } from "@openducktor/frontend-core/platform/device-file";
 import { pickedFileUri } from "@/platform/device-files";
-import { resourceFileQueryOptions } from "@/platform/resource-files";
+import { dataUriFileQueryOptions, resourceFileQueryOptions } from "@/platform/resource-files";
 import { useResourceFiles } from "@/platform/resource-files-context";
 import { useImageActions } from "@/rich-content/images/use-image-actions";
 import { useAppTheme } from "@/theme/app-theme-context";
@@ -24,8 +25,8 @@ import { Touchable } from "@/ui/touchable";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { useRowVisible } from "../transcript-visibility";
 
-/** The image that this device sent, or null for an attachment of another device or of history. */
-const localImageUri = (attachment: UserAttachmentPart["attachment"]): string | null => {
+/** The picked image of a message that the host did not report yet, or null. */
+const pickedImageUri = (attachment: UserAttachmentPart["attachment"]): string | null => {
   if (attachment.kind !== "image" || !("file" in attachment) || !attachment.file) return null;
   // SAFETY: Only the composer of this app adds `file`, from a picker of this device.
   return pickedFileUri(attachment.file as DeviceFileReference);
@@ -45,7 +46,7 @@ export const AttachmentPreview = memo(function AttachmentPreview({
 }): ReactElement {
   const theme = useAppTheme();
   const { attachment } = part;
-  const localUri = localImageUri(attachment);
+  const localUri = pickedImageUri(attachment);
   const previewable =
     attachment.kind === "image" &&
     attachment.localPreviewAvailable !== false &&
@@ -62,7 +63,6 @@ export const AttachmentPreview = memo(function AttachmentPreview({
       {previewable ? (
         <View style={styles.thumbnail}>
           {localUri !== null ? (
-            // The file of a message that this device sent, before and after its upload.
             <ShareableImage
               uri={localUri}
               name={attachment.name}
@@ -70,8 +70,10 @@ export const AttachmentPreview = memo(function AttachmentPreview({
               mediaType={attachment.mime}
             />
           ) : (
-            <StagedImage
+            <SentImage
+              id={attachment.id}
               path={attachment.path}
+              stagedPath={attachment.stagedPath}
               name={attachment.name}
               label={label}
               mediaType={attachment.mime}
@@ -94,8 +96,28 @@ export const AttachmentPreview = memo(function AttachmentPreview({
   );
 });
 
+/** An image that the host reports. The one that this device sent shows from the device. */
+function SentImage(props: StagedImageProps & { rowKey: string }): ReactElement {
+  const { stagedFiles } = useClientConnection();
+  const {
+    sessionRef: { runnerId },
+  } = useTranscriptRows();
+  const { name, label, mediaType } = props;
+  const file = stagedFiles.localFile(runnerId, props);
+  const uri = file && pickedFileUri(file);
+  return uri ? (
+    <ShareableImage uri={uri} name={name} label={label} mediaType={mediaType} />
+  ) : (
+    <StagedImage {...props} />
+  );
+}
+
 type StagedImageProps = {
+  /** The ID of the attachment. */
+  id: string;
+  /** The path on the runner, or the content of the image as a data URL. */
   path: string;
+  stagedPath?: string | undefined;
   name: string;
   /** The spoken name of the attachment. */
   label: string;
@@ -114,7 +136,7 @@ function StagedImage({
 }
 
 /** The image preview from the host. */
-function StagedImageRead({ path, name, label, mediaType }: StagedImageProps): ReactElement {
+function StagedImageRead({ id, path, name, label, mediaType }: StagedImageProps): ReactElement {
   const theme = useAppTheme();
   const { resources } = useActiveSession();
   const files = useResourceFiles();
@@ -123,10 +145,12 @@ function StagedImageRead({ path, name, label, mediaType }: StagedImageProps): Re
   } = useTranscriptRows();
   const options = useMemo(
     () =>
-      resourceFileQueryOptions(files, ["staged-preview", runnerId, path], (signal) =>
-        resources.readStagedPreview({ runnerId, path }, signal),
-      ),
-    [files, path, resources, runnerId],
+      path.startsWith("data:")
+        ? dataUriFileQueryOptions(files, id, path)
+        : resourceFileQueryOptions(files, ["staged-preview", runnerId, path], (signal) =>
+            resources.readStagedPreview({ runnerId, path }, signal),
+          ),
+    [files, id, path, resources, runnerId],
   );
   const query = useQuery(options);
   const uri = query.data?.uri;
@@ -152,7 +176,7 @@ function StagedImageRead({ path, name, label, mediaType }: StagedImageProps): Re
       name={name}
       label={label}
       mediaType={mediaType}
-      recyclingKey={path}
+      recyclingKey={uri}
       transition={120}
     />
   );
@@ -168,7 +192,7 @@ function ShareableImage({
   label,
   mediaType,
   ...image
-}: Omit<StagedImageProps, "path"> & {
+}: Omit<StagedImageProps, "id" | "path" | "stagedPath"> & {
   uri: string;
   recyclingKey?: string;
   transition?: number;

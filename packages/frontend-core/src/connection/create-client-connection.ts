@@ -31,6 +31,7 @@ import { createRunnerSelection, embeddedRunner } from "./runner-selection";
 import { createRunnerChanges } from "./runner-changes";
 import type { ClientStorage } from "../platform/client-storage";
 import type { AttachmentStager } from "../platform/device-file";
+import { createStagedFiles } from "../platform/staged-files";
 import type { HostConnection } from "./host-connection";
 import { createStartupAttemptStore } from "../sessions/startup/startup-attempt-store";
 import {
@@ -213,7 +214,7 @@ export const createClientConnection = ({
     runnerSelection: createRunnerSelection(preferences, feedback),
     runnerChanges: createRunnerChanges(host, queryClient),
     feedback,
-    stageAttachment,
+    stagedFiles: createStagedFiles(stageAttachment),
     drafts,
     startupAttempts,
     chatStarts: createChatStarts(),

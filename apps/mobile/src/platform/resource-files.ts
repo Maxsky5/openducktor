@@ -132,6 +132,20 @@ export const writeDataUri = async (
     : files.write(new TextEncoder().encode(decoded.text), decoded.mediaType);
 };
 
+/** Shares the device cache file of the `data:` URI with this ID. */
+export const dataUriFileQueryOptions = (files: ResourceFiles, id: string, uri: string) =>
+  queryOptions({
+    queryKey: [QUERY_ROOT, "data-uri", id],
+    queryFn: async (): Promise<ResourceFile> => {
+      const file = await writeDataUri(files, uri);
+      if (!file) throw new Error("The content of this file is not valid. Send the file again.");
+      return file;
+    },
+    staleTime: Infinity,
+    retry: false,
+    meta: { skipHostRecovery: true },
+  });
+
 const isFileRead = (queryKey: QueryKey): boolean =>
   queryKey[0] === QUERY_ROOT ||
   (queryKey[0] === artifactQueryKeys.all[0] && queryKey[1] === "file");
