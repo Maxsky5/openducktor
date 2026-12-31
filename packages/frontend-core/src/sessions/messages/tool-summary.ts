@@ -4,8 +4,7 @@ import {
   formatSessionId,
   isOdtSessionToolName,
   isOdtSubagentToolName,
-  historicalModelPageSchema,
-  historicalSubagentStatusSchema,
+  subagentRunSchema,
   type OdtSubagentToolName,
   parseSessionLink,
   parseJsonWith,
@@ -160,11 +159,18 @@ const extractTaskId = (input: AgentToolData | undefined): string | null => {
   return hasNonEmptyText(taskId) ? taskId.trim() : null;
 };
 
+const modelPageSummary = z.object({
+  models: z.array(z.unknown()),
+  remaining: z.number().int().nonnegative(),
+  problem: z.object({ reason: z.string() }).optional(),
+});
+const runSummary = subagentRunSchema.pick({ title: true, status: true }).strip();
+
 function subagentToolSummary(tool: OdtSubagentToolName, meta: ToolMeta): string {
   const output = getToolLifecyclePhase(meta) === "completed" ? meta.output : undefined;
   switch (tool) {
     case "odt_list_subagent_models": {
-      const page = parseJsonWith(historicalModelPageSchema, output);
+      const page = parseJsonWith(modelPageSummary, output);
       return [
         readInputString(meta.input, ["query"]),
         page && (page.models.length || !page.problem) ? plural(page.models.length, "model") : null,
@@ -175,7 +181,7 @@ function subagentToolSummary(tool: OdtSubagentToolName, meta: ToolMeta): string 
         .join(" · ");
     }
     case "odt_get_subagent": {
-      const run = parseJsonWith(historicalSubagentStatusSchema, output);
+      const run = parseJsonWith(runSummary, output);
       return run ? `${run.title} · ${runStatus(run)}` : "";
     }
     case "odt_start_subagent":

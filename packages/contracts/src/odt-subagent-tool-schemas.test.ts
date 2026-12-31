@@ -1,11 +1,6 @@
 import { expect, test } from "bun:test";
 import { formatModelMention, formatPromptModelMention, modelMentions } from "./model-mention";
-import {
-  historicalSubagentStartSchema,
-  historicalSubagentReplySchema,
-  ODT_SUBAGENT_TOOL_SCHEMAS,
-  subagentStartReplySchema,
-} from "./odt-subagent-tool-schemas";
+import { ODT_SUBAGENT_TOOL_SCHEMAS, subagentStartReplySchema } from "./odt-subagent-tool-schemas";
 
 const target = {
   runtimeKind: "claude",
@@ -63,7 +58,6 @@ test("an inline outcome must belong to the same run and agree with its status", 
   };
   expect(subagentStartReplySchema.safeParse(reply).success).toBe(true);
   const old = { ...reply, run: { ...reply.run, model: { ...target, variant: "high" } } };
-  expect(historicalSubagentReplySchema.parse(old)).toEqual(reply);
   expect(subagentStartReplySchema.safeParse(old).success).toBe(false);
   for (const change of [
     { runId: "second" },
@@ -92,18 +86,8 @@ test("mentions preserve exact effort lists and keep draft identities stable", ()
   expect(formatModelMention(rich)).toBe(formatModelMention(target));
 });
 
-test("only history accepts old launches with optional variants and receipts without next", () => {
-  for (const variant of [undefined, "high"]) {
-    const old = { ...input, model: { ...target, variant } };
-    expect(start.safeParse(old).success).toBe(false);
-    expect(historicalSubagentStartSchema.parse(old).model.effort).toBe(variant ?? null);
-  }
-  expect(
-    historicalSubagentReplySchema.parse({
-      returned: "started",
-      status: "starting",
-      runId: "x",
-      subagentId: "y",
-    }),
-  ).toHaveProperty("runId", "x");
+test("requires launch guidance in a start receipt", () => {
+  const started = { returned: "started", status: "starting", runId: "x", subagentId: "y" };
+  expect(subagentStartReplySchema.safeParse(started).success).toBe(false);
+  expect(subagentStartReplySchema.safeParse({ ...started, next: "Wait." }).success).toBe(true);
 });

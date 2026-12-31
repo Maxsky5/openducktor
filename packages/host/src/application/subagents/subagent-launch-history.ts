@@ -1,12 +1,15 @@
 import {
   type AgentSessionHistoryMessage,
   type ModelTarget,
-  historicalSubagentStartSchema,
   readSubagentDelivery,
   type SubagentRun,
   type SubagentStartInput,
 } from "@openducktor/contracts";
-import { readSubagentStartReply, subagentModelSelection } from "@openducktor/core";
+import {
+  readSubagentStartInput,
+  readSubagentStartReply,
+  subagentModelSelection,
+} from "@openducktor/core";
 import { Effect } from "effect";
 import { turnMatchesMessage } from "../../domain/agent-session-message-fingerprint";
 import type { AgentSessionTurnStorePort } from "../../ports/agent-session-turn-store-port";
@@ -45,9 +48,8 @@ export function unlinkedLaunchCards(
           continue;
         }
         if (launches.has(runId)) continue;
-        const input = historicalSubagentStartSchema.safeParse(part.input);
-        if (input.success)
-          launches.set(runId, { index, subagentId, input: input.data, startedAt: entry.timestamp });
+        const input = readSubagentStartInput(part.input);
+        if (input) launches.set(runId, { index, subagentId, input, startedAt: entry.timestamp });
       }
     });
     if (!launches.size) return cards.values();

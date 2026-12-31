@@ -15,7 +15,6 @@ import {
   type SubagentResult,
   type SubagentRunKey,
   type SubagentRun,
-  historicalSubagentReplySchema,
   toOpencodeExposedOdtToolIds,
   formatMessageContextText,
   delegatedModelObjects,
@@ -23,7 +22,7 @@ import {
   SESSION_WAIT_REPLY_MAX_CHARS,
   SESSION_MESSAGE_MAX_LENGTH,
 } from "@openducktor/contracts";
-import { readSubagentStartReply } from "@openducktor/core";
+import { readSubagentInlineResult, readSubagentStartReply } from "@openducktor/core";
 import { Effect } from "effect";
 import { z } from "zod";
 import { HostValidationError } from "../../effect/host-errors";
@@ -235,10 +234,10 @@ function* openCodeWaitReceipts(part: AgentToolPart, lookup: SubagentRuns["lookup
       for (const item of Object.values(value)) pending.push(item);
       continue;
     }
-    const reply = historicalSubagentReplySchema.safeParse(value);
-    if (!reply.success || reply.data.returned !== "completed") continue;
-    const run = lookup(reply.data.run);
+    const reply = readSubagentInlineResult(value);
+    if (!reply) continue;
+    const run = lookup(reply.run);
     if (!run?.outcome || !requests.has(run.session.clientRequestId)) continue;
-    if (jsonValuesEqual(reply.data.result, resultNotice(run.view, run.outcome))) yield run;
+    if (jsonValuesEqual(reply.result, resultNotice(run.view, run.outcome))) yield run;
   }
 }

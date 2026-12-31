@@ -169,38 +169,6 @@ export const subagentStartReplySchema = z.discriminatedUnion("returned", [
 ]);
 export type SubagentStartReply = z.infer<typeof subagentStartReplySchema>;
 
-// Stored MCP calls can precede the effort field. Only transcript readers accept that format.
-const historicalModel = launchFields
-  .extend({ variant: id.optional() })
-  .transform(({ variant, ...target }) => ({ ...target, effort: variant ?? null }));
-export const historicalSubagentStartSchema = z.union([
-  startSchema,
-  z.strictObject({ ...startSchema.shape, model: historicalModel }).pipe(startSchema),
-]);
-const historicalRun = subagentRunSchema.transform(subagentToolRun);
-const historicalStatus = subagentRunSchema
-  .extend({ questions: statusSchema.shape.questions })
-  .transform(({ questions, ...run }) => ({ ...subagentToolRun(run), questions }));
-export const historicalSubagentStatusSchema = z.union([statusSchema, historicalStatus]);
-export const historicalModelPageSchema = z.union([
-  modelPageSchema,
-  modelPageSchema.extend({
-    models: z.array(
-      modelTargetSchema.extend({
-        modelName: id,
-        profileName: id,
-        variants: z.array(id).optional(),
-      }),
-    ),
-  }),
-]);
-export const historicalSubagentReplySchema = z.union([
-  subagentStartReplySchema,
-  startedReply.omit({ next: true }),
-  z.strictObject({ ...completedReply.shape, run: historicalRun }).pipe(completedReply),
-  statusReply.extend({ run: historicalStatus }),
-]);
-
 export const ODT_SUBAGENT_TOOL_SCHEMAS = {
   odt_list_subagent_models: searchSchema,
   odt_start_subagent: startSchema,

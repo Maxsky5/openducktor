@@ -70,6 +70,15 @@ describe("tool presentation", () => {
       }),
     ).toBe("Check addition · Waiting");
     expect(
+      summary("odt_list_subagent_models", {
+        models: [{ ...model, efforts: ["low", "high"] }],
+        remaining: 0,
+      }),
+    ).toBe("1 model");
+    expect(summary("odt_get_subagent", { title: "Review", status: "active" })).toBe(
+      "Review · Running",
+    );
+    expect(
       summary("odt_answer_subagent_question", { answered: true }, { answers: [["Blue"]] }),
     ).toBe("");
     expect(summary("odt_stop_subagent", { stopped: true })).toBe("");

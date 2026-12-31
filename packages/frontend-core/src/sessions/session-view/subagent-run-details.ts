@@ -27,7 +27,7 @@ const deliveryLabels = {
   suppressed: "Parent stopped",
 } satisfies Record<NonNullable<SubagentRun["delivery"]>, string>;
 
-export const runStatus = (run?: SubagentRun) =>
+export const runStatus = (run?: Pick<SubagentRun, "status">) =>
   run ? statuses[run.status] : "History unavailable";
 
 export function runWaiting(run: SubagentRun) {
