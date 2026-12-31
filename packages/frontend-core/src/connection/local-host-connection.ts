@@ -1,3 +1,4 @@
+import { RUNNER_STREAM_PROTOCOL, REMOTE_SOCKET_AUTHORIZATION_PREFIX } from "@openducktor/contracts";
 import { type HostEventChannel, type RemoteAccessState } from "@openducktor/contracts";
 import {
   BROWSER_EVENT_STREAM_NAME,
@@ -244,6 +245,19 @@ export const createLocalHostConnection = ({
         if (isConnectionControlEvent(event)) return listener(event);
         if (event.channel === WORKFLOW_LIBRARY_EVENT_CHANNEL) return listener(event.payload);
       }),
+    connectRunnerStream: async (signal, onFrame, onClose) => {
+      const { url, token } = await prepare(signal);
+      const protocols = [RUNNER_STREAM_PROTOCOL];
+      if (token) protocols.push(REMOTE_SOCKET_AUTHORIZATION_PREFIX + token);
+      const socket = await openSocket(
+        url.replace(/\/channel$/, "/runner-stream"),
+        protocols,
+        signal,
+        onFrame,
+        onClose,
+      );
+      return { ...socket, clientId: "local" };
+    },
     subscribeBrowserTabEvents: (listener) =>
       subscribeReady(
         BROWSER_EVENT_CHANNEL,

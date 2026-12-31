@@ -17,7 +17,8 @@ export const createStagedFiles = (copyToRunner: AttachmentStager): StagedFiles =
   const files = new Map<string, DeviceFileReference>();
   const keyOf = (runnerId: string, path: string): string => JSON.stringify([runnerId, path]);
   return {
-    stage: async (file, runnerId) => {
+    stage: async (file, runnerId, browserUpload) => {
+      if (browserUpload) return copyToRunner(file, runnerId, browserUpload);
       const path = await copyToRunner(file, runnerId);
       files.set(keyOf(runnerId, path), file);
       return path;
