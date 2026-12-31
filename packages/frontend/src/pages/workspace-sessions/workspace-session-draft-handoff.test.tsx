@@ -1,5 +1,8 @@
 import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import { expect, test } from "bun:test";
+import type { AgentOperationsContextValue } from "@openducktor/frontend-core/types/session-slices";
+import { useWorkspaceSessionDraftCore } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
+import type { WorkspaceSessionDraft } from "@openducktor/frontend-core/drafts/new-workspace-session-draft-store";
+import { expect, mock, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckouts,
@@ -43,7 +46,7 @@ import {
 import type { HostClient } from "@openducktor/host-client";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { notifyManager } from "@tanstack/react-query";
-import { StrictMode, useLayoutEffect, useState } from "react";
+import { type ReactElement, StrictMode, useLayoutEffect, useState } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { ThemeProvider } from "@/components/layout/theme-provider";
@@ -143,8 +146,12 @@ function renderHandoffApp({
   initialRecords = [],
   initialEntry,
   hasCapability,
+  page = <SessionsPage />,
+  updateAgentSessionModel = async () => {},
 }: {
   initialRecords?: WorkspaceSession[];
+  page?: ReactElement;
+  updateAgentSessionModel?: AgentOperationsContextValue["updateAgentSessionModel"];
   initialEntry?: (connection: ReturnType<typeof createTestClientConnection>) => string;
   hasCapability?: (capability: string) => boolean;
 } = {}) {
@@ -275,7 +282,7 @@ function renderHandoffApp({
                                             readSessionTodos: async () => [],
                                             loadAgentSessionHistory: async () => {},
                                             loadAgentSessionContext: async () => {},
-                                            updateAgentSessionModel: async () => {},
+                                            updateAgentSessionModel,
                                             continueInterruptedTurn: async () => {},
                                             cancelUsageLimitAutoResume: async () => {},
                                           } as never
@@ -291,9 +298,7 @@ function renderHandoffApp({
                                                     nav = fn;
                                                   }}
                                                 />
-                                                <SessionMenuProvider>
-                                                  <SessionsPage />
-                                                </SessionMenuProvider>
+                                                <SessionMenuProvider>{page}</SessionMenuProvider>
                                               </WorkspacePreviewTransitionGuardProvider>
                                             </BrowserRuntimeProvider>
                                           </SettingsModalProvider>
@@ -757,3 +762,78 @@ test("a host that cannot run draft tools shows no panel buttons and gets no rese
     await app.dispose();
   }
 }, 5_000);
+
+test("the session gets a model that the user chooses while its screen waits to open", async () => {
+  const unboundRecord = makeSessionRecord("saved-session-model");
+  const boundRecord: WorkspaceSession = { ...unboundRecord, externalSessionId: "native-model" };
+  const runtimeSession = makeRuntimeSession("native-model");
+  const opened = Promise.withResolvers<void>();
+  const updateAgentSessionModel = mock(async () => {});
+  const target = {
+    workspaceId: WORKSPACE.workspaceId,
+    runnerId: TEST_RUNNER_ID,
+    repoPath: REPO_PATH,
+  };
+  let draft!: WorkspaceSessionDraft;
+  let core!: ReturnType<typeof useWorkspaceSessionDraftCore>;
+  function DraftPage() {
+    core = useWorkspaceSessionDraftCore({ target, draft });
+    return null;
+  }
+  const app = renderHandoffApp({
+    page: <DraftPage />,
+    updateAgentSessionModel,
+    initialEntry: ({ drafts }) => {
+      const { id } = drafts.newWorkspaceSessions.createDraft(WORKSPACE.workspaceId);
+      drafts.newWorkspaceSessions.updateComposer(id, {
+        segments: [{ id: "text", kind: "text", text: "Hello world" }],
+        attachments: [],
+      });
+      draft = drafts.newWorkspaceSessions.getDraft(id)!;
+      return "/sessions";
+    },
+  });
+  try {
+    await app.settleSettingsRead();
+    await waitFor(() => expect(core.validation.canSubmit).toBe(true));
+    let submitted!: Promise<unknown>;
+    act(() => {
+      submitted = core.actions.submit({
+        submittedComposer: draft.composer,
+        onBoundRecord: () => opened.promise,
+      });
+    });
+    await app.waitForLaunch();
+    const preparedSnapshot = await app.emitSavedProgress({
+      unboundRecord,
+      boundRecord,
+      runtimeSession,
+    });
+    await app.completeLaunch({
+      boundRecord,
+      runtimeSession,
+      preparedSnapshot,
+      submissionId: "sub-model",
+    });
+
+    const nextModel = {
+      runtimeKind: "codex" as const,
+      providerId: "openai",
+      modelId: "gpt-5-mini",
+    };
+    act(() => {
+      app.connection.chatStarts.chooseModel(draft.id, nextModel);
+    });
+    await act(async () => {
+      opened.resolve();
+      await submitted;
+    });
+    expect(updateAgentSessionModel).toHaveBeenCalledWith(
+      expect.objectContaining({ externalSessionId: "native-model" }),
+      nextModel,
+    );
+  } finally {
+    opened.resolve();
+    await app.dispose();
+  }
+});

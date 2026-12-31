@@ -457,6 +457,8 @@ export const createAgentChatDraftStore = ({
     movedTo.set(fromKey, to);
     movedKeys.set(toKey, [...(movedKeys.get(toKey) ?? []), fromKey]);
     if (draftHasMeaningfulContent(written)) {
+      // The removal below also deletes the files of `from`, and the save of `to` reads them later.
+      retainDraftFiles(written, reportPersistenceError);
       set(to, taskId, joinComposerDrafts(existing, written));
     } else {
       // A composer that still shows `from` takes the text of `to`, so its next edit keeps that text.

@@ -641,11 +641,12 @@ export function useNewSessionDraftLaunch({
             opened = onBoundRecord(record, attemptId);
           };
         const outcome = await submitWorkspaceSessionDraft(submitArgs);
+        // The user can choose another model until the session opens.
+        await opened;
         // The chat of the session took the model already, unless the user looks at another page.
         const started = outcome && startedSessionOf(connection, outcome);
         if (started)
           giveNextModelToSession(connection, startingDraftId, started, updateAgentSessionModel);
-        await opened;
         return outcome;
       } finally {
         endStart();

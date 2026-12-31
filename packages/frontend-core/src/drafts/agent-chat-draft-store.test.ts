@@ -201,6 +201,24 @@ describe("agent chat draft store", () => {
     ]);
   });
 
+  test("a moved draft keeps a file that came back from device storage", async () => {
+    const options = { storage: createMemoryClientStorage(), deviceFiles: testFiles() };
+    const start = { workspaceId: "workspace", workspaceSessionId: "start" };
+    const session = { workspaceId: "workspace", workspaceSessionId: "session" };
+    const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
+    const before = createStore(options);
+    before.set(start, null, pdfDraft(file));
+    await before.saveAll();
+
+    const store = createStore(options);
+    store.hydrate(start, null);
+    store.move(start, session);
+    // The save of the moved draft runs later than the removal of the old files.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await store.saveAll();
+    expect(await restoredFileText(createStore(options).hydrate(session, null))).toBe("pdf");
+  });
+
   test("restores a file from device storage and releases its bytes on clear", async () => {
     const storage = createMemoryClientStorage();
     const deviceFiles = testFiles();
