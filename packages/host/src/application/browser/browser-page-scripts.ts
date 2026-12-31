@@ -144,7 +144,9 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
   let previousState = "";
   const textFields = "textarea,input:not([type]),input:is([type=text],[type=search],[type=email],[type=password],[type=url],[type=tel],[type=number])";
   globalThis.__odtEditable = () => {
-    const field = document.activeElement;
+    let field = document.activeElement;
+    // A cross-origin frame exposes no contentDocument.
+    while (field?.localName === "iframe") field = field.contentDocument?.activeElement;
     return !!field && (field.isContentEditable ||
       (field.matches(textFields) && !field.disabled && !field.readOnly));
   };

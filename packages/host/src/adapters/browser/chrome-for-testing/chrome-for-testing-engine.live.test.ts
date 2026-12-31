@@ -163,7 +163,8 @@ describe.skipIf(configRoot === undefined)("Chrome for Testing engine conformance
         id,
         `document.body.insertAdjacentHTML("beforeend",
         '<input style="position:absolute;left:8px;top:50px;height:24px">' +
-        '<input style="position:absolute;left:8px;top:90px;height:24px">')`,
+        '<input style="position:absolute;left:8px;top:90px;height:24px">' +
+        '<iframe style="position:absolute;left:0;top:126px;height:64px;border:0" srcdoc="<input><br><input readonly>"></iframe>')`,
       );
       const taps: Array<{ tapId: number; editable: boolean }> = [];
       const read = createBrowserViewReader(8 * 1024 * 1024);
@@ -222,7 +223,7 @@ describe.skipIf(configRoot === undefined)("Chrome for Testing engine conformance
           yield encodeBrowserViewFrame({ type: "picture_shown", pictureId: next.pictureId });
         }
         expect(pixels.some((width) => width <= 822)).toBe(true);
-        for (const [tapId, y] of [60, 100, 16].entries()) {
+        for (const [tapId, y] of [60, 100, 144, 164, 16].entries()) {
           yield encodeBrowserViewFrame({ ...pointer, y, action: "down" });
           yield encodeBrowserViewFrame({ ...pointer, y, action: "up", tapId });
           await waitUntil(() => taps.length === tapId + 1);
@@ -251,12 +252,14 @@ describe.skipIf(configRoot === undefined)("Chrome for Testing engine conformance
       try {
         await Promise.race([
           session,
-          waitUntil(() => titled("Pressed") && taps.length === 3, 10000),
+          waitUntil(() => titled("Pressed") && taps.length === 5, 10000),
         ]);
         expect(taps).toEqual([
           { tapId: 0, editable: true },
           { tapId: 1, editable: true },
-          { tapId: 2, editable: false },
+          { tapId: 2, editable: true },
+          { tapId: 3, editable: false },
+          { tapId: 4, editable: false },
         ]);
       } finally {
         end.resolve(null);
