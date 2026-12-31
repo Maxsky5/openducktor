@@ -160,6 +160,7 @@ const apcaContrast = (text: Rgba, fill: Rgba): number => {
 
 /** A solid fill, such as the viewed step of the workflow rail, and the text on it. */
 const SOLID_PAIRS = [
+  ["primary-foreground", "archive-fill"],
   ["solid-foreground", "solid-success"],
   ["solid-foreground", "solid-info"],
   ["solid-foreground", "foreground"],

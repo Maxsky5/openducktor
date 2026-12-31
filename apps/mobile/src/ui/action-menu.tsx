@@ -1,13 +1,12 @@
-import type { WorkflowIcon } from "@openducktor/contracts";
 import {
   Fragment,
   type PropsWithChildren,
   type ReactElement,
   type RefObject,
+  useCallback,
   useImperativeHandle,
   useMemo,
   useRef,
-  useState,
 } from "react";
 import { Platform, type ScaledSize, View } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
@@ -15,10 +14,10 @@ import type { EdgeInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
 import { useOptionalCommandGate } from "@/host-session/active-session-context";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { AnchoredPopover, useAnchoredPopover } from "./anchored-popover";
+import { type ActionMenuItem, isActionMenuItemDisabled } from "./action-menu-item";
+import { AnchoredPopover, type PopoverTrigger, useAnchoredPopover } from "./anchored-popover";
 import { RoleIcon } from "./brand-icons";
 import { Icon } from "./icon";
-import type { IconName } from "./icon-names";
 import { MenuTriggerContext } from "./menu-trigger-context";
 import {
   MENU_CARD_PADDING,
@@ -27,38 +26,16 @@ import {
   menuColumnCount,
   splitMenuColumns,
 } from "./menu-columns";
+import { POPOVER_EDGE } from "./popover-placement";
 import { Text } from "./text";
 import { Touchable } from "./touchable";
-import { POPOVER_EDGE } from "./popover-placement";
+import { type ActionSubmenuState, useActionSubmenu } from "./use-action-submenu";
 import { useAnnounce } from "./use-announce";
 
-export type ActionMenuItem<Id extends string = string> = {
-  id: Id;
-  title: string;
-  leading?: ReactElement | undefined;
-  accessibilityLabel?: string | undefined;
-  icon?: IconName | undefined;
-  /** A Workflow Role whose icon replaces `icon`, as on the desktop role actions. */
-  role?: WorkflowIcon | undefined;
-  destructive?: boolean | undefined;
-  disabled?: boolean | undefined;
-  /** A second line under the title, such as the date of a document. */
-  detail?: string | undefined;
-  /** True when `detail` is a path. A long path keeps both ends, so two paths stay apart. */
-  detailIsPath?: boolean | undefined;
-  /** Shows a check mark, for a choice menu. */
-  checked?: boolean | undefined;
-  /** True when the action sends a host command; it then follows the command gate. */
-  command?: boolean | undefined;
-  /**
-   * The choices of a desktop submenu. A tap shows them in place of the items, in the same card.
-   * `items` runs at that moment, so choices that name a time are current.
-   */
-  submenu?: { title: string; items: () => readonly ActionMenuItem<Id>[] } | undefined;
-};
+export type { ActionMenuItem } from "./action-menu-item";
 
-/** Opens a menu from code, such as from the long press of a row. */
-export type ActionMenuHandle = { show: () => void };
+/** Open the main menu or go directly to a submenu. */
+export type ActionMenuHandle = { show: (submenuId?: string, anchor?: PopoverTrigger) => void };
 
 /** The line heights of an item title, a detail line, and the menu title at the default text size. */
 const TITLE_LINE = 22;
@@ -80,6 +57,7 @@ export function ActionMenu<Id extends string = string>({
   runImmediately = false,
   fill = false,
   menuRef,
+  ownerKey,
   onOpenChange,
   children,
 }: PropsWithChildren<{
@@ -102,32 +80,45 @@ export function ActionMenu<Id extends string = string>({
   runImmediately?: boolean | undefined;
   /** Stretches the trigger to the width of its container, such as a full-width form row. */
   fill?: boolean | undefined;
-  /** Opens the menu from code, such as from the long press of a row that has its own press. */
   menuRef?: RefObject<ActionMenuHandle | null> | undefined;
+  /** A recycled row changes this key to discard the previous entry's menu. */
+  ownerKey?: string;
   /** Tells when the menu opens and closes, so the owner loads the data of an item only then. */
   onOpenChange?: ((open: boolean) => void) | undefined;
 }>): ReactElement {
   const gate = useOptionalCommandGate();
   const commandsBlocked = gate !== null && !gate.open;
   const triggerDisabled = disabled || items.length === 0;
-  const { trigger, show, view } = useAnchoredPopover(
+  const { trigger, show, active, cancel, view } = useAnchoredPopover(
     (screen, insets) => menuLayout(items, title, titleDetail, screen, insets).size,
     onOpenChange,
+    ownerKey,
   );
   const { close } = view;
+  const submenuState = useActionSubmenu({
+    items,
+    commandsBlocked,
+    active,
+    cancel,
+  });
+  const { openSubmenu, back } = submenuState;
+  const open = useCallback(() => {
+    back();
+    show();
+  }, [back, show]);
   useImperativeHandle(
     menuRef,
     () => ({
-      show: () => {
-        if (!triggerDisabled) show();
+      show: (submenuId, anchor) => {
+        if (triggerDisabled) return;
+        if (submenuId === undefined) return open();
+        if (openSubmenu(submenuId)) show(anchor);
       },
     }),
-    [show, triggerDisabled],
+    [open, openSubmenu, show, triggerDisabled],
   );
 
-  // On iOS, default choices run after the menu closes so they can open a dialog or native picker.
-  // On Android, `useAnchoredPopover`'s `close(after)` runs the action right after starting the fade.
-  const choose = (id: Id) => {
+  const choose = (id: Id): void => {
     if (runImmediately) {
       close();
       onSelect(id);
@@ -136,8 +127,8 @@ export function ActionMenu<Id extends string = string>({
     close(() => onSelect(id));
   };
   const triggerValue = useMemo(
-    () => (triggerDisabled ? null : { open: show, onLongPress: openOnLongPress }),
-    [openOnLongPress, show, triggerDisabled],
+    () => (triggerDisabled ? null : { open, onLongPress: openOnLongPress }),
+    [openOnLongPress, open, triggerDisabled],
   );
 
   return (
@@ -147,6 +138,7 @@ export function ActionMenu<Id extends string = string>({
         {({ screen, insets }) => (
           <MenuTriggerContext value={null}>
             <MenuCard
+              {...submenuState}
               title={title}
               titleDetail={titleDetail}
               items={items}
@@ -205,16 +197,7 @@ const menuLayout = <Id extends string>(
   };
 };
 
-/** The card of an open menu. It mounts only while the menu is open. */
-function MenuCard<Id extends string>({
-  title,
-  titleDetail,
-  items,
-  screen,
-  insets,
-  commandsBlocked,
-  onChoose,
-}: {
+type MenuCardProps<Id extends string> = ActionSubmenuState<Id> & {
   title: string | undefined;
   titleDetail: ReactElement | undefined;
   items: readonly ActionMenuItem<Id>[];
@@ -222,13 +205,22 @@ function MenuCard<Id extends string>({
   insets: EdgeInsets;
   commandsBlocked: boolean;
   onChoose: (id: Id) => void;
-}): ReactElement {
+};
+
+function MenuCard<Id extends string>({
+  submenu,
+  openSubmenu,
+  back,
+  title,
+  titleDetail,
+  items,
+  screen,
+  insets,
+  commandsBlocked,
+  onChoose,
+}: MenuCardProps<Id>): ReactElement {
   const { columns: menuColumns } = menuLayout(items, title, titleDetail, screen, insets);
   // The card keeps its place and width when it shows a submenu, so the submenu uses its columns.
-  const [submenu, setSubmenu] = useState<{
-    title: string;
-    items: readonly ActionMenuItem<Id>[];
-  } | null>(null);
   const columns = submenu
     ? splitMenuColumns(orderMenuItems(submenu.items), menuColumns.length)
     : menuColumns;
@@ -238,7 +230,7 @@ function MenuCard<Id extends string>({
   const chooseOnce = (item: ActionMenuItem<Id>): void => {
     if (chosenRef.current) return;
     if (item.submenu) {
-      setSubmenu({ title: item.submenu.title, items: item.submenu.items() });
+      openSubmenu(item.id);
       return;
     }
     chosenRef.current = true;
@@ -248,10 +240,9 @@ function MenuCard<Id extends string>({
   return (
     <View style={styles.content}>
       {submenu ? (
-        // The submenu title goes back to the items, as the back control of a native submenu.
         <Touchable
           feedback="highlight"
-          onPress={() => setSubmenu(null)}
+          onPress={back}
           radius={theme.radius.md}
           accessibilityRole="button"
           accessibilityLabel={`Back, ${submenu.title}`}
@@ -262,7 +253,8 @@ function MenuCard<Id extends string>({
             {submenu.title}
           </Text>
         </Touchable>
-      ) : title ? (
+      ) : null}
+      {!submenu && title ? (
         <View style={styles.title}>
           <Text variant="caption2" tone="tertiary" overline numberOfLines={1}>
             {title}
@@ -315,7 +307,7 @@ function MenuItems<Id extends string>({
   return (
     <>
       {items.map((item, index) => {
-        const disabled = (item.disabled ?? false) || ((item.command ?? false) && commandsBlocked);
+        const disabled = isActionMenuItemDisabled(item, commandsBlocked);
         const previous = items[index - 1];
         // Destructive actions sit in their own group at the end.
         const divides =

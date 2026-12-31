@@ -39,6 +39,7 @@ import {
   sessionEntryTitleColor,
   sessionMatchesQuery,
   sessionMenuItems,
+  sessionSwipeActions,
   sessionRowAccessibleLabel,
   sessionRowSurface,
   sessionSnoozeMenuItems,
@@ -436,6 +437,28 @@ describe("sessionRowAccessibleLabel", () => {
     expect(
       sessionRowAccessibleLabel(row, { commandCount: 2, unread: false, starting: false, now: NOW }),
     ).toBe(`${name}, 2 active commands`);
+  });
+});
+
+describe("sessionSwipeActions", () => {
+  const swipe = (title: string, connected = true) =>
+    sessionSwipeActions(sessionMenuItems(entryTitled(title), false, SNOOZE), {
+      starting: false,
+      connected,
+    });
+
+  test("offers snooze on the right swipe for task sessions and workspace chats", () => {
+    expect(swipe("Build login")).toMatchObject({ swipeLeft: null, swipeRight: { id: "snooze" } });
+    expect(swipe("Chat idle-chat")).toMatchObject({
+      swipeLeft: { id: "archive" },
+      swipeRight: { id: "snooze" },
+    });
+  });
+
+  test("keeps archive available when attention or the connection blocks snooze", () => {
+    for (const chat of [swipe("Chat asking"), swipe("Chat idle-chat", false)]) {
+      expect(chat).toMatchObject({ swipeLeft: { id: "archive" }, swipeRight: null });
+    }
   });
 });
 

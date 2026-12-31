@@ -43,6 +43,7 @@ const DESKTOP_TOKEN_NAMES = [
   "muted-foreground",
   "accent",
   "accent-foreground",
+  "archive-fill",
   "destructive",
   "destructive-foreground",
   "destructive-fill",

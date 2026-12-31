@@ -436,6 +436,38 @@ It leaves the automation session open for inspection and restores light appearan
 After review, run `agent-device close --session <name>`.
 The ordinary Bun suites exclude `native-tests`, since they do not load React Native components.
 
+### Session swipe actions
+
+On a phone in portrait, swipe a session to the right for **Snooze** or a workspace session to the left for **Archive**. From `apps/mobile`, run the command for the visible action.
+
+```sh
+bun run native-tests/swipe-actions.test.ts <agent-device-session> Snooze
+bun run native-tests/swipe-actions.test.ts <agent-device-session> Archive
+```
+
+The test checks that the button fills the height of the session. For **Snooze**, it also taps the button and checks that the menu stays aligned with it. Repeat with a row near the top and a row near the bottom of the screen. Check a two-line title with large text.
+
+On a session with both actions, reveal **Snooze**. Swipe left quickly past the closed position. The row must stop at its original position without showing **Archive**. Repeat in the other direction with **Archive** open.
+
+Start with the row closed. Drag it slowly in both directions without lifting your finger. Only the exposed side must show a color. Release near the center and check that no color shows around the closed row.
+
+### Snooze during a live list update
+
+The Sessions list passes `entry.key` to `ActionMenu` as `ownerKey`. When FlashList reuses a row, `usePopoverState` discards the old menu and cancels pending measurements. The row keeps its native views.
+
+On the same row, `useActionSubmenu` keeps the wake times that the menu showed when it opened. If the session needs input, another client snoozes it, or the connection closes, the app discards the snooze choices. This also cancels a selection that waits for iOS to dismiss the menu.
+
+`src/ui/use-popover-state.test.ts` checks the menu state for both platforms. Use the following steps to check the native gesture and the live update together.
+
+Use a test host with snooze support and at least 40 sessions so FlashList can reuse a row.
+
+1. In **Sessions**, fold **Needs you** and leave **Recent** open.
+2. Swipe a running session to the right and tap **Snooze**.
+3. Keep the choices open until the agent asks a question or requests permission.
+4. Check that the session moves into **Needs you** and the menu closes. Check that no other session moves to **Snoozed** and no custom time form opens.
+5. Expand **Needs you** and repeat steps 2 to 4 with another running session. Check that the choices close even when the session stays visible.
+6. Swipe a session in **Recent** to the right. Tap **Snooze**, then **Custom…**. Check that the form shows the title of that session.
+
 ### Child session navigation on Android and iOS
 
 Open a QA session in portrait on a phone with `agent-device`.

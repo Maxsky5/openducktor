@@ -6,9 +6,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
-  useState,
 } from "react";
 import {
   type AccessibilityRole,
@@ -40,6 +38,7 @@ import { useAndroidPopoverWindow } from "./android-popover-window";
 import { ModalSystemBars } from "./app-system-bars";
 import { blurFocusedField } from "./keyboard-dismiss";
 import { type PopoverAnchor, type PopoverPlacement, placePopover } from "./popover-placement";
+import { type PopoverState, usePopoverState } from "./use-popover-state";
 
 type PopoverViewport = { screen: ScaledSize; insets: EdgeInsets };
 
@@ -52,93 +51,61 @@ export type PopoverCardSize = (
   insets: EdgeInsets,
 ) => { width: number; height: number };
 
-/** The card of an anchored popover, as `AnchoredPopover` draws it. It holds no ref, so a render can read it. */
-export type PopoverView = {
-  placement: OpenPlacement | null;
-  closing: boolean;
-  /** Keeps the iOS Modal mounted while open and through its dismissal callback, avoiding idle Modals on closed rows. */
-  modalMounted: boolean;
-  /**
-   * Closes the card. `after` runs at once on Android, so a chosen action opens its screen while
-   * the card fades. On iOS it runs when the card has
-   * left the screen, so it can open another modal or a native picker: iOS cannot present one
-   * while the card is still presented.
-   */
-  close: (after?: () => void) => void;
-  /** Unmounts the card once its closing fade finishes. */
-  hide: () => void;
-  /** The `onDismiss` of the iOS modal: it runs the pending `after`. */
-  dismissed: () => void;
+export type PopoverView = PopoverState<OpenPlacement>["view"];
+
+export type PopoverTrigger = RefObject<ComponentRef<typeof View> | null>;
+
+export type AnchoredPopoverState = Pick<
+  PopoverState<OpenPlacement>,
+  "active" | "cancel" | "view"
+> & {
+  trigger: PopoverTrigger;
+  show: (anchor?: PopoverTrigger) => void;
 };
 
-export type AnchoredPopoverState = {
-  /** The view that the card anchors to. */
-  trigger: RefObject<ComponentRef<typeof View> | null>;
-  show: () => void;
-  view: PopoverView;
-};
-
-/**
- * The open state of a card anchored to a trigger view, with its open and close animation. The
- * card size comes from `cardSize` when the card opens, so a closed card, such as the menu of each
- * list row, does no layout work. `onOpenChange` hears each open and close, also a close after the
- * window changes its size.
- */
+/** Measure only on open so closed menus in a list do no layout work. */
 export const useAnchoredPopover = (
   cardSize: PopoverCardSize,
   onOpenChange?: (open: boolean) => void,
+  ownerKey?: string,
 ): AnchoredPopoverState => {
   const insets = useSafeAreaInsets();
   const trigger = useRef<ComponentRef<typeof View>>(null);
-  const [placement, setPlacement] = useState<OpenPlacement | null>(null);
-  const [closing, setClosing] = useState(false);
-  const [modalMounted, setModalMounted] = useState(false);
-  const openRef = useRef(false);
-  const afterClose = useRef<(() => void) | null>(null);
-  const openTokenRef = useRef(0);
-  const window = useAndroidPopoverWindow();
-  // The card size and the callback are read when the card opens, so `show` keeps its identity and
-  // closed rows never subscribe to window-size or font-scale changes.
-  const latest = useRef({ cardSize, onOpenChange });
+  const androidWindow = useAndroidPopoverWindow();
+  const { begin, active, cancel, view } = usePopoverState<OpenPlacement>({
+    nativeModal: Platform.OS !== "android",
+    ownerKey,
+    onOpenChange,
+  });
+  const latestSize = useRef(cardSize);
   useLayoutEffect(() => {
-    latest.current = { cardSize, onOpenChange };
-  }, [cardSize, onOpenChange]);
-  useEffect(
-    () => () => {
-      openTokenRef.current += 1;
-    },
-    [],
-  );
+    latestSize.current = cardSize;
+  }, [cardSize]);
   const measureAndOpen = useCallback(
-    (token: number) => {
-      if (openTokenRef.current !== token) return;
-      const anchor = trigger.current;
-      if (!anchor) return;
-      const sizeOf = latest.current.cardSize;
+    (request: ReturnType<typeof begin>, source: PopoverTrigger) => {
+      if (!request.isCurrent()) return;
+      const triggerView = source.current;
+      if (!triggerView) return;
+      const sizeOf = latestSize.current;
       // Read at the press, so a closed popover of a list row needs no window subscription.
       // react-doctor-disable-next-line react-doctor/rn-no-dimensions-get
       const screen = Dimensions.get("window");
-      const open = (anchor: PopoverAnchor, screen: ScaledSize) => {
-        if (openTokenRef.current !== token) return;
-        const size = sizeOf(screen, insets);
-        openRef.current = true;
-        setClosing(false);
-        if (Platform.OS !== "android") setModalMounted(true);
-        setPlacement({
-          ...placePopover(anchor, size, screen, insets),
+      const open = (anchor: PopoverAnchor, bounds: ScaledSize): void => {
+        const size = sizeOf(bounds, insets);
+        request.open({
+          ...placePopover(anchor, size, bounds, insets),
           width: size.width,
-          viewport: { screen, insets },
+          viewport: { screen: bounds, insets },
         });
-        latest.current.onOpenChange?.(true);
       };
       if (Platform.OS !== "android") {
-        anchor.measureInWindow((x, y, width, height) => open({ x, y, width, height }, screen));
+        triggerView.measureInWindow((x, y, width, height) => open({ x, y, width, height }, screen));
         return;
       }
-      if (!window) throw new Error("Android popovers require an AndroidPopoverLayer.");
-      window.boundsRef.current?.measureInWindow((left, top, windowWidth, windowHeight) => {
-        if (openTokenRef.current !== token) return;
-        anchor.measureInWindow((x, y, width, height) => {
+      if (!androidWindow) throw new Error("Android popovers require an AndroidPopoverLayer.");
+      androidWindow.boundsRef.current?.measureInWindow((left, top, windowWidth, windowHeight) => {
+        if (!request.isCurrent()) return;
+        triggerView.measureInWindow((x, y, width, height) => {
           open(
             { x: x - left, y: y - top, width, height },
             { ...screen, width: windowWidth, height: windowHeight },
@@ -146,50 +113,25 @@ export const useAnchoredPopover = (
         });
       });
     },
-    [insets, window],
+    [androidWindow, insets],
   );
-  const show = useCallback(() => {
-    const token = openTokenRef.current + 1;
-    openTokenRef.current = token;
-    if (KeyboardController.isVisible()) {
-      // Let the trigger reach its resting position before measuring it.
-      void KeyboardController.dismiss().then(() => {
-        if (openTokenRef.current !== token) return;
-        requestAnimationFrame(() => measureAndOpen(token));
-      });
-      return;
-    }
-    blurFocusedField();
-    measureAndOpen(token);
-  }, [measureAndOpen]);
-  const dismissed = useCallback(() => {
-    if (!openRef.current) setModalMounted(false);
-    const after = afterClose.current;
-    afterClose.current = null;
-    after?.();
-  }, []);
-  const hide = useCallback(() => {
-    openRef.current = false;
-    setClosing(false);
-    setPlacement(null);
-  }, []);
-  const close = useCallback((after?: () => void) => {
-    openTokenRef.current += 1;
-    latest.current.onOpenChange?.(false);
-    const deferUntilDismiss = after !== undefined && Platform.OS === "ios" && openRef.current;
-    if (deferUntilDismiss) {
-      // The modal `onDismiss` runs it after UIKit has removed the card. A tap on the scrim
-      // during the fade keeps the chosen action.
-      afterClose.current = after;
-    }
-    if (openRef.current) setClosing(true);
-    if (!deferUntilDismiss) after?.();
-  }, []);
-  const view = useMemo(
-    () => ({ placement, closing, modalMounted, close, hide, dismissed }),
-    [close, closing, dismissed, hide, modalMounted, placement],
+  const show = useCallback(
+    (source: PopoverTrigger = trigger) => {
+      const request = begin();
+      if (KeyboardController.isVisible()) {
+        // Let the trigger reach its resting position before measuring it.
+        void KeyboardController.dismiss().then(() => {
+          if (!request.isCurrent()) return;
+          requestAnimationFrame(() => measureAndOpen(request, source));
+        });
+        return;
+      }
+      blurFocusedField();
+      measureAndOpen(request, source);
+    },
+    [begin, measureAndOpen],
   );
-  return { trigger, show, view };
+  return { trigger, show, active, cancel, view };
 };
 
 type CardProps = PropsWithChildren<{
@@ -218,7 +160,7 @@ export function AnchoredPopover({
   if (Platform.OS === "android") {
     return content ? <AndroidPopoverSlot close={close} card={content} /> : null;
   }
-  if (!popover.modalMounted && placement === null) return null;
+  if (!popover.mounted) return null;
   return (
     <Modal
       visible={placement !== null}

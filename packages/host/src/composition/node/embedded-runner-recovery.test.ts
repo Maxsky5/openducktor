@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type GlobalConfig, repositoryWorkflowId } from "@openducktor/contracts";
@@ -30,11 +30,6 @@ import { createNodeEffectHostCommandRouter } from "./create-node-effect-host-com
 import { openEmbeddedRunnerLink } from "./shared/embedded-runner-link";
 
 const run = Effect.runPromise;
-const directories: string[] = [];
-afterEach(async () => {
-  for (const directory of directories.splice(0))
-    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-});
 
 const fact = (workingDirectory: string, atMs: number): SessionFact => ({
   kind: "session_activity",
@@ -94,7 +89,6 @@ const start = async (
 /** Saves a workspace with a checkout on the embedded runner in a new config root. */
 const saveWorkspace = async (configure: (config: GlobalConfig) => void = () => {}) => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "odt-embedded-recovery-")));
-  directories.push(root);
   const configRoot = path.join(root, "config");
   const repoPath = path.join(root, "repo");
   await mkdir(repoPath);
@@ -348,7 +342,6 @@ test("a missing journal row holds the cursor and keeps the embedded link open to
 
 test("a start continues after another host committed and pruned a fact that this host waits for", async () => {
   const configRoot = await mkdtemp(path.join(tmpdir(), "odt-shared-journal-"));
-  directories.push(configRoot);
   const openStore = () => {
     const manager = createSqliteRunnerStoreManager({ configRoot });
     return { manager, journal: createSqliteJournalStore(manager) };

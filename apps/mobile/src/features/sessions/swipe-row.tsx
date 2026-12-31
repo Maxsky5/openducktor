@@ -1,5 +1,6 @@
 import { useRecyclingState } from "@shopify/flash-list";
 import {
+  type ComponentRef,
   type ReactElement,
   type ReactNode,
   useCallback,
@@ -10,25 +11,22 @@ import {
 import { Pressable, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
-  Extrapolation,
-  interpolate,
-  type SharedValue,
+  type DerivedValue,
   useAnimatedStyle,
   useDerivedValue,
-  useReducedMotion,
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { scheduleOnRN } from "react-native-worklets";
+import type { PopoverTrigger } from "@/ui/anchored-popover";
 import { haptics } from "@/ui/haptics";
-import { Icon, type IconName } from "@/ui/icon";
+import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
+import type { SessionSwipeAction, SessionSwipeActions } from "./session-list-model";
+import { ACTION_WIDTH, swipeTarget } from "./swipe-row-motion";
 
-const ACTION_WIDTH = 84;
-
-/** Closes an open row. */
 type SwipeRowHandle = { close: () => void };
 
 /** Keeps one swiped row open at a time, and closes it when the list scrolls. */
@@ -58,95 +56,92 @@ export const useSwipeRowGroup = (): SwipeRowGroup => {
   );
 };
 
-function SwipeAction({
-  label,
-  icon,
-  progress,
+type SwipeButtonProps = {
+  action: SessionSwipeAction;
+  side: "left" | "right";
+  revealedSide: DerivedValue<"left" | "right" | null>;
+  open: boolean;
+  onPress: (id: SessionSwipeAction["id"], anchor: PopoverTrigger) => void;
+};
+
+function SwipeButton({
+  action,
+  side,
+  revealedSide,
+  open,
   onPress,
-}: {
-  label: string;
-  icon: IconName;
-  progress: SharedValue<number>;
-  onPress: () => void;
-}): ReactElement {
-  const reducedMotion = useReducedMotion();
-  // The action grows into place as the row opens. Reduced motion keeps the fade only.
-  const actionStyle = useAnimatedStyle(() => {
-    const shown = progress.get();
-    return {
-      opacity: interpolate(shown, [0, 0.6], [0, 1], Extrapolation.CLAMP),
-      transform: [
-        { scale: reducedMotion ? 1 : interpolate(shown, [0, 1], [0.85, 1], Extrapolation.CLAMP) },
-      ],
-    };
-  });
+}: SwipeButtonProps): ReactElement {
+  const anchor = useRef<ComponentRef<typeof View>>(null);
+  const reveal = useAnimatedStyle(() => ({ opacity: revealedSide.get() === side ? 1 : 0 }));
   return (
-    <View style={styles.action}>
-      <Animated.View style={[styles.actionFrame, actionStyle]}>
+    <Animated.View
+      style={[styles.action, styles[side], styles[action.id], reveal]}
+      pointerEvents={open ? "auto" : "none"}
+      accessibilityElementsHidden={!open}
+      importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+    >
+      <View ref={anchor} collapsable={false} style={styles.actionFrame}>
         <Touchable
-          feedback="scale"
-          onPress={onPress}
+          feedback="opacity"
+          onPress={() => onPress(action.id, anchor)}
           accessibilityRole="button"
-          accessibilityLabel={label}
+          accessibilityLabel={action.label}
           containerStyle={styles.actionTouch}
           style={styles.actionButton}
         >
-          <Icon name={icon} size={18} color="onTint" />
-          <Text variant="caption2" tone="onTint" numberOfLines={1}>
-            {label}
+          <Icon name={action.icon} size={22} color="onTint" />
+          <Text
+            variant="caption1"
+            weight="semibold"
+            tone="onTint"
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.5}
+          >
+            {action.label}
           </Text>
         </Touchable>
-      </Animated.View>
-    </View>
+      </View>
+    </Animated.View>
   );
 }
 
-/** A swipe at this speed commits, also before it passes half of the action. */
-const SWIPE_VELOCITY = 500;
-const SETTLE = { duration: 300, dampingRatio: 0.85 } as const;
+const SETTLE = { duration: 300, dampingRatio: 0.85, overshootClamping: true } as const;
 
-/**
- * A row of a group card that a swipe to the left opens on one action, as in Mail. The action is a
- * violet rounded button behind the row. The row snaps open with a light haptic, and a tap on the
- * action runs it. A tap on an open row closes it. The gesture runs on the UI thread. The same
- * action is always in the row menu too, so the swipe is never the only way to reach it.
- *
- * The swipe starts only on a sideways drag: a drag that moves up or down first fails it, so the
- * list scrolls even when the finger drifts sideways.
- *
- * A list cell can show another entry after a search, a fold, or a live update. A new `resetKey`
- * then closes the row, so the next entry does not show the action of the last one.
- */
-export function SwipeRow({
-  resetKey,
-  label,
-  icon,
-  onAction,
-  enabled,
-  group,
-  children,
-}: {
-  /** The identity of the entry that the row shows. */
+type SwipeRowProps = SessionSwipeActions & {
+  /** FlashList changes this key when the cell starts showing a different session. */
   resetKey: string;
-  label: string;
-  icon: IconName;
-  onAction: () => void;
-  /** False for a row without the action. The row then has no action layer and no swipe. */
-  enabled: boolean;
+  onAction: SwipeButtonProps["onPress"];
   group: SwipeRowGroup;
   children: ReactNode;
-}): ReactElement {
+};
+
+/** A horizontal swipe reveals an action. Tap the button to run it or the row to close it. */
+export function SwipeRow({
+  resetKey,
+  swipeLeft,
+  swipeRight,
+  onAction,
+  group,
+  children,
+}: SwipeRowProps): ReactElement {
   const offset = useSharedValue(0);
   const dragStart = useSharedValue(0);
-  const [open, setOpen] = useRecyclingState(false, [resetKey]);
+  const canSwipeLeft = swipeLeft !== null;
+  const canSwipeRight = swipeRight !== null;
+  const [target, setTarget] = useRecyclingState(0, [resetKey, canSwipeLeft, canSwipeRight]);
+  const open = target !== 0;
+  const action = target > 0 ? swipeRight : swipeLeft;
+  // A swipe back closes the row even if the finger passes the resting position.
+  const allowLeft = canSwipeLeft && target <= 0;
+  const allowRight = canSwipeRight && target >= 0;
   const handle = useMemo<SwipeRowHandle>(
     () => ({
       close: () => {
         offset.set(withSpring(0, SETTLE));
-        setOpen(false);
+        setTarget(0);
       },
     }),
-    [offset, setOpen],
+    [offset, setTarget],
   );
   // The shared value cannot change while React renders, so the offset resets in this cleanup.
   useLayoutEffect(
@@ -154,23 +149,26 @@ export function SwipeRow({
       offset.set(0);
       group.closed(handle);
     },
-    [group, handle, offset, resetKey],
+    [group, handle, offset, resetKey, canSwipeLeft, canSwipeRight],
   );
   const settle = useCallback(
-    (opened: boolean, wasOpen: boolean) => {
-      setOpen(opened);
-      if (opened) {
-        // The swipe commits here: the row snaps open in this frame.
-        if (!wasOpen) haptics.light();
-        group.willOpen(handle);
-      } else {
+    (next: number) => {
+      setTarget(next);
+      if (next === 0) {
         group.closed(handle);
+        return;
       }
+      if (next !== target) haptics.light();
+      group.willOpen(handle);
     },
-    [group, handle, setOpen],
+    [group, handle, setTarget, target],
   );
+  const pressAction: SwipeButtonProps["onPress"] = (id, anchor) => {
+    handle.close();
+    onAction(id, anchor);
+  };
   const pan = usePanGesture({
-    enabled,
+    enabled: canSwipeLeft || canSwipeRight,
     activeOffsetX: [-12, 12],
     failOffsetY: [-8, 8],
     onActivate: () => {
@@ -178,54 +176,65 @@ export function SwipeRow({
     },
     onUpdate: (event) => {
       const next = dragStart.get() + event.translationX;
-      // The row resists a drag to the right of its place and past the action.
-      let resisted = next;
-      if (next > 0) resisted = next * 0.15;
-      else if (next < -ACTION_WIDTH) resisted = -ACTION_WIDTH + (next + ACTION_WIDTH) / 8;
-      offset.set(resisted);
+      const available = next < 0 ? allowLeft : allowRight;
+      const distance = Math.abs(next);
+      if (!available) offset.set(0);
+      else if (distance > ACTION_WIDTH) {
+        offset.set(Math.sign(next) * (ACTION_WIDTH + (distance - ACTION_WIDTH) / 8));
+      } else offset.set(next);
     },
     onDeactivate: (event) => {
-      const wasOpen = dragStart.get() < 0;
-      const pastHalf = offset.get() < -ACTION_WIDTH / 2;
-      const opens = pastHalf ? event.velocityX < SWIPE_VELOCITY : event.velocityX < -SWIPE_VELOCITY;
-      offset.set(withSpring(opens ? -ACTION_WIDTH : 0, { ...SETTLE, velocity: event.velocityX }));
-      scheduleOnRN(settle, opens, wasOpen);
+      const next = swipeTarget(
+        dragStart.get() + event.translationX,
+        event.velocityX,
+        allowLeft,
+        allowRight,
+      );
+      offset.set(withSpring(next, { ...SETTLE, velocity: event.velocityX }));
+      scheduleOnRN(settle, next);
     },
   });
-  const progress = useDerivedValue(() =>
-    interpolate(offset.get(), [-ACTION_WIDTH, 0], [1, 0], Extrapolation.CLAMP),
-  );
   const frontStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.get() }] }));
+  // Only the card moves each frame. Hide both colors under its rounded corners at rest.
+  const revealedSide = useDerivedValue(() => {
+    const x = offset.get();
+    return x === 0 ? null : x > 0 ? "left" : "right";
+  });
   return (
     <View>
-      {enabled ? (
-        // A closed row hides its action from screen readers; the row menu has the same action.
-        <View
-          style={styles.actions}
-          accessibilityElementsHidden={!open}
-          importantForAccessibility={open ? "auto" : "no-hide-descendants"}
-        >
-          <SwipeAction
-            label={label}
-            icon={icon}
-            progress={progress}
-            onPress={() => {
-              handle.close();
-              onAction();
-            }}
-          />
-        </View>
+      {swipeRight ? (
+        <SwipeButton
+          action={swipeRight}
+          side="left"
+          revealedSide={revealedSide}
+          open={target > 0}
+          onPress={pressAction}
+        />
+      ) : null}
+      {swipeLeft ? (
+        <SwipeButton
+          action={swipeLeft}
+          side="right"
+          revealedSide={revealedSide}
+          open={target < 0}
+          onPress={pressAction}
+        />
       ) : null}
       <GestureDetector gesture={pan}>
-        <Animated.View style={frontStyle}>
-          {/* While the row is open, a tap on it closes it instead of opening the row. */}
-          <View pointerEvents={open ? "none" : "auto"}>{children}</View>
-          {open ? (
+        <Animated.View style={[styles.front, frontStyle]}>
+          <View
+            pointerEvents={open ? "none" : "auto"}
+            accessibilityElementsHidden={open}
+            importantForAccessibility={open ? "no-hide-descendants" : "auto"}
+          >
+            {children}
+          </View>
+          {open && action ? (
             <Pressable
               style={styles.closeOverlay}
               onPress={handle.close}
               accessibilityRole="button"
-              accessibilityLabel={`Close ${label}`}
+              accessibilityLabel={`Close ${action.label}`}
             />
           ) : null}
         </Animated.View>
@@ -235,32 +244,32 @@ export function SwipeRow({
 }
 
 const styles = StyleSheet.create((theme) => ({
-  // The action sits behind the row at its trailing edge, and shows as the row slides.
-  actions: {
+  closeOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
+  // Some session surfaces are translucent. Keep the action behind the rounded card.
+  front: {
+    backgroundColor: theme.desktop.sidebar,
+    borderRadius: theme.radius.lg,
+    borderCurve: "continuous",
+  },
+  action: {
     position: "absolute",
     top: 0,
-    right: 0,
     bottom: 0,
-    width: ACTION_WIDTH,
+    width: "50%",
+    borderRadius: theme.radius.lg,
+    borderCurve: "continuous",
   },
-  closeOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
-  action: {
-    width: ACTION_WIDTH,
-    flex: 1,
-    paddingVertical: theme.space.sm,
-    paddingRight: theme.space.sm,
-    paddingLeft: theme.space.xs,
-  },
-  actionFrame: { flex: 1 },
+  left: { left: 0, alignItems: "flex-start" },
+  right: { right: 0, alignItems: "flex-end" },
+  snooze: { backgroundColor: theme.colors.tintFill },
+  archive: { backgroundColor: theme.desktop.archiveFill },
+  discard_draft: { backgroundColor: theme.desktop.destructiveFill },
+  actionFrame: { flex: 1, width: ACTION_WIDTH },
   actionTouch: { flex: 1 },
   actionButton: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 3,
-    borderRadius: theme.radius.lg,
-    borderCurve: "continuous",
-    backgroundColor: theme.colors.tintFill,
-    boxShadow: theme.shadows.primary,
+    gap: theme.space.xs,
   },
 }));
