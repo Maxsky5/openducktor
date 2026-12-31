@@ -168,6 +168,44 @@ describe("agent session history queries", () => {
     }
   });
 
+  test("a snapshot of another runner keeps the read version of a session current", () => {
+    const client = new QueryClient();
+    const freshnessTracker = getSessionHistoryFreshnessTracker(client);
+    const remote = { ...SCOPE, runnerId: crypto.randomUUID() };
+    const observation = freshnessTracker.observeWorkspace(SCOPE);
+    const remoteObservation = freshnessTracker.observeWorkspace(remote);
+    const historyProgress = freshnessTracker.createHistoryProgressTracker();
+    const local = createLiveSnapshotEnvelope({ sessions: [snapshot] });
+    try {
+      observation.recordEvent(local);
+      historyProgress.recordEvent(local);
+      historyProgress.captureReadVersion("workspace-1", snapshot.ref);
+
+      const reconnected = createLiveSnapshotEnvelope({ ...remote, sessions: [] });
+      remoteObservation.recordEvent(reconnected);
+      historyProgress.recordEvent(reconnected);
+      const renamed: AgentSessionLiveEnvelope = {
+        type: "session_upsert",
+        sequence: 1,
+        session: { ...snapshot, title: "Renamed chat" },
+      };
+      observation.recordEvent(renamed);
+      historyProgress.recordEvent(renamed);
+
+      expect(
+        freshnessTracker.isCurrent(
+          "workspace-1",
+          snapshot.ref,
+          historyProgress.getVersion(snapshot.ref),
+        ),
+      ).toBe(true);
+    } finally {
+      observation.close();
+      remoteObservation.close();
+      client.clear();
+    }
+  });
+
   test.each([
     ["session_upsert", "new-parent"],
     ["session_upsert", undefined],

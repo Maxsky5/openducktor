@@ -44,7 +44,10 @@ export const useOrchestratorSessionState = ({
       historyFreshness.subscribeWorkspaceResets((scope) => {
         if (currentWorkspaceIdRef.current === scope.workspaceId) {
           // Activity recovery can finish after this controller restores its collection.
-          sessionStore.setSessionCollection(markSessionHistoriesUnverified);
+          // The other runners of the workspace kept their streams, so their transcripts are current.
+          sessionStore.setSessionCollection((current) =>
+            markSessionHistoriesUnverified(current, scope.runnerId),
+          );
         }
       }),
     [historyFreshness, sessionStore],

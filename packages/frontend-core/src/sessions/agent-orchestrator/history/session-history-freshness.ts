@@ -22,11 +22,11 @@ export const markSessionHistoryStale = (session: AgentSessionState): AgentSessio
 
 export const markSessionHistoriesStale = (
   collection: AgentSessionCollection,
-  runnerId?: string,
+  runnerId: string,
 ): AgentSessionCollection => {
   let next = collection;
   for (const session of listAgentSessions(collection)) {
-    if (runnerId && runnerId !== session.runnerId) continue;
+    if (runnerId !== session.runnerId) continue;
     next = replaceAgentSession(next, markSessionHistoryStale(session));
   }
   return next;
@@ -62,11 +62,11 @@ export const markSessionHistoryUnverified = (session: AgentSessionState): AgentS
 
 export const markSessionHistoriesUnverified = (
   collection: AgentSessionCollection,
-  runnerId?: string,
+  runnerId: string,
 ): AgentSessionCollection => {
   let next = collection;
   for (const session of listAgentSessions(collection)) {
-    if (runnerId && runnerId !== session.runnerId) continue;
+    if (runnerId !== session.runnerId) continue;
     next = replaceAgentSession(next, markSessionHistoryUnverified(session));
   }
   return next;

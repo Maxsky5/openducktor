@@ -15,6 +15,7 @@ import type { ClientConnection } from "../../connection/client-connection";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { createOpenCodeAgentEngineTestAdapter } from "../../sessions/agent-orchestrator/handlers/opencode-agent-engine.test-support";
 import { useSelectedSessionHistoryLoad } from "../../sessions/agent-orchestrator/history/use-selected-session-history-load";
+import { deriveLoadedAgentSessionTranscriptState } from "../../sessions/agent-orchestrator/transcript/session-transcript-state";
 import { repoTaskDataQueryOptions } from "../../queries/tasks";
 import { useSessionBackgroundTasks } from "../../sessions/background-tasks/use-session-background-tasks";
 import {
@@ -40,7 +41,12 @@ import {
 } from "../app-state-contexts";
 import { AgentStudioStateProvider, AgentStudioWorkspaceScope } from "./agent-studio-state-provider";
 import { WorkspaceActivityProvider } from "./workspace-activity-provider";
-import { TEST_RUNNER_ID, testRunnersList, seedTestRunner } from "../../test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  testRunnersList,
+  testTwoRunnerWorkspace,
+  seedTestRunner,
+} from "../../test-support/runner-fixture";
 import {
   live,
   record,
@@ -178,6 +184,87 @@ test("strict mode releases replaced observations and keeps workspace controllers
     await state.dispose();
   }
   expect(state.streams.active.size).toBe(0);
+});
+
+test("a runner that reconnects keeps the transcripts of the other runners on screen", async () => {
+  const { list, remote, checkouts } = testTwoRunnerWorkspace();
+  const workspace = { ...workspaceA, checkouts: [workspaceA.checkouts[0]!, checkouts[1]!] };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(runnerQueryKeys.list, list);
+  const local = { runnerId: TEST_RUNNER_ID, workspaceId: "a" };
+  const running = { ...live("/a"), activity: "running" as const };
+  const streams = createLiveSessionStreams();
+  const snapshotOf = ({ runnerId }: { runnerId: string }) =>
+    createLiveSnapshotEnvelope({
+      runnerId,
+      workspaceId: "a",
+      sequence: 1,
+      sessions: runnerId === TEST_RUNNER_ID ? [running] : [],
+    });
+  const connection = createTestClientConnection({
+    queryClient: client,
+    host: createTestHostConnection({
+      observeAgentSessionLive: async (scope, listener) => {
+        const stop = await streams.observe(scope, listener);
+        listener({ ...snapshotOf(scope), isConnectionSnapshot: true });
+        return stop;
+      },
+      client: {
+        tasksList: async () => [],
+        workspaceSessionListActive: async () => [record("/a")],
+        agentSessionLiveAttach: async (scope) => snapshotOf(scope),
+        workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
+      },
+    }),
+  });
+  const scope: WorkspaceScopeContextValue = { workspaces: [workspace], activeWorkspace: workspace };
+  const transcripts: string[] = [];
+  const state = createHookHarness(
+    () => {
+      const store = useAgentSessionsContext();
+      const session = useSyncExternalStore(store.subscribe, () =>
+        store.getSessionSnapshot(running.ref),
+      );
+      useSelectedSessionHistoryLoad({ session, runtimeReadinessState: "ready" });
+      if (session)
+        transcripts.push(
+          deriveLoadedAgentSessionTranscriptState({ session, runtimeReadinessState: "ready" }).kind,
+        );
+      return { session };
+    },
+    undefined,
+    { wrapper: createProviders(connection, () => scope) },
+  );
+  const setRemote = (revision: number, row: Partial<typeof remote>) =>
+    state.run(async () => {
+      client.setQueryData(runnerQueryKeys.list, {
+        ...list,
+        revision,
+        runners: [list.runners[0]!, { ...remote, ...row }],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  try {
+    await state.mount();
+    await state.waitFor(({ session }) => session?.historyLoadState === "loaded");
+    const localStream = streams.current(local)!;
+    transcripts.length = 0;
+
+    const remoteStream = streams.current({ ...local, runnerId: remote.runnerId })!;
+    await setRemote(1, { status: "offline", instanceId: null });
+    await setRemote(2, { instanceId: "restarted" });
+    await state.waitFor(() => !!streams.current({ ...local, runnerId: remote.runnerId }));
+    expect(streams.active.has(remoteStream)).toBe(false);
+    // The host pushes this snapshot when the session list of a task changes.
+    await state.run(() => localStream.emit({ ...snapshotOf(local), sequence: 2 }));
+
+    expect(streams.current(local)).toBe(localStream);
+    expect(new Set(transcripts)).toEqual(new Set(["visible"]));
+    expect(state.getLatest().session?.historyLoadState).toBe("loaded");
+  } finally {
+    await state.unmount();
+    await connection.dispose();
+  }
 });
 
 test("a new runner instance can confirm startup at a lower live sequence without reopening the workspace", async () => {

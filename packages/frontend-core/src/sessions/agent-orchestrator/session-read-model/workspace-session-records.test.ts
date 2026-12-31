@@ -168,6 +168,7 @@ describe("Workspace Session records in the shared read model", () => {
         ...getAgentSession(working, identity)!,
         historyLoadState: "loaded",
       }),
+      identity.runnerId,
     );
     expect(getAgentSession(current, identity)).toMatchObject({
       status: "running",
