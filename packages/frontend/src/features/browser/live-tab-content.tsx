@@ -29,7 +29,7 @@ import { BrowserToolbar } from "./components/browser-toolbar";
 import { BrowserDownloadsMenu } from "./components/browser-downloads-menu";
 import { BrowserTabPromptBars, BrowserTabPromptOverlays } from "./browser-tab-prompts";
 import { AnnotationListContent } from "./browser-tab-annotations";
-import { showsBrowserNewTab, useNewTabPage } from "./browser-new-tab";
+import { showsBrowserNewTab, useNewTabPage } from "./use-new-tab-page";
 import type { BrowserTabContentProps } from "./browser-tab-content";
 import {
   useBrowserChannelStatus,

@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect, useState } from "react";
+import { useState } from "react";
 import { loopbackLink } from "@openducktor/frontend-core/browser/browser-links";
 
 export type PreviewLocation = {
@@ -8,7 +8,7 @@ export type PreviewLocation = {
   forward: boolean;
   loading: boolean;
 };
-export function usePreviewNavigation(committed: string, connected: boolean, webKit: boolean) {
+export function usePreviewNavigation(committed: string, webKit: boolean) {
   const aliasHost = (address: string) =>
     webKit && loopbackLink(address) ? new URL(address).hostname : undefined;
   const [url, setUrl] = useState(committed);
@@ -35,11 +35,6 @@ export function usePreviewNavigation(committed: string, connected: boolean, webK
     send({ action: "", id: 0 });
     retry((n) => n + 1);
   };
-  // A new native view has an empty history. Never replay a command from the old view.
-  const suspend = useEffectEvent(() => restart(committed));
-  useLayoutEffect(() => {
-    if (!connected) suspend();
-  }, [connected]);
   const navigate = (
     action: "address" | "back" | "forward" | "reload" | "stop",
     address?: string,

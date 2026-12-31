@@ -51,7 +51,22 @@ function openInWorkspace(url: string, open: Props["openRunner"]) {
   return address ? () => open(address) : undefined;
 }
 
-export function LocalPreview({
+export function LocalPreview(props: Props) {
+  const [pageWidth, setPageWidth] = useState<number | null>(null);
+  // A new native view starts at the last committed address with no pending command or history.
+  return (
+    <PreviewPage
+      key={props.reason ? "offline" : "connected"}
+      {...props}
+      pageWidth={pageWidth}
+      setPageWidth={setPageWidth}
+    />
+  );
+}
+
+function PreviewPage({
+  pageWidth,
+  setPageWidth,
   runnerId,
   workspaceId,
   url,
@@ -67,9 +82,8 @@ export function LocalPreview({
   close,
   returnToTab,
   openRunner,
-}: Props) {
-  const [pageWidth, setPageWidth] = useState<number | null>(null);
-  const page = usePreviewNavigation(url, !reason, Platform.OS === "ios");
+}: Props & { pageWidth: number | null; setPageWidth: (width: number | null) => void }) {
+  const page = usePreviewNavigation(url, Platform.OS === "ios");
   const { navigate, location, failure, ready, restart } = page;
 
   const issue = reason ?? (failure || error);

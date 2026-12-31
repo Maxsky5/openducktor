@@ -9,7 +9,7 @@ import { BrowserPageArea, useDevToolsSize } from "./browser-devtools-dock";
 import { useBrowserDevToolsStore } from "./browser-devtools-store";
 import type { BrowserFrameControls } from "./browser-frame-display";
 import { AnnotationListContent } from "./browser-tab-annotations";
-import { useNewTabPage } from "./browser-new-tab";
+import { useNewTabPage } from "./use-new-tab-page";
 import { BrowserPageRegion } from "./browser-page-region";
 import { BrowserPickerLayer } from "./browser-picker-layer";
 import {

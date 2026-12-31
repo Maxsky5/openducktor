@@ -6,10 +6,9 @@ import { usePreviewNavigation } from "./use-preview-navigation";
 test("reconnect starts the last committed page without replaying navigation", () => {
   const start = "http://localhost:3000/";
   const next = start + "inbox";
-  const { result, rerender, unmount } = renderHook(
-    ({ url, connected }) => usePreviewNavigation(url, connected, false),
-    { initialProps: { url: start, connected: true } },
-  );
+  const mount = (url: string) =>
+    renderHook((address: string) => usePreviewNavigation(address, false), { initialProps: url });
+  const { result, rerender, unmount } = mount(start);
   try {
     act(() =>
       result.current.onLocation({
@@ -20,16 +19,20 @@ test("reconnect starts the last committed page without replaying navigation", ()
         forward: false,
       }),
     );
-    rerender({ url: next, connected: true });
+    rerender(next);
     expect(result.current.url).toBe(start);
     act(() => result.current.navigate("back"));
-    rerender({ url: next, connected: false });
-    rerender({ url: next, connected: true });
-    expect(result.current.url).toBe(next);
-    expect(result.current.location.url).toBe(next);
-    expect(result.current.canGoBack).toBeFalse();
-    expect(result.current.command.id).toBe(0);
+    expect(result.current.command.action).toBe("back");
   } finally {
     unmount();
+  }
+  const restored = mount(next);
+  try {
+    expect(restored.result.current.url).toBe(next);
+    expect(restored.result.current.location.url).toBe(next);
+    expect(restored.result.current.canGoBack).toBeFalse();
+    expect(restored.result.current.command.id).toBe(0);
+  } finally {
+    restored.unmount();
   }
 });
