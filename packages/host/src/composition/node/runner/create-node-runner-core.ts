@@ -1,4 +1,9 @@
-import { createRunnerTransfers } from "./runner-transfer-operations";
+import { createRunnerTransfers } from "../../../application/runner-steps/transfers/runner-transfer-operations";
+import { createHash } from "node:crypto";
+import { transferFiles } from "../../../adapters/attachments/transfer-files";
+import { transferGit } from "../../../adapters/git/transfer-git";
+import { createTransferStream } from "../../../adapters/runner-link/runner-side/runner-transfer-stream";
+import { runPreparation } from "../../../interface/runner-link/runner/worktree-start-operation-handlers";
 import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
 import type { RelayedRunnerCommandName } from "@openducktor/contracts";
 import { RUNNER_OPERATIONS } from "@openducktor/contracts/runner-link";
@@ -367,11 +372,22 @@ export const createNodeRunnerCore = (
     worktreeFiles: machine.worktreeFiles,
     hooks: createWorktreeHooks(machine.localTools.systemCommands, process.platform),
     checkoutReads,
-    config: machine.browser.configRoot,
-    stage: () => machine.workspaceTools.localAttachments.stageDirectory(),
+    git: transferGit,
+    digest: (data) => createHash("sha256").update(data).digest("hex"),
+    files: ({ workspaceId }) =>
+      transferFiles(
+        machine.browser.configRoot,
+        () => machine.workspaceTools.localAttachments.stageDirectory(),
+        workspaceId,
+      ),
   });
   const operations: OperationHandlers<typeof RUNNER_OPERATIONS> = {
-    ...transfer.operations,
+    "transfer.inspect": transfer.inspect,
+    "transfer.capture": transfer.capture,
+    "transfer.parts": transfer.parts,
+    "transfer.prepare": (input, _signal, emit) => runPreparation(emit, transfer.prepare(input)),
+    "transfer.ready": transfer.ready,
+    "transfer.settle": transfer.settle,
     "runner.ping": () => Effect.succeed(null),
     ...git.operations,
     ...createTaskCleanupOperationHandlers(
@@ -452,7 +468,7 @@ export const createNodeRunnerCore = (
     responder: {
       ...operationResponder(RUNNER_OPERATIONS, operations, commands.invokeCommand),
       stream: createRunnerResourceStreams({
-        transfer: transfer.stream,
+        transfer: createTransferStream(transfer.resources),
         commands,
         openMediaFileStream,
         attachments: workspaceTools.attachments,

@@ -156,6 +156,14 @@ Session rules:
 - Read transcript history only for the selected session. A history read does not discover pending input or delay live state. Mobile also reads the history of active and recent sessions after a live gap, before the user opens them (see [the agent orchestrator module map](agent-orchestrator-module-map.md#transcript-history)).
 - Keep rendered transcripts current out of view with the transcript cache keeper. Mobile also builds the transcripts of active sessions before the user opens them, so a running session opens on its latest messages at once (see [the rendered transcript cache](agent-orchestrator-module-map.md#rendered-transcript-cache)).
 
+## Move work between runners
+
+The command router maps a held command to the session, model, directory, and attachments that can move. The server coordinator in `packages/host/src/application/transfers` holds new work and decides when to switch ownership. The SQLite adapter checks the queue revision and updates the owner in one transaction through `TransferStorePort`.
+
+The runner steps in `packages/host/src/application/runner-steps/transfers` check the source, prepare the destination, and clean up verified items. Git and file adapters perform the local operations. The runner link carries the data through the server.
+
+After the decision, the coordinator releases held work to the selected owner even if the progress event fails. The server keeps session recovery warnings in memory until the next move of the same owner or a server restart.
+
 ## Autopilot
 
 The host runs Autopilot for every open workspace while the host runs. Browser presence and workspace selection have no effect. The browser shows outcomes and offers recovery controls.

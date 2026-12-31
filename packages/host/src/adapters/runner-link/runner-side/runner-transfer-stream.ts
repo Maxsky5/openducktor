@@ -4,8 +4,13 @@ import { Effect } from "effect";
 import type { RunnerStreamHandler } from "../../../ports/runner-stream-port";
 import type { CleanupPlan } from "../../../ports/transfer-cleanup";
 import { transferGit as git } from "../../../adapters/git/transfer-git";
-import { invalid, localDigest, ref, type TransferResources } from "./runner-transfer-resources";
+import {
+  invalid,
+  ref,
+  type TransferResources,
+} from "../../../application/runner-steps/transfers/runner-transfer-resources";
 export function createTransferStream({
+  localDigest,
   files,
   checkout,
   destination,
@@ -54,7 +59,7 @@ export function createTransferStream({
             throw invalid("Session changed during capture.");
           for await (const bytes of result.bytes) await write(bytes);
         } else {
-          const data = await files(s).read(item.key);
+          const data = await run(files(s).read(item.key));
           if (!data) throw invalid("File missing during transfer.");
           await write(data);
         }
@@ -114,8 +119,8 @@ export function createTransferStream({
           const target = files(s);
           const key = item.key;
           const localName = target.resolve(key);
-          const old = await target.read(key);
-          if (old && !old.equals(bytes)) throw invalid("File collision at " + localName);
+          const old = await run(target.read(key));
+          if (old && !bytes.equals(old)) throw invalid("File collision at " + localName);
           if (!old) {
             const entry: CleanupPlan["pending"][number] = {
               state: "intent",
@@ -130,7 +135,7 @@ export function createTransferStream({
             await importItem(async () => {
               await run(store.transfers.save(s, plan));
               signal.throwIfAborted();
-              await target.write(key, bytes);
+              await Effect.runPromise(target.write(key, bytes));
               entry.state = "owned";
               await Effect.runPromise(store.transfers.save(s, plan));
             });

@@ -1,7 +1,8 @@
 import { readWorkspaceSessionChildren } from "./sqlite-side-chat-links";
 import { transferSessionOwners } from "./sqlite-runtime-session-owners";
 import { family } from "./sqlite-transfer-family";
-import { rebind, type TransferCommit } from "./sqlite-transfer-commit";
+import type { TransferStorePort, TransferCommit } from "../../ports/transfer-store-port";
+import { rebind } from "./sqlite-transfer-commit";
 import {
   transferCleanupStatusSchema,
   transferProblemSchema,
@@ -11,7 +12,6 @@ import {
 
 import { and, eq, isNull, isNotNull } from "drizzle-orm";
 import { Effect } from "effect";
-import { z } from "zod";
 
 import { HostValidationError } from "../../effect/host-errors";
 import { runnerTransfers as moves, type HostDatabaseSession } from "./sqlite-host-database-schema";
@@ -52,9 +52,34 @@ const savedMove = (row: typeof moves.$inferSelect): TransferMove => {
       : { kind: "workspace_session", sessionId: row.ownerId }),
   };
 };
-export const createTransferStore = (database: SqliteHostDatabaseProvider) => {
+export const createTransferStore = (database: SqliteHostDatabaseProvider): TransferStorePort => {
   const transaction = <A, E>(use: (tx: HostDatabaseSession) => Effect.Effect<A, E>) =>
     database("transfer", (db) => db.transaction("transfer", use));
+  const decide = (
+    m: TransferMove,
+    result:
+      | { decision: "committed"; changes: TransferCommit }
+      | { decision: "failed" | "cancelled"; problem: NonNullable<TransferMove["problem"]> },
+  ) =>
+    transaction((tx) =>
+      Effect.gen(function* () {
+        const [row] = yield* tx.execute(
+          (d) =>
+            d
+              .update(moves)
+              .set({
+                decision: result.decision,
+                failure: result.decision === "committed" ? null : result.problem,
+              })
+              .where(undecided(m.moveId))
+              .returning(),
+          "transfer.decide",
+        );
+        if (!row) return yield* invalid("Another operation decided this move.");
+        if (result.decision === "committed") yield* rebind(tx, m, result.changes);
+        return savedMove(row);
+      }),
+    );
   return {
     requireTaskNotMoving: (task: { workspaceId: string; taskId: string }) =>
       database("transfer.admission", (db) =>
@@ -74,7 +99,8 @@ export const createTransferStore = (database: SqliteHostDatabaseProvider) => {
             );
         }),
       ),
-    family: (owner: TransferOwner) => transaction((tx) => family(tx, owner)),
+    family: (owner: TransferOwner) =>
+      transaction((tx) => family(tx, owner).pipe(Effect.map(({ snapshot }) => snapshot))),
     sessionOwners: (runnerId: string, ids: string[]) =>
       database("transfer.owners", (db) => transferSessionOwners(db, runnerId, ids)),
     list: (workspaceId?: string) =>
@@ -156,28 +182,9 @@ export const createTransferStore = (database: SqliteHostDatabaseProvider) => {
           if (!rows.length) return yield* invalid("The move has ended.");
         }),
       ),
-    decide: (m: TransferMove, commit?: TransferCommit) =>
-      transaction((tx) =>
-        Effect.gen(function* () {
-          const [row] = yield* tx.execute(
-            (d) =>
-              d
-                .update(moves)
-                .set({ decision: m.decision, failure: m.problem })
-                .where(undecided(m.moveId))
-                .returning(),
-            "transfer.decide",
-          );
-          if (!row) return yield* invalid("Another operation decided this move.");
-          if (commit) yield* rebind(tx, m, commit);
-          return savedMove(row);
-        }),
-      ),
-    acknowledge: (
-      m: TransferMove,
-      side: "source" | "target",
-      status: z.infer<typeof transferCleanupStatusSchema> | null,
-    ) =>
+    commit: (move, changes) => decide(move, { decision: "committed", changes }),
+    rollback: (move, decision, problem) => decide(move, { decision, problem }),
+    acknowledge: (m, side, status) =>
       transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.execute(

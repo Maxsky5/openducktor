@@ -1,3 +1,4 @@
+import { completeTransfer } from "./transfer-completion";
 import {
   type TransferMove,
   type TransferStartInput,
@@ -6,16 +7,12 @@ import {
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { Cause, Deferred, Effect, Exit, Result, Scope } from "effect";
-import { placementGuardKey } from "../../../application/tasks/worktrees/task-placement";
-import {
-  errorMessage,
-  HostValidationError,
-  toHostOperationError,
-} from "../../../effect/host-errors";
-import { createSerialGate } from "../../../effect/serial-gate";
-import { withRunner } from "../../../ports/runner-registry-port";
-import type { RunnerTransferPort } from "../../../ports/runner-transfer-port";
-import type { NodeServerServices } from "./node-server-handlers";
+import { placementGuardKey } from "../tasks/worktrees/task-placement";
+import { errorMessage, HostValidationError, toHostOperationError } from "../../effect/host-errors";
+import { createSerialGate } from "../../effect/serial-gate";
+import { withRunner } from "../../ports/runner-registry-port";
+import type { RunnerTransferPort } from "../../ports/runner-transfer-port";
+import type { TransferDependencies } from "./transfer-dependencies";
 import { transferActivity, transferEvents, liveTransferActivity } from "./transfer-activity";
 import { type Active, createTransferAdmission } from "./transfer-admission";
 import { verifyChildQueues } from "./transfer-child-queues";
@@ -73,18 +70,13 @@ function createActiveTransfer(input: TransferStartInput, result: ReadyReview): A
   };
 }
 
-export function createRunnerTransfers(services: NodeServerServices) {
-  const {
-    assets: { transfers: store },
-    messageDelivery: queues,
-    eventBus,
-    ports,
-  } = services;
-  const registry = ports.runners.registry;
+export function createRunnerTransfers(services: TransferDependencies) {
+  const { store, queues, eventBus, runners, peers } = services;
+  const registry = runners.registry;
   const running = new Map<string, Active>();
   const gate = createSerialGate();
-  const { read, publish, rememberFailure } = createTransferProgress(services, running);
-  const { cleanup, recover, withRecovery } = createTransferRecovery(services, publish);
+  const { read, publish, publishDecision } = createTransferProgress(services, running);
+  const { cleanup, recover } = createTransferRecovery(services, publish);
 
   const waitForIdle = (active: Active) =>
     Effect.gen(function* () {
@@ -158,7 +150,7 @@ export function createRunnerTransfers(services: NodeServerServices) {
               );
             move.active = current.ready.inspection.active;
             if (!move.active.length) {
-              if (owner.kind !== "task" || (yield* ports.peers.tryGuard(placementGuardKey(owner))))
+              if (owner.kind !== "task" || (yield* peers.tryGuard(placementGuardKey(owner))))
                 return current;
               move.active.push({
                 itemId: "placement",
@@ -182,7 +174,7 @@ export function createRunnerTransfers(services: NodeServerServices) {
     Effect.scoped(
       Effect.gen(function* () {
         const current = yield* waitForIdle(active);
-        const { prepareWorktree, moveSessionsAndSwitchOwner, publishOwner } = createTransferCopy(
+        const { prepareWorktree, moveSessionsAndSwitchOwner } = createTransferCopy(
           services,
           active,
           current,
@@ -197,73 +189,73 @@ export function createRunnerTransfers(services: NodeServerServices) {
         yield* store.advance(active.move);
         yield* publish(active.move);
         yield* moveSessionsAndSwitchOwner;
-        yield* publishOwner;
       }),
     );
 
-  const attachRecipients = (active: Active) =>
+  const publishOwner = ({ move, review }: Active) =>
+    Effect.gen(function* () {
+      const { workspaceId } = move;
+      if (move.kind === "task") {
+        const placement = { workspaceId, taskId: move.taskId, runnerId: move.targetRunnerId };
+        yield* services.taskPlacement.publish(placement);
+        yield* peers.notify({ ...placement, type: "placement" });
+      } else {
+        for (const sessionId of review.family.ids) {
+          const session = yield* services.workspaceSessions.store.get({ workspaceId, sessionId });
+          yield* services.workspaceSessions.publishUpdated(workspaceId, session);
+        }
+      }
+    });
+
+  const attachRecipients = (active: Active, recipients: Active["refs"]) =>
     Effect.gen(function* () {
       const { move } = active;
-      const committed = move.decision === "committed";
-      const recipients = committed
-        ? active.refs.map((ref) => transferTarget(active, ref))
-        : active.refs;
-      for (const ref of recipients) queues.moving.add(agentSessionRefKey(ref));
-      if (!committed) return recipients;
       services.subagents.moveSessions(
         new Map(active.refs.map((ref, i) => [agentSessionRefKey(ref), recipients[i]!])),
       );
       const scope = { workspaceId: move.workspaceId, runnerId: move.targetRunnerId };
-      const attached = yield* Effect.result(
-        withRunner(
-          active.review.ready.target,
-          Effect.gen(function* () {
-            yield* ports.runner.live.refresh(scope);
-            yield* ports.runner.sessionFacts.awaitJournal();
-            if (!recipients.length) return;
-            const roots = yield* services.workspaceSessions.readSessionRootRefs(scope);
-            const targets = new Map(
-              queues.listQueues(scope).map(({ target }) => [agentSessionRefKey(target), target]),
+      yield* withRunner(
+        active.review.ready.target,
+        Effect.gen(function* () {
+          yield* services.live.refresh(scope);
+          yield* services.awaitJournal();
+          if (!recipients.length) return;
+          const roots = yield* services.workspaceSessions.readSessionRootRefs(scope);
+          const targets = new Map(
+            queues.listQueues(scope).map(({ target }) => [agentSessionRefKey(target), target]),
+          );
+          for (const root of roots) targets.set(agentSessionRefKey(root), root);
+          // The queue observes attachment only after resume installs the runtime controls.
+          const failures: string[] = [];
+          for (const ref of recipients) {
+            const target = targets.get(agentSessionRefKey(ref));
+            if (!target) continue;
+            const resumed = yield* Effect.result(
+              services.commands.resumeSession({
+                ...ref,
+                sessionScope: target.sessionScope,
+                resumeMode: "reattach",
+              }),
             );
-            for (const root of roots) targets.set(agentSessionRefKey(root), root);
-            // The queue observes attachment only after resume installs the runtime controls.
-            const failures: string[] = [];
-            for (const ref of recipients) {
-              const target = targets.get(agentSessionRefKey(ref));
-              if (!target) continue;
-              const resumed = yield* Effect.result(
-                services.taskSessions.agentSessionCommandService.resumeSession({
-                  ...ref,
-                  sessionScope: target.sessionScope,
-                  resumeMode: "reattach",
-                }),
-              );
-              if (Result.isFailure(resumed))
-                failures.push(ref.externalSessionId + ": " + errorMessage(resumed.failure));
-            }
-            if (failures.length) return yield* invalid(failures.join("\n"));
-          }),
-        ),
+            if (Result.isFailure(resumed))
+              failures.push(ref.externalSessionId + ": " + errorMessage(resumed.failure));
+          }
+          if (failures.length) return yield* invalid(failures.join("\n"));
+        }),
       );
-      if (Result.isFailure(attached))
-        move.problem = problem(
-          "Session recovery",
-          errorMessage(attached.failure),
-          "Reconnect the target runner and reopen the affected sessions.",
-        );
-      return recipients;
     });
 
   const releaseHeldWork = (active: Active, recipients: Active["refs"]) =>
     Effect.gen(function* () {
+      Deferred.doneUnsafe(active.done, Exit.void);
       yield* Deferred.await(active.tail);
       for (const ref of active.refs) {
         const key = agentSessionRefKey(ref);
-        queues.moving.delete(key);
+        queues.clearTransferHold(key);
         queues.forgetChild(key);
       }
       for (const ref of recipients) {
-        queues.moving.delete(agentSessionRefKey(ref));
+        queues.clearTransferHold(agentSessionRefKey(ref));
         queues.releaseQueue(ref);
         services.subagents.releaseNotices(ref);
       }
@@ -296,21 +288,23 @@ export function createRunnerTransfers(services: NodeServerServices) {
         );
         if (persisted?.decision) Object.assign(move, persisted);
         else {
-          const saved = yield* store.decide({
-            ...move,
-            decision: cancelled ? "cancelled" : "failed",
-            problem: failure,
-          });
+          const saved = yield* store.rollback(move, cancelled ? "cancelled" : "failed", failure);
           Object.assign(move, saved, { problem: { ...failure, cause: reason } });
         }
       }
-      const recipients = yield* attachRecipients(active);
-      if (move.problem) rememberFailure(move);
-      Deferred.doneUnsafe(active.done, Exit.void);
-      yield* publish(move);
-      yield* Effect.all([cleanup(move), releaseHeldWork(active, recipients)], {
-        concurrency: 2,
-        discard: true,
+      if (move.decision === "committed" && Exit.isFailure(outcome))
+        move.problem = problem("Session recovery", errorMessage(Cause.squash(outcome.cause)));
+      const recipients =
+        move.decision === "committed"
+          ? active.refs.map((ref) => transferTarget(active, ref))
+          : active.refs;
+      for (const ref of recipients) queues.holdForTransfer(agentSessionRefKey(ref));
+      yield* completeTransfer(move, {
+        publishOwner: publishOwner(active),
+        activate: attachRecipients(active, recipients),
+        publishProgress: publishDecision(move),
+        cleanup: cleanup(move),
+        release: releaseHeldWork(active, recipients),
       });
     }).pipe(Effect.mapError(failed));
 
@@ -323,7 +317,7 @@ export function createRunnerTransfers(services: NodeServerServices) {
         active.cancelStarts.get(item.itemId)?.();
         if (!item.session) continue;
         const result = yield* Effect.result(
-          withRunner(active.review.ready.source, services.launchCommands.stopSession(item.session)),
+          withRunner(active.review.ready.source, services.commands.stopSession(item.session)),
         );
         const live = move.active.find((current) => current.itemId === item.itemId);
         if (live) live.error = Result.isFailure(result) ? errorMessage(result.failure) : undefined;
@@ -354,16 +348,16 @@ export function createRunnerTransfers(services: NodeServerServices) {
             const { move, refs } = active;
             const lifetime = Scope.makeUnsafe();
             yield* Effect.gen(function* () {
-              if (!(yield* ports.peers.tryGuard(["transfer", move.moveId])))
+              if (!(yield* peers.tryGuard(["transfer", move.moveId])))
                 return yield* invalid("Another process is moving this work.");
               yield* store.begin(move);
             }).pipe(
               Scope.provide(lifetime),
               Effect.onError(() => Scope.close(lifetime, Exit.void)),
             );
-            for (const ref of refs) queues.moving.add(agentSessionRefKey(ref));
+            for (const ref of refs) queues.holdForTransfer(agentSessionRefKey(ref));
             running.set(move.moveId, active);
-            queues.runBackground(
+            services.runBackground(
               worker(active).pipe(Effect.ensuring(Scope.close(lifetime, Exit.void))),
             );
             yield* publish(move);
@@ -379,7 +373,7 @@ export function createRunnerTransfers(services: NodeServerServices) {
         );
         if (!move) return yield* invalid("The move has ended. Refresh the session.");
         if (input.action === "retry_cleanup" && move.decision) {
-          queues.runBackground(cleanup(move).pipe(Effect.mapError(failed)));
+          services.runBackground(cleanup(move).pipe(Effect.mapError(failed)));
           return move;
         }
         const active = running.get(move.moveId);
@@ -394,5 +388,5 @@ export function createRunnerTransfers(services: NodeServerServices) {
   };
   const { guard, holdAutomatic, startSubagent, earlierStarts, drainWrites } =
     createTransferAdmission(services, gate, running, queues.listQueues, publish);
-  return { port, guard, recover, withRecovery, holdAutomatic, startSubagent };
+  return { port, guard, recover, holdAutomatic, startSubagent };
 }

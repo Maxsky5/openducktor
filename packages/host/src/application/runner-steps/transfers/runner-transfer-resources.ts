@@ -1,7 +1,13 @@
-import { resolveUniqueManagedWorktreeName } from "../../../application/workspaces/workspace-session-target-planning";
+import type { z } from "zod";
+import type { TransferFilesPort, TransferGitPort } from "../../../ports/transfer-worktree-port";
+import type { RunnerWorkspaceCheckoutsPort } from "../../../ports/workspace-checkouts-port";
+import type { RunnerTaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
+import type { AgentSessionLiveAdapterRegistryPort } from "../../../ports/agent-session-live-adapter-port";
+import type { RuntimeRegistryPort } from "../../../ports/runtime-registry-port";
+import type { AgentSessionLiveStateService } from "../../agent-sessions/agent-session-live-state-service";
+import type { UsageLimitAutoResumeService } from "../../agent-sessions/usage-limit-auto-resume-service";
+import { resolveUniqueManagedWorktreeName } from "../../workspaces/workspace-session-target-planning";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
-import path from "node:path";
-import { createHash } from "node:crypto";
 import { Effect } from "effect";
 import type {
   AgentSessionAuthorizedRoot,
@@ -9,48 +15,52 @@ import type {
   TransferOwner,
   TransferMapping,
 } from "@openducktor/contracts";
-import {
-  type TransferScope,
-  type TransferNative,
-  type TransferItem,
+import type {
+  TRANSFER_OPERATIONS,
+  TransferScope,
+  TransferNative,
+  TransferItem,
 } from "@openducktor/contracts/runner-link";
 import type { NativeContent } from "@openducktor/core";
-
-import { transferFiles } from "../../../adapters/attachments/transfer-files";
-import type { WorktreeActionRunner } from "../../../application/actions/worktree-action-runner";
-
-import type { WorktreeLocations } from "../../../application/runner-steps/worktrees/worktree-locations";
-import type { TerminalService } from "../../../application/terminals/terminal-service";
+import type { WorktreeActionRunner } from "../../actions/worktree-action-runner";
+import type { WorktreeLocations } from "../worktrees/worktree-locations";
+import type { TerminalService } from "../../terminals/terminal-service";
 import {
   type HostError,
   HostValidationError,
   toHostOperationError,
 } from "../../../effect/host-errors";
-import type { CleanupPlan } from "../../../ports/transfer-cleanup";
+import type { CleanupPlan, TransferCleanupStore } from "../../../ports/transfer-cleanup";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import type { WorktreeHooksPort } from "../../../ports/worktree-hooks-port";
 import type { SessionFactJournalPort } from "../../../ports/server-request-port";
-
 import type { MachineCheckoutReadPort } from "../../../ports/checkout-read-port";
 
-import type { NodeRunnerLiveDeps } from "../../../interface/runner-link/runner/live-operation-handlers";
-import type { NodeRunnerStorePorts } from "../../../interface/runner-link/runner/runner-store-operation-handlers";
-
-export type Deps = {
+export type RunnerTransferDependencies = {
   readSessionRootRefs(
     scope: RunnerWorkspaceRef,
   ): Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
-  store: NodeRunnerStorePorts;
+  store: {
+    checkouts: Pick<RunnerWorkspaceCheckoutsPort, "read">;
+    transfers: TransferCleanupStore;
+    taskBranchClaims: Pick<RunnerTaskBranchClaimsPort, "readTask" | "list" | "release" | "claim">;
+  };
   locations: WorktreeLocations;
   terminals: TerminalService;
-  live: NodeRunnerLiveDeps;
+  live: {
+    adapterRegistry: Pick<AgentSessionLiveAdapterRegistryPort, "resolveForScope">;
+    runtimeRegistry: Pick<RuntimeRegistryPort, "status">;
+    live: Pick<AgentSessionLiveStateService, "read" | "releaseSession">;
+    autoResume: Pick<UsageLimitAutoResumeService, "hasScheduled">;
+  };
   journal: SessionFactJournalPort;
   actions: WorktreeActionRunner;
   worktreeFiles: MachineWorktreeFilePort;
   hooks: WorktreeHooksPort;
   checkoutReads: MachineCheckoutReadPort;
-  config: string;
-  stage: () => string;
+  git: TransferGitPort;
+  files(owner: TransferOwner): TransferFilesPort;
+  digest(data: string | Uint8Array): string;
   filesystem: FilesystemPort;
 };
 type Reservation = {
@@ -75,22 +85,19 @@ export const ref = (dir: string, s: TransferNative) => ({
   workingDirectory: dir,
   externalSessionId: s.id,
 });
-export const localDigest = (content: NativeContent) =>
-  createHash("sha256")
-    .update(JSON.stringify([content.digest, content.model]))
-    .digest("hex");
 export const createResources = ({
   store,
   locations,
   terminals,
   live,
-  config,
-  stage,
+  files,
+  digest,
   filesystem,
-}: Deps) => {
+}: RunnerTransferDependencies) => {
   const reservations = new Map<string, Reservation>();
 
-  const files = (s: TransferOwner) => transferFiles(config, stage, s.workspaceId);
+  const localDigest = (content: NativeContent) =>
+    digest(JSON.stringify([content.digest, content.model]));
   const checkout = (o: TransferOwner) =>
     Effect.gen(function* () {
       const found = yield* store.checkouts.read(o.workspaceId);
@@ -103,7 +110,7 @@ export const createResources = ({
         return (yield* locations.requireTaskWorktree(o.workspaceId, o.taskId)).worktreePath;
       if (!/^[a-zA-Z0-9_-]+$/.test(o.sessionId)) return yield* invalid("Invalid chat folder name.");
       const root = yield* locations.workspaceSessionFolder(o.workspaceId);
-      return path.join(
+      return filesystem.join(
         root,
         yield* resolveUniqueManagedWorktreeName(filesystem, root, o.sessionId),
       );
@@ -137,6 +144,20 @@ export const createResources = ({
       reservations.set(s.moveId, r);
       return r;
     });
-  return { files, checkout, destination, native, reservation, begin, store, reservations };
+  return {
+    localDigest,
+    files,
+    checkout,
+    destination,
+    native,
+    reservation,
+    begin,
+    store,
+    reservations,
+  };
 };
 export type TransferResources = ReturnType<typeof createResources>;
+
+export type TransferInput<K extends keyof typeof TRANSFER_OPERATIONS> = z.output<
+  (typeof TRANSFER_OPERATIONS)[K]["input"]
+>;

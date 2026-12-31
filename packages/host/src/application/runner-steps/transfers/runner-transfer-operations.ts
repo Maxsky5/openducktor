@@ -1,42 +1,43 @@
-import { createHash } from "node:crypto";
-import path from "node:path";
 import {
   transferFileSchema,
-  type TRANSFER_OPERATIONS,
   type TransferInspection,
   type TransferNative,
 } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
-import { transferGit as git } from "../../../adapters/git/transfer-git";
-import { hasSessionWork } from "../../../application/agent-sessions/session-foreground-readiness";
-import {
-  findTaskBranch,
-  relatedTaskBranchTips,
-} from "../../../application/tasks/support/task-branch-tips";
+import { hasSessionWork } from "../../agent-sessions/session-foreground-readiness";
+import { findTaskBranch, relatedTaskBranchTips } from "../../tasks/support/task-branch-tips";
 import { toHostOperationError } from "../../../effect/host-errors";
-import { runPreparation } from "../../../interface/runner-link/runner/worktree-start-operation-handlers";
-import type { OperationHandlers } from "../../../interface/runner-link/runner-link-operations";
 import type { CleanupPlan } from "../../../ports/transfer-cleanup";
 import {
   createResources,
   invalid,
   ref,
-  localDigest,
   context,
   external,
-  type Deps,
+  type TransferInput,
+  type RunnerTransferDependencies,
 } from "./runner-transfer-resources";
 import { createTransferSettlement } from "./runner-transfer-settlement";
-import { createTransferStream } from "./runner-transfer-stream";
 
 const sessionKey = (profileId: string, id: string): string => JSON.stringify([profileId, id]);
 
-export const createRunnerTransfers = (deps: Deps) => {
-  const { locations, terminals, live, journal, actions, worktreeFiles, checkoutReads, store } =
-    deps;
+export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
+  const {
+    git,
+    filesystem,
+    digest,
+    locations,
+    terminals,
+    live,
+    journal,
+    actions,
+    worktreeFiles,
+    checkoutReads,
+    store,
+  } = deps;
   const resources = createResources(deps);
-  const { files, checkout, destination, native, reservation, begin } = resources;
-  const stream = createTransferStream(resources);
+  const { localDigest, files, checkout, destination, native, reservation, begin } = resources;
+
   const activity = (workspaceId: string, dir: string, member: TransferNative) =>
     Effect.gen(function* () {
       const identity = {
@@ -66,8 +67,9 @@ export const createRunnerTransfers = (deps: Deps) => {
       if (yield* activity(workspaceId, dir, member))
         return yield* invalid("Wait for session " + member.id + " to become idle.");
     });
-  const operations: OperationHandlers<typeof TRANSFER_OPERATIONS> = {
-    "transfer.inspect": (input) =>
+  return {
+    resources,
+    inspect: (input: TransferInput<"transfer.inspect">) =>
       Effect.gen(function* () {
         const repo = yield* checkout(input);
         const source = input.side === "source";
@@ -145,7 +147,7 @@ export const createRunnerTransfers = (deps: Deps) => {
             state?.attached && state.branch ? yield* git.upstream(dir, state.branch.name) : null,
           managed:
             input.kind === "task" ||
-            path.dirname(dir) === (yield* locations.workspaceSessionFolder(input.workspaceId)),
+            filesystem.parent(dir) === (yield* locations.workspaceSessionFolder(input.workspaceId)),
           terminals: [],
           sessions: [],
           versions: [],
@@ -208,7 +210,7 @@ export const createRunnerTransfers = (deps: Deps) => {
           }
         return inspection;
       }),
-    "transfer.capture": (s) =>
+    capture: (s: TransferInput<"transfer.capture">) =>
       Effect.gen(function* () {
         if (s.side !== "source") return yield* invalid("Only a source can capture.");
         const repo = yield* checkout(s),
@@ -237,7 +239,7 @@ export const createRunnerTransfers = (deps: Deps) => {
             dir === repo ||
             (s.kind === "task" && dir !== (yield* destination(s))) ||
             (s.kind === "workspace_session" &&
-              path.dirname(dir) !== (yield* locations.workspaceSessionFolder(s.workspaceId)))
+              filesystem.parent(dir) !== (yield* locations.workspaceSessionFolder(s.workspaceId)))
           )
             return yield* invalid("Keep this unmanaged worktree.");
           plan.pending.push({
@@ -266,20 +268,20 @@ export const createRunnerTransfers = (deps: Deps) => {
           r.items.push({ kind: "native", session, digest: content.digest });
           for (const asset of content.assets) {
             const key = transferFileSchema.safeParse(asset);
-            if (key.success && (yield* external(() => files(s).read(key.data))))
+            if (key.success && (yield* files(s).read(key.data)))
               r.items.push({ kind: "file", key: key.data });
           }
         }
         yield* store.transfers.save(s, plan);
         return state;
       }),
-    "transfer.parts": (request) =>
+    parts: (request: TransferInput<"transfer.parts">) =>
       Effect.gen(function* () {
         const { plan, items } = yield* reservation(request);
         const pendingBefore = plan.pending.length;
         const storage = files(request);
         for (const key of request.files) {
-          const data = yield* external(() => storage.read(key));
+          const data = yield* storage.read(key);
           if (!data)
             return yield* invalid("A queued attachment is missing. Restore the file and retry.");
           items.push({ kind: "file", key });
@@ -290,7 +292,7 @@ export const createRunnerTransfers = (deps: Deps) => {
                 kind: "file",
                 key,
                 localName: storage.resolve(key),
-                digest: createHash("sha256").update(data).digest("hex"),
+                digest: digest(data),
               },
             });
         }
@@ -302,7 +304,7 @@ export const createRunnerTransfers = (deps: Deps) => {
           next: end < items.length ? String(end) : null,
         };
       }),
-    "transfer.prepare": (s, _signal, emit) => {
+    prepare: (s: TransferInput<"transfer.prepare">) => {
       const dir = s.worktree.targetDirectory,
         branch = s.worktree.destinationBranch;
       const actionRun = actions.createRun({
@@ -386,21 +388,18 @@ export const createRunnerTransfers = (deps: Deps) => {
         );
         return { workingDirectory: dir, branchName: branch, terminalIds: plan.terminalIds };
       });
-      return runPreparation(
-        emit,
-        Effect.result(
-          setup.pipe(Effect.mapError((e) => toHostOperationError(e, "transfer.prepare"))),
-        ).pipe(Effect.map((prepared) => ({ prepared, actionResults: actionRun.results }))),
-      );
+      return Effect.result(
+        setup.pipe(Effect.mapError((e) => toHostOperationError(e, "transfer.prepare"))),
+      ).pipe(Effect.map((prepared) => ({ prepared, actionResults: actionRun.results })));
     },
-    "transfer.ready": (s) =>
+    ready: (s: TransferInput<"transfer.ready">) =>
       Effect.gen(function* () {
         const { plan, preparedFingerprint } = yield* reservation(s);
         if (!plan.git) return yield* invalid("No snapshot is ready.");
         for (const { item } of plan.pending) {
           if (item.kind === "file" && s.side === "target") {
-            const data = yield* external(() => files(s).read(item.key));
-            if (!data || createHash("sha256").update(data).digest("hex") !== item.digest)
+            const data = yield* files(s).read(item.key);
+            if (!data || digest(data) !== item.digest)
               return yield* invalid("The target file changed. Check " + item.localName);
           }
           if (item.kind === "session") {
@@ -427,8 +426,6 @@ export const createRunnerTransfers = (deps: Deps) => {
         }
         return { cursor: yield* journal.lastCursor() };
       }),
-    "transfer.settle": createTransferSettlement(deps, resources),
+    settle: createTransferSettlement(deps, resources),
   };
-
-  return { operations, stream };
 };

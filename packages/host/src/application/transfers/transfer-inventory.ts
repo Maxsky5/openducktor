@@ -1,12 +1,12 @@
-import { transferAttachmentKey } from "../../../domain/transfer-attachment";
+import type { TransferDependencies } from "./transfer-dependencies";
+import { transferAttachmentKey } from "../../domain/transfer-attachment";
 import { transferOwnerOf } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { RunnerOperationResult, TransferFile } from "@openducktor/contracts/runner-link";
-import { relayTransferItem } from "../../../interface/runner-link/server/transfer-relay";
 import { rebindLaunchFile, type Active } from "./transfer-admission";
 import { invalid } from "./transfer-review";
 
-export function createTransferInventory(a: Active) {
+export function createTransferInventory(a: Active, relay: TransferDependencies["relay"]) {
   const { input, move } = a;
   const { source, target, members } = a.review.ready;
   const { moveId } = move;
@@ -39,14 +39,7 @@ export function createTransferInventory(a: Active) {
           const replacement = input.replacements.find(
             (c) => c.memberId === member?.memberId,
           )?.model;
-          const receipt = yield* relayTransferItem(
-            owner,
-            moveId,
-            source.link,
-            target.link,
-            item,
-            replacement,
-          );
+          const receipt = yield* relay(owner, moveId, source.link, target.link, item, replacement);
           if (item.kind === "file" && item.key.kind === "launch") {
             if (!receipt.attachmentPath)
               return yield* invalid("The target did not stage " + item.key.basename);

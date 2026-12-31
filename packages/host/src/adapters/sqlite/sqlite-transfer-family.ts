@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto";
+import type { TransferFamily, TransferMember } from "../../ports/transfer-store-port";
 import { transferBasename } from "../../domain/transfer-attachment";
 import {
   agentSessionUserMessagePartSchema,
   runtimeKindSchema,
   type TransferOwner,
   transferOwnerOf,
-  type TransferModel,
   type WorkspaceSessionExecutionTarget,
 } from "@openducktor/contracts";
 import type { TransferFile, TransferNative } from "@openducktor/contracts/runner-link";
@@ -28,14 +29,6 @@ import { readSideChatLink, readWorkspaceSessionChildren } from "./sqlite-side-ch
 import { decodeRecord } from "./sqlite-workspace-session-reads";
 
 const invalid = (message: string) => new HostValidationError({ message });
-export type TransferMember = TransferNative & {
-  memberId: string;
-  title: string;
-  model: TransferModel | null;
-  agent?: string | null;
-  draft?: boolean;
-  chatId?: string;
-};
 export const parts = z.array(agentSessionUserMessagePartSchema);
 const identity = (s: TransferNative) => JSON.stringify([s.kind, s.profileId, s.id]);
 export const family = (db: HostDatabaseSession, request: TransferOwner) =>
@@ -63,7 +56,7 @@ export const family = (db: HostDatabaseSession, request: TransferOwner) =>
     let title: string,
       runnerId: string,
       sourceTarget: WorkspaceSessionExecutionTarget | undefined,
-      origin: string | null = null;
+      origin: TransferFamily["origin"] = null;
     let comparison: import("@openducktor/contracts").GitTargetBranch | null = null;
     const add = (row: typeof sessions.$inferSelect | typeof chats.$inferSelect) => {
       const kind = runtimeKindSchema.parse(row.runtimeKind);
@@ -216,7 +209,7 @@ export const family = (db: HostDatabaseSession, request: TransferOwner) =>
         messages.push(row);
       }
     }
-    return {
+    const snapshot: TransferFamily = {
       owner,
       ids,
       runnerId,
@@ -229,9 +222,12 @@ export const family = (db: HostDatabaseSession, request: TransferOwner) =>
         sourceRuntimeProfileId,
         targetRuntimeProfileId,
       })),
-      saved,
-      messages,
-      files,
+      queue: {
+        revision: createHash("sha256")
+          .update(JSON.stringify([saved, messages]))
+          .digest("hex"),
+        files,
+      },
     };
+    return { snapshot, saved, messages };
   });
-export type TransferFamily = Effect.Success<ReturnType<typeof family>>;

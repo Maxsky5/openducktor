@@ -5,21 +5,17 @@ import {
   type TransferMove,
 } from "@openducktor/contracts";
 import { Effect, Result } from "effect";
-import { toHostOperationError, type HostError } from "../../../effect/host-errors";
-import { withRunner } from "../../../ports/runner-registry-port";
+import { toHostOperationError, type HostError } from "../../effect/host-errors";
+import { withRunner } from "../../ports/runner-registry-port";
 import { otherWorktreeOwners, problem, settings } from "./transfer-review";
-import type { NodeServerServices } from "./node-server-handlers";
+import type { TransferDependencies } from "./transfer-dependencies";
 const failed = (cause: unknown) => toHostOperationError(cause, "runner.transfer.cleanup");
 export function createTransferRecovery(
-  services: NodeServerServices,
+  services: TransferDependencies,
   publish: (m: TransferOwner) => Effect.Effect<void, HostError>,
 ) {
-  const {
-    assets: { transfers: store },
-    messageDelivery: queues,
-    ports,
-  } = services;
-  const registry = ports.runners.registry;
+  const { store, runners, peers } = services;
+  const registry = runners.registry;
   const settle = (m: TransferMove) =>
     Effect.gen(function* () {
       if (!m.decision) return;
@@ -45,14 +41,14 @@ export function createTransferRecovery(
             let reply = inspect;
             if (removal) {
               const { directory, branch, worktree } = removal;
-              const files = ports.runner.worktreeFiles;
+              const files = services.worktreeFiles;
               const canonical = yield* withRunner(
                 connection,
                 files.resolveWorktreeRemovalPath(directory),
               );
               yield* withRunner(
                 connection,
-                ports.runner.runtimes.worktreeGates.acquireWorktreeLifecycle([canonical]),
+                services.worktreeGates.acquireWorktreeLifecycle([canonical]),
               );
               const stages =
                 side === "source" && worktree
@@ -128,7 +124,7 @@ export function createTransferRecovery(
   const cleanup = (move: TransferMove) =>
     Effect.scoped(
       Effect.gen(function* () {
-        if (!(yield* ports.peers.tryGuard(["transfer.cleanup", move.moveId]))) return;
+        if (!(yield* peers.tryGuard(["transfer.cleanup", move.moveId]))) return;
         const saved = (yield* store.list(move.workspaceId)).find((m) => m.moveId === move.moveId);
         if (saved?.decision) yield* settle(saved);
       }),
@@ -137,25 +133,15 @@ export function createTransferRecovery(
     Effect.gen(function* () {
       for (let m of yield* store.list()) {
         if (runnerId && !m.cleanup.some((c) => c.runnerId === runnerId)) continue;
-        if (!m.decision && (yield* ports.peers.isGuardHeld(["transfer", m.moveId]))) continue;
+        if (!m.decision && (yield* peers.isGuardHeld(["transfer", m.moveId]))) continue;
         if (!m.decision)
-          m = yield* store.decide({
-            ...m,
-            decision: "failed",
-            problem: problem(m.phase, "The server restarted.", "Review and retry the move."),
-          });
-        if (m.cleanup.length) queues.runBackground(cleanup(m).pipe(Effect.mapError(failed)));
+          m = yield* store.rollback(
+            m,
+            "failed",
+            problem(m.phase, "The server restarted.", "Review and retry the move."),
+          );
+        if (m.cleanup.length) services.runBackground(cleanup(m).pipe(Effect.mapError(failed)));
       }
-    });
-  type Recover = ReturnType<
-    typeof import("./node-runner-recovery").createNodeRunnerRecovery
-  >["recover"];
-  const withRecovery =
-    (resume: Recover): Recover =>
-    (connection, flush) =>
-      resume(connection, flush).pipe(
-        Effect.andThen(recover(connection.authority.runnerId)),
-        Effect.mapError(failed),
-      );
-  return { recover, cleanup, withRecovery };
+    }).pipe(Effect.mapError(failed));
+  return { recover, cleanup };
 }

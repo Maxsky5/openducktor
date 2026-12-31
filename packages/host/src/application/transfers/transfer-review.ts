@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   RUNNER_TRANSFER_CAPABILITY,
   effectiveWorkspaceSessionTargetBranch,
@@ -22,14 +21,14 @@ import {
 } from "@openducktor/contracts/runner-link";
 import { describeWorktreeOwners, compareRuntimeVersion, findCatalogModel } from "@openducktor/core";
 import { Effect } from "effect";
-import { requireShared } from "../../../application/workspaces/shared-repo-settings-reads";
-import { readWorktreePathOwners } from "../../../application/workspaces/workspace-session-worktree-owners";
-import { cleanTaskBranchPrefix } from "../../../domain/task/task-branch-policy";
-import { requireCheckout } from "../../../domain/workspace-checkout";
-import { HostValidationError, toHostOperationError } from "../../../effect/host-errors";
-import { withRunner, type RunnerConnection } from "../../../ports/runner-registry-port";
-import { transferModelProblem } from "../../../application/agent-sessions/transferred-launch";
-import type { NodeServerServices } from "./node-server-handlers";
+import { requireShared } from "../workspaces/shared-repo-settings-reads";
+import { readWorktreePathOwners } from "../workspaces/workspace-session-worktree-owners";
+import { cleanTaskBranchPrefix } from "../../domain/task/task-branch-policy";
+import { requireCheckout } from "../../domain/workspace-checkout";
+import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
+import { withRunner, type RunnerConnection } from "../../ports/runner-registry-port";
+import { transferModelProblem } from "../agent-sessions/transferred-launch";
+import type { TransferDependencies } from "./transfer-dependencies";
 
 export const invalid = (message: string) => new HostValidationError({ message });
 export const problem = (
@@ -57,30 +56,27 @@ function worktreeSource(
 }
 
 export const settings = (
-  services: NodeServerServices,
+  services: TransferDependencies,
   connection: RunnerConnection,
   workspaceId: string,
 ) =>
   withRunner(
     connection,
     Effect.gen(function* () {
-      const config = yield* requireShared(
-        yield* services.workspaceSettingsService.readRepoSettings(workspaceId),
-        [
-          "branchPrefix",
-          "actions",
-          "worktreeCopyPaths",
-          "environment",
-          "beforeWorktreeRemoval",
-          "defaultTargetBranch",
-        ] as const,
-      );
+      const config = yield* requireShared(yield* services.settings.readRepoSettings(workspaceId), [
+        "branchPrefix",
+        "actions",
+        "worktreeCopyPaths",
+        "environment",
+        "beforeWorktreeRemoval",
+        "defaultTargetBranch",
+      ] as const);
       const checkout = yield* requireCheckout(config, connection.authority.runnerId);
       return { ...config, repoPath: checkout.repoPath };
     }),
   );
 export const otherWorktreeOwners = (
-  services: NodeServerServices,
+  services: TransferDependencies,
   connection: RunnerConnection,
   owner: TransferOwner,
   directory: string,
@@ -89,7 +85,7 @@ export const otherWorktreeOwners = (
   const taskIds = excludeFamily && owner.kind === "task" ? [owner.taskId] : [];
   return withRunner(
     connection,
-    readWorktreePathOwners(services.taskSessions.ownerReads, owner, [directory], {
+    readWorktreePathOwners(services.ownerReads, owner, [directory], {
       source:
         excludeFamily && owner.kind === "workspace_session"
           ? { kind: "chat", sessionId: owner.sessionId }
@@ -100,13 +96,13 @@ export const otherWorktreeOwners = (
 };
 
 export const reviewTransfer = (
-  services: NodeServerServices,
+  services: TransferDependencies,
   input: TransferReviewInput,
   prepared?: string,
 ) =>
   Effect.gen(function* () {
-    const registry = services.ports.runners.registry;
-    const store = services.assets.transfers;
+    const registry = services.runners.registry;
+    const store = services.store;
     const family = yield* store.family(input);
     const { owner, runnerId: sourceRunnerId, title } = family;
     const { workspaceId } = owner;
@@ -467,23 +463,21 @@ export const reviewTransfer = (
         );
     }
     if (!review.blockers.length)
-      review.reviewKey = createHash("sha256")
-        .update(
-          JSON.stringify([
-            review,
-            targetId,
-            source.instanceId,
-            target.instanceId,
-            targetConfig.actions,
-            targetConfig.worktreeCopyPaths,
-            targetConfig.environment,
-            sourceConfig.hooks.beforeWorktreeRemoval,
-            sourceConfig.environment,
-            inspection.sessions.map(nativeOf),
-            destination.branch,
-          ]),
-        )
-        .digest("hex");
+      review.reviewKey = services.reviewKey(
+        JSON.stringify([
+          review,
+          targetId,
+          source.instanceId,
+          target.instanceId,
+          targetConfig.actions,
+          targetConfig.worktreeCopyPaths,
+          targetConfig.environment,
+          sourceConfig.hooks.beforeWorktreeRemoval,
+          sourceConfig.environment,
+          inspection.sessions.map(nativeOf),
+          destination.branch,
+        ]),
+      );
     return {
       review,
       family,

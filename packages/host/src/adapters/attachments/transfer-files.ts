@@ -1,3 +1,6 @@
+import { Effect } from "effect";
+import type { TransferFilesPort } from "../../ports/transfer-worktree-port";
+import { toHostOperationError } from "../../effect/host-errors";
 import { browserScreenshotFolder } from "../browser/files/browser-screenshot-file-store";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
@@ -5,7 +8,11 @@ import path from "node:path";
 import type { TransferFile } from "@openducktor/contracts/runner-link";
 import { queueAttachmentDirectory } from "./local-attachment-adapter";
 
-export function transferFiles(config: string, stage: () => string, workspaceId: string) {
+export function transferFiles(
+  config: string,
+  stage: () => string,
+  workspaceId: string,
+): TransferFilesPort {
   const resolve = (key: TransferFile) => {
     switch (key.kind) {
       case "preview":
@@ -45,19 +52,29 @@ export function transferFiles(config: string, stage: () => string, workspaceId: 
       throw e;
     }
   };
+  const io = <A>(work: () => Promise<A>) =>
+    Effect.tryPromise({
+      try: work,
+      catch: (cause) => toHostOperationError(cause, "runner.transfer.file"),
+    });
   return {
     resolve,
-    read,
-    async write(key: TransferFile, bytes: Buffer) {
-      await mkdir(path.dirname(resolve(key)), { recursive: true, mode: 0o700 });
-      await writeFile(await verify(key), bytes, { flag: "wx", mode: 0o600 });
-    },
-    async remove(key: TransferFile, localName: string, digest: string) {
-      const bytes = await read(key);
-      if (!bytes) return;
-      if (resolve(key) !== localName || createHash("sha256").update(bytes).digest("hex") !== digest)
-        throw new Error(`Keep changed file ${localName}.`);
-      await unlink(localName);
-    },
+    read: (key) => io(() => read(key)),
+    write: (key, bytes) =>
+      io(async () => {
+        await mkdir(path.dirname(resolve(key)), { recursive: true, mode: 0o700 });
+        await writeFile(await verify(key), bytes, { flag: "wx", mode: 0o600 });
+      }),
+    remove: (key, localName, digest) =>
+      io(async () => {
+        const bytes = await read(key);
+        if (!bytes) return;
+        if (
+          resolve(key) !== localName ||
+          createHash("sha256").update(bytes).digest("hex") !== digest
+        )
+          throw new Error(`Keep changed file ${localName}.`);
+        await unlink(localName);
+      }),
   };
 }

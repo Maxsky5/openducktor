@@ -66,6 +66,7 @@ export const createNodeMessageDelivery = ({
     );
   const runBackground = (
     effect: Effect.Effect<void, import("../../../effect/host-errors").HostError>,
+    operation = "agent-message-delivery.deliver",
   ) => {
     Effect.runSync(
       FiberSet.run(
@@ -74,8 +75,8 @@ export const createNodeMessageDelivery = ({
           Effect.catchCause((cause) =>
             onBackgroundFailure(
               new HostOperationError({
-                operation: "agent-message-delivery.deliver",
-                message: `Queued message delivery stopped unexpectedly: ${causeMessage(cause)}`,
+                operation,
+                message: `${operation} stopped unexpectedly: ${causeMessage(cause)}`,
                 cause,
               }),
             ),
@@ -117,7 +118,8 @@ export const createNodeMessageDelivery = ({
   });
   return {
     ...service,
-    moving,
+    holdForTransfer: (key: string) => moving.add(key),
+    clearTransferHold: (key: string) => moving.delete(key),
     runBackground,
     submit: (...args: Parameters<typeof service.submit>) => supervise(service.submit(...args)),
     manage: (input: Parameters<typeof service.manage>[0]) => supervise(service.manage(input)),

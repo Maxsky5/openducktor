@@ -1,28 +1,28 @@
 import { Effect } from "effect";
 import { agentSessionRefKey } from "@openducktor/core";
-import { hasSessionWork } from "../../../application/agent-sessions/session-foreground-readiness";
-import { HostValidationError } from "../../../effect/host-errors";
-import { withRunner } from "../../../ports/runner-registry-port";
+import { hasSessionWork } from "../agent-sessions/session-foreground-readiness";
+import { HostValidationError } from "../../effect/host-errors";
+import { withRunner } from "../../ports/runner-registry-port";
 import type {
   AgentSessionLiveEnvelope,
   AgentSessionLiveRef,
   TransferMove,
 } from "@openducktor/contracts";
 import type { Active } from "./transfer-admission";
-import type { NodeServerServices } from "./node-server-handlers";
+import type { TransferDependencies } from "./transfer-dependencies";
 
-export function transferActivity(services: NodeServerServices, active: Active) {
+export function transferActivity(services: TransferDependencies, active: Active) {
   const { move, review, refs } = active;
   const items: TransferMove["active"] = [];
   const starts =
     move.kind === "task"
-      ? services.taskSessions.workflowLaunchService
+      ? services.workflowLaunches
           .activeLaunches()
           .filter(
             ({ request }) =>
               request.workspaceId === move.workspaceId && request.taskId === move.taskId,
           )
-      : services.workspaceChats.workspaceSessionLaunchService
+      : services.chatLaunches
           .activeLaunches()
           .filter(
             ({ request }) =>
@@ -41,7 +41,7 @@ export function transferActivity(services: NodeServerServices, active: Active) {
     });
     active.cancelStarts.set(itemId, start.cancel);
   }
-  const handoff = services.taskSessions.agentSessionCommandService.handoff;
+  const handoff = services.commands.handoff;
   if (
     move.kind === "task"
       ? handoff?.hasUnresolvedTaskHandoff(move)
@@ -115,11 +115,11 @@ export function transferEvents(active: Pick<Active, "refs" | "move">) {
   return { includes, owns, relevant };
 }
 
-export const liveTransferActivity = (services: NodeServerServices, active: Active) =>
+export const liveTransferActivity = (services: TransferDependencies, active: Active) =>
   withRunner(
     active.review.ready.source,
     Effect.gen(function* () {
-      const { live } = services.ports.runner;
+      const { live } = services;
       const items: TransferMove["active"] = [];
       for (const session of active.refs) {
         const result = yield* live.read(session);

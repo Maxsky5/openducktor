@@ -1,5 +1,9 @@
+import { toHostOperationError } from "../../../effect/host-errors";
+import { createHash } from "node:crypto";
+import { relayTransferItem } from "../../../interface/runner-link/server/transfer-relay";
+import { runPreparation } from "../../../adapters/runner-link/server-side/remote-worktree-start";
 import type { McpDelegationTools } from "../../../application/mcp/odt-mcp-bridge-tool-context";
-import { createRunnerTransfers } from "./runner-transfers";
+import { createRunnerTransfers } from "../../../application/transfers/runner-transfers";
 import { RUNNER_SUBAGENTS_CAPABILITY } from "@openducktor/contracts/runner-link";
 import { runnerFailure } from "../../../application/runners/runner-failure";
 import { createOutageRecovery } from "../../../application/runners/outage-recovery";
@@ -140,7 +144,40 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
     startChat: services.workspaceChats.workspaceSessionService.start,
   });
   const relayed = createRunnerCommandRelay(runner, RELAYED_RUNNER_COMMANDS);
-  const transfers = createRunnerTransfers(services);
+  const transfers = createRunnerTransfers({
+    store: assets.transfers,
+    queues: messageDelivery,
+    runBackground: (work) => messageDelivery.runBackground(work, "runner.transfer"),
+    eventBus,
+    runners: ports.runners,
+    peers: ports.peers,
+    live: runner.live,
+    awaitJournal: runner.sessionFacts.awaitJournal,
+    terminals: runner.workspaceTools.terminals,
+    worktreeFiles: runner.worktreeFiles,
+    worktreeGates: runner.runtimes.worktreeGates,
+    subagents,
+    workspaceSessions,
+    settings: workspaceSettingsService,
+    taskPlacement: taskSessions.taskPlacement,
+    ownerReads: taskSessions.ownerReads,
+    workflowLaunches: taskSessions.workflowLaunchService,
+    chatLaunches: services.workspaceChats.workspaceSessionLaunchService,
+    commands: {
+      resumeSession: agentSessionCommandService.resumeSession,
+      handoff: agentSessionCommandService.handoff,
+      stopSession: services.launchCommands.stopSession,
+    },
+    queries: taskSessions.agentRuntimeQueries,
+    reviewKey: (facts) => createHash("sha256").update(facts).digest("hex"),
+    relay: relayTransferItem,
+    prepare: (target, input) =>
+      runPreparation(target.link.runner, "transfer.prepare", (onEvent) =>
+        target.link.runner
+          .invoke("transfer.prepare", input, { onEvent })
+          .pipe(Effect.mapError((cause) => toHostOperationError(cause, "runner.transfer"))),
+      ).pipe(Effect.asVoid),
+  });
   const commands = {
     ...sessionDirectory.handlers,
     ...ownedRunnerCommandHandlers<ServerRunRunnerCommandName>()({

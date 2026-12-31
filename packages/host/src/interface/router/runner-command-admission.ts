@@ -1,3 +1,5 @@
+import type { TransferIntent } from "../../application/transfers/transfer-intent";
+import { transferIntent } from "./transfer-command";
 import {
   CurrentLaunchPosition,
   type LaunchPosition,
@@ -46,8 +48,7 @@ type TargetOwner = {
 };
 type AdmissionServices = {
   transferGuard?: (
-    command: HostCommandName,
-    args: HostCommandInputRecord,
+    intent: TransferIntent,
   ) => Effect.Effect<LaunchPosition | undefined, HostError, Scope.Scope>;
   registry: RunnerRegistryPort;
   owner(target: TargetOwner): Effect.Effect<string | null, HostError>;
@@ -145,7 +146,8 @@ export const createRunnerCommandAdmission =
   (command, input, operation) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const position = transferGuard ? yield* transferGuard(command, input ?? {}) : undefined;
+        const intent = transferGuard ? yield* transferIntent(command, input ?? {}) : undefined;
+        const position = transferGuard && intent ? yield* transferGuard(intent) : undefined;
         const work = position
           ? Effect.provideService(operation, CurrentLaunchPosition, position)
           : operation;

@@ -1,8 +1,8 @@
 import { transferSessionOwners } from "./sqlite-runtime-session-owners";
 import { transferredAttachmentPath } from "../../domain/transfer-attachment";
 import { copySchema, savedDelegationSchema } from "./sqlite-side-chat-links";
-import { type TransferMove, type TransferReview } from "@openducktor/contracts";
-import type { TransferNative } from "@openducktor/contracts/runner-link";
+import { type TransferMove } from "@openducktor/contracts";
+import type { TransferCommit, TransferMember } from "../../ports/transfer-store-port";
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -23,22 +23,15 @@ import {
   sessionMessageQueueEntries as entries,
 } from "./sqlite-session-message-queue-schema";
 
-import { family, parts, type TransferFamily, type TransferMember } from "./sqlite-transfer-family";
+import { family, parts } from "./sqlite-transfer-family";
 const invalid = (message: string) => new HostValidationError({ message });
-export type TransferCommit = {
-  review: TransferReview;
-  expected: TransferFamily;
-  native: TransferNative[];
-  paths: ReadonlyMap<string, string>;
-};
-
 export const rebind = (
   tx: HostDatabaseSession,
   move: TransferMove,
   { review, expected, native, paths }: TransferCommit,
 ) =>
   Effect.gen(function* () {
-    const current = yield* family(tx, move);
+    const { snapshot: current, saved, messages } = yield* family(tx, move);
     if (
       JSON.stringify(current) !== JSON.stringify(expected) ||
       current.runnerId !== move.sourceRunnerId ||
@@ -251,7 +244,7 @@ export const rebind = (
             ),
         "transfer.turn",
       );
-    for (const q of current.saved) {
+    for (const q of saved) {
       if (!native.some((s) => s.id === q.externalSessionId && s.kind === q.runtimeKind))
         return yield* invalid(
           "Reattach the session for queue " + q.externalSessionId + " before moving.",
@@ -260,7 +253,7 @@ export const rebind = (
         (d) => d.insert(queues).values({ ...q, runnerId, workingDirectory }),
         "transfer.queue",
       );
-      for (const message of current.messages.filter(
+      for (const message of messages.filter(
         (m) => m.runtimeKind === q.runtimeKind && m.externalSessionId === q.externalSessionId,
       )) {
         if (message.state !== "queued") return yield* invalid("Wait for pending sends to finish.");

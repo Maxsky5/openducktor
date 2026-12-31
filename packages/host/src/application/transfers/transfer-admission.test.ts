@@ -1,17 +1,17 @@
-import { transferModelProblem } from "../../../application/agent-sessions/transferred-launch";
+import { transferModelProblem } from "../agent-sessions/transferred-launch";
 import { transferEvents } from "./transfer-activity";
 import { expect, test } from "bun:test";
-import { type HostCommandInputRecord, sideChatStartSchema } from "@openducktor/contracts";
+import { sideChatStartSchema } from "@openducktor/contracts";
 import { Effect, Fiber } from "effect";
-import { createTestRunnerRegistry } from "../../../test-support/runner-registry";
-import { createTestRunnerConnection } from "../../../test-support/test-runner";
-import { CurrentLaunchPosition } from "../../../application/agent-sessions/agent-message-queue-admission";
+import { createTestRunnerRegistry } from "../../test-support/runner-registry";
+import { createTestRunnerConnection } from "../../test-support/test-runner";
+import { CurrentLaunchPosition } from "../agent-sessions/agent-message-queue-admission";
 import {
   createLaunchHarness,
   requestFor,
   modelFor,
-} from "../../../application/agent-sessions/test-support/workflow-launch-harness";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+} from "../agent-sessions/test-support/workflow-launch-harness";
+import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   rebindLaunch,
   launchFiles,
@@ -75,7 +75,12 @@ test.each([
     request.runnerId = move.sourceRunnerId;
     const selectedModel = { ...modelFor("opencode"), ...model };
     request.policy.decision = { startMode: "fresh", selectedModel };
-    await Effect.runPromise(rebindLaunch(transfer, heldLaunch, "/source", "id", request));
+    await Effect.runPromise(
+      rebindLaunch(transfer, heldLaunch, "/source", "id", {
+        runner: request,
+        model: selectedModel,
+      }),
+    );
     const result = await Effect.runPromise(
       Effect.provideService(h.service.launch(request), CurrentLaunchPosition, {
         earlier: new Set<string>(),
@@ -117,7 +122,12 @@ test("a fork inherits the identified session profile and an unmapped selection f
   ];
   const decision = { startMode: "fork", sourceSession, selectedModel: modelFor("opencode") };
   const args = { policy: { decision } };
-  await Effect.runPromise(rebindLaunch(transfer, { ...heldLaunch, refs }, "/source", "id", args));
+  await Effect.runPromise(
+    rebindLaunch(transfer, { ...heldLaunch, refs }, "/source", "id", {
+      session: sourceSession,
+      model: decision.selectedModel,
+    }),
+  );
   expect(args.policy.decision).toMatchObject({
     sourceSession: { workingDirectory: transfer.workingDirectory, runtimeProfileId: "remote" },
     selectedModel: { runtimeProfileId: "remote" },
@@ -125,7 +135,7 @@ test("a fork inherits the identified session profile and an unmapped selection f
   await expect(
     Effect.runPromise(
       rebindLaunch(transfer, { ...heldLaunch, refs }, "/source", "id", {
-        selectedModel: modelFor("codex"),
+        model: modelFor("codex"),
       }),
     ),
   ).rejects.toThrow("codex");
@@ -160,17 +170,20 @@ test("a late launch with the same filename cannot reuse a side chat attachment r
     move,
     refs: [],
     files: new Map<string, string>(),
-    launches: new Map<string, HostCommandInputRecord>([["attempt", args]]),
+    launches: new Map([["attempt", args.question!.parts]]),
   };
   const key = { kind: "launch" as const, attemptId: "attempt", basename: "a.pdf" };
   expect(launchFiles(held)).toEqual([key]);
   rebindLaunchFile(held, key, "/target/a.pdf");
-  held.launches.set("later", {
-    instruction: { kind: "message", parts: args.question!.parts },
-  });
+  held.launches.set("later", args.question!.parts);
   expect(launchFiles(held)).toEqual([{ kind: "launch", attemptId: "later", basename: "a.pdf" }]);
   expect(args.question?.parts[1]).toMatchObject({ attachment: { path: "/source/a.pdf" } });
-  await Effect.runPromise(rebindLaunch(transfer, held, "/source", "attempt", args));
+  await Effect.runPromise(
+    rebindLaunch(transfer, held, "/source", "attempt", {
+      parts: args.question!.parts,
+      related: [args.expectedActive],
+    }),
+  );
   expect(sideChatStartSchema.parse(args)).toMatchObject({
     expectedActive: { workingDirectory: transfer.workingDirectory, runtimeProfileId: "team" },
     question: {

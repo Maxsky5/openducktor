@@ -1,11 +1,11 @@
 import type { AgentSessionLiveRef } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { Effect } from "effect";
-import type { NodeServerServices } from "./node-server-handlers";
+import type { TransferDependencies } from "./transfer-dependencies";
 import { invalid, type ReadyReview } from "./transfer-review";
 
 export const verifyChildQueues = (
-  queues: NodeServerServices["messageDelivery"],
+  queues: TransferDependencies["queues"],
   review: ReadyReview,
   refs: AgentSessionLiveRef[],
 ) =>

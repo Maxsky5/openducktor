@@ -1,36 +1,28 @@
-import { transferAttachmentKey, transferBasename } from "../../../domain/transfer-attachment";
+import { transferAttachmentKey, transferBasename } from "../../domain/transfer-attachment";
 import {
   type LaunchTransfer,
   requireTransferredModel,
   transferredProfile,
-} from "../../../application/agent-sessions/transferred-launch";
+} from "../agent-sessions/transferred-launch";
 import { createTransferWrites } from "./transfer-writes";
-import type { NodeServerServices } from "./node-server-handlers";
-import { selectedRunnerId, withRunner } from "../../../ports/runner-registry-port";
-import type { SubagentTools } from "../../../application/mcp/odt-mcp-bridge-subagent-tools";
+import type { TransferDependencies } from "./transfer-dependencies";
+import { selectedRunnerId, withRunner } from "../../ports/runner-registry-port";
+import type { SubagentTools } from "../mcp/odt-mcp-bridge-subagent-tools";
 import { Deferred, Effect, Exit } from "effect";
 import {
   type AgentSessionModelSelection,
-  runtimeKindSchema,
-  runtimeProfileIdSchema,
-  agentModelSelectionSchema,
-  agentSessionModelSelectionSchema,
+  type AgentSessionUserMessagePart,
   type AgentMessageQueueSnapshot,
   type AgentSessionLiveRef,
   type TransferMove,
   type TransferOwner,
   transferOwnerKey,
   type TransferStartInput,
-  type HostCommandInputRecord,
-  type HostCommandName,
-  isHostReadCommand,
-  hostCommandInputRecordSchema,
-  agentSessionUserMessagePartSchema,
 } from "@openducktor/contracts";
 import type { TransferFile } from "@openducktor/contracts/runner-link";
-import { resourceScope } from "../../../interface/runner-link/server/resource-scope";
+import type { HeldLaunch, TransferScope, TransferIntent } from "./transfer-intent";
 import { invalid, type ReadyReview } from "./transfer-review";
-import type { HostError } from "../../../effect/host-errors";
+import type { HostError } from "../../effect/host-errors";
 export type Active = {
   move: TransferMove;
   input: TransferStartInput;
@@ -38,7 +30,7 @@ export type Active = {
   refs: AgentSessionLiveRef[];
   cancel: Deferred.Deferred<void>;
   files: Map<string, string>;
-  launches: Map<string, HostCommandInputRecord>;
+  launches: Map<string, AgentSessionUserMessagePart[]>;
   cancelStarts: Map<string, () => void>;
   done: Deferred.Deferred<void>;
   tail: Deferred.Deferred<void>;
@@ -47,21 +39,15 @@ export type Active = {
   switching: boolean;
 };
 
-function* attachments(args: HostCommandInputRecord) {
-  const field = args.question ? "question" : "instruction";
-  const message = hostCommandInputRecordSchema.safeParse(args[field]).data;
-  const parts = agentSessionUserMessagePartSchema.array().safeParse(message?.parts ?? args.parts);
-  if (!parts.success) return;
-  if (message) args[field] = { ...message, parts: parts.data };
-  else args.parts = parts.data;
-  for (const part of parts.data)
+function* attachments(parts: AgentSessionUserMessagePart[] = []) {
+  for (const part of parts)
     if (part.kind === "attachment")
       yield { item: part.attachment, basename: transferBasename(part.attachment.path) };
 }
 export function launchFiles(active: Pick<Active, "launches" | "files">) {
   const keys: TransferFile[] = [];
-  for (const [attemptId, args] of active.launches) {
-    for (const { basename } of attachments(args))
+  for (const [attemptId, parts] of active.launches) {
+    for (const { basename } of attachments(parts))
       if (!active.files.has(transferAttachmentKey(attemptId, basename)))
         keys.push({ kind: "launch", attemptId, basename });
   }
@@ -85,10 +71,10 @@ export function rebindLaunch(
   },
   sourceDirectory: string,
   id: string,
-  args: HostCommandInputRecord,
+  launch: HeldLaunch,
 ) {
   return Effect.gen(function* () {
-    for (const { item, basename } of attachments(args)) {
+    for (const { item, basename } of attachments(launch.parts)) {
       const path = files.get(transferAttachmentKey(id, basename));
       if (!path)
         return yield* invalid(
@@ -96,83 +82,69 @@ export function rebindLaunch(
         );
       item.path = path;
     }
-    const records = [args];
-    const sourceProfile = (item: HostCommandInputRecord) =>
-      runtimeProfileIdSchema.safeParse(item.runtimeProfileId).data ??
+    const { runner, session, related = [], directory, model } = launch;
+    if (runner?.runnerId === move.sourceRunnerId) runner.runnerId = move.targetRunnerId;
+    for (const entry of [session, ...related, directory]) {
+      if (!entry) continue;
+      if (entry.workingDirectory === sourceDirectory)
+        entry.workingDirectory = transfer.workingDirectory;
+      if (entry.sourceWorkingDirectory === sourceDirectory)
+        entry.sourceWorkingDirectory = transfer.workingDirectory;
+      if (entry.targetWorkingDirectory === sourceDirectory)
+        entry.targetWorkingDirectory = transfer.workingDirectory;
+    }
+    const sourceProfile = (item: NonNullable<HeldLaunch["session"]>) =>
+      item.runtimeProfileId ??
       refs.find(
         (ref) =>
           ref.runtimeKind === item.runtimeKind &&
           ref.externalSessionId === (item.externalSessionId ?? item.parentExternalSessionId),
       )?.runtimeProfileId;
     let requested: AgentSessionModelSelection | undefined;
-    for (const item of records) {
-      for (const field of [
-        "owner",
-        "sourceSession",
-        "policy",
-        "decision",
-        "expectedActive",
-        "first",
-        "parent",
-        "target",
-        "chat",
-        "sessionRef",
-        "ref",
-        "existingWorktree",
-      ]) {
-        const child = hostCommandInputRecordSchema.safeParse(item[field]);
-        if (child.success) {
-          item[field] = child.data;
-          records.push(child.data);
-        }
-      }
-      if (item.runnerId === move.sourceRunnerId) item.runnerId = move.targetRunnerId;
-      for (const field of ["workingDirectory", "targetWorkingDirectory", "sourceWorkingDirectory"])
-        if (item[field] === sourceDirectory) item[field] = transfer.workingDirectory;
-
-      const kind = runtimeKindSchema.safeParse(item.runtimeKind).data;
-      const source = hostCommandInputRecordSchema.safeParse(item.sourceSession).data;
-      const inherited = source ? sourceProfile(source) : sourceProfile(item);
-      let profile = inherited;
-      for (const field of ["selectedModel", "model", "destination"]) {
-        const schema =
-          field === "selectedModel" ? agentSessionModelSelectionSchema : agentModelSelectionSchema;
-        const model = schema.safeParse(item[field]).data;
-        if (!model) continue;
-        const runtimeKind = model.runtimeKind ?? kind;
-        if (!runtimeKind) return yield* invalid("Select a runtime for the held launch.");
-        const id = model.runtimeProfileId ?? inherited;
-        if (kind === runtimeKind) profile ??= id;
-        const runtimeProfileId = yield* transferredProfile(transfer, runtimeKind, id);
-        requested = { ...model, runtimeKind, runtimeProfileId };
-        item[field] = requested;
-      }
-      if (kind) item.runtimeProfileId = yield* transferredProfile(transfer, kind, profile);
+    const inherited = session && sourceProfile(session);
+    if (model) {
+      const runtimeKind = model.runtimeKind ?? session?.runtimeKind;
+      if (!runtimeKind) return yield* invalid("Select a runtime for the held launch.");
+      const runtimeProfileId = yield* transferredProfile(
+        transfer,
+        runtimeKind,
+        model.runtimeProfileId ?? inherited,
+      );
+      requested = { ...model, runtimeKind, runtimeProfileId };
+      Object.assign(model, requested);
     }
+    if (session)
+      session.runtimeProfileId =
+        inherited === undefined && requested?.runtimeKind === session.runtimeKind
+          ? requested.runtimeProfileId
+          : yield* transferredProfile(transfer, session.runtimeKind, inherited);
+    for (const item of related)
+      item.runtimeProfileId = yield* transferredProfile(
+        transfer,
+        item.runtimeKind,
+        sourceProfile(item),
+      );
+    launch.apply?.();
     return requested;
   });
 }
-function belongs(
-  a: Active,
-  scope: ReturnType<typeof resourceScope>,
-  args?: HostCommandInputRecord,
-) {
+function belongs(a: Active, scope: TransferScope) {
   const m = a.move;
   if (!scope.workspaceIds.has(m.workspaceId)) return false;
   if (m.kind === "task" && m.taskId === scope.taskId) return true;
   if (scope.sessionId && a.review.family.ids.includes(scope.sessionId)) return true;
   return (
-    !!args &&
+    !!scope.externalSessionId &&
     a.refs.some(
       (r) =>
-        r.externalSessionId === args.externalSessionId &&
-        r.workingDirectory === args.workingDirectory,
+        r.externalSessionId === scope.externalSessionId &&
+        r.workingDirectory === scope.workingDirectory,
     )
   );
 }
 export function createTransferAdmission(
-  services: NodeServerServices,
-  gate: import("../../../effect/serial-gate").SerialGate,
+  services: TransferDependencies,
+  gate: import("../../effect/serial-gate").SerialGate,
   running: Map<string, Active>,
   queues: (scope: { runnerId: string; workspaceId: string }) => AgentMessageQueueSnapshot[],
   publish: (m: TransferOwner) => Effect.Effect<void, HostError>,
@@ -180,12 +152,12 @@ export function createTransferAdmission(
   const writes = createTransferWrites(services, running);
   const starting = new Set<{
     id: string;
-    scope: ReturnType<typeof resourceScope>;
+    scope: TransferScope;
     done: Deferred.Deferred<void>;
   }>();
   const earlierStarts = (active: Active) =>
     [...starting].filter(({ scope }) => belongs(active, scope));
-  const trackStart = (scope: ReturnType<typeof resourceScope>) => {
+  const trackStart = (scope: TransferScope) => {
     const start = { id: crypto.randomUUID(), scope, done: Deferred.makeUnsafe<void>() };
     return Effect.acquireRelease(
       Effect.sync(() => starting.add(start)),
@@ -195,7 +167,13 @@ export function createTransferAdmission(
       },
     );
   };
-  const reserve = (a: Active, label: string, id: string, args?: HostCommandInputRecord) => {
+  const reserve = (
+    a: Active,
+    label: string,
+    id: string,
+    launch?: HeldLaunch,
+    kind: "launch" | "message" = "launch",
+  ) => {
     const m = a.move;
     return gate.run(
       transferOwnerKey(m),
@@ -203,7 +181,7 @@ export function createTransferAdmission(
         if (m.decision)
           return yield* invalid("The move has ended. Reopen the session on its current runner.");
         const earlier = new Set(
-          args
+          launch
             ? queues({ runnerId: m.sourceRunnerId, workspaceId: m.workspaceId }).flatMap((q) =>
                 q.entries.map((e) => e.submissionId),
               )
@@ -212,9 +190,9 @@ export function createTransferAdmission(
         const previous = a.tail;
         const ready = Deferred.makeUnsafe<void>();
         a.tail = ready;
-        if (args) a.launches.set(id, args);
+        if (launch?.parts) a.launches.set(id, launch.parts);
         m.held.push({
-          kind: label === "agent_session_message_submit" ? "message" : "launch",
+          kind,
           label,
           id,
           reason: "Waiting for the runner move.",
@@ -225,7 +203,7 @@ export function createTransferAdmission(
           yield* Deferred.await(previous);
           const committed = m.decision === "committed";
           const runnerId = committed ? m.targetRunnerId : m.sourceRunnerId;
-          yield* waitForTransferOwner(services.ports.runners, runnerId);
+          yield* waitForTransferOwner(services.runners, runnerId);
           const { choices, worktree } = a.review.review;
           return {
             runnerId,
@@ -238,36 +216,19 @@ export function createTransferAdmission(
       }),
     );
   };
-  const guard = (command: HostCommandName, args: HostCommandInputRecord) =>
+  const guard = (intent: TransferIntent) =>
     Effect.gen(function* () {
-      if (command.startsWith("runner_transfer") || isHostReadCommand(command)) return;
-      if (/^(git_|filesystem_|workspace_file|terminal_create)/.test(command)) {
-        yield* writes.admit(command, args);
+      if (intent.kind === "write") {
+        yield* writes.admit(intent);
         return;
       }
-      const startsWork =
-        [
-          "agent_session_workflow_launch",
-          "agent_session_workflow_fork",
-          "agent_session_workflow_start",
-          "agent_session_control_fork",
-          "agent_session_control_resume",
-          "agent_session_control_start",
-          "workspace_session_start",
-          "workspace_session_launch",
-          "workspace_session_fork",
-          "side_chat_start",
-          "agent_chat_handoff_send",
-        ].includes(command) ||
-        (command === "agent_session_goal_control" && args.action === "resume");
-
-      const scope = resourceScope(args);
+      const { scope } = intent;
       for (const a of running.values()) {
         const m = a.move;
-        if (m.decision || !belongs(a, scope, args)) continue;
-        if (command === "task_apply_event" || command === "workspace_session_archive")
+        if (m.decision || !belongs(a, scope)) continue;
+        if (intent.kind === "block")
           return yield* invalid("This work is moving. Cancel the move before making this change.");
-        const message = command === "agent_session_message_submit";
+        const message = intent.kind === "message";
         if (message && !a.switching) {
           const done = Deferred.makeUnsafe<void>();
           yield* Effect.acquireRelease(
@@ -279,59 +240,55 @@ export function createTransferAdmission(
           );
           return;
         }
-        if (message || startsWork) {
-          const id = crypto.randomUUID();
-          const reservation = yield* reserve(a, command, id, args);
-          yield* Effect.addFinalizer(() => reservation.release);
-          const { transfer } = yield* reservation.wait;
-          if (transfer) {
-            const requested = yield* rebindLaunch(
-              transfer,
-              a,
-              a.review.review.worktree!.sourceDirectory,
-              id,
-              args,
+        const launch = yield* intent.read;
+        const id = crypto.randomUUID();
+        const reservation = yield* reserve(a, intent.label, id, launch, intent.kind);
+        yield* Effect.addFinalizer(() => reservation.release);
+        const { transfer } = yield* reservation.wait;
+        if (transfer) {
+          const requested = yield* rebindLaunch(
+            transfer,
+            a,
+            a.review.review.worktree!.sourceDirectory,
+            id,
+            launch,
+          );
+          // Workflow launches check the resolved decision in the task launch lane.
+          if (requested && !intent.workflow) {
+            const scope = { runnerId: m.targetRunnerId, workspaceId: m.workspaceId };
+            const runner = yield* services.runners.registry.resolve(scope);
+            yield* withRunner(
+              runner,
+              requireTransferredModel(services.queries, scope, transfer, requested),
             );
-            // Workflow launches check the resolved decision in the task launch lane.
-            if (requested && command !== "agent_session_workflow_launch") {
-              const scope = { runnerId: m.targetRunnerId, workspaceId: m.workspaceId };
-              const runner = yield* services.ports.runners.registry.resolve(scope);
-              yield* withRunner(
-                runner,
-                requireTransferredModel(
-                  services.taskSessions.agentRuntimeQueries,
-                  scope,
-                  transfer,
-                  requested,
-                ),
-              );
-            }
-            return { earlier: reservation.earlier, inserted: a.inserted, transfer };
           }
-          return { earlier: reservation.earlier, inserted: a.inserted };
+          return { earlier: reservation.earlier, inserted: a.inserted, transfer };
         }
+        return { earlier: reservation.earlier, inserted: a.inserted };
       }
-      if (startsWork) yield* trackStart(scope);
+      if (intent.kind === "launch") yield* trackStart(scope);
     });
   const holdAutomatic = (request: { runnerId: string; taskId: string; workspaceId: string }) =>
     Effect.gen(function* () {
-      const args = {
-        runnerId: request.runnerId,
-        taskId: request.taskId,
-        workspaceId: request.workspaceId,
-      };
-      const position = yield* guard("agent_session_workflow_launch", args);
-      return { runnerId: args.runnerId, position };
+      const runner = { runnerId: request.runnerId };
+      const position = yield* guard({
+        kind: "launch",
+        scope: { taskId: request.taskId, workspaceIds: new Set([request.workspaceId]) },
+        workflow: true,
+        label: "agent_session_workflow_launch",
+        read: Effect.succeed({ runner }),
+      });
+      return { runnerId: runner.runnerId, position };
     });
   const startSubagent: SubagentTools["odt_start_subagent"] = (caller, input) =>
     Effect.scoped(
       Effect.gen(function* () {
         const { owner, workspaceId } = caller;
         const runnerId = yield* selectedRunnerId;
-        const scope = resourceScope({
-          workspaceId,
+        const scope = {
+          workspaceIds: new Set([workspaceId]),
           ...(owner.kind === "task" ? { taskId: owner.taskId } : { sessionId: owner.sessionId }),
-        });
+        };
         for (const a of running.values()) {
           if (a.move.decision || !belongs(a, scope)) continue;
           if (a.move.sourceRunnerId !== runnerId)
@@ -348,7 +305,7 @@ export function createTransferAdmission(
 }
 
 export function waitForTransferOwner(
-  runners: Pick<NodeServerServices["ports"]["runners"], "subscribe" | "registry">,
+  runners: Pick<TransferDependencies["runners"], "subscribe" | "registry">,
   runnerId: string,
 ) {
   return Effect.gen(function* () {

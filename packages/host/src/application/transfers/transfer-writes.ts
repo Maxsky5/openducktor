@@ -1,31 +1,25 @@
-import { z } from "zod";
+import type { TransferWrite } from "./transfer-intent";
 import { Deferred, Effect } from "effect";
-import {
-  gitChatOwnerSchema,
-  type HostCommandInputRecord,
-  type HostCommandName,
-} from "@openducktor/contracts";
-import { normalizePathForComparison } from "../../../domain/path-comparison";
-import { withRunner, type RunnerConnection } from "../../../ports/runner-registry-port";
-import { resourceScope } from "../../../interface/runner-link/server/resource-scope";
-import { toHostOperationError } from "../../../effect/host-errors";
+import { normalizePathForComparison } from "../../domain/path-comparison";
+import { withRunner, type RunnerConnection } from "../../ports/runner-registry-port";
+
+import { toHostOperationError } from "../../effect/host-errors";
 import { invalid, settings } from "./transfer-review";
-import type { NodeServerServices } from "./node-server-handlers";
+import type { TransferDependencies } from "./transfer-dependencies";
 import type { Active } from "./transfer-admission";
 
 type Write = {
-  scope: ReturnType<typeof resourceScope>;
+  scope: TransferWrite["scope"];
   path: string | null;
   done: Deferred.Deferred<void>;
 };
 
-export function createTransferWrites(services: NodeServerServices, running: Map<string, Active>) {
+export function createTransferWrites(services: TransferDependencies, running: Map<string, Active>) {
   const writes = new Set<Write>();
   const canonical = (connection: RunnerConnection, path: string) =>
-    withRunner(
-      connection,
-      services.ports.runner.worktreeFiles.resolveWorktreeRemovalPath(path),
-    ).pipe(Effect.map(normalizePathForComparison));
+    withRunner(connection, services.worktreeFiles.resolveWorktreeRemovalPath(path)).pipe(
+      Effect.map(normalizePathForComparison),
+    );
 
   const matches = (active: Active, write: Write) =>
     Effect.gen(function* () {
@@ -49,15 +43,8 @@ export function createTransferWrites(services: NodeServerServices, running: Map<
       );
     });
 
-  const admit = (command: HostCommandName, args: HostCommandInputRecord) =>
+  const admit = ({ scope, path, chat }: TransferWrite) =>
     Effect.gen(function* () {
-      const scope = resourceScope(args);
-      const path =
-        z
-          .string()
-          .min(1)
-          .safeParse(args.workingDir ?? args.rootPath ?? args.worktreePath ?? args.workingDirectory)
-          .data ?? null;
       const write = { scope, path, done: Deferred.makeUnsafe<void>() };
       yield* Effect.acquireRelease(
         Effect.sync(() => writes.add(write)),
@@ -66,21 +53,15 @@ export function createTransferWrites(services: NodeServerServices, running: Map<
           return Deferred.succeed(write.done, undefined);
         },
       );
-      if (command.startsWith("git_") && args.gitChatOwner !== undefined) {
-        const chat = gitChatOwnerSchema.safeParse(args.gitChatOwner);
-        if (!chat.success || chat.data.workspaceId !== args.workspaceId)
-          return yield* invalid("Select the workspace of this chat before changing Git state.");
-        scope.sessionId = chat.data.sessionId;
-        delete args.gitChatOwner;
-        const saved = yield* services.workspaceSessions.store.get(chat.data);
-        if (saved.runnerId !== args.runnerId || saved.archivedAt !== null)
+      if (chat) {
+        const saved = yield* services.workspaceSessions.store.get(chat);
+        if (saved.runnerId !== chat.runnerId || saved.archivedAt !== null)
           return yield* invalid("Reopen the current chat before changing Git state.");
-        const runner = yield* services.ports.runners.registry.resolve({
+        const runner = yield* services.runners.registry.resolve({
           runnerId: saved.runnerId,
-          workspaceId: chat.data.workspaceId,
+          workspaceId: chat.workspaceId,
         });
-        const directory =
-          path ?? (yield* settings(services, runner, chat.data.workspaceId)).repoPath;
+        const directory = path ?? (yield* settings(services, runner, chat.workspaceId)).repoPath;
         if (
           !directory ||
           (yield* canonical(runner, directory)) !==

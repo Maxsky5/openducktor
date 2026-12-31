@@ -133,12 +133,7 @@ describe("SQLite Workspace Session store", () => {
     await run(transfers.begin(move));
     await run(transfers.advance({ ...move, phase: "moving" }));
     const commit = () =>
-      run(
-        transfers.decide(
-          { ...move, decision: "committed" },
-          { review, expected: family, native: [], paths: new Map() },
-        ),
-      );
+      run(transfers.commit(move, { review, expected: family, native: [], paths: new Map() }));
     await expect(commit()).rejects.toThrow("compatible model");
     expect((await run(transfers.list(owner.workspaceId)))[0]?.decision).toBeNull();
     expect((await run(repository.get(ref()))).runnerId).toBe(session.runnerId);
@@ -159,9 +154,15 @@ describe("SQLite Workspace Session store", () => {
       executionTarget: { workingDirectory: "/other", branchName: "new" },
     });
     expect((await run(transfers.family(owner))).origin).toBe("created_for_session");
-    await expect(run(transfers.decide({ ...move, decision: "cancelled" }))).rejects.toThrow(
-      "decided",
-    );
+    await expect(
+      run(
+        transfers.rollback(move, "cancelled", {
+          subject: "Move",
+          cause: "Cancelled",
+          action: "Retry",
+        }),
+      ),
+    ).rejects.toThrow("decided");
     for (const side of ["target", "source"] as const)
       await run(transfers.acknowledge(move, side, null));
     expect(await run(transfers.list(owner.workspaceId))).toEqual([]);

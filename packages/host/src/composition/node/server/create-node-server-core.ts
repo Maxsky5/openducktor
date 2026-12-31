@@ -493,5 +493,7 @@ const buildNodeServerCore = (
       reconcileStarts,
     },
   );
-  return { server, change, recover: transfers.withRecovery(recover) };
+  const recoverRunner: typeof recover = (link, flush) =>
+    recover(link, flush).pipe(Effect.andThen(transfers.recover(link.authority.runnerId)));
+  return { server, change, recover: recoverRunner };
 };

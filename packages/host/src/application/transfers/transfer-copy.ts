@@ -1,13 +1,10 @@
-import { transferAttachmentKey } from "../../../domain/transfer-attachment";
+import { transferAttachmentKey } from "../../domain/transfer-attachment";
 import { transferOwnerKey, transferOwnerOf } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { Deferred, Effect } from "effect";
-import { runPreparation } from "../../../adapters/runner-link/server-side/remote-worktree-start";
-import { toHostOperationError } from "../../../effect/host-errors";
-import type { SerialGate } from "../../../effect/serial-gate";
-import { relayTransferItem } from "../../../interface/runner-link/server/transfer-relay";
-import { withRunner } from "../../../ports/runner-registry-port";
-import type { NodeServerServices } from "./node-server-handlers";
+import type { SerialGate } from "../../effect/serial-gate";
+import { withRunner } from "../../ports/runner-registry-port";
+import type { TransferDependencies } from "./transfer-dependencies";
 import { transferActivity } from "./transfer-activity";
 import { type Active, launchFiles } from "./transfer-admission";
 import { createTransferInventory } from "./transfer-inventory";
@@ -24,17 +21,13 @@ export function transferTarget({ move, review: { review } }: Active, ref: Active
 }
 
 export function createTransferCopy(
-  services: NodeServerServices,
+  services: TransferDependencies,
   active: Active,
   current: Active["review"],
   gate: SerialGate,
 ) {
-  const {
-    assets: { transfers: store },
-    messageDelivery: queues,
-    ports,
-  } = services;
-  const registry = ports.runners.registry;
+  const { store, queues, runners } = services;
+  const registry = runners.registry;
   const { move, input } = active;
   const { workspaceId, moveId } = move;
   const owner = transferOwnerOf(move);
@@ -47,7 +40,7 @@ export function createTransferCopy(
   const sessions = inspection.sessions.map(nativeOf);
 
   const prepareWorktree = Effect.gen(function* () {
-    const terminals = ports.runner.workspaceTools.terminals;
+    const terminals = services.terminals;
     yield* withRunner(
       source,
       owner.kind === "task"
@@ -67,29 +60,21 @@ export function createTransferCopy(
       sessions,
       worktree,
     });
-    yield* relayTransferItem(owner, moveId, source.link, target.link, { kind: "pack", git });
+    yield* services.relay(owner, moveId, source.link, target.link, { kind: "pack", git });
     const profiles = review.choices.map((p) => ({
       kind: p.kind,
       sourceProfileId: p.sourceProfileId,
       targetProfileId: p.selectedId!,
     }));
-    yield* runPreparation(target.link.runner, "transfer.prepare", (onEvent) =>
-      target.link.runner
-        .invoke(
-          "transfer.prepare",
-          {
-            ...end,
-            profiles,
-            worktree,
-            repoPath: config.repoPath,
-            copyPaths: config.worktreeCopyPaths,
-            actions: config.actions,
-            environment: config.environment,
-          },
-          { onEvent },
-        )
-        .pipe(Effect.mapError((cause) => toHostOperationError(cause, "runner.transfer"))),
-    );
+    yield* services.prepare(target, {
+      ...end,
+      profiles,
+      worktree,
+      repoPath: config.repoPath,
+      copyPaths: config.worktreeCopyPaths,
+      actions: config.actions,
+      environment: config.environment,
+    });
   });
 
   const verifyReadiness = Effect.gen(function* () {
@@ -121,15 +106,12 @@ export function createTransferCopy(
           if (transferActivity(services, active).items.length)
             return yield* invalid("Active work resumed. Review the move again.");
           if (launchFiles(active).length) return;
-          const saved = yield* store.decide(
-            { ...move, decision: "committed" },
-            {
-              review,
-              expected: updatedFamily,
-              native: sessions,
-              paths,
-            },
-          );
+          const saved = yield* store.commit(move, {
+            review,
+            expected: updatedFamily,
+            native: sessions,
+            paths,
+          });
           Object.assign(move, saved);
           for (const ref of active.refs) {
             queues.moveQueue(ref, transferTarget(active, ref), paths);
@@ -150,8 +132,8 @@ export function createTransferCopy(
       return yield* invalid(
         final.review.blockers[0]?.cause ?? "The selected models changed. Review the move again.",
       );
-    const { paths, copyParts } = createTransferInventory(active);
-    let offset = yield* copyParts(final.family.files, 0);
+    const { paths, copyParts } = createTransferInventory(active, services.relay);
+    let offset = yield* copyParts(final.family.queue.files, 0);
     // Finish submissions already admitted on the source. Later ones wait for the decision.
     active.switching = true;
     for (const done of active.submissions) yield* Deferred.await(done);
@@ -159,16 +141,14 @@ export function createTransferCopy(
       active.refs.map(agentSessionRefKey),
       Effect.gen(function* () {
         const latest = yield* store.family(owner);
-        const remaining = latest.files.filter(
+        const remaining = latest.queue.files.filter(
           (k) =>
             k.kind === "queue" && !paths.has(transferAttachmentKey(k.submissionId, k.basename)),
         );
         if (remaining.length) offset = yield* copyParts(remaining, offset);
         const updatedFamily = {
           ...final.family,
-          saved: latest.saved,
-          messages: latest.messages,
-          files: latest.files,
+          queue: latest.queue,
         };
         while (!move.decision) {
           const late = launchFiles(active);
@@ -186,19 +166,5 @@ export function createTransferCopy(
       );
   });
 
-  const publishOwner = Effect.gen(function* () {
-    if (owner.kind === "task") {
-      const placement = { workspaceId, taskId: owner.taskId, runnerId: move.targetRunnerId };
-      yield* services.taskSessions.taskPlacement.publish(placement);
-      yield* ports.peers.notify({ ...placement, type: "placement" });
-    } else
-      for (const sessionId of family.ids) {
-        const session = yield* services.workspaceSessions.store.get({
-          workspaceId,
-          sessionId,
-        });
-        yield* services.workspaceSessions.publishUpdated(workspaceId, session);
-      }
-  });
-  return { prepareWorktree, moveSessionsAndSwitchOwner, publishOwner };
+  return { prepareWorktree, moveSessionsAndSwitchOwner };
 }

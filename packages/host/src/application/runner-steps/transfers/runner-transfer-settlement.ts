@@ -1,24 +1,22 @@
 import { HostValidationError } from "../../../effect/host-errors";
 import { Effect } from "effect";
-import type { TRANSFER_OPERATIONS } from "@openducktor/contracts/runner-link";
-import { transferGit as git } from "../../../adapters/git/transfer-git";
-import { hasSessionWork } from "../../../application/agent-sessions/session-foreground-readiness";
-import type { OperationHandlers } from "../../../interface/runner-link/runner-link-operations";
+
+import { hasSessionWork } from "../../agent-sessions/session-foreground-readiness";
 import {
   invalid,
   external,
   ref,
-  localDigest,
-  type Deps,
+  type TransferInput,
+  type RunnerTransferDependencies,
   type TransferResources,
 } from "./runner-transfer-resources";
 
 export function createTransferSettlement(
-  { actions, store, live, terminals, hooks, readSessionRootRefs }: Deps,
+  { git, actions, store, live, terminals, hooks, readSessionRootRefs }: RunnerTransferDependencies,
   resources: TransferResources,
-): OperationHandlers<typeof TRANSFER_OPERATIONS>["transfer.settle"] {
-  const { files, native } = resources;
-  return (s) =>
+) {
+  const { localDigest, files, native } = resources;
+  return (s: TransferInput<"transfer.settle">) =>
     Effect.gen(function* () {
       const importing = resources.reservations.get(s.moveId)?.importing;
       if (importing) yield* Effect.promise(() => importing);
@@ -61,7 +59,7 @@ export function createTransferSettlement(
                     return yield* invalid(
                       "Restore the original file store before retrying cleanup.",
                     );
-                  if ((yield* external(() => target.read(key))) !== null)
+                  if ((yield* target.read(key)) !== null)
                     return yield* invalid(
                       `Check the unconfirmed ${key.kind} file ${"id" in key ? key.id : key.basename}. Move it aside and retry cleanup.`,
                     );
@@ -184,7 +182,7 @@ export function createTransferSettlement(
                 break;
               }
               case "file":
-                yield* external(() => files(s).remove(item.key, item.localName, item.digest!));
+                yield* files(s).remove(item.key, item.localName, item.digest!);
                 break;
               case "session": {
                 if (!owners) {
