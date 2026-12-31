@@ -102,3 +102,21 @@ test("a finished native subagent counts as a launch and does not end the parent 
   emit({ ...base, type: "session_idle", turnOutcome: "completed" });
   expect(await turn.waitForAnswer()).toEqual({ answer: "Done", nativeSubagents: 1 });
 });
+
+test("counts an Antigravity subagent once from its tool call", async () => {
+  const turn = observeTurn("antigravity", (text) => text);
+  const emit = (event: AgentSessionTranscriptEvent) =>
+    turn.eventBus.publish({
+      channel: "openducktor://agent-session-live-event",
+      payload: { type: "transcript_event", event },
+    });
+  const call = { messageId: "t", partId: "t", callId: "t", toolType: "generic" } as const;
+  for (const status of ["running", "completed"] as const)
+    emit({
+      ...base,
+      type: "assistant_part",
+      part: { kind: "tool", ...call, tool: "invoke_subagent", status },
+    });
+  emit({ ...base, type: "session_idle", turnOutcome: "completed" });
+  expect(await turn.waitForAnswer()).toEqual({ answer: "", nativeSubagents: 1 });
+});

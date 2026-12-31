@@ -31,8 +31,12 @@ export function observeTurn(profileId: string, redact: SecretRedactor) {
     const event = payload.event;
     // A native subagent finishes its own turn before the parent answers.
     if (children.has(event.externalSessionId)) return;
-    if (event.type === "assistant_part" && event.part.kind === "subagent")
-      launches.add(event.part.correlationKey);
+    if (event.type === "assistant_part") {
+      const { part } = event;
+      if (part.kind === "subagent") launches.add(part.correlationKey);
+      // Antigravity reports a native subagent as an ordinary tool call.
+      if (part.kind === "tool" && part.tool === "invoke_subagent") launches.add(part.callId);
+    }
     if (event.type === "assistant_message") answer = event.message;
     if (
       event.type === "session_error" ||
