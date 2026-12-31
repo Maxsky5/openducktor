@@ -75,3 +75,29 @@ test("a lost snapshot or fork target leaves nothing to check, and a lost fork ca
     ),
   ).toBe("outcome_unknown");
 });
+
+test("a runner without transfer support receives the original screenshot request", async () => {
+  const { registry } = createTestRunnerRegistry([scope]);
+  const connection = await Effect.runPromise(registry.resolve(scope));
+  let received: unknown;
+  const exchange: typeof connection.link.exchange = (resource) => {
+    received = resource;
+    return Effect.fail(runnerOperationError("local_image_read", { message: "end of test" }));
+  };
+  Object.assign(connection.link, { exchange });
+  const path = "/original.png";
+  await Effect.runPromise(
+    Effect.flip(
+      createRoutedRunnerCalls(registry).relayCommand("local_image_read", {
+        runnerId: scope.runnerId,
+        path,
+        screenshot: { workspaceId: scope.workspaceId, fileName: "original.png" },
+      }),
+    ),
+  );
+  expect(received).toEqual({
+    purpose: "file",
+    command: "local_image_read",
+    args: { runnerId: scope.runnerId, path },
+  });
+});

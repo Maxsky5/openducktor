@@ -7,6 +7,8 @@ import {
   SUBAGENT_RUNNING_NEXT,
 } from "@openducktor/contracts";
 import { agentSessionRefsEqual, subagentModelSelection } from "@openducktor/core";
+import type { RunOnRunner } from "../../ports/runner-registry-port";
+import { transferredProfile, type LaunchTransfer } from "../agent-sessions/transferred-launch";
 import { Clock, Deferred, Effect } from "effect";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
 import { type HostError, toHostOperationError } from "../../effect/host-errors";
@@ -45,6 +47,12 @@ import {
   statusOf,
 } from "./subagent-runs";
 
+type LaunchReservation = {
+  wait: Effect.Effect<{ runnerId: string; transfer: LaunchTransfer | undefined }, HostError>;
+  release: Effect.Effect<void>;
+};
+export type ReserveSubagent = (runId: string) => Effect.Effect<LaunchReservation, HostError>;
+
 type Request = {
   run: Run;
   prompt: string;
@@ -65,6 +73,7 @@ export type SubagentLaunchDependencies = RuntimeOwnershipScopeDependencies &
     restore: (saved: SavedSubagent) => Effect.Effect<Delegation, HostError>;
     inspect: SubagentHistory["get"];
     requireEffort: RequireSubagentEffort;
+    onRunner: RunOnRunner;
     digest: (bytes: Uint8Array) => string;
     runBackground: AgentMessageDeliveryDependencies["runInBackground"];
     newId: () => string;
@@ -234,24 +243,101 @@ export function createSubagentLauncher(deps: SubagentLaunchDependencies) {
       });
     }
   };
-  const admit = (parent: Conversation, input: SubagentStartInput, startedAt: number) =>
+  const failStart = (run: Run, failure: HostError) =>
+    runs.finish(run, {
+      status: "failed",
+      problem: {
+        reason: failure.message,
+        correction: "Check the parent and model before starting a new request.",
+      },
+    });
+  const startNative = (run: Run, prompt: string) =>
+    Effect.gen(function* () {
+      const { session } = run;
+      delete run.held;
+      const request: Request = {
+        run,
+        prompt,
+        admitted: Deferred.makeUnsafe<void>(),
+        ownerCleanup: Deferred.makeUnsafe<never, HostError>(),
+      };
+      const admitted = yield* Effect.result(launch.admit(request));
+      if (admitted._tag === "Failure") return failStart(run, admitted.failure);
+      session.launch = {
+        ...admitted.success,
+        releaseOwnerWait: () =>
+          Deferred.doneUnsafe(
+            request.ownerCleanup,
+            Effect.fail(invalidSubagent("The parent is closing.")),
+          ),
+      };
+      const stopped = session.stopping || session.stopped || deps.stopped(session.parent.target);
+      const settlement = stopped ? session.launch.cancelAndWait() : session.launch.settled;
+      Deferred.doneUnsafe(request.admitted, Effect.void);
+      deps.runBackground(settlement.pipe(Effect.map((result) => settle(request, result))));
+    });
+  const fingerprint = (
+    { title, prompt }: SubagentStartInput,
+    model: ReturnType<typeof subagentModelSelection>,
+  ) =>
+    deps.digest(
+      new TextEncoder().encode(
+        JSON.stringify([
+          title,
+          prompt,
+          model.runtimeKind,
+          model.runtimeProfileId,
+          model.providerId,
+          model.modelId,
+          model.variant,
+          model.speed,
+        ]),
+      ),
+    );
+  const resume = (run: Run, input: SubagentStartInput, reservation: LaunchReservation) =>
+    Effect.gen(function* () {
+      const {
+        session,
+        view: { model },
+      } = run;
+      const { runnerId, transfer } = yield* reservation.wait;
+      if (run.outcome || session.stopped || session.stopping) return;
+      const { target } = session.parent;
+      if (target.runnerId !== runnerId)
+        return yield* invalidSubagent("The parent changed runners. Reopen it before delegating.");
+      if (transfer) {
+        // Match retries of the original request, including an inherited parent profile.
+        session.requestFingerprint = fingerprint(
+          input,
+          subagentModelSelection(target, input.model),
+        );
+        const runtimeProfileId = yield* transferredProfile(
+          transfer,
+          model.runtimeKind,
+          model.runtimeProfileId,
+        );
+        run.view = { ...run.view, model: { ...model, runtimeProfileId } };
+        runs.changed(run);
+      }
+      yield* deps.onRunner(
+        runnerId,
+        Effect.gen(function* () {
+          yield* deps.requireEffort(target, run.view.model);
+          if (run.outcome || session.stopped || session.stopping) return;
+          yield* Effect.uninterruptible(startNative(run, input.prompt));
+        }),
+      );
+    });
+  const admit = (
+    parent: Conversation,
+    input: SubagentStartInput,
+    startedAt: number,
+    reserve?: ReserveSubagent,
+  ) =>
     Effect.gen(function* () {
       const { clientRequestId, title, prompt } = input;
       const model = subagentModelSelection(parent.target, input.model);
-      const requestFingerprint = deps.digest(
-        new TextEncoder().encode(
-          JSON.stringify([
-            title,
-            prompt,
-            model.runtimeKind,
-            model.runtimeProfileId,
-            model.providerId,
-            model.modelId,
-            model.variant,
-            model.speed,
-          ]),
-        ),
-      );
+      const requestFingerprint = fingerprint(input, model);
       let previous = runs.receipt(parent.chat, clientRequestId);
       if (!previous) {
         const saved = yield* deps.store
@@ -266,7 +352,7 @@ export function createSubagentLauncher(deps: SubagentLaunchDependencies) {
           );
         return { replay: previous.runs[0]! };
       }
-      yield* deps.requireEffort(parent.target, model);
+      if (!reserve) yield* deps.requireEffort(parent.target, model);
       if (deps.stopped(parent.target))
         return yield* invalidSubagent(
           "The parent is stopping or stopped. Resume it before delegating.",
@@ -283,41 +369,22 @@ export function createSubagentLauncher(deps: SubagentLaunchDependencies) {
         startedAt: new Date(startedAt).toISOString(),
         promptPreview: promptPreview(prompt),
       });
-      if (input.mode === "wait" && !fitsLaunchFailure(run.view))
+      if (!reserve && input.mode === "wait" && !fitsLaunchFailure(run.view))
         return yield* invalidSubagent(
           "The title and exact model target cannot fit in a 4096-byte correction. Shorten the title or start asynchronously. Keep the IDs intact.",
         );
+      const reservation = reserve ? yield* reserve(run.view.runId) : undefined;
+      if (reservation) run.held = true;
       runs.register(session);
-      runs.begin(run, input.mode === "wait");
-      const request: Request = {
-        run,
-        prompt,
-        admitted: Deferred.makeUnsafe<void>(),
-        ownerCleanup: Deferred.makeUnsafe<never, HostError>(),
-      };
-      const admitted = yield* Effect.result(launch.admit(request));
-      if (admitted._tag === "Failure") {
-        runs.finish(run, {
-          status: "failed",
-          problem: {
-            reason: admitted.failure.message,
-            correction: "Reopen the parent before starting a new request.",
-          },
-        });
-      } else {
-        session.launch = {
-          ...admitted.success,
-          releaseOwnerWait: () =>
-            Deferred.doneUnsafe(
-              request.ownerCleanup,
-              Effect.fail(invalidSubagent("The parent is closing.")),
-            ),
-        };
-        const stopped = session.stopping || session.stopped || deps.stopped(parent.target);
-        const settlement = stopped ? session.launch.cancelAndWait() : session.launch.settled;
-        Deferred.doneUnsafe(request.admitted, Effect.void);
-        deps.runBackground(settlement.pipe(Effect.map((result) => settle(request, result))));
-      }
+      runs.begin(run, !reservation && input.mode === "wait");
+      if (reservation) {
+        deps.runBackground(
+          resume(run, input, reservation).pipe(
+            Effect.catch((failure) => Effect.sync(() => failStart(run, failure))),
+            Effect.ensuring(reservation.release),
+          ),
+        );
+      } else yield* startNative(run, prompt);
       return { run };
     });
   return {
@@ -326,12 +393,13 @@ export function createSubagentLauncher(deps: SubagentLaunchDependencies) {
       parent: Conversation,
       input: SubagentStartInput,
       startedAt: number,
+      reserve?: ReserveSubagent,
     ): Effect.Effect<SubagentStartReply, HostError> =>
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const admission = yield* gate.run(
             handoffChatKey(parent.chat),
-            admit(parent, input, startedAt),
+            admit(parent, input, startedAt, reserve),
           );
           if (admission.replay) {
             const replay = admission.replay;
@@ -340,7 +408,8 @@ export function createSubagentLauncher(deps: SubagentLaunchDependencies) {
             return yield* launchReply({ returned: "replayed", run: statusOf(replay) });
           }
           const { run } = admission;
-          if (input.mode === "wait")
+          // A moving parent must receive its tool reply before its turn can become idle.
+          if (!reserve && input.mode === "wait")
             return yield* restore(
               runs.wait(run, startedAt + (input.timeoutMs ?? SESSION_WAIT_TIMEOUT_MS)),
             );

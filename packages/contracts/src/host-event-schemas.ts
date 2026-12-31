@@ -1,3 +1,4 @@
+import { transferSnapshotSchema } from "./runner-transfer-schemas";
 import { runnerIdSchema, runnersListResultSchema } from "./runner-id-schemas";
 import { backgroundOperationProgressEventSchema } from "./background-operation-schemas";
 import { agentModelFavoritesSchema } from "./config-schemas";
@@ -37,6 +38,10 @@ export type WorkflowDraftWrite = {
 };
 
 export const hostEventEnvelopeSchema = z.discriminatedUnion("channel", [
+  z.strictObject({
+    channel: z.literal("openducktor://runner-transfers-updated"),
+    payload: transferSnapshotSchema,
+  }),
   z.strictObject({
     channel: z.literal("openducktor://runners-changed"),
     payload: runnersListResultSchema.extend({ bindingsChanged: z.boolean().optional() }),

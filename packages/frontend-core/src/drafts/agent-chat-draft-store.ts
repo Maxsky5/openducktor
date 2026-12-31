@@ -1,3 +1,4 @@
+import { previousTaskDraft, stagedDraftFile, type ReadStagedDraft } from "./transfer-draft";
 import type { ClientStorage } from "../platform/client-storage";
 import { memoryDeviceFiles, type DeviceFileReference } from "../platform/device-file";
 import { createDraftFiles, retainDraftFiles, type DraftDeviceFiles } from "./draft-files";
@@ -39,6 +40,7 @@ export class ChatDraftTooLargeError extends Error {
 export type AgentChatDraftStoreOptions = {
   storage: ClientStorage;
   deviceFiles?: DraftDeviceFiles;
+  readStaged?: ReadStagedDraft;
   /** Only the original embedded runner owns v2 drafts. Undefined means discovery is pending. */
   isLegacyRunner?: (runnerId: string) => boolean | undefined;
   reportPersistenceError?: (error: Error) => void;
@@ -149,6 +151,7 @@ const clearEntryTimers = (entry: DraftMemoryEntry): void => {
 
 export const createAgentChatDraftStore = ({
   storage: base,
+  readStaged,
   isLegacyRunner = () => false,
   deviceFiles = { store: memoryDeviceFiles(), serverId: async () => "memory" },
   reportPersistenceError: persistenceErrorReporter = (error) => {
@@ -236,6 +239,10 @@ export const createAgentChatDraftStore = ({
     const attachments: AgentChatComposerAttachment[] = [];
     try {
       for (const attachment of draft.attachments ?? []) {
+        if (attachment.source?.unverifiedPath) {
+          attachments.push({ ...attachment, path: attachment.source.unverifiedPath });
+          continue;
+        }
         if (attachment.path) {
           attachments.push(attachment);
           continue;
@@ -409,13 +416,45 @@ export const createAgentChatDraftStore = ({
           draft.attachments = draft.attachments.map((item) =>
             item.path && "newSessionDraftId" in identity
               ? { ...item, legacyPath: true }
-              : files.restore(key, item),
+              : item.path && "workspaceSessionId" in identity
+                ? stagedDraftFile(key, item, undefined, readStaged)
+                : files.restore(key, item),
           );
       }
     } catch (error) {
       reportPersistenceError(error);
     }
 
+    if (!draft && taskId && "runnerId" in identity) {
+      try {
+        const previous = previousTaskDraft(
+          identity,
+          taskId,
+          storage,
+          draftEntries,
+          files.restore,
+          now(),
+          readStaged,
+        );
+        if (previous) {
+          const entry = upsertEntry(identity, taskId, previous.draft);
+          entry.version++;
+          entry.userVersion = ++userVersion;
+          void flush(identity).then(() => {
+            if (
+              !entry.saveError &&
+              readEntry(identity) === entry &&
+              entry.version === entry.persistedVersion
+            )
+              clear(previous.identity, { onlyIfVersion: previous.userVersion });
+          });
+          return entry.draft;
+        }
+      } catch (error) {
+        reportPersistenceError(error);
+        return pendingDraft;
+      }
+    }
     // Keep a stable snapshot without caching a missing draft until we know who owns the old key.
     if (!draft && awaitingRunner) return pendingDraft;
     draft ??= createEmptyComposerDraft();
@@ -435,6 +474,15 @@ export const createAgentChatDraftStore = ({
     draft: AgentChatComposerDraft,
   ): number => {
     const identity = currentOf(requested);
+    if ("workspaceSessionId" in identity && draft.attachments?.some((item) => item.path)) {
+      const key = toAgentChatDraftStorageKey(identity);
+      draft = {
+        ...draft,
+        attachments: draft.attachments.map((item) =>
+          stagedDraftFile(key, item, identity.sourceRunnerId, readStaged),
+        ),
+      };
+    }
     const entry = upsertEntry(identity, taskId, draft);
     entry.version += 1;
     entry.userVersion = ++userVersion;

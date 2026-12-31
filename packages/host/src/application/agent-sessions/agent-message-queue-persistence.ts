@@ -69,6 +69,7 @@ export const createQueuePersistence = (
   storage: QueuePersistenceDependencies,
 ) => {
   const gate = createSerialGate();
+  const verifiedRoots = new Map<string, string>();
   const report = (failure: HostError) => Effect.sync(() => storage.onBackgroundFailure(failure));
   const guard = ({ runnerId, workspaceId, submissionId }: ClearedQueueEntry) =>
     storage.tryGuard(["queue", runnerId, workspaceId, submissionId]);
@@ -107,12 +108,14 @@ export const createQueuePersistence = (
               workspaceId: queue.target.sessionScope.workspaceId,
               submissionId,
             });
-            const before = savedState(queue);
+            const root = verifiedRoots.get(queue.key);
+            const promote = !!root && !queue.durable;
+            const before = promote ? { entries: [], pause: null } : savedState(queue);
             const draft = { ...queue, entries: queue.entries.map((entry) => ({ ...entry })) };
             // Entries whose attachment folder this change wrote to.
             const kept = new Set<string>();
             const keep: KeepAttachments = (entry, retainOnFailure = false) => {
-              if (!queue.durable) return Effect.void;
+              if (!queue.durable && !promote) return Effect.void;
               if (!hasAttachments(entry.content.parts)) return Effect.void;
               return Effect.gen(function* () {
                 const ref = filesOf(entry.submissionId);
@@ -142,21 +145,31 @@ export const createQueuePersistence = (
             };
             let committed = false;
             const commitMemory = () => {
+              if (promote) queue.durable = true;
               queue.entries = draft.entries;
               queue.pause = draft.pause;
               committed = true;
               options?.onCommitted?.();
             };
             const value = yield* Effect.gen(function* () {
+              if (promote) for (const entry of draft.entries) yield* keep(entry);
               const value = yield* apply(draft, keep);
-              const write = { target: queue.target, before, after: savedState(draft) };
+              const write = {
+                target: queue.target,
+                before,
+                after: savedState(draft),
+                ...(root && { verifiedRootId: root }),
+              };
               if (options?.commit) {
                 if (!queue.durable || queue.target.sessionScope.kind !== "workflow")
                   return yield* actionError("Queued feedback requires a saved workflow session.");
                 yield* options.commit(write, commitMemory);
                 return value;
               }
-              if (queue.durable && (options?.confirmWrite || !Equal.equals(before, write.after)))
+              if (
+                (queue.durable || promote) &&
+                (options?.confirmWrite || !Equal.equals(before, write.after))
+              )
                 yield* storage.store.write(write);
               commitMemory();
               return value;
@@ -295,6 +308,18 @@ export const createQueuePersistence = (
 
   return {
     mutate,
+    withQueueGates: <A, E, R>(keys: string[], work: Effect.Effect<A, E, R>) =>
+      [...new Set(keys)].sort().reduceRight((next, key) => gate.run(key, next), work),
+    verifyChild: (key: string, ancestor: string) => {
+      verifiedRoots.set(key, ancestor);
+      const queue = registry.find(key);
+      if (!queue || queue.durable) return Effect.void;
+      return mutate(queue, () => Effect.void).pipe(
+        Effect.tap(() => Effect.sync(() => registry.publish(queue))),
+        Effect.asVoid,
+      );
+    },
+    forgetChild: (key: string) => verifiedRoots.delete(key),
     mutateObserved: <A>(queue: MessageQueue, apply: (draft: MessageQueue) => Effect.Effect<A>) =>
       mutate<A | undefined, never>(queue, apply, { onObsolete: () => undefined }).pipe(
         Effect.catch((failure) => holdAfterWriteFailure(queue, failure)),

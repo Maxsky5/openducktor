@@ -281,7 +281,7 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
               policy: {
                 kind: "automatic",
                 actionId: attempt.actionId,
-                startCheck: startCheck(attempt, runnerId),
+                startCheck: (ownerId) => startCheck(attempt, ownerId),
               },
               instruction: { kind: "kickoff" },
             }),

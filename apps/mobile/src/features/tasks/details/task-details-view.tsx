@@ -1,3 +1,4 @@
+import { SessionNoticeRow } from "@/features/session/session-notice-row";
 import { TaskRunnerLabel } from "@/features/runners/runner-field";
 import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
@@ -259,20 +260,21 @@ function TaskDetailsContent({
 
   const pullRequestActions = resolveTaskPullRequestActions(task, provider.data, providerReadError);
   const unlinking = unlinkingPullRequestTaskIds.has(task.id);
-  const { primary, runAction, menu, worktreeReadError, confirmations } = useTaskDetailsActions({
-    workspace,
-    task,
-    tasks,
-    summaries,
-    records,
-    scopeReady: scope.ready,
-    confirmClose,
-    showUnlink: pullRequestActions.showUnlink,
-    unlinking,
-    embedded,
-    onDeleteStarted,
-    onDeleteSettled,
-  });
+  const { primary, runAction, menu, transferPhase, worktreeReadError, confirmations } =
+    useTaskDetailsActions({
+      workspace,
+      task,
+      tasks,
+      summaries,
+      records,
+      scopeReady: scope.ready,
+      confirmClose,
+      showUnlink: pullRequestActions.showUnlink,
+      unlinking,
+      embedded,
+      onDeleteStarted,
+      onDeleteSettled,
+    });
   const detecting = detectingPullRequestTaskIds.has(task.id);
   // As on desktop, Detect PR also waits for a completed Builder.
   const showDetect = pullRequestActions.showDetect && canDetectTaskPullRequest(task);
@@ -307,6 +309,7 @@ function TaskDetailsContent({
     () => (
       <TaskSummary task={task} pullRequest={summaryPullRequest} accessory={embedded ? menu : null}>
         <TaskRunnerLabel task={task} />
+        {transferPhase && <SessionNoticeRow tone="info">{transferPhase}</SessionNoticeRow>}
         <TaskWorkflowRail
           workspaceId={workspaceId}
           taskTitle={task.title}
@@ -326,6 +329,7 @@ function TaskDetailsContent({
     ),
     [
       embedded,
+      transferPhase,
       menu,
       primary,
       router,

@@ -394,6 +394,7 @@ export const createRemoteHostConnection = ({
     subscribeRunnerChanges: (listener) =>
       subscribe((event) => {
         if (
+          event.channel === "openducktor://runner-transfers-updated" ||
           event.channel === "openducktor://runners-changed" ||
           event.channel === "openducktor://model-favorites-changed"
         )

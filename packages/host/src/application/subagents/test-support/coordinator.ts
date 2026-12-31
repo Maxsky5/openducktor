@@ -29,7 +29,8 @@ import {
 } from "../../../effect/host-errors";
 import { AgentSessionAcceptanceUnknownError } from "../../../ports/agent-session-send-error";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
-import { onTestRunner, runOnTestRunner } from "../../../test-support/test-runner";
+import { withRunner } from "../../../ports/runner-registry-port";
+import { createTestRunnerConnection, runOnTestRunner } from "../../../test-support/test-runner";
 import {
   workspaceSessionCatalog,
   workspaceSessionOwnership,
@@ -188,6 +189,7 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
       if (!control.keepRunning) snapshots.delete(ref.externalSessionId);
     });
   type LaunchControl = {
+    targetRunnerId?: string;
     startedDirectory?: string;
     keepRunning?: boolean;
     stopError?: string;
@@ -264,7 +266,9 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
     tasks: db.store,
     turns,
     onRunner: (id, work) =>
-      id === runnerId ? onTestRunner(work) : Effect.die(new Error("Unexpected subagent runner.")),
+      id === (control.targetRunnerId ?? runnerId)
+        ? withRunner(createTestRunnerConnection(id), work)
+        : Effect.die(new Error("Unexpected subagent runner.")),
     awaitJournal: () => Effect.void,
     persist: (write) => {
       background.push(write);
@@ -303,11 +307,18 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
             runtimeKind: saved.runtimeKind,
             runtimeProfileId: saved.runtimeProfileId,
             externalSessionId: saved.externalSessionId!,
-            workingDirectory: repoPath,
+            workingDirectory: saved.executionTarget.workingDirectory,
           },
         };
       }),
-    settings: { getWorkspaceCatalog: () => Effect.succeed(workspaceSessionCatalog(db.scope)) },
+    settings: {
+      getWorkspaceCatalog: () => {
+        const catalog = workspaceSessionCatalog(db.scope);
+        if (control.targetRunnerId)
+          catalog.openWorkspaces[0]!.checkouts[0]!.runnerId = control.targetRunnerId;
+        return Effect.succeed(catalog);
+      },
+    },
     checkoutReads: {
       readCommonDirectories: () => Effect.succeed({ current: repoPath, peers: [] }),
     },
@@ -321,7 +332,8 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
             Effect.sync(() => {
               launches.push(input);
               const ref = {
-                ...scope,
+                workspaceId,
+                runnerId: input.runnerId,
                 workingDirectory: control.startedDirectory ?? input.workingDirectory!,
                 runtimeKind: input.runtimeKind,
                 runtimeProfileId: input.runtimeProfileId,

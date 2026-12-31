@@ -35,6 +35,7 @@ export type SessionTarget = {
   /** A Read-only Session View shows the transcript and sends no command. */
   readOnly: boolean;
   owner: SessionOwner;
+  transferRoot?: SessionOwner;
   sessionAssociation: AgentSessionAssociation;
   /** The scope that pending input replies use, or null for a session without an owner. */
   sessionScope: AgentSessionScope | null;

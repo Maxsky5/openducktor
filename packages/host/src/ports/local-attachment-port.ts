@@ -8,6 +8,7 @@ import type {
 export type LocalAttachmentPort = {
   stageDirectory(): string;
   queueDirectory?(): string;
+  screenshotPath?(workspaceId: string, fileName: string): string;
   joinPath(...segments: string[]): string;
   relativePath(from: string, to: string): string;
   isAbsolutePath(path: string): boolean;

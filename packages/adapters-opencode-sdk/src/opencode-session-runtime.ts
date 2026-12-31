@@ -1,3 +1,4 @@
+import { createOpenCodeTransfer } from "./opencode-transfer";
 import type {
   AgentSessionBackgroundTaskStopInput,
   AgentToolDenialSource,
@@ -160,6 +161,7 @@ export type OpencodeSessionRuntimeConnection = Pick<
   agentAssets: OpenCodeAgentAssets;
 };
 export type PreparedOpencodeSessionRuntime = {
+  readonly sessionTransfer: import("@openducktor/core").RuntimeSessionTransferPort;
   readonly sessionImport: RuntimeSessionImportPort;
   readonly queries: AgentCatalogPort &
     AgentSessionHistoryPort &
@@ -1607,6 +1609,7 @@ export const createPrepareOpencodeSessionRuntime =
         resolveSessionParent: (target) => controller.resolveSessionParent(target),
         loadSessionMcpServers: (target) => controller.loadSessionMcpServers(target),
       },
+      sessionTransfer: createOpenCodeTransfer(requester),
       sessionImport,
       async startForwarding(target) {
         if (released || listener)

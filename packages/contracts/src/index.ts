@@ -33,6 +33,7 @@ export * from "./browser-address";
 export * from "./browser-annotation-block";
 export * from "./browser-url-rules";
 export * from "./workspace-id-schemas";
+export * from "./runner-transfer-schemas";
 export * from "./browser-channel-protocol";
 export * from "./browser-frame-protocol";
 export * from "./browser-tab-schemas";

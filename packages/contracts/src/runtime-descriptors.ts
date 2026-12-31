@@ -52,6 +52,7 @@ export const OPENCODE_RUNTIME_CAPABILITIES = {
     supportedScopes: NATIVE_RUNTIME_SUPPORTED_SCOPES,
   },
   sessionLifecycle: {
+    sessionTransfer: { minimumRuntimeVersion: "2.6.7" },
     supportedStartModes: ["fresh", "reuse", "fork"],
     supportsSessionFork: true,
     forkTargets: ["session", "message"],

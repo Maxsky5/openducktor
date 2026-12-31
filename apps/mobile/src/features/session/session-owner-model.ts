@@ -188,6 +188,7 @@ export function sideChatSessionTarget(parent: SessionTarget, row: SideChatRow): 
     sessionAssociation: resolution.sessionAssociation,
     sessionScope: resolution.sessionScope,
     workOwner: parent.workOwner,
+    transferRoot: parent.transferRoot ?? parent.owner,
   };
 }
 
@@ -207,5 +208,6 @@ export function subagentSessionTarget(
     sessionAssociation: UNBOUND,
     sessionScope: sessionScope ?? null,
     workOwner: parent.workOwner,
+    transferRoot: parent.transferRoot ?? parent.owner,
   };
 }

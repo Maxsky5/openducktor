@@ -73,7 +73,7 @@ export type AutomaticWorkflowLaunchRequest = Omit<WorkflowLaunchRequest, "policy
   policy: {
     kind: "automatic";
     actionId: string;
-    startCheck: AutomaticWorkflowLaunchStartCheck;
+    startCheck: (runnerId: string) => AutomaticWorkflowLaunchStartCheck;
   };
 };
 

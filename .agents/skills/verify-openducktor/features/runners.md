@@ -24,6 +24,15 @@ The second runner is the CLI of this checkout with its own config dir in `scratc
 
 Evidence goes to `evidence/<journey>/`, with the output of the runner in `runner.log`. The screenshots show the token as dots.
 
+## Move an OpenCode chat
+
+Use a disposable chat. The move removes the native session from the source runner and can delete its isolated worktree and branch.
+
+1. Launch a new run with `OPENCODE_DB="$PWD/build/verify-openducktor/<run>/scratch/source.db" $V launch <run> --empty`. Use the same `OPENCODE_DB` for the OpenCode CLI. Run `$V journey <run> onboarding`.
+2. Import a test export with `opencode session import --standalone --directory "$PWD/build/verify-openducktor/<run>/scratch/repo" <export.json>`. In `More actions for verify-scratch`, select `Import session from an external runtime`. Select OpenCode and import the chat. Use a chat with a model available on both runners.
+3. Set `SESSION_ID` to the value of `session` in the chat URL. Run `SESSION_ID="$SESSION_ID" $V journey <run> runner-transfer`. The journey connects another runner with a separate OpenCode database and links a clone of the scratch repository.
+4. The journey uses `Move to another runner` in the chat header. It checks the two full paths before it moves the chat to the new runner and back. After each move, it checks the confirmation, the saved runner, the native session ID and the cleanup records. It sends no message.
+
 ## Gotchas
 
 - The runner credential goes to the login keychain on macOS. The journeys delete their entry `OpenDucktor Runner` at the end, also after a failed step.

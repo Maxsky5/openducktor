@@ -1,3 +1,4 @@
+import { transferStreamSchema } from "./runner-operations/transfer-schemas";
 import {
   runnerIdSchema,
   RUNNER_SUBAGENTS_CAPABILITY,
@@ -8,6 +9,7 @@ import { z } from "zod";
 import { hostCommandInputRecordSchema } from "./host-command-contracts";
 import { HOST_CHANNEL_REPLY_SCHEMAS, hostChannelRequestIdSchema } from "./host-channel-schemas";
 import {
+  RUNNER_TRANSFER_CAPABILITY,
   GIT_FILE_PATCH_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
   USAGE_SOURCES_CAPABILITY,
@@ -44,6 +46,7 @@ export const RUNNER_USAGE_WINDOW = "usage.window.v1";
 export const RUNNER_USAGE_ALL_TIME = "usage.all_time.v1";
 export const RUNNER_SIDE_CHAT_START_ID = "live.side_chat_start_id.v1";
 export const RUNNER_CAPABILITIES = [
+  RUNNER_TRANSFER_CAPABILITY,
   GIT_FILE_PATCH_CAPABILITY,
   RUNNER_SIDE_CHATS_CAPABILITY,
   RUNNER_BRANCH_INCLUDED_CAPABILITY,
@@ -152,6 +155,7 @@ const mediaRange = z.strictObject({
 });
 export type RunnerMediaRange = z.infer<typeof mediaRange>;
 export const runnerStreamResourceSchema = z.discriminatedUnion("purpose", [
+  transferStreamSchema,
   z.strictObject({ purpose: z.literal("terminal") }),
   z.strictObject({ purpose: z.literal("preview"), path: z.string().min(1) }),
   mediaRange.extend({ purpose: z.literal("media") }),
@@ -184,7 +188,7 @@ export const runnerStreamSchemas = [
   streamHeader.extend({
     type: z.literal("open"),
     requestId: hostChannelRequestIdSchema,
-    purpose: z.enum(["terminal", "file", "preview", "attachment", "media"]),
+    purpose: z.enum(["terminal", "file", "preview", "attachment", "media", "runner_transfer"]),
   }),
   streamHeader.extend({ type: z.literal("credit"), bytes: z.number().int().positive() }),
   streamHeader.extend({ type: z.literal("data") }),

@@ -1,3 +1,7 @@
+import {
+  useTransferAction,
+  transferLabel,
+} from "@openducktor/frontend-core/queries/runner-transfer";
 import { canSelectRunner, runnerNotice } from "@openducktor/frontend-core/queries/runners";
 import { RunnerField } from "@/features/runners/runner-field";
 import { RunnerProblem } from "@/features/runners/runner-problem";
@@ -183,6 +187,9 @@ export function SessionStartForm({
   onEdit?: (() => void) | undefined;
 }): ReactElement {
   const { selectedWorkspace } = useMobileWorkspaces();
+  const move = useTransferAction();
+  const workspaceId = shown.workspace?.workspaceId;
+  const taskId = shown.taskId;
   const selectedCheckout = useWorkspaceCheckout(selectedWorkspace, shown.runnerChoice?.runnerId);
   const model = useMemo(() => ({ ...shown, ...reportingChoices(shown, onEdit) }), [onEdit, shown]);
   const speed = useSessionStartSpeed(model);
@@ -245,6 +252,15 @@ export function SessionStartForm({
         branchesFailure={sections.targetBranch ? branchesFailure : null}
       />
       <FormBody>
+        {move && model.runnerChoice?.locked && taskId && workspaceId && (
+          <Button
+            icon="arrow-right-left"
+            label={transferLabel}
+            variant="plain"
+            disabled={busy}
+            onPress={() => move({ kind: "task", workspaceId, taskId })}
+          />
+        )}
         {model.runnerChoice ? (
           <StartRunner choice={model.runnerChoice} busy={busy} onEdit={onEdit} />
         ) : null}

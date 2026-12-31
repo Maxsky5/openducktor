@@ -1,5 +1,5 @@
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
-import { Platform, ScrollView, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
@@ -23,9 +23,11 @@ export type InPlaceSheetProps = PropsWithChildren<{
   footer?: ReactNode;
   /**
    * False when the footer has a Cancel button, so the header shows only the title. Back and the
-   * iOS swipe still call `onClose`.
+   * iOS swipe still call `onClose`. Use `icon` for a close button next to a separate action.
    */
-  closeControl?: boolean | undefined;
+  closeControl?: boolean | "icon" | undefined;
+  /** Fit a short review to its contents instead of filling the Android window. */
+  androidBottomSheet?: boolean;
   /** False when the content is a list that scrolls by itself, such as a `FlashList`. */
   scrolls?: boolean | undefined;
   /** False for content with its own insets, such as grouped list sections. */
@@ -49,7 +51,7 @@ export type InPlaceSheetProps = PropsWithChildren<{
  * A sheet above the current screen for a choice that belongs to it, such as a confirmation or
  * the board filters. The screen stays mounted, so its state and scroll position stay. iOS shows a
  * page sheet that a swipe down closes, with Done in the navigation bar. Android shows a Material
- * full-screen dialog with a close control.
+ * full-screen dialog by default. A short review can use a bottom sheet.
  */
 export function InPlaceSheet({
   visible,
@@ -59,6 +61,7 @@ export function InPlaceSheet({
   dismissible = true,
   footer,
   closeControl = true,
+  androidBottomSheet = false,
   scrolls = true,
   padded = true,
   background = "grouped",
@@ -71,9 +74,8 @@ export function InPlaceSheet({
 }: InPlaceSheetProps): ReactElement {
   const ios = Platform.OS === "ios";
   const showCloseControl = closeControl || loading;
-  // A closed sheet renders with its screen, so it picks plain style entries instead of a
-  // stylesheet variant, which runs native code on each render.
-  const backgroundStyle = background === "surface" ? styles.surface : styles.grouped;
+  const bottom = !ios && androidBottomSheet;
+  const bodyStyle = bottom ? styles.fit : styles.body;
   return (
     <ModalWindow
       visible={visible}
@@ -86,48 +88,88 @@ export function InPlaceSheet({
         if (dismissible) onClose();
       }}
     >
-      {/* The theme background sits on a React Native view, so it follows a theme change. */}
-      <View style={[styles.root, backgroundStyle]}>
-        <SafeAreaView
-          style={styles.fill}
-          edges={ios ? ["bottom", "left", "right"] : ["top", "bottom", "left", "right"]}
-        >
-          <InPlaceSheetHeader
-            ios={ios}
-            title={title}
-            onClose={onClose}
-            dismissible={dismissible}
-            showCloseControl={showCloseControl}
-          />
-          {intro ? <View style={styles.intro}>{intro}</View> : null}
-          {/* Measure the page sheet's screen position. On iOS, padding keeps focused fields
+      <SheetSurface
+        bottom={bottom}
+        background={background}
+        dismissible={dismissible}
+        onClose={onClose}
+      >
+        <InPlaceSheetHeader
+          ios={ios}
+          title={title}
+          onClose={onClose}
+          dismissible={dismissible}
+          showCloseControl={showCloseControl}
+        />
+        {intro ? <View style={styles.intro}>{intro}</View> : null}
+        {/* Measure the page sheet's screen position. On iOS, padding keeps focused fields
               below the fixed header instead of translating the body behind it. */}
-          <View style={styles.keyboardClip}>
-            <KeyboardAvoidingView
-              behavior={ios ? "padding" : "translate-with-padding"}
-              automaticOffset
-              style={styles.body}
-            >
-              <ModalLoadingContent loading={loading} label={loadingLabel}>
-                {scrolls ? (
-                  <ScrollView
-                    style={styles.body}
-                    contentContainerStyle={[styles.content, padded && styles.padded]}
-                    keyboardShouldPersistTaps="handled"
-                    keyboardDismissMode={KEYBOARD_DISMISS_ON_DRAG}
-                  >
-                    {children}
-                  </ScrollView>
-                ) : (
-                  <View style={styles.body}>{children}</View>
-                )}
-                {footer ? <View style={[styles.footer, backgroundStyle]}>{footer}</View> : null}
-              </ModalLoadingContent>
-            </KeyboardAvoidingView>
-          </View>
-        </SafeAreaView>
-      </View>
+        <View style={[styles.keyboardClip, bodyStyle]}>
+          <KeyboardAvoidingView
+            behavior={ios ? "padding" : "translate-with-padding"}
+            automaticOffset
+            style={bodyStyle}
+          >
+            <ModalLoadingContent style={bodyStyle} loading={loading} label={loadingLabel}>
+              {scrolls ? (
+                <ScrollView
+                  style={bodyStyle}
+                  contentContainerStyle={[
+                    styles.content,
+                    padded && styles.padded,
+                    bottom && styles.shortContent,
+                  ]}
+                  keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode={KEYBOARD_DISMISS_ON_DRAG}
+                >
+                  {children}
+                </ScrollView>
+              ) : (
+                <View style={bodyStyle}>{children}</View>
+              )}
+              {footer ? <View style={styles.footer}>{footer}</View> : null}
+            </ModalLoadingContent>
+          </KeyboardAvoidingView>
+        </View>
+      </SheetSurface>
     </ModalWindow>
+  );
+}
+
+function SheetSurface({
+  bottom,
+  background,
+  dismissible,
+  onClose,
+  children,
+}: PropsWithChildren<
+  Pick<InPlaceSheetProps, "background" | "dismissible" | "onClose"> & { bottom: boolean }
+>) {
+  const backgroundStyle = background === "surface" ? styles.surface : styles.grouped;
+  const content = (
+    <SafeAreaView
+      style={bottom ? styles.fit : styles.fill}
+      edges={
+        Platform.OS === "ios" || bottom
+          ? ["bottom", "left", "right"]
+          : ["top", "bottom", "left", "right"]
+      }
+    >
+      {children}
+    </SafeAreaView>
+  );
+  // The background stays on a React Native view. SafeAreaView would keep the color of the old theme.
+  if (!bottom) return <View style={[styles.root, backgroundStyle]}>{content}</View>;
+  return (
+    <View style={styles.backdrop}>
+      <Pressable
+        style={styles.scrim}
+        onPress={onClose}
+        disabled={dismissible === false}
+        accessible={false}
+      />
+      <View style={[styles.bottom, backgroundStyle]}>{content}</View>
+    </View>
   );
 }
 
@@ -141,8 +183,9 @@ function InPlaceSheetHeader({
 }: Pick<InPlaceSheetProps, "title" | "onClose"> & {
   ios: boolean;
   dismissible: boolean;
-  showCloseControl: boolean;
+  showCloseControl: boolean | "icon";
 }): ReactElement {
+  const showDone = ios && showCloseControl !== "icon";
   return (
     <View style={styles.header}>
       {ios ? <View style={styles.headerSide} /> : null}
@@ -154,7 +197,7 @@ function InPlaceSheetHeader({
       >
         {title}
       </Text>
-      {ios ? (
+      {showDone ? (
         <View style={[styles.headerSide, styles.headerEnd]}>
           {showCloseControl ? (
             <Touchable
@@ -173,7 +216,7 @@ function InPlaceSheetHeader({
           ) : null}
         </View>
       ) : null}
-      {!ios && showCloseControl ? (
+      {!showDone && showCloseControl ? (
         <IconButton
           icon="x"
           variant="filled"
@@ -215,7 +258,27 @@ const styles = StyleSheet.create((theme) => ({
     paddingBottom: theme.space.md,
     gap: theme.space.xs,
   },
-  keyboardClip: { flex: 1, overflow: "hidden" },
+  keyboardClip: { overflow: "hidden" },
+  backdrop: { flex: 1, justifyContent: "flex-end", paddingTop: theme.space.xxl },
+  scrim: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: theme.colors.scrim,
+  },
+  bottom: {
+    flexShrink: 1,
+    width: "100%",
+    maxWidth: 580,
+    alignSelf: "center",
+    borderTopLeftRadius: theme.radius.xxl,
+    borderTopRightRadius: theme.radius.xxl,
+    overflow: "hidden",
+  },
+  fit: { flex: 0, flexShrink: 1, flexBasis: "auto" },
+  shortContent: { paddingBottom: theme.space.lg },
   content: { paddingBottom: theme.space.xxxl, gap: theme.space.md },
   padded: { paddingHorizontal: theme.layout.screenPadding, paddingTop: theme.space.sm },
   footer: {

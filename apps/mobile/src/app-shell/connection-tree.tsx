@@ -9,6 +9,7 @@ import { routes } from "@/navigation/routes";
 import { isRemotePairingFailure } from "@openducktor/host-client/remote";
 import { HostPairingForm } from "@/host-session/host-pairing-form";
 import { ModalFeedbackHost } from "@/feedback/feedback-host";
+import { RunnerTransferDialog } from "@/features/runners/runner-transfer-dialog";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { type PropsWithChildren, type ReactElement, useEffect, useSyncExternalStore } from "react";
 import { MobileAppStateProvider } from "@/composition/mobile-app-state-provider";
@@ -44,6 +45,7 @@ export function ConnectionTree({
                 <StartupPresentationProvider>
                   <SessionLinksProvider>{children}</SessionLinksProvider>
                   <StartupProgressHost />
+                  <RunnerTransferDialog />
                 </StartupPresentationProvider>
               </ImageGalleryProvider>
             </MobileAppStateProvider>

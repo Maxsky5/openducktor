@@ -163,6 +163,12 @@ export const withTestInventory = <Settings extends RunnerSettingsReadPort>(
 export const createRunnerStoreTestPorts = (
   overrides: Partial<NodeRunnerStorePorts> = {},
 ): NodeRunnerStorePorts => ({
+  transfers: {
+    reservedSessionIds: () => Effect.succeed(new Set<string>()),
+    read: () => Effect.succeed(null),
+    save: () => Effect.die("Unexpected transfer"),
+    clear: () => Effect.die("Unexpected transfer"),
+  },
   checkouts: createWorkspaceCheckoutsTestDouble(),
   runnerSettings: {
     readValues: () =>

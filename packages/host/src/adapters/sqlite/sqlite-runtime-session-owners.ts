@@ -1,3 +1,5 @@
+import { toHostOperationError } from "../../effect/host-errors";
+import { workspaces } from "./sqlite-host-settings-schema";
 import { sqliteValues } from "./sqlite-parameters";
 import { runtimeKindSchema } from "@openducktor/contracts";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
@@ -155,4 +157,17 @@ export const listRuntimeSessionOwners = (
       });
     }
     return owners;
+  });
+
+export const transferSessionOwners = (db: HostDatabaseSession, runnerId: string, ids: string[]) =>
+  Effect.gen(function* () {
+    const rows = yield* db.execute(
+      (d) => d.select({ id: workspaces.workspaceId }).from(workspaces),
+      "transfer.workspaces",
+    );
+    return yield* listRuntimeSessionOwners(
+      db,
+      rows.map((r) => r.id),
+      { runtimeKind: "opencode", runnerId, externalSessionIds: ids },
+    ).pipe(Effect.mapError((cause) => toHostOperationError(cause, "transfer.owners")));
   });

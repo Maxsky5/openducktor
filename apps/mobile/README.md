@@ -105,7 +105,10 @@ flowchart TD
 - Review shared commands, environment variables and workflows on first open. Each folder on each computer has its own trust decision. You can continue without trust. Review changes to shared commands or environment variables before you approve them.
 - To change commands or copy paths on one computer, open its repository and select **Actions and worktrees**. Select **Reset** to remove a custom value.
 - In **Environment variables**, select **This runner** to change a value on that computer. Select **Workspace** to change a default for all computers. You can edit workspace defaults when the computer is offline. New terminals, repository actions and worktree removal commands use these values. Do not enter secrets.
-- Choose a runner for an unassigned task or a new Workspace Session. Branches, runtime profiles, models and favorites follow the selection. Assigned tasks and side chats keep their owner.
+- Choose a runner for an unassigned task or a new Workspace Session. Branches, runtime profiles, models and favorites follow the selection. A side chat stays with its parent.
+- To move a task or saved chat, select **Move to another runner** in the session menu or task details. If the only destination is available, the app selects it for review. Otherwise, choose a runner from the list.
+- Check the task or Workspace Session, the destination runner and the source cleanup. The runtime icon identifies the runtime for each model. Check the destination profile and change it if necessary. Open **Folder paths** to inspect or copy the full paths. If a runner is offline, reconnect it before you move the task or session. Select **Move task** or **Move session** to start. You can close the sheet while the move runs.
+- An open session follows its task or saved chat to the destination runner. It keeps its native session ID and unsent draft.
 - When a runner goes offline, you can still copy links and read unsent drafts for the session and its side chats. The app removes the live session controls until that runner reconnects. Changes, Files and Terminals name the offline runner and open again when it reconnects. Each of these views shows how to reconnect the runner, with the start command (`RunnerProblem`). Other runners stay available.
 
 ### Host connections

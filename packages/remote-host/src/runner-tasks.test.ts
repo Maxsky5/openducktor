@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Stream } from "effect";
 import { diffSettingsSnapshot, type AzureDevOpsRepository } from "@openducktor/contracts";
@@ -60,6 +60,148 @@ const attachSecondRunner = async ({ connect, server, workspaceId, root }: TaskFi
   return runner;
 };
 
+test.each(["unchanged", "edited", "changed after commit"] as const)(
+  "moves an assigned task over outbound runner sockets when the source is %s",
+  (state) =>
+    withTask(async (fixture) => {
+      const { db, workspaceId, runnerId, taskId, repoPath, server, root, eventBus } = fixture;
+      const { runnerId: targetRunnerId } = await attachSecondRunner(fixture);
+      const owner = { kind: "task" as const, workspaceId, taskId };
+      db.query("UPDATE tasks SET runner_id=? WHERE workspace_id=? AND id=?").run(
+        runnerId,
+        workspaceId,
+        taskId,
+      );
+      const source = join(root, "alpha", "worktrees", workspaceId, taskId);
+      addGitWorktree(repoPath, source, "odt/" + taskId);
+      writeFileSync(join(source, "pending.txt"), "unsaved");
+      const choice = { ...owner, targetRunnerId, profiles: [], replacements: [] };
+      const review = await run(server.dispatch("runner_transfer_review", choice));
+      expect(review.blockers).toEqual([]);
+      expect(review.reviewKey).toBeTruthy();
+      const alias = join(root, "alias");
+      symlinkSync(source, alias, "junction");
+      const writes: Promise<string>[] = [];
+      const done = Promise.withResolvers<void>();
+      const phases: string[] = [];
+      let cleanupFailure: { cause: string; remaining: string[] } | undefined;
+      const stop = eventBus.subscribe("openducktor://runner-transfers-updated", ({ payload }) => {
+        const move = payload.moves[0];
+        if (!move) {
+          done.resolve();
+          return;
+        }
+        if (state === "unchanged" && move.phase === "preparing" && !writes.length) {
+          writes.push(
+            refusal(
+              server.dispatch("task_direct_merge", {
+                workspaceId,
+                taskId,
+                input: {
+                  expected: {
+                    taskStatus: "human_review",
+                    sourceBranch: "odt/" + taskId,
+                    targetBranch: { branch: "main" },
+                  },
+                  mergeMethod: "merge_commit",
+                  removeWorktree: true,
+                },
+              }),
+            ),
+            refusal(
+              server.dispatch("task_pull_request_upsert", {
+                workspaceId,
+                taskId,
+                input: { title: "Approve", body: "Review" },
+              }),
+            ),
+            refusal(
+              server.dispatch("git_commit_all", {
+                runnerId,
+                workspaceId,
+                workingDir: alias,
+                message: "Blocked",
+              }),
+            ),
+            refusal(
+              server.dispatch("filesystem_write_text_file", {
+                runnerId,
+                rootPath: source,
+                relativePath: "pending.txt",
+                contents: "Blocked",
+                revision: "old",
+              }),
+            ),
+          );
+        }
+        if (state === "changed after commit" && move.decision === "committed") {
+          if (!phases.includes("committed"))
+            writeFileSync(join(source, "pending.txt"), "after commit");
+          const sourceCleanup = move.cleanup.find((item) => item.runnerId === runnerId);
+          if (sourceCleanup?.problem) {
+            cleanupFailure = {
+              cause: sourceCleanup.problem.cause,
+              remaining: sourceCleanup.remaining,
+            };
+            done.resolve();
+            return;
+          }
+        }
+        if (state === "edited" && move.phase === "moving" && !move.decision)
+          writeFileSync(join(source, "pending.txt"), "late edit");
+        if (state === "edited" && move.decision === "failed") {
+          if (!move.cleanup.length) done.resolve();
+          if (move.cleanup.some((c) => c.problem)) done.reject(new Error(JSON.stringify(move)));
+          return;
+        }
+        if (move.problem || move.cleanup.some((c) => c.problem))
+          done.reject(new Error(JSON.stringify(move)));
+        phases.push(move.decision ?? move.phase);
+      });
+      try {
+        await run(
+          server.dispatch("runner_transfer_start", { ...choice, reviewKey: review.reviewKey! }),
+        );
+        await done.promise;
+        if (state === "unchanged")
+          expect(await Promise.all(writes)).toEqual([
+            expect.stringContaining("Cancel the move"),
+            expect.stringContaining("Cancel the move"),
+            expect.stringContaining("moving"),
+            expect.stringContaining("moving"),
+          ]);
+        if (state === "edited") {
+          expect(phases).not.toContain("committed");
+          expect(readFileSync(join(source, "pending.txt"), "utf8")).toBe("late edit");
+          expect(existsSync(review.worktree!.targetDirectory)).toBe(false);
+          expect(
+            db
+              .query("SELECT runner_id FROM tasks WHERE workspace_id=? AND id=?")
+              .get(workspaceId, taskId),
+          ).toEqual({ runner_id: runnerId });
+          return;
+        }
+        expect(phases).toContain("committed");
+        expect(readFileSync(join(review.worktree!.targetDirectory, "pending.txt"), "utf8")).toBe(
+          "unsaved",
+        );
+        if (state === "changed after commit") {
+          expect(readFileSync(join(source, "pending.txt"), "utf8")).toBe("after commit");
+          expect(cleanupFailure?.cause).toContain("captured state");
+          expect(cleanupFailure?.remaining).toEqual(expect.arrayContaining(["worktree", "branch"]));
+        } else expect(existsSync(source)).toBe(false);
+        expect(
+          db
+            .query("SELECT runner_id FROM tasks WHERE workspace_id=? AND id=?")
+            .get(workspaceId, taskId),
+        ).toEqual({ runner_id: targetRunnerId });
+      } finally {
+        stop();
+      }
+    }),
+  20000,
+);
+
 test(
   "a server can change its own task records while the assigned runner is offline",
   () =>
@@ -89,6 +231,13 @@ test(
         workspaceId,
         taskId,
       );
+      const review = await run(
+        server.dispatch("runner_transfer_review", { ...task, kind: "task" }),
+      );
+      expect(
+        review.blockers.some((b) => b.subject.includes("first") && b.cause.includes("codex")),
+      ).toBe(true);
+      expect(review.reviewKey).toBeNull();
       await run(controller.disable());
       await wait(runnerId, "offline");
       const worktree = server.dispatch("task_worktree_get", {
@@ -397,4 +546,49 @@ test(
       await check();
     }),
   10000,
+);
+
+test(
+  "a workspace checkout protects an assigned task worktree without session rows",
+  () =>
+    withTask(async (fixture) => {
+      const { db, workspaceId, runnerId, taskId, repoPath, server, root } = fixture;
+      const { runnerId: targetRunnerId } = await attachSecondRunner(fixture);
+      db.query("UPDATE tasks SET runner_id=? WHERE workspace_id=? AND id=?").run(
+        runnerId,
+        workspaceId,
+        taskId,
+      );
+      const source = join(root, "alpha", "worktrees", workspaceId, taskId);
+      addGitWorktree(repoPath, source, "odt/" + taskId);
+      const setup = await run(
+        server.dispatch("workspace_provider_setup_begin", {
+          runnerId,
+          kind: "folder",
+          repoPath: source,
+        }),
+      );
+      await run(
+        server.dispatch("workspace_provider_setup_commit", {
+          setupId: setup.setupId,
+          revision: setup.revision,
+          workspaceId: "other",
+          workspaceName: "Other",
+          defaultTargetBranch: { branch: "main" },
+          agentDefaults: {},
+        }),
+      );
+      const review = await run(
+        server.dispatch("runner_transfer_review", {
+          kind: "task",
+          workspaceId,
+          taskId,
+          targetRunnerId,
+        }),
+      );
+      expect(review.worktree?.removeSourceWorktree).toBe(false);
+      expect(review.reviewKey).toBeNull();
+      expect(review.blockers.map((b) => b.cause)).toContain("Other work uses the task folder.");
+    }),
+  20000,
 );

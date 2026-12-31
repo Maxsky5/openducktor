@@ -1,3 +1,7 @@
+import {
+  useTransferAction,
+  transferLabel,
+} from "@openducktor/frontend-core/queries/runner-transfer";
 import { RunnerPicker, RunnerStatus } from "@/components/features/runners/runner-picker";
 import { SessionStartGoalField } from "./session-start-goal-field";
 import { SessionStartKickoffField } from "./session-start-kickoff-field";
@@ -5,7 +9,7 @@ import { type AgentSessionStartMode } from "@openducktor/core";
 import { fixedRunner } from "@openducktor/frontend-core/queries/runners";
 import { useSessionStartMcpState } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import { type ModelPickerValue } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
-import { Layers, Play, LoaderCircle, RefreshCw } from "lucide-react";
+import { ArrowRightLeft, Layers, Play, LoaderCircle, RefreshCw } from "lucide-react";
 import { type FormEvent, memo, type ReactElement, type ReactNode } from "react";
 import { ModelPicker } from "@/components/features/agents/model-picker";
 import { SessionMcpAccordionField } from "@/components/features/agents/session-mcp/session-mcp-accordion-field";
@@ -105,6 +109,7 @@ export function SessionStartModal({ model }: { model: SessionStartModalModel }):
                 <RunnerStatus runner={runner} compact className="gap-1.5" />
               </HeaderChip>
             ) : null}
+            {!isStarting && !showingProgress && <MoveStartTask model={model} />}
           </div>
         </DialogHeader>
 
@@ -160,6 +165,24 @@ function SessionStartModelPickerField({
         <p className="text-xs text-muted-foreground">No agents are available for this runtime.</p>
       ) : null}
     </div>
+  );
+}
+
+function MoveStartTask({ model }: { model: SessionStartModalModel }) {
+  const move = useTransferAction();
+  const workspaceId = model.workspace?.workspaceId;
+  const taskId = model.taskId;
+  if (!move || !taskId || !workspaceId || !model.runnerChoice?.locked) return null;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      onClick={() => move({ kind: "task", workspaceId, taskId })}
+    >
+      <ArrowRightLeft aria-hidden="true" />
+      {transferLabel}
+    </Button>
   );
 }
 

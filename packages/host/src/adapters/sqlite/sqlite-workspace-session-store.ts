@@ -64,7 +64,9 @@ export const createSqliteWorkspaceSessionStore = ({
   ) => contextProvider(scope, operation, ({ session }) => use(session));
 
   const update = (
-    ref: WorkspaceSessionStoreRef,
+    ref: WorkspaceSessionStoreRef & {
+      worktreeOrigin?: import("../../ports/workspace-session-store-port").WorktreeOrigin;
+    },
     operation: string,
     change: (current: WorkspaceSession) => WorkspaceSession,
   ) =>
@@ -87,7 +89,10 @@ export const createSqliteWorkspaceSessionStore = ({
               (database) =>
                 database
                   .update(workspaceSessions)
-                  .set(row)
+                  .set({
+                    ...row,
+                    ...(ref.worktreeOrigin && { worktreeOrigin: ref.worktreeOrigin }),
+                  })
                   .where(workspaceSessionScope(ref.workspaceId, ref.sessionId)),
               operation,
             );
@@ -302,9 +307,10 @@ export const createSqliteWorkspaceSessionStore = ({
             }
             yield* transaction.execute(
               (database) =>
-                database
-                  .insert(workspaceSessions)
-                  .values(encodeWorkspaceSessionRecord(input.workspaceId, record)),
+                database.insert(workspaceSessions).values({
+                  ...encodeWorkspaceSessionRecord(input.workspaceId, record),
+                  worktreeOrigin: input.worktreeOrigin ?? null,
+                }),
               "workspaceSessionStore.create",
             );
             return record;

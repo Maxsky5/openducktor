@@ -76,6 +76,29 @@ describe("Workspace Session records in the shared read model", () => {
     expect(workspaceSessionTitle({ ...entry, generatedTitle: "Generated" })).toBe("Generated");
   });
 
+  test("reads history again when a chat returns to the same runner and directory", () => {
+    const home = record();
+    const away = { ...home, runnerId: "00000000-0000-4000-8000-000000000002" };
+    const other = workspaceSessionRecord("other");
+    const initial = applyWorkspaceSessionRecords(
+      emptyAgentSessionCollection(),
+      [home, other],
+      "workspace-1",
+    );
+    const identity = workspaceSessionIdentity(home)!;
+    const loaded = replaceAgentSession(initial, {
+      ...getAgentSession(initial, identity)!,
+      historyLoadState: "loaded",
+    });
+    const moved = applyWorkspaceSessionRecords(loaded, [away], "workspace-1");
+    const returned = applyWorkspaceSessionRecords(moved, [home], "workspace-1");
+    expect(getAgentSession(returned, identity)?.historyLoadState).toBe("not_requested");
+    expect(getAgentSession(returned, workspaceSessionIdentity(away))).toBeNull();
+    expect(getAgentSession(returned, workspaceSessionIdentity(other))?.workspaceSessionId).toBe(
+      "other",
+    );
+  });
+
   test("reconciles workspace side chats together and keeps live approvals and unchanged records", () => {
     const workspaceId = "workspace-1";
     const child = (id: string): Extract<SideChat, { kind: "workspace_session" }> => ({

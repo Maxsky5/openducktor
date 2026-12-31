@@ -1,3 +1,8 @@
+import {
+  transferLabel,
+  useTransferProgress,
+  phaseLabel,
+} from "@openducktor/frontend-core/queries/runner-transfer";
 import type { AgentSessionRecord, WorkspaceRecord } from "@openducktor/contracts";
 import {
   TasksStateContext,
@@ -29,6 +34,7 @@ type TaskDetailsActionsView = {
   primary: TaskDetailsAction | null;
   runAction: (action: TaskWorkflowAction) => void;
   menu: ReactElement;
+  transferPhase: string | null;
   /** The failed worktree read of a closed task, with its retry. */
   worktreeReadError: TaskReadState | null;
   confirmations: ReactElement;
@@ -132,12 +138,30 @@ export function useTaskDetailsActions({
     },
     [actions.sessionOptionsOf, runAction, task],
   );
+  const { move, progress } = useTransferProgress({
+    kind: "task",
+    workspaceId: workspace.workspaceId,
+    taskId: task.id,
+  });
   const menuItems = useMemo(
-    () => taskDetailsMenuItems({ actions, enabled: scopeReady, showUnlink, unlinking }),
-    [actions, scopeReady, showUnlink, unlinking],
+    () => [
+      ...(move && task.runnerId && task.status !== "closed"
+        ? [
+            {
+              id: "move",
+              title: progress ? phaseLabel(progress) : transferLabel,
+              icon: "arrow-right-left" as const,
+            },
+          ]
+        : []),
+      ...taskDetailsMenuItems({ actions, enabled: scopeReady, showUnlink, unlinking }),
+    ],
+    [move, progress, task.runnerId, task.status, actions, scopeReady, showUnlink, unlinking],
   );
   const selectMenu = useCallback(
     (id: string) => {
+      if (id === "move")
+        return move?.({ kind: "task", workspaceId: workspace.workspaceId, taskId: task.id });
       const choice = taskDetailsMenuChoice(id, actions);
       if (!choice) return;
       switch (choice.kind) {
@@ -158,13 +182,23 @@ export function useTaskDetailsActions({
           return;
       }
     },
-    [actions, confirm, openRemoveWorktree, runDetailsAction, task, unlinkPullRequest],
+    [
+      move,
+      workspace.workspaceId,
+      actions,
+      confirm,
+      openRemoveWorktree,
+      runDetailsAction,
+      task,
+      unlinkPullRequest,
+    ],
   );
   const menu = useMemo(
     () => <TaskActionsMenu taskTitle={task.title} items={menuItems} onSelect={selectMenu} />,
     [menuItems, selectMenu, task.title],
   );
   return {
+    transferPhase: progress ? phaseLabel(progress) : null,
     primary: actions.primary,
     runAction: runDetailsAction,
     menu,

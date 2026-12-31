@@ -68,6 +68,7 @@ import {
 } from "./session-route";
 import type { SessionOwner, SessionTarget } from "./session-target";
 import { SessionInteractionProvider } from "./session-interaction-provider";
+import { useSessionMove } from "./use-session-move";
 import { SessionView } from "./session-view";
 import { PendingTranscriptSkeleton } from "./transcript/transcript-skeleton";
 import {
@@ -362,6 +363,7 @@ function SessionTargetResolver({
     workspaceId: workspace.workspaceId,
   });
   const owner = resolution.status === "ready" ? resolution.owner : null;
+  useSessionMove(workspace.workspaceId, identity, owner);
   const workOwner = useResolvedWorkOwner(owner, workspace.workspaceId, identity);
   const closing = useChatClosing(
     workspace.workspaceId,

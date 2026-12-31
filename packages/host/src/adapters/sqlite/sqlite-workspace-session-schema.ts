@@ -29,6 +29,7 @@ export const workspaceSessions = sqliteTable(
     }).notNull(),
     workingDirectory: text("working_directory").notNull(),
     branchName: text("branch_name"),
+    worktreeOrigin: text("worktree_origin", { enum: ["created_for_session", "reused"] }),
     worktreeState: text("worktree_state", { enum: ["present", "removed"] }),
     roleSnapshotId: text("role_snapshot_id"),
     roleSnapshotName: text("role_snapshot_name"),
@@ -56,6 +57,10 @@ export const workspaceSessions = sqliteTable(
     }),
   },
   (table) => [
+    check(
+      "chk_worktree_origin",
+      sql`${column(table.worktreeOrigin)} is null or (${column(table.executionKind)} = 'local_worktree' and ${column(table.worktreeState)} is 'present' and ${column(table.worktreeOrigin)} in ('created_for_session','reused'))`,
+    ),
     primaryKey({ columns: [table.workspaceId, table.id] }),
     uniqueIndex("idx_workspace_sessions_runtime_identity").on(
       table.runnerId,

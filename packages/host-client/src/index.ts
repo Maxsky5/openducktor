@@ -197,6 +197,10 @@ export const createHostClient = (invokeWithSchema: InvokeFn): HostClient => {
     azureOrganizationConnectionDiscard:
       workspaceClient.azureOrganizationConnectionDiscard.bind(workspaceClient),
     listCloneRepositories: workspaceClient.listCloneRepositories.bind(workspaceClient),
+    runnerTransferReview: workspaceClient.runnerTransferReview.bind(workspaceClient),
+    runnerTransferStart: workspaceClient.runnerTransferStart.bind(workspaceClient),
+    runnerTransferControl: workspaceClient.runnerTransferControl.bind(workspaceClient),
+    runnerTransfersRead: workspaceClient.runnerTransfersRead.bind(workspaceClient),
     runnersList: workspaceClient.runnersList.bind(workspaceClient),
     workspaceProviderSetupBegin: workspaceClient.workspaceProviderSetupBegin.bind(workspaceClient),
     workspaceProviderSetupSet: workspaceClient.workspaceProviderSetupSet.bind(workspaceClient),

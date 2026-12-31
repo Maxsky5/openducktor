@@ -72,11 +72,11 @@ flowchart TD
 
 ### Task transfer
 
-A task can move to another runner between two steps or while a session runs. Delivery follows this order: a task stays on its first runner, then it can move between steps, then it can move while a session runs.
+A user can move an assigned task or a saved Workspace Session to another online runner with a checkout of the workspace. The move includes side chats, delegated sessions and earlier sessions of runtime handoffs. A chat in the main checkout or a shared folder gets a new isolated worktree. The original folder stays in place.
 
 1. The server holds new launches and messages for the task. The source runner waits until the session is idle, with no running turn, goal, or background task.
 2. The source runner records the index and the worktree as two commit objects, as `git stash` does. The worktree commit includes untracked files. The source runner builds it with a temporary Git index, so the branch and the index of the user do not change.
-3. It stores the commits under hidden refs, such as `refs/odt/snapshots/<taskId>/<n>`.
+3. It stores the commits under hidden refs in `refs/odt/snapshots/<moveId>/`.
 4. The two runners compare their refs through the server. The source runner sends a pack with the commits of the source `HEAD` and the snapshot objects that the target runner does not have. The server relays the pack.
 5. The target runner creates a clean worktree on the source `HEAD` commit. It checks out the task branch when the source `HEAD` is on that branch. It applies its own `worktreeCopyPaths` and worktree scripts.
 6. The target runner restores the index and the worktree from the snapshot. Ignored files, such as `.env`, stay on their machine.
@@ -85,7 +85,7 @@ A task can move to another runner between two steps or while a session runs. Del
 
 If a step fails, the source runner stays the owner, the target runner deletes its partial worktree, and the server sends the held work to the source runner.
 
-The native session moves completely. A runtime supports transfer only if it has an official export and import, and its import can bind the session to a new path. A runtime capability, such as `sessionTransfer`, declares this.
+The native session moves completely. A runtime supports transfer only if it has an official export and import, and its import can bind the session to a new path. The [runtime capability](../runtime-integration-guide.md#move-native-sessions) declares this support. An experimental API can meet this requirement.
 
 A task with a session of a runtime without this capability cannot move to another runner.
 

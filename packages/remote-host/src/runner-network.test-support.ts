@@ -116,9 +116,9 @@ export const createRunnerFixture = async () => {
       },
     );
     disposers.push(() => run(controller.close()));
-    return { server, controller };
+    return { server, controller, eventBus };
   };
-  let { server, controller } = await open();
+  let { server, controller, eventBus } = await open();
   const enable = (listenPort: number) =>
     run(controller.enable({ listenPort, listenHost: "127.0.0.1" }));
   const configuration = (await enable(0)).configuration!;
@@ -209,6 +209,7 @@ export const createRunnerFixture = async () => {
   };
   return {
     server,
+    eventBus,
     start,
     restartServer,
     root,

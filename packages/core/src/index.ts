@@ -51,6 +51,7 @@ export type {
 } from "./ports/agent-usage-limit";
 
 export * from "./ports/runtime-session-import";
+export * from "./ports/runtime-session-transfer";
 export type {
   ManagedMcpServer,
   ManagedMcpServerEnvironment,

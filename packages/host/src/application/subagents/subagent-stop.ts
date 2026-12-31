@@ -295,6 +295,9 @@ export function createSubagentStop(deps: {
   };
   return {
     stopped,
+    move: (from: string, to: string) => {
+      if (stoppedParents.delete(from)) stoppedParents.add(to);
+    },
     resumed,
     stop,
     withDescendants,

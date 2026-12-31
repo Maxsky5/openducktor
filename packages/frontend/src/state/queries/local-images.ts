@@ -1,7 +1,8 @@
 import "@openducktor/frontend-core/queries/query-meta";
 import type { LocalImageReadResult, RunnerId } from "@openducktor/contracts";
 import { setBoundedMapEntry } from "@openducktor/core";
-import { connectionHost } from "@openducktor/frontend-core/connection/client-connection";
+import { localImageRequest } from "@openducktor/frontend-core/queries/local-image-request";
+import { connectionOf } from "@openducktor/frontend-core/connection/client-connection";
 import { recordCachedImageBytes } from "@openducktor/frontend-core/queries/image-cache-budget";
 import {
   SKIPPED_QUERY_KEY_SEGMENT,
@@ -66,7 +67,10 @@ export const localImageQueryOptions = (runnerId: RunnerId | null, path: string) 
     queryKey,
     // The signal aborts when the last user of the image leaves, so a closed chat cancels its reads.
     queryFn: async ({ client, signal }) => {
-      const result = await connectionHost(client).localImageRead({ runnerId, path }, { signal });
+      const { host } = connectionOf(client);
+      const result = await host.client.localImageRead(localImageRequest(host, runnerId, path), {
+        signal,
+      });
       const existing = client.getQueryData<LocalImageReadResult>(queryKey);
       if (
         existing &&

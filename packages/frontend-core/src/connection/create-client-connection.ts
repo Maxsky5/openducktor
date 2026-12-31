@@ -64,6 +64,7 @@ export type ClientConnectionOptions = {
   feedback: ClientFeedback;
   stageAttachment: AttachmentStager;
   deviceFiles?: DraftDeviceFiles;
+  readStaged?: import("../drafts/transfer-draft").ReadStagedDraft;
   /**
    * Removes the saved panels of a draft that ended without a session. Only a client with session
    * panels in its new session drafts gives it.
@@ -109,6 +110,7 @@ export const createClientConnection = ({
   feedback,
   stageAttachment,
   deviceFiles,
+  readStaged,
   forgetSessionDraftPanels,
   releaseHost,
   scheduleTask,
@@ -128,6 +130,7 @@ export const createClientConnection = ({
     },
     storage,
     ...(deviceFiles && { deviceFiles }),
+    ...(readStaged && { readStaged }),
     reportPersistenceError: chatDraftPersistenceReporter(feedback),
     ...(scheduleTask && { scheduleTask }),
   });

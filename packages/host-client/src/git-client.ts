@@ -30,6 +30,9 @@ import {
 } from "@openducktor/contracts";
 import type { HostCommandInvoke } from "./invoke-utils";
 
+type GitWriteOwner = { gitChatOwner?: import("@openducktor/contracts").GitChatOwner };
+const writeOwner = ({ gitChatOwner }: GitWriteOwner) => (gitChatOwner ? { gitChatOwner } : {});
+
 type DirectoryReadArgs = {
   runnerId: RunnerId;
   workspaceId: string;
@@ -104,7 +107,7 @@ export class HostGitClient {
   }
 
   async gitPushBranch(
-    checkout: RunnerWorkspaceRef,
+    checkout: RunnerWorkspaceRef & GitWriteOwner,
     branch: string,
     options?: {
       setUpstream?: boolean;
@@ -113,6 +116,7 @@ export class HostGitClient {
     },
   ): Promise<GitPushBranchResult> {
     return this.invokeFn("git_push_branch", {
+      ...writeOwner(checkout),
       runnerId: checkout.runnerId,
       workspaceId: checkout.workspaceId,
       branch,
@@ -123,10 +127,11 @@ export class HostGitClient {
   }
 
   async gitPullBranch(
-    checkout: RunnerWorkspaceRef,
+    checkout: RunnerWorkspaceRef & GitWriteOwner,
     workingDir?: string,
   ): Promise<GitPullBranchResult> {
     return this.invokeFn("git_pull_branch", {
+      ...writeOwner(checkout),
       runnerId: checkout.runnerId,
       workspaceId: checkout.workspaceId,
       workingDir: workingDir ?? null,
@@ -167,12 +172,13 @@ export class HostGitClient {
   }
 
   async gitCommitAll(
-    checkout: RunnerWorkspaceRef,
+    checkout: RunnerWorkspaceRef & GitWriteOwner,
     message: string,
     workingDir?: string,
     expectedBranch?: GitCurrentBranch,
   ): Promise<GitCommitAllResult> {
     const args: CommitAllArgs = {
+      ...writeOwner(checkout),
       runnerId: checkout.runnerId,
       workspaceId: checkout.workspaceId,
       workingDir: workingDir ?? null,
@@ -205,17 +211,28 @@ export class HostGitClient {
     return this.invokeFn("git_get_local_changes", args, signal ? { signal } : undefined);
   }
 
-  async gitChangeSelection(request: GitChangeSelectionRequest): Promise<GitChangeSelectionResult> {
-    const parsed = gitChangeSelectionRequestSchema.parse(request);
+  async gitChangeSelection(
+    request: GitChangeSelectionRequest & GitWriteOwner,
+  ): Promise<GitChangeSelectionResult> {
+    const { gitChatOwner, ...input } = request;
+    const parsed = gitChangeSelectionRequestSchema.parse(input);
     return this.invokeFn("git_change_selection", {
       ...parsed,
+      ...(gitChatOwner && { gitChatOwner }),
       workingDir: parsed.workingDir ?? null,
     });
   }
 
-  async gitCommitStaged(request: GitCommitStagedRequest): Promise<GitCommitAllResult> {
-    const parsed = gitCommitStagedRequestSchema.parse(request);
-    return this.invokeFn("git_commit_staged", { ...parsed, workingDir: parsed.workingDir ?? null });
+  async gitCommitStaged(
+    request: GitCommitStagedRequest & GitWriteOwner,
+  ): Promise<GitCommitAllResult> {
+    const { gitChatOwner, ...input } = request;
+    const parsed = gitCommitStagedRequestSchema.parse(input);
+    return this.invokeFn("git_commit_staged", {
+      ...parsed,
+      ...(gitChatOwner && { gitChatOwner }),
+      workingDir: parsed.workingDir ?? null,
+    });
   }
 
   async gitGetHistoryPage(request: GitHistoryPageRequest): Promise<GitHistoryPage> {
@@ -227,11 +244,12 @@ export class HostGitClient {
   }
 
   async gitRebaseBranch(
-    checkout: RunnerWorkspaceRef,
+    checkout: RunnerWorkspaceRef & GitWriteOwner,
     targetBranch: string,
     workingDir?: string,
   ): Promise<GitRebaseBranchResult> {
     return this.invokeFn("git_rebase_branch", {
+      ...writeOwner(checkout),
       runnerId: checkout.runnerId,
       workspaceId: checkout.workspaceId,
       targetBranch,
@@ -240,11 +258,12 @@ export class HostGitClient {
   }
 
   async gitAbortConflict(
-    checkout: RunnerWorkspaceRef,
+    checkout: RunnerWorkspaceRef & GitWriteOwner,
     operation: GitConflictOperation,
     workingDir?: string,
   ): Promise<GitConflictAbortResult> {
     return this.invokeFn("git_abort_conflict", {
+      ...writeOwner(checkout),
       runnerId: checkout.runnerId,
       workspaceId: checkout.workspaceId,
       operation,

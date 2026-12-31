@@ -946,6 +946,9 @@ test.each(["current", "runner preview"])(
           // Recreate the preview that applied remote runners before the session pull request columns.
           const run = (query: ReturnType<typeof sql>) =>
             session.execute((db) => db.run(query), "test.restorePreview");
+          yield* run(sql`DROP TABLE runner_transfers`);
+          yield* run(sql`ALTER TABLE workspace_sessions DROP COLUMN worktree_origin`);
+          yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at = 1798586718903`);
           yield* run(sql`ALTER TABLE workspace_sessions DROP COLUMN pull_request`);
           yield* run(sql`ALTER TABLE workspace_sessions DROP COLUMN pull_request_merge_action`);
           yield* run(sql`ALTER TABLE host_settings DROP COLUMN session_pull_request_merge_action`);

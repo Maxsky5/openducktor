@@ -46,7 +46,12 @@ export const validateWorkspaceSessionRecord = (value: WorkspaceSession) =>
 export const encodeWorkspaceSessionRecord = (
   workspaceId: string,
   record: WorkspaceSession,
-): WorkspaceSessionRow => ({
+): Omit<WorkspaceSessionRow, "worktreeOrigin"> & { worktreeOrigin: null | undefined } => ({
+  worktreeOrigin:
+    record.executionTarget.kind === "local_worktree" &&
+    record.executionTarget.worktreeState === "present"
+      ? undefined
+      : null,
   workspaceId,
   id: record.id,
   runtimeKind: record.runtimeKind,

@@ -1,3 +1,5 @@
+import { CurrentLaunchPosition } from "./agent-message-queue-admission";
+import { transferredProfile } from "./transferred-launch";
 import {
   resolveRuntimeProfileId,
   type AgentSessionModelSelection,
@@ -178,13 +180,16 @@ const resolveConfiguredDefaultModel = (
         `Configure the ${role} role default or repository default model in workspace '${workspaceId}'.`,
       );
     const runtimeKind = savedDefault.runtimeKind;
-    const runtimeProfileId = resolveRuntimeProfileId(runtimeKind, savedDefault.runtimeProfileId);
+    const transfer = (yield* CurrentLaunchPosition)?.transfer;
+    const runtimeProfileId = transfer
+      ? yield* transferredProfile(transfer, runtimeKind, savedDefault.runtimeProfileId)
+      : resolveRuntimeProfileId(runtimeKind, savedDefault.runtimeProfileId);
     const { models } = yield* deps.queries.loadRuntimeCatalog({
       runnerId,
       workspaceId,
       runtimeKind,
       runtimeProfileId,
-      workingDirectory: repoPath,
+      workingDirectory: transfer?.workingDirectory ?? repoPath,
       modelsOnly: true,
     });
     if (models?.status !== "available")
@@ -229,7 +234,7 @@ const resolveConfiguredDefaultModel = (
         );
     }
     const model: AgentSessionModelSelection = { ...configured };
-    if (savedDefault.runtimeProfileId !== undefined) {
+    if (transfer || savedDefault.runtimeProfileId !== undefined) {
       model.runtimeProfileId = runtimeProfileId;
     }
     const variant = configured.variant ?? entry.variants[0];

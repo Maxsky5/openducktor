@@ -118,7 +118,9 @@ function QueuedMessageEditor({
   const editDrafts = useClientConnection().drafts.queuedMessageEdits;
   const { editId } = entry;
   const [edit] = useState(() => readQueuedMessageEdit(entry.parts));
-  const [draft, setDraft] = useState(() => editDrafts.read(target, editId) ?? edit.draft);
+  const [draft, setDraft] = useState(
+    () => editDrafts.read(target, editId, edit.draft) ?? edit.draft,
+  );
   const commitDraft = useCallback(
     (next: AgentChatComposerDraft) => {
       setDraft(next);

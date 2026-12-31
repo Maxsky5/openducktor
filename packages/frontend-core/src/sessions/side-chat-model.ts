@@ -233,7 +233,12 @@ export async function addSideChatToDraft(
   const { parent } = sideChat;
   const persistence =
     parent.kind === "workspace_session"
-      ? createWorkspaceSessionChatDraftPersistence(drafts, parent.workspaceId, parent.sessionId)
+      ? createWorkspaceSessionChatDraftPersistence(
+          drafts,
+          parent.workspaceId,
+          parent.sessionId,
+          sideChatIdentity(sideChat).runnerId,
+        )
       : createAgentStudioChatDraftPersistence({
           drafts,
           workspaceId: parent.workspaceId,

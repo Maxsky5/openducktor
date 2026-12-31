@@ -62,6 +62,13 @@ export type AdmittedLaunch<Result extends SessionLaunchResult> = {
   cancelAndWait: () => Effect.Effect<Result>;
 };
 export type SessionLaunchService<Request, Result extends SessionLaunchResult> = {
+  activeLaunches: () => {
+    id: string;
+    request: Request;
+    session: AgentSessionLiveRef | undefined;
+    cancel: () => void;
+    settled: Effect.Effect<void>;
+  }[];
   admit: (request: Request) => Effect.Effect<AdmittedLaunch<Result>, HostError>;
   launch: (request: Request) => Effect.Effect<Result, HostError>;
   /** Cancels active launches that target this session. It does not wait for them. */

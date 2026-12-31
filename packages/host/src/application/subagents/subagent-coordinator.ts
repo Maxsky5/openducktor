@@ -1,9 +1,9 @@
-import type { RunOnRunner } from "../../ports/runner-registry-port";
 import {
   type AgentChatRef,
   type AgentSessionLiveEnvelope,
   type AgentSessionLiveRef,
   type SubagentResultResend,
+  type SubagentStartInput,
   type SubagentStop,
   type WorkspaceRef,
 } from "@openducktor/contracts";
@@ -32,10 +32,15 @@ import { createSubagentAnswers } from "./subagent-answers";
 import { createSubagentDelivery } from "./subagent-delivery";
 import { createSubagentEvents } from "./subagent-events";
 import { createSubagentHistory } from "./subagent-history";
-import { createSubagentLauncher, type SubagentLaunchDependencies } from "./subagent-launch";
+import {
+  createSubagentLauncher,
+  type ReserveSubagent,
+  type SubagentLaunchDependencies,
+} from "./subagent-launch";
 import { conversation, createSubagentParents } from "./subagent-parent";
 import {
   type Conversation,
+  type Run,
   createSubagentRuns,
   invalidSubagent,
   isTerminal,
@@ -63,7 +68,6 @@ type Dependencies = Omit<
       "listTurns" | "listUnreportedSubagents" | "relateTurn" | "recordTurnEnd"
     >;
     store: SideChatStorePort;
-    onRunner: RunOnRunner;
     awaitJournal: () => Effect.Effect<void, HostError>;
     persist: (write: Effect.Effect<void, HostError>) => void;
     messages: SubagentMessageDelivery & Pick<AgentMessageDeliveryService, "listQueues">;
@@ -98,19 +102,30 @@ export function createSubagentCoordinator(deps: Dependencies) {
     releaseQueue: messages.releaseQueue,
   });
   // Checks coordinator work. The caller also checks live activity and queues in the family.
-  const hasWork = (ref: AgentSessionLiveRef) => {
-    if (runs.open(ref)) return true;
+  const hasWork = (ref: AgentSessionLiveRef, moving = false) => {
+    const active = (run: Run) => {
+      if (run.historical || (moving && run.held)) return false;
+      if (isTerminal(run.view))
+        return (
+          hasActiveSubagentDelivery(run.view) &&
+          !(moving && run.view.delivery === "pending" && !run.waiter)
+        );
+      // A nested parent can have ended its turn and be waiting only for its children.
+      return !(
+        moving &&
+        !run.tracker &&
+        run.view.status === "waiting" &&
+        run.view.waitingFor.length &&
+        run.view.waitingFor.every(
+          (reason) => reason === "result_delivery" || reason === "descendants",
+        )
+      );
+    };
+    const open = runs.open(ref);
+    if (open && active(open)) return true;
     const children = runs.descendants(ref);
     for (const session of children) {
-      if (
-        session.stopping ||
-        session.launch ||
-        session.stopUnowned ||
-        session.runs.some(
-          (run) =>
-            !run.historical && (!isTerminal(run.view) || hasActiveSubagentDelivery(run.view)),
-        )
-      )
+      if (session.stopping || session.launch || session.stopUnowned || session.runs.some(active))
         return true;
     }
     return false;
@@ -217,6 +232,12 @@ export function createSubagentCoordinator(deps: Dependencies) {
         );
       return run;
     });
+  const start = (caller: SubagentCaller, input: SubagentStartInput, reserve?: ReserveSubagent) =>
+    Effect.gen(function* () {
+      const startedAt = yield* Clock.currentTimeMillis;
+      const { parent } = yield* parents.identify(caller);
+      return yield* launcher.start(parent, input, startedAt, reserve).pipe(withHistoryTurnReads);
+    });
   const tools: SubagentTools = {
     odt_list_subagent_models: (caller, input) =>
       Effect.gen(function* () {
@@ -235,12 +256,7 @@ export function createSubagentCoordinator(deps: Dependencies) {
           : null;
         return yield* deps.discover(target, favorite, input);
       }),
-    odt_start_subagent: (caller, input) =>
-      Effect.gen(function* () {
-        const startedAt = yield* Clock.currentTimeMillis;
-        const { parent } = yield* parents.identify(caller);
-        return yield* launcher.start(parent, input, startedAt).pipe(withHistoryTurnReads);
-      }),
+    odt_start_subagent: start,
     odt_get_subagent: (caller, input) =>
       Effect.gen(function* () {
         const run = yield* direct(caller, input);
@@ -306,6 +322,34 @@ export function createSubagentCoordinator(deps: Dependencies) {
         ),
       ),
     rebind,
+    moveSessions: (targets: ReadonlyMap<string, AgentSessionLiveRef>) => {
+      const moved = ({ chat, target }: Conversation) => {
+        const next = targets.get(agentSessionRefKey(target));
+        if (!next) return;
+        if (chat.kind === "task_session") {
+          const first = targets.get(agentSessionRefKey({ ...target, ...chat.first }));
+          chat = {
+            ...chat,
+            first: {
+              ...chat.first,
+              workingDirectory: next.workingDirectory,
+              runtimeProfileId: first?.runtimeProfileId,
+            },
+          };
+        }
+        return conversation(chat, next.runnerId, next);
+      };
+      for (const session of runs.sessions.values()) {
+        const parent = moved(session.parent);
+        if (parent) runs.setParent(session, parent);
+        const child = session.child && moved(session.child);
+        if (child) runs.setChild(session, child);
+      }
+      events.forget(new Set(targets.keys()));
+      for (const [from, to] of targets) stop.move(from, agentSessionRefKey(to));
+    },
+    releaseNotices: runs.scheduleParent,
+    start,
     tools,
     queues,
     stop: (input: SubagentStop) => stop.stop(input).pipe(withHistoryTurnReads),
@@ -381,7 +425,8 @@ export function createSubagentCoordinator(deps: Dependencies) {
             ...[...runs.descendants(ref)].flatMap(({ child }) => (child ? [child.target] : [])),
           ]),
         ),
-    hasWork,
+    hasWork: (ref: AgentSessionLiveRef) => hasWork(ref),
+    hasTransferWork: (ref: AgentSessionLiveRef) => hasWork(ref, true),
     /** Only client commands call it. A follow-up of the parent does not. */
     acceptUserMessage: (ref: AgentSessionLiveRef) => {
       const session = runs.byRef(ref);

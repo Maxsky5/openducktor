@@ -40,9 +40,13 @@ const pausedDeliveryError = () =>
 const deliveryFailureDetail = (error: HostError) =>
   error.message.trim() || "The queued message could not be delivered.";
 
-const captureDeliveryGuard = (queue: MessageQueue) => {
+const captureDeliveryGuard = (
+  queue: MessageQueue,
+  moving: AgentMessageDeliveryDependencies["moving"],
+) => {
   const { pauseHold: hold, runnerGeneration } = queue;
   const isCurrent = () =>
+    !moving?.(queue.key) &&
     queue.runnerGeneration === runnerGeneration &&
     queue.pauseHold === hold &&
     !hold?.blocksDelivery;
@@ -74,7 +78,10 @@ export const createQueuedMessageDispatch = ({
   ): Effect.Effect<SteerOutcome> =>
     Effect.gen(function* () {
       const blocked = yield* messageSteeringBlock(content, dependencies.steeringAvailability);
-      const working = conditions.isWorking(agentSessionRefKey(content));
+      const key = agentSessionRefKey(content);
+      if (dependencies.moving?.(key))
+        return { kind: "blocked", error: pausedDeliveryError() } as const;
+      const working = conditions.isWorking(key);
       if (working && blocked) return { kind: "blocked", error: blocked } as const;
       return yield* sendOutcome(
         dependencies.send({ ...content, delivery: working ? "steer" : "new_turn" }, options),
@@ -226,7 +233,7 @@ export const createQueuedMessageDispatch = ({
         return;
       const head = queue.entries[0];
       if (!head || head.state !== "queued" || !conditions.canDeliver(sessionKey)) return;
-      const { isCurrent, assertCurrent } = captureDeliveryGuard(queue);
+      const { isCurrent, assertCurrent } = captureDeliveryGuard(queue, dependencies.moving);
       queue.sendingNewTurn = true;
       let drainAgain = false;
       yield* Effect.gen(function* () {
@@ -279,12 +286,14 @@ export const createQueuedMessageDispatch = ({
   const steerEntry = (queue: MessageQueue, entry: QueueEntry) =>
     Effect.gen(function* () {
       if (conditions.isBlockedOnInput(queue.key)) return yield* blockedOnInputError();
+      if (dependencies.moving?.(queue.key))
+        return yield* actionError("Wait for the move to finish before steering.");
       if (dependencies.subagents?.holdSteer(queue.key))
         return yield* actionError(
           "Wait for the first prompt and outstanding subagent results before steering.",
         );
       if (conditions.isDetached(queue.key)) return yield* actionError(SESSION_LEFT_RUNTIME_REASON);
-      const { isCurrent, assertCurrent } = captureDeliveryGuard(queue);
+      const { isCurrent, assertCurrent } = captureDeliveryGuard(queue, dependencies.moving);
       yield* dependencies.prepareQueueResume(entry.content);
       const content = yield* prepareDelivery(queue, entry.submissionId, "steering", isCurrent);
       if (content && "failure" in content) return yield* Effect.fail(content.failure);

@@ -63,7 +63,7 @@ type PreparationEvent<Prepared> =
  * its result. A cancel or a runner stop before the outcome interrupts the preparation, which rolls
  * back. The server always reads the events of a preparation.
  */
-const runPreparation = <Prepared>(
+export const runPreparation = <Prepared>(
   emit: ((event: PreparationEvent<Prepared>) => void) | undefined,
   preparation: Effect.Effect<WorktreePreparation<Prepared>>,
 ) =>

@@ -16,7 +16,14 @@ export function sideChatDraftScope({
 }: SideChatRow): SavedChatDraftScope {
   const { workspaceId } = sideChat.parent;
   return sideChat.kind === "workspace_session"
-    ? { identity: { workspaceId, workspaceSessionId: sideChat.record.id }, taskId: null }
+    ? {
+        identity: {
+          workspaceId,
+          workspaceSessionId: sideChat.record.id,
+          sourceRunnerId: sideChat.record.runnerId,
+        },
+        taskId: null,
+      }
     : {
         identity: { ...taskDraftSession(identity, links?.[0]?.from), workspaceId },
         taskId: sideChat.parent.taskId,

@@ -95,6 +95,7 @@ export const withRunnerSteps = ({
     syncTargets: input.syncTargets ?? testSyncTargets,
     onCheckout: () => (work) => work,
     reconcileForReset: () => Effect.die("Unexpected pending task in a single-runner test."),
+    requireTaskNotMoving: input.requireTaskNotMoving ?? (() => Effect.void),
     isPlacementActive:
       input.isPlacementActive ?? unexpectedEffectCall("placement", "isPlacementActive"),
     terminalService: input.terminalService ?? {

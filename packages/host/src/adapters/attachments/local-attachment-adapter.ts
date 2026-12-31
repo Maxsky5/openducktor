@@ -1,3 +1,4 @@
+import { browserScreenshotFolder } from "../browser/files/browser-screenshot-file-store";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -14,7 +15,11 @@ export const createLocalAttachmentAdapter = (
   configRoot?: string,
   standaloneRunnerId?: string,
 ): LocalAttachmentPort => ({
-  ...(configRoot && { queueDirectory: () => queueAttachmentDirectory(configRoot) }),
+  ...(configRoot && {
+    queueDirectory: () => queueAttachmentDirectory(configRoot),
+    screenshotPath: (workspaceId: string, fileName: string) =>
+      path.join(browserScreenshotFolder(configRoot, workspaceId), fileName),
+  }),
   stageDirectory() {
     // Embedded drafts use the original direct paths. Standalone directories are siblings so
     // neither the embedded runner nor a different profile owns their files.

@@ -1,4 +1,6 @@
 import type { GitTargetBranch, RunnerId, WorkspaceSessionRefInput } from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { RUNNER_TRANSFER_CAPABILITY } from "@openducktor/contracts";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 import type { ResolveGitConflict } from "@openducktor/frontend-core/git/conflicts/conflict-assistance";
@@ -105,13 +107,24 @@ export function useWorkspaceSessionTools({
     () => collectUnmergedFilePaths(diffData.fileStatuses),
     [diffData.fileStatuses],
   );
+  const supportsMoves = useHostCapability(RUNNER_TRANSFER_CAPABILITY);
+  const writeCheckout = useMemo(
+    () =>
+      supportsMoves && readsRepo && fileSession
+        ? {
+            ...readsRepo,
+            gitChatOwner: { workspaceId: readsRepo.workspaceId, sessionId: fileSession.sessionId },
+          }
+        : readsRepo,
+    [supportsMoves, readsRepo, fileSession],
+  );
   const actions = useAgentStudioGitActions({
     onResolveGitConflict,
     assistanceContextKey: sessionKey,
     conflictRecipientLabel: "agent",
     conflictAssistanceBlockedReason,
     conflictAssistanceIsStarting,
-    checkout: readsRepo,
+    checkout: writeCheckout,
     workingDir: workingDirectory,
     branch: branchReady ? diffData.branch : null,
     contextKey: comparison.contextKey,

@@ -247,7 +247,10 @@ test("keeps a rebase lock and captured target while the panel closes and reopens
     );
     await act(async () => fireEvent.click(screen.getByTestId("agent-studio-git-rebase-button")));
     expect(rebase).toHaveBeenCalledWith(
-      testWorkspaceCheckout("/repo", "workspace"),
+      {
+        ...testWorkspaceCheckout("/repo", "workspace"),
+        gitChatOwner: { workspaceId: "workspace", sessionId: "session" },
+      },
       "refs/heads/release",
       "/repo/a",
     );
@@ -387,7 +390,13 @@ test.each(["session", "directory", "branch"] as const)(
       await act(async () =>
         fireEvent.click(screen.getByRole("button", { name: "Pull with rebase" })),
       );
-      expect(pull).toHaveBeenCalledWith(testWorkspaceCheckout("/repo", "workspace"), nextDirectory);
+      expect(pull).toHaveBeenCalledWith(
+        {
+          ...testWorkspaceCheckout("/repo", "workspace"),
+          gitChatOwner: { workspaceId: "workspace", sessionId: nextSession },
+        },
+        nextDirectory,
+      );
     } finally {
       await act(async () => {
         rendered.unmount();

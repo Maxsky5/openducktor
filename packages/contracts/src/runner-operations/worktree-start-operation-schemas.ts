@@ -53,7 +53,7 @@ export type StartupProgressEvent = z.infer<typeof startupProgressEventSchema>;
  * result steps of the worktree actions that continue in their terminals, and it ends the operation
  * when each started action has its result.
  */
-const preparationEventSchema = <Prepared extends z.ZodType>(prepared: Prepared) =>
+export const preparationEventSchema = <Prepared extends z.ZodType>(prepared: Prepared) =>
   z.discriminatedUnion("type", [
     ...startupEventSchemas,
     z.strictObject({ type: z.literal("prepared"), prepared }),

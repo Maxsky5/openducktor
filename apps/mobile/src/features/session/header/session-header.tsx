@@ -1,3 +1,8 @@
+import {
+  useTransferProgress,
+  phaseLabel,
+  transferLabel,
+} from "@openducktor/frontend-core/queries/runner-transfer";
 import { RunnerName } from "@/features/runners/runner-field";
 import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import { isChildChat, SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
@@ -109,6 +114,14 @@ const useSessionMenu = (
   // Archive. An archived chat restores from the notice above its composer or from Archived Chats.
   const chatId =
     owner.kind === "chat" && !readOnly && owner.record.archivedAt === null ? owner.record.id : null;
+  const root = target.transferRoot ?? owner;
+  const transferOwner = useMemo(() => {
+    if (root.kind === "task") return { kind: "task" as const, workspaceId, taskId: root.taskId };
+    if (root.kind === "chat" && root.record.archivedAt === null)
+      return { kind: "workspace_session" as const, workspaceId, sessionId: root.record.id };
+    return null;
+  }, [root, workspaceId]);
+  const { move, progress } = useTransferProgress(transferOwner);
   const { workingDirectory } = identity;
   const copyWorkingDirectory = useCallback(() => {
     void copyText(workingDirectory, {
@@ -131,6 +144,12 @@ const useSessionMenu = (
   }, [copyText, sessionLink]);
   const items = useMemo(() => {
     const menu: ActionMenuItem[] = [];
+    if (move && transferOwner)
+      menu.push({
+        id: "move",
+        title: progress ? phaseLabel(progress) : transferLabel,
+        icon: "arrow-right-left",
+      });
     if (taskId) {
       menu.push({ id: TASK_DETAILS_ID, title: "Task Details", icon: "clipboard-list" });
       menu.push({ id: COPY_TASK_ID, title: "Copy Task ID", icon: "copy" });
@@ -178,6 +197,9 @@ const useSessionMenu = (
     }
     return menu;
   }, [
+    move,
+    transferOwner,
+    progress,
     chatId,
     links,
     mcp,
@@ -190,6 +212,10 @@ const useSessionMenu = (
   ]);
   const select = useCallback(
     (id: string) => {
+      if (id === "move") {
+        if (transferOwner) move?.(transferOwner);
+        return;
+      }
       if (id === TASK_DETAILS_ID) {
         openTask();
         return;
@@ -238,6 +264,8 @@ const useSessionMenu = (
       if (link) router.push(link.route);
     },
     [
+      move,
+      transferOwner,
       chatId,
       copySessionLink,
       copyTaskId,
@@ -254,7 +282,12 @@ const useSessionMenu = (
       workspaceId,
     ],
   );
-  return { items, select, openTask: taskId ? openTask : undefined };
+  return {
+    items,
+    select,
+    transferPhase: progress ? phaseLabel(progress) : null,
+    openTask: taskId ? openTask : undefined,
+  };
 };
 
 /**
@@ -531,6 +564,7 @@ export function SessionHeader({
       ) : hidden ? null : (
         <Stack.Screen options={options} />
       )}
+      {menu.transferPhase && <SessionNoticeRow tone="info">{menu.transferPhase}</SessionNoticeRow>}
       {children}
       {confirmations}
       {panels}

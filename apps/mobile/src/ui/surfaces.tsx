@@ -89,6 +89,7 @@ export type ListRowProps = {
   leading?: ReactNode | undefined;
   trailing?: ReactNode | undefined;
   disabled?: boolean | undefined;
+  dimWhenDisabled?: boolean | undefined;
   /** `chevron` for a row that opens a screen. */
   accessory: "chevron" | "none";
   onPress: () => void;
@@ -112,6 +113,7 @@ export function ListRow({
   accessibilityLabel,
   accessibilityHint,
   disabled = false,
+  dimWhenDisabled,
   selected = false,
   titleLines = 2,
 }: ListRowProps): ReactElement {
@@ -124,6 +126,7 @@ export function ListRow({
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={accessibilityHint}
       disabled={disabled}
+      dimWhenDisabled={dimWhenDisabled}
       accessibilityState={{ selected, disabled }}
       style={[styles.row, isPlain && styles.plainRow]}
     >

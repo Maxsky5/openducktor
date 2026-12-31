@@ -12,8 +12,10 @@ import type {
   AgentSessionLiveAdapterRegistryPort,
 } from "../../../ports/agent-session-live-adapter-port";
 import type { RuntimeSessionImportPort } from "../../../ports/runtime-session-import-port";
+import type { TransferCleanupStore } from "../../../ports/transfer-cleanup";
 
 type Scan = {
+  readonly binding: RuntimeQueryAdapterBinding;
   readonly reader: ReturnType<RuntimeSessionImportPort["scanSessions"]>;
   readonly controller: AbortController;
 };
@@ -32,6 +34,7 @@ const closedScan = () =>
 export const createSessionImportOperationHandlers = (
   adapters: Pick<AgentSessionLiveAdapterRegistryPort, "resolveForScope">,
   activations: Pick<SubagentActivations, "attachImport">,
+  transfers: Pick<TransferCleanupStore, "reservedSessionIds">,
 ) => {
   const scans = new Map<string, Scan>();
   // The server runs one import at a time, so the runner keeps only the source of the last read.
@@ -82,7 +85,7 @@ export const createSessionImportOperationHandlers = (
             signal: controller.signal,
           });
           const scanId = crypto.randomUUID();
-          scans.set(scanId, { reader, controller });
+          scans.set(scanId, { reader, controller, binding: adapter });
           return { scanId };
         }),
       ),
@@ -90,13 +93,17 @@ export const createSessionImportOperationHandlers = (
       Effect.suspend(() => {
         const scan = scans.get(scanId);
         if (scan === undefined) return Effect.fail(closedScan());
-        return scan.reader
-          .next()
-          .pipe(
-            Effect.map((batch) =>
-              batch.done ? { done: true, sessions: [] } : { done: false, sessions: batch.value },
-            ),
-          );
+        return Effect.gen(function* () {
+          const batch = yield* scan.reader.next();
+          if (batch.done) return { done: true, sessions: [] };
+          if (scan.binding.runtimeKind !== "opencode")
+            return { done: false, sessions: batch.value };
+          const reserved = yield* transfers.reservedSessionIds();
+          return {
+            done: false,
+            sessions: batch.value.filter((row) => !reserved.has(row.externalSessionId)),
+          };
+        });
       }),
     "sessionImport.closeScan": ({ scanId }) =>
       Effect.sync(() => {
@@ -108,6 +115,17 @@ export const createSessionImportOperationHandlers = (
       const currentGeneration = generation;
       return adapterOf(adapter, request).pipe(
         Effect.tap(() => release),
+        Effect.tap(() =>
+          Effect.gen(function* () {
+            if (
+              adapter.runtimeKind === "opencode" &&
+              (yield* transfers.reservedSessionIds()).has(request.externalSessionId)
+            )
+              return yield* invalidImport(
+                "This conversation is moving. Wait for cleanup and reload sessions.",
+              );
+          }),
+        ),
         Effect.flatMap((current) => current.sessionImport.inspectSession(request)),
         Effect.flatMap((source) => {
           if (generation !== currentGeneration)

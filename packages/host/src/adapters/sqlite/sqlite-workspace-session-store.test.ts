@@ -24,7 +24,9 @@ import {
   prepareRuntimeHandoffHistory,
   projectSavedHandoffHistory,
 } from "../../application/agent-sessions/runtime-handoff-history";
-import { workspaces } from "./sqlite-host-settings-schema";
+import { createTransferStore } from "./sqlite-transfers";
+import type { TransferMove, TransferReview } from "@openducktor/contracts";
+import { runners, workspaces } from "./sqlite-host-settings-schema";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const makeSession = (id = "one", updatedAt = 1): WorkspaceSession => ({
@@ -69,6 +71,102 @@ describe("SQLite Workspace Session store", () => {
   };
   const ref = (sessionId = "one") => ({ ...scope(), sessionId });
   const store = () => createSqliteWorkspaceSessionStore(harness);
+
+  test("changes the owner of a saved chat only in the decision transaction and keeps its settings on rollback", async () => {
+    const repository = store();
+    const run = Effect.runPromise;
+    const transfers = createTransferStore(harness.withHostDatabase);
+    const targetRunnerId = crypto.randomUUID();
+    await run(
+      harness.withHostDatabase("insert", (session) =>
+        session.execute(
+          (db) =>
+            db
+              .insert(runners)
+              .values({ runnerId: targetRunnerId, kind: "remote", displayName: "target" }),
+          "insert",
+        ),
+      ),
+    );
+    const session = { ...makeSession(), externalSessionId: null };
+    await run(repository.create({ ...scope(), session }));
+    const owner = {
+      kind: "workspace_session" as const,
+      sessionId: session.id,
+      workspaceId: scope().workspaceId,
+    };
+    const move: TransferMove = {
+      ...owner,
+      sourceRunnerId: session.runnerId,
+      targetRunnerId,
+      moveId: crypto.randomUUID(),
+      phase: "waiting",
+      decision: null,
+      problem: null,
+      cleanup: [],
+      held: [],
+      active: [],
+    };
+    const family = await run(transfers.family(owner));
+    const review: TransferReview = {
+      owner,
+      title: family.title,
+      sourceRunnerId: session.runnerId,
+      choices: [],
+      targets: [],
+      members: [],
+      terminals: [],
+      blockers: [],
+      warnings: [],
+      reviewKey: "approved",
+      models: [],
+      worktree: {
+        source: "worktree",
+        sourceDirectory: "/repo/one",
+        sourceBranch: "feature/one",
+        destinationBranch: "new",
+        targetDirectory: "/other",
+        removeSourceWorktree: false,
+        comparison: null,
+      },
+    };
+    await run(transfers.begin(move));
+    await run(transfers.advance({ ...move, phase: "moving" }));
+    const commit = () =>
+      run(transfers.commit(move, { review, expected: family, native: [], paths: new Map() }));
+    await expect(commit()).rejects.toThrow("compatible model");
+    expect((await run(transfers.list(owner.workspaceId)))[0]?.decision).toBeNull();
+    expect((await run(repository.get(ref()))).runnerId).toBe(session.runnerId);
+    review.models.push({
+      memberId: family.members[0]!.memberId,
+      sourceProfileId: "codex",
+      targetProfileId: "other",
+      current: family.members[0]!.model,
+      selected: { providerId: "provider", modelId: "new" },
+      problem: null,
+    });
+    await commit();
+    expect(await run(repository.get(ref()))).toMatchObject({
+      runnerId: targetRunnerId,
+      runtimeProfileId: "other",
+      roleSnapshot: session.roleSnapshot,
+      selectedModel: { modelId: "new" },
+      executionTarget: { workingDirectory: "/other", branchName: "new" },
+    });
+    expect((await run(transfers.family(owner))).origin).toBe("created_for_session");
+    await expect(
+      run(
+        transfers.rollback(move, "cancelled", {
+          subject: "Move",
+          cause: "Cancelled",
+          action: "Retry",
+        }),
+      ),
+    ).rejects.toThrow("decided");
+    for (const side of ["target", "source"] as const)
+      await run(transfers.acknowledge(move, side, null));
+    expect(await run(transfers.list(owner.workspaceId))).toEqual([]);
+  });
 
   test("commits a handoff link and active binding together and rolls back a stale source", async () => {
     const repository = store();

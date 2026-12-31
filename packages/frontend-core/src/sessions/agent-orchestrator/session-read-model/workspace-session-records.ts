@@ -124,6 +124,7 @@ export const projectWorkspaceSessionRecord = (
   const runtimeProfileId = resolveRuntimeProfileId(record.runtimeKind, record.runtimeProfileId);
   return {
     ...session,
+    workspaceSessionId: record.id,
     runtimeProfileId,
     sessionAssociation:
       session.sessionAssociation.kind === "repository" &&
@@ -144,6 +145,18 @@ export const applyWorkspaceSessionRecords = (
   previous: AgentSessionCollection = projected,
 ): AgentSessionCollection =>
   editAgentSessionCollection(projected, (draft) => {
+    // A round trip can reuse the same native ID and directory with a longer transcript.
+    const runners = new Map(records.map((record) => [record.id, record.runnerId]));
+    for (const session of projected.values()) {
+      if (
+        !session.workspaceSessionId ||
+        session.sessionAssociation.kind !== "repository" ||
+        session.sessionAssociation.workspaceId !== workspaceId
+      )
+        continue;
+      const owner = runners.get(session.workspaceSessionId);
+      if (owner && owner !== session.runnerId) draft.remove(session);
+    }
     for (const record of records) {
       const session = projectWorkspaceSessionRecord(projected, record, workspaceId, previous);
       if (session) draft.replace(session);

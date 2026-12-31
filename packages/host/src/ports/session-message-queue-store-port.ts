@@ -41,6 +41,8 @@ export type PersistedQueueState = {
 
 /** A queue change that commits with another write, such as a task transition. */
 export type QueueWrite = {
+  /** Native ancestor verified by the transfer coordinator. This value never comes from a client. */
+  verifiedRootId?: string;
   target: AgentMessageTarget;
   before: PersistedQueueState;
   after: PersistedQueueState;

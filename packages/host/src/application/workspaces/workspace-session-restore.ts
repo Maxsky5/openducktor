@@ -118,7 +118,12 @@ export const createWorkspaceSessionRestore = (
               { ...config, repoPath: ref.repoPath },
               target,
               targetBranch,
-              (executionTarget) => store.restore({ ...restored, executionTarget }),
+              (executionTarget) =>
+                store.restore({
+                  ...restored,
+                  executionTarget,
+                  worktreeOrigin: "created_for_session",
+                }),
               session.runnerId,
             );
           }
@@ -126,6 +131,7 @@ export const createWorkspaceSessionRestore = (
           if (target.kind === "local_worktree" && target.worktreeState === "removed") {
             return yield* store.restore({
               ...restored,
+              worktreeOrigin: "reused",
               executionTarget: { ...target, worktreeState: "present" },
             });
           }

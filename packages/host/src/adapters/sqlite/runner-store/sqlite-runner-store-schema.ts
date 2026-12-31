@@ -120,7 +120,24 @@ export const runnerSessionFacts = sqliteTable(
   ],
 );
 
+export const transferCleanupPlans = sqliteTable(
+  "transfer_cleanup_plans",
+  {
+    moveId: text("move_id").primaryKey().notNull(),
+    workspaceId: text("workspace_id").notNull(),
+    ownerKind: text("owner_kind", { enum: ["task", "workspace_session"] }).notNull(),
+    ownerId: text("owner_id").notNull(),
+    side: text("side", { enum: ["source", "target"] }).notNull(),
+    cleanupPlan: text("cleanup_plan", { mode: "json" }).notNull(),
+  },
+  (t) => [
+    check("chk_transfer_owner", sql`${column(t.ownerKind)} in ('task','workspace_session')`),
+    check("chk_transfer_side", sql`${column(t.side)} in ('source','target')`),
+    check("chk_cleanup_plan", sql`json_valid(${column(t.cleanupPlan)})`),
+  ],
+);
 export const runnerStoreSchema = {
+  transferCleanupPlans,
   runnerBinding,
   runnerWorkspaceOverrides,
   runnerJournalState,

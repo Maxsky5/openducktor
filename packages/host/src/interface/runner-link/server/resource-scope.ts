@@ -11,6 +11,7 @@ import {
 import { z } from "zod";
 
 const resources = [
+  "screenshot",
   "sessions",
   "agentSessions",
   "liveSession",

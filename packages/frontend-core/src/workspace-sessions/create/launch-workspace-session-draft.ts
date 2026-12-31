@@ -104,8 +104,13 @@ export const preserveUnsentDraft = (
   workspaceId: string,
   sessionId: string,
   submittedComposer: AgentChatComposerDraft,
+  sourceRunnerId?: string,
 ): number | null => {
-  const identity = { workspaceId, workspaceSessionId: sessionId };
+  const identity = {
+    workspaceId,
+    workspaceSessionId: sessionId,
+    ...(sourceRunnerId && { sourceRunnerId }),
+  };
   if (draftHasMeaningfulContent(connection.drafts.chat.hydrate(identity, null))) return null;
   return connection.drafts.chat.set(identity, null, submittedComposer);
 };
@@ -117,11 +122,13 @@ export const preserveUnsentDraft = (
 const returnUnsentMessage = (
   connection: Pick<ClientConnection, "drafts">,
   workspaceId: string,
-  sessionId: string,
+  record: Pick<WorkspaceSession, "id" | "runnerId">,
   submittedComposer: AgentChatComposerDraft,
 ): void => {
-  connection.drafts.chat.update({ workspaceId, workspaceSessionId: sessionId }, null, (written) =>
-    joinComposerDrafts(submittedComposer, written),
+  connection.drafts.chat.update(
+    { workspaceId, workspaceSessionId: record.id, sourceRunnerId: record.runnerId },
+    null,
+    (written) => joinComposerDrafts(submittedComposer, written),
   );
 };
 
@@ -365,7 +372,7 @@ export async function launchWorkspaceSessionDraft(
     }
 
     if (result.unsentInstruction && result.unsentInstruction.length > 0) {
-      returnUnsentMessage(connection, request.workspaceId, result.record.id, submittedComposer);
+      returnUnsentMessage(connection, request.workspaceId, result.record, submittedComposer);
     }
 
     if (result.record.externalSessionId === null) {
@@ -395,7 +402,7 @@ export async function launchWorkspaceSessionDraft(
           !settled.recoveryBlocked &&
           (settled.status.phase === "failed" || settled.status.phase === "canceled"));
       if (request.parts.length > 0 && confirmedNotSent) {
-        returnUnsentMessage(connection, request.workspaceId, saved.id, submittedComposer);
+        returnUnsentMessage(connection, request.workspaceId, saved, submittedComposer);
       }
       if (saved.externalSessionId === null) {
         installStartupSessionRepair(queryClient, sessions, startupAttemptId);
