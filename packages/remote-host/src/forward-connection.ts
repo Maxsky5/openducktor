@@ -6,10 +6,7 @@ import {
   REMOTE_SOCKET_CONNECTION_PREFIX,
   RUNNER_STREAM_PROTOCOL,
   STREAM_CHUNK_BYTES,
-  encodeHostChannelBytesFrame,
-  encodeHostChannelFrame,
-  splitHostChannelFrame,
-  streamSocketServerFrameSchema,
+  createRunnerStreamClient,
   type PortForwardAccess,
   type ClientStreamResource,
 } from "@openducktor/contracts";
@@ -28,8 +25,6 @@ export function portConnection(
   const lifetime = new AbortController();
   let write: ((chunk: Buffer) => Promise<void>) | undefined;
   let readMore: (() => void) | undefined;
-  let release: (() => void) | undefined;
-  let credit = 0;
   const attached = Promise.withResolvers<void>();
   const tunnel = new Duplex({
     read() {
@@ -46,7 +41,6 @@ export function portConnection(
     },
     destroy(error, done) {
       lifetime.abort();
-      release?.();
       readMore?.();
       attached.resolve();
       done(error);
@@ -75,6 +69,7 @@ export function portConnection(
     });
     void Effect.runPromise(exchange, { signal: lifetime.signal }).catch(fail);
   } else {
+    const stream = createRunnerStreamClient(lifetime.signal);
     const url = new URL(access.endpoint.replace(/\/$/, "") + "/runner-stream");
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(
@@ -88,42 +83,22 @@ export function portConnection(
     );
     lifetime.signal.addEventListener("abort", () => socket.terminate(), { once: true });
     socket.on("error", fail);
-    socket.once("open", () =>
-      socket.send(encodeHostChannelFrame({ type: "open", runnerId, resource })),
-    );
+    socket.once("open", () => socket.send(stream.open(runnerId, resource)));
     let ended = false;
     socket.once("close", () => {
       if (!ended) fail();
     });
-    write = async (chunk) => {
-      for (let offset = 0; offset < chunk.length;) {
-        if (!credit)
-          await new Promise<void>((resolve) => {
-            release = resolve;
-          });
-        lifetime.signal.throwIfAborted();
-        const n = Math.min(credit, chunk.length - offset, STREAM_CHUNK_BYTES);
-        credit -= n;
-        socket.send(
-          encodeHostChannelBytesFrame({ type: "data" }, chunk.subarray(offset, offset + n)),
-        );
-        offset += n;
-      }
-    };
+    write = async (chunk) => stream.write(chunk, (bytes) => socket.send(bytes));
     socket.on("message", (raw) => {
       try {
         if (!Buffer.isBuffer(raw)) return fail();
-        const { header, body } = splitHostChannelFrame(raw);
-        const frame = streamSocketServerFrameSchema.parse(JSON.parse(header));
+        const frame = stream.receive(raw);
         switch (frame.type) {
           case "credit":
-            credit += frame.bytes;
             attached.resolve();
-            release?.();
             break;
           case "data":
-            if (!body) return fail();
-            if (!tunnel.push(body)) {
+            if (!tunnel.push(frame.body)) {
               socket.pause();
               readMore = () => socket.resume();
             }
@@ -132,12 +107,9 @@ export function portConnection(
             ended = true;
             tunnel.push(null);
             break;
-          case "failed":
-            fail();
-            break;
         }
-      } catch {
-        fail();
+      } catch (cause) {
+        tunnel.destroy(cause instanceof Error ? cause : new Error("Invalid runner stream."));
       }
     });
   }

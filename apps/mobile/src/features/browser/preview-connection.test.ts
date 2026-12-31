@@ -118,3 +118,37 @@ test.each([
     );
   },
 );
+
+test("a refused port reports the runner error and closes the preview", async () => {
+  const greeting = [5, 1, 0, 5, 1, 0, 1, 127, 0, 0, 1, 11, 184];
+  let closed = false;
+  const host = createTestHostConnection({
+    connectRunnerStream: async (_signal, receive) => ({
+      clientId: "test",
+      close() {},
+      async send() {
+        receive(
+          encodeHostChannelFrame({
+            type: "failed",
+            error: { kind: "host", response: { message: "Runner port refused." } },
+          }),
+        );
+      },
+    }),
+  });
+  const result = connectPreview(
+    {
+      readExactly: async (n) => Uint8Array.from(greeting.splice(0, n)),
+      read: async () => null,
+      write: async () => {},
+      close() {
+        closed = true;
+      },
+    },
+    host,
+    crypto.randomUUID(),
+    new AbortController().signal,
+  );
+  await expect(result).rejects.toThrow("Runner port refused.");
+  expect(closed).toBe(true);
+});

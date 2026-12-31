@@ -6,11 +6,7 @@ import {
   browserViewServerSchema,
   createBrowserViewReader,
   encodeBrowserViewFrame,
-  encodeHostChannelFrame,
-  encodeHostChannelBytesFrame,
-  splitHostChannelFrame,
-  streamSocketServerFrameSchema,
-  STREAM_CHUNK_BYTES,
+  createRunnerStreamClient,
   type BrowserViewClientMessage,
   type BrowserViewServerMessage,
   type BrowserTabSummary,
@@ -111,7 +107,7 @@ export function openBrowserView(
   const { signal } = controller;
   const read = createBrowserViewReader(48 * 1024 * 1024);
   let socket: Awaited<ReturnType<NonNullable<HostConnection["connectRunnerStream"]>>> | undefined;
-  let credit = 0;
+  const stream = createRunnerStreamClient(signal);
   let connected = false;
   let permitted = false;
   let pictured = false;
@@ -138,14 +134,11 @@ export function openBrowserView(
   async function flush() {
     if (sending || !socket) return;
     sending = true;
-    while (credit && queue.length && !signal.aborted) {
-      const first = queue[0]!;
-      const size = Math.min(first.length, credit, STREAM_CHUNK_BYTES);
-      credit -= size;
-      queued -= size;
-      if (size === first.length) queue.shift();
-      else queue[0] = first.subarray(size);
-      await socket.send(encodeHostChannelBytesFrame({ type: "data" }, first.subarray(0, size)));
+    const transport = socket;
+    while (queue.length && !signal.aborted) {
+      const first = queue.shift()!;
+      await stream.write(first, (bytes) => transport.send(bytes));
+      queued -= first.length;
     }
     sending = false;
   }
@@ -230,33 +223,30 @@ export function openBrowserView(
   function onFrame(bytes: Uint8Array) {
     if (signal.aborted) return;
     try {
-      const { header, body } = splitHostChannelFrame(bytes);
-      const frame = streamSocketServerFrameSchema.parse(JSON.parse(header));
+      const frame = stream.receive(bytes);
       switch (frame.type) {
         case "credit":
-          credit += frame.bytes;
           if (!connected) {
             connected = true;
             listener.ready();
           }
-          void flush().catch(fail);
           return;
         case "data":
-          if (!body) throw new Error();
-          for (const part of read(body)) {
+          for (const part of read(frame.body)) {
             const message = browserViewServerSchema.parse(JSON.parse(part.header));
             receive(message, part.body);
           }
-          return;
-        case "failed":
-          fail(new HostChannelRequestError(frame.error));
           return;
         case "end":
           fail(new Error("The runner ended this view."));
           return;
       }
-    } catch {
-      fail(new Error("Invalid browser view data. Update the server and runner."));
+    } catch (error) {
+      fail(
+        error instanceof HostChannelRequestError
+          ? error
+          : new Error("Invalid browser view data. Update the server and runner."),
+      );
     }
   }
   async function start() {
@@ -269,10 +259,10 @@ export function openBrowserView(
       return;
     }
     await socket.send(
-      encodeHostChannelFrame({
-        type: "open",
-        runnerId: tab.runnerId,
-        resource: { purpose: "browser_view", tabId: tab.tabId, clientId: socket.clientId },
+      stream.open(tab.runnerId, {
+        purpose: "browser_view",
+        tabId: tab.tabId,
+        clientId: socket.clientId,
       }),
     );
   }

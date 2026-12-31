@@ -1,10 +1,4 @@
-import {
-  encodeHostChannelBytesFrame,
-  encodeHostChannelFrame,
-  splitHostChannelFrame,
-  streamSocketServerFrameSchema,
-  STREAM_CHUNK_BYTES,
-} from "@openducktor/contracts";
+import { createRunnerStreamClient } from "@openducktor/contracts";
 import {
   previewConnected,
   previewDestination,
@@ -26,71 +20,69 @@ export async function connectPreview(
   signal: AbortSignal,
   webKitHost?: string,
 ) {
-  if (!host.connectRunnerStream) throw new Error("Update the server to open local previews.");
+  if (signal.aborted) return page.close();
   const stop = new AbortController();
   const closed = AbortSignal.any([signal, stop.signal]);
   const end = () => stop.abort();
   closed.addEventListener("abort", () => page.close(), { once: true });
-  let credit = 0;
-  let wake: (() => void) | undefined;
+  const stream = createRunnerStreamClient(closed);
   let pending = 0;
   let writes = Promise.resolve();
   let ending = false;
-  const finish = () => {
-    ending = true;
-    void writes.then(end);
-  };
+  let failure: Error | undefined;
+  function fail(cause: unknown) {
+    if (closed.aborted) return;
+    failure = cause instanceof Error ? cause : new Error("The preview connection failed.");
+    end();
+  }
   const receive = (bytes: Uint8Array) => {
     if (closed.aborted || ending) return;
     try {
-      const { header, body } = splitHostChannelFrame(bytes);
-      const frame = streamSocketServerFrameSchema.parse(JSON.parse(header));
-      if (frame.type === "credit") {
-        credit += frame.bytes;
-        wake?.();
-      } else if (frame.type === "data" && body) {
-        pending += body.length;
-        if (pending > 8 * 1024 * 1024) return end();
-        writes = writes
-          .then(() => page.write(body))
-          .then(() => {
-            pending -= body.length;
-          })
-          .catch(end);
-      } else finish();
-    } catch {
-      end();
+      const frame = stream.receive(bytes);
+      if (frame.type === "credit") return;
+      if (frame.type === "end") {
+        ending = true;
+        void writes.then(end);
+        return;
+      }
+      const { body } = frame;
+      pending += body.length;
+      if (pending > 8 * 1024 * 1024) throw new Error("The preview cannot keep up with the runner.");
+      writes = writes
+        .then(() => page.write(body))
+        .then(() => {
+          pending -= body.length;
+        })
+        .catch(fail);
+    } catch (cause) {
+      fail(cause);
     }
   };
-  closed.addEventListener("abort", () => wake?.(), { once: true });
   try {
-    closed.throwIfAborted();
+    if (!host.connectRunnerStream) throw new Error("Update the server to open local previews.");
     const resource = await previewDestination(page, webKitHost);
-    const socket = await host.connectRunnerStream(closed, receive, finish);
-    await socket.send(encodeHostChannelFrame({ type: "open", runnerId, resource }));
+    const socket = await host.connectRunnerStream(closed, receive, () => {
+      if (!ending) fail(new Error("The preview connection closed unexpectedly."));
+    });
+    await socket.send(stream.open(runnerId, resource));
     let connected = false;
-    let remainder: Uint8Array | undefined;
-    while (!closed.aborted) {
-      if (!credit)
-        await new Promise<void>((resolve) => {
-          wake = resolve;
-        });
-      if (closed.aborted) return;
-      const limit = Math.min(STREAM_CHUNK_BYTES, credit);
+    while (!closed.aborted && !ending) {
+      const limit = await stream.waitForCredit();
+      if (!limit) break;
       if (!connected) await page.write(previewConnected);
       const data =
-        remainder ??
-        (!connected && webKitHost ? await webKitRequest(page, limit) : await page.read(limit));
+        !connected && webKitHost ? await webKitRequest(page, limit) : await page.read(limit);
       connected = true;
-      if (!data) return;
-      const chunk = data.subarray(0, limit);
-      remainder = data.length > limit ? data.subarray(limit) : undefined;
-      credit -= chunk.length;
-      await socket.send(encodeHostChannelBytesFrame({ type: "data" }, chunk));
+      if (!data || closed.aborted || ending) break;
+      await stream.write(data, (bytes) => socket.send(bytes));
     }
+    if (ending) await writes;
+  } catch (cause) {
+    if (!closed.aborted) throw cause;
   } finally {
     end();
   }
+  if (failure) throw failure;
 }
 
 // WebKit loads a reserved host because iOS bypasses proxies for localhost.
