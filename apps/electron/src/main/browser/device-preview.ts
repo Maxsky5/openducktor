@@ -127,6 +127,27 @@ export async function openDevicePreview(
       event.preventDefault();
     });
     await page.loadURL(url);
+    page.on("did-fail-load", (_event, _code, description, _url, mainFrame) => {
+      if (!mainFrame || description === "ERR_ABORTED" || lifetime.signal.aborted) return;
+      void electron.dialog
+        .showMessageBox(window, {
+          type: "error",
+          message: "Cannot load the preview on " + input.runnerName + ".",
+          detail: "Check the address, runner and dev server, then reload the page.",
+          buttons: ["Reload", "Close"],
+          cancelId: 1,
+          signal: lifetime.signal,
+        })
+        .then(({ response }) => {
+          if (lifetime.signal.aborted) return;
+          if (response === 0) page.reload();
+          else close();
+        })
+        .catch((cause: unknown) => {
+          console.error("Could not show the preview error.", cause);
+          close();
+        });
+    });
     window.show();
   } catch (cause) {
     close();
