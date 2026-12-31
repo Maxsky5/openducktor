@@ -25,7 +25,9 @@ export function RunnerIdentity({
           </span>
           <RunnerAvailability runner={runner} />
         </span>
-        <span className="truncate text-xs text-muted-foreground">{runnerDetails(runner)}</span>
+        <span className="whitespace-normal text-xs text-muted-foreground">
+          {runnerDetails(runner)}
+        </span>
       </span>
     </>
   );
