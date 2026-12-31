@@ -15,8 +15,9 @@ type ResolveAgentChatTranscriptPresentationArgs = {
   notice: AgentChatTranscriptNotice | null;
 };
 
-const shouldHideSession = (state: AgentSessionTranscriptState): boolean =>
-  state.kind === "empty" || state.kind === "failed" || state.kind === "session_loading";
+/** True when the messages of the session show in this state. */
+export const showsTranscriptSession = (state: AgentSessionTranscriptState): boolean =>
+  state.kind === "visible" || state.kind === "runtime_waiting";
 
 export const resolveAgentChatTranscriptPresentation = ({
   workspaceId,
@@ -28,7 +29,8 @@ export const resolveAgentChatTranscriptPresentation = ({
 }: ResolveAgentChatTranscriptPresentationArgs): AgentChatTranscriptPresentation => {
   if (
     session &&
-    (!shouldHideSession(state) || (state.kind === "failed" && session.hasEarlierHandoffSegments))
+    (showsTranscriptSession(state) ||
+      (state.kind === "failed" && session.hasEarlierHandoffSegments))
   ) {
     return {
       kind: "session",
