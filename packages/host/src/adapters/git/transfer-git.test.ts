@@ -52,7 +52,13 @@ async function fixture() {
   command(source, "commit", "-qm", "initial");
   return { root, source, target, folder };
 }
-async function relay(source: string, target: string, move: string, snapshot: TransferGit) {
+async function relay(
+  source: string,
+  target: string,
+  move: string,
+  snapshot: TransferGit,
+  endDelayMs = 0,
+) {
   const chunks: Buffer[] = [];
   const { signal } = new AbortController();
   await git.send(
@@ -70,6 +76,7 @@ async function relay(source: string, target: string, move: string, snapshot: Tra
     snapshot,
     (async function* () {
       yield* chunks;
+      if (endDelayMs) await Bun.sleep(endDelayMs);
     })(),
     signal,
   );
@@ -110,7 +117,8 @@ test("relays a detached HEAD with separate staged, working and untracked bytes w
   const snapshot = await run(git.capture(source, move, "task"));
   expect(await readFile(join(source, ".git/index"))).toEqual(index);
   expect(snapshot.attached).toBe(false);
-  await relay(source, target, move, snapshot);
+  // The runner can receive the pack trailer before the end of the network stream.
+  await relay(source, target, move, snapshot, 250);
   await run(git.create(target, folder, snapshot.head, null));
   await writeFile(join(folder, ".env"), "target");
   await writeFile(join(folder, "a"), "setup");
@@ -192,6 +200,17 @@ test("restoration refuses to follow a setup symlink outside the worktree", async
   await symlink(source, join(folder, "dir"), "junction");
   await expect(run(git.restore(folder, state))).rejects.toThrow("Unsafe parent of dir/a");
   expect(await readFile(join(source, "a"), "utf8")).toBe("initial");
+});
+
+test("capture keeps a staged executable bit when the filesystem cannot report it", async () => {
+  const { source } = await fixture();
+  command(source, "config", "core.filemode", "false");
+  command(source, "update-index", "--chmod=+x", "a");
+  await writeFile(join(source, "a"), "changed after staging");
+  const state = await run(git.capture(source, crypto.randomUUID()));
+  expect(command(source, "ls-tree", state.indexCommit, "a")).toStartWith("100755 ");
+  expect(command(source, "ls-tree", state.worktreeCommit, "a")).toStartWith("100755 ");
+  expect(command(source, "show", state.worktreeCommit + ":a")).toBe("changed after staging");
 });
 
 test("moves tracked edits hidden from Git and detects later edits before source cleanup", async () => {
@@ -295,39 +314,44 @@ test("the target needs LFS objects for HEAD, staging and working files independe
   await expect(run(git.checkContent(target, state))).rejects.toThrow("working.bin");
 });
 
-test("a clean submodule keeps its commit and unrelated edits, but missing commits and local changes block the move", async () => {
-  const { root, source, target, folder } = await fixture();
-  const lib = join(root, "library");
-  clone(root, source, lib);
-  const local = ["-c", "protocol.file.allow=always", "submodule"];
-  command(source, ...local, "add", "-q", "--name", "library", lib, "vendor/lib");
-  command(source, "commit", "-qm", "add library");
-  clone(root, source, target);
-  const move = crypto.randomUUID();
-  await writeFile(join(source, "a"), "local edit");
-  const state = await run(git.capture(source, move));
-  await relay(source, target, move, state);
-  await expect(run(git.checkContent(target, state))).rejects.toThrow("vendor/lib");
-  command(target, ...local, "update", "--init", "--quiet");
-  await run(git.checkContent(target, state));
-  await run(git.create(target, folder, state.head, null));
-  await run(git.restore(folder, state));
-  expect(command(folder, "rev-parse", ":vendor/lib")).toBe(command(lib, "rev-parse", "HEAD"));
-  expect(await readFile(join(folder, "a"), "utf8")).toBe("local edit");
-  await run(git.fingerprint(folder, move));
-  await writeFile(join(folder, "vendor/lib/loose"), "local data");
-  await expect(run(git.fingerprint(folder, move))).rejects.toThrow("vendor/lib");
-  command(source, "update-index", "--assume-unchanged", "vendor/lib");
-  await expect(run(git.verify(source, move, state))).rejects.toThrow("vendor/lib");
-  command(source, "update-index", "--no-assume-unchanged", "vendor/lib");
-  command(source, "config", "submodule.library.ignore", "all");
-  command(source, "config", "status.showUntrackedFiles", "no");
-  await writeFile(join(source, "vendor/lib/extra"), "unsaved");
-  await expect(run(git.verify(source, move, state))).rejects.toThrow("vendor/lib");
-  await unlink(join(source, "vendor/lib/extra"));
-  await writeFile(join(source, "vendor/lib/a"), "changed");
-  await expect(run(git.capture(source, crypto.randomUUID()))).rejects.toThrow("vendor/lib");
-});
+test(
+  "a clean submodule keeps its commit and unrelated edits, but missing commits and local changes block the move",
+  async () => {
+    const { root, source, target, folder } = await fixture();
+    const lib = join(root, "library");
+    clone(root, source, lib);
+    const local = ["-c", "protocol.file.allow=always", "submodule"];
+    command(source, ...local, "add", "-q", "--name", "library", lib, "vendor/lib");
+    command(source, "commit", "-qm", "add library");
+    clone(root, source, target);
+    const move = crypto.randomUUID();
+    await writeFile(join(source, "a"), "local edit");
+    const state = await run(git.capture(source, move));
+    await relay(source, target, move, state);
+    await expect(run(git.checkContent(target, state))).rejects.toThrow("vendor/lib");
+    command(target, ...local, "update", "--init", "--quiet");
+    await run(git.checkContent(target, state));
+    await run(git.create(target, folder, state.head, null));
+    await run(git.restore(folder, state));
+    expect(command(folder, "rev-parse", ":vendor/lib")).toBe(command(lib, "rev-parse", "HEAD"));
+    expect(await readFile(join(folder, "a"), "utf8")).toBe("local edit");
+    await run(git.fingerprint(folder, move));
+    await writeFile(join(folder, "vendor/lib/loose"), "local data");
+    await expect(run(git.fingerprint(folder, move))).rejects.toThrow("vendor/lib");
+    command(source, "update-index", "--assume-unchanged", "vendor/lib");
+    await expect(run(git.verify(source, move, state))).rejects.toThrow("vendor/lib");
+    command(source, "update-index", "--no-assume-unchanged", "vendor/lib");
+    command(source, "config", "submodule.library.ignore", "all");
+    command(source, "config", "status.showUntrackedFiles", "no");
+    await writeFile(join(source, "vendor/lib/extra"), "unsaved");
+    await expect(run(git.verify(source, move, state))).rejects.toThrow("vendor/lib");
+    await unlink(join(source, "vendor/lib/extra"));
+    await writeFile(join(source, "vendor/lib/a"), "changed");
+    await expect(run(git.capture(source, crypto.randomUUID()))).rejects.toThrow("vendor/lib");
+  },
+  // Real submodule clones, pack transfer and cleanup checks exceed five seconds on Windows CI.
+  15_000,
+);
 
 test("hidden edits inside an initialized submodule block capture and source removal", async () => {
   const { root, source } = await fixture();

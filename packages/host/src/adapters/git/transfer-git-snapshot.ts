@@ -40,7 +40,7 @@ async function checkSubmodule(dir: string, file: string): Promise<void> {
 }
 
 type SourceIndex = {
-  tagsByPath: Map<string, string>;
+  entriesByPath: Map<string, { tag: string; executable: boolean }>;
   skippedPaths: string[];
   indexInfo: string;
 };
@@ -48,7 +48,7 @@ type SourceIndex = {
 async function readIndex(dir: string): Promise<SourceIndex> {
   const skippedPaths: string[] = [];
   const entries = names(await git(dir, ["ls-files", "--stage", "-v", "-z"]));
-  const tagsByPath = new Map<string, string>();
+  const entriesByPath: SourceIndex["entriesByPath"] = new Map();
   const unresolved = new Set<string>();
   const indexInfo: string[] = [];
   for (const row of entries) {
@@ -61,7 +61,7 @@ async function readIndex(dir: string): Promise<SourceIndex> {
       continue;
     }
     indexInfo.push(entry + "\0");
-    tagsByPath.set(file, tag);
+    entriesByPath.set(file, { tag, executable: entry.startsWith("100755 ") });
     const submodule = entry.startsWith("160000 ");
     // diff-files can omit assume-unchanged (h) and skip-worktree (S or s) paths.
     if (tag !== "H") {
@@ -75,7 +75,7 @@ async function readIndex(dir: string): Promise<SourceIndex> {
   }
   if (unresolved.size)
     throw new Error("Resolve index conflicts before moving: " + [...unresolved].join(", "));
-  return { tagsByPath, skippedPaths, indexInfo: indexInfo.join("") };
+  return { entriesByPath, skippedPaths, indexInfo: indexInfo.join("") };
 }
 
 async function writeStagedTree(dir: string, index: string, indexInfo: string): Promise<string> {
@@ -102,9 +102,12 @@ async function writeWorkingTree(
   dir: string,
   index: string,
   files: ReadonlySet<string>,
-  tagsByPath: ReadonlyMap<string, string>,
+  entriesByPath: SourceIndex["entriesByPath"],
   oidLength: number,
 ): Promise<string> {
+  const trustMode =
+    (await run(dir, ["config", "--type=bool", "--default", "true", "--get", "core.filemode"])) ===
+    "true";
   const removals: string[] = [];
   const remove = (file: string) => removals.push(`0 ${"0".repeat(oidLength)}\t${file}\0`);
   const updates = new Map<string, string>();
@@ -119,7 +122,7 @@ async function writeWorkingTree(
     const target = await fileAt(dir, file);
     const entry = await statIfPresent(target);
     // An absent skip-worktree file is not a deletion in a sparse checkout.
-    if (!entry && tagsByPath.get(file)?.toUpperCase() === "S") continue;
+    if (!entry && entriesByPath.get(file)?.tag.toUpperCase() === "S") continue;
     if (!entry || entry.isDirectory()) {
       remove(file);
       continue;
@@ -130,7 +133,8 @@ async function writeWorkingTree(
       mode = "120000";
       input = await readlink(target, { encoding: "buffer" });
     } else if (entry.isFile()) {
-      mode = entry.mode & 0o111 ? "100755" : "100644";
+      const executable = trustMode ? entry.mode & 0o100 : entriesByPath.get(file)?.executable;
+      mode = executable ? "100755" : "100644";
       input = await readFile(target);
     } else {
       throw new Error("Unsupported file mode for " + file);
@@ -158,17 +162,17 @@ export async function snapshot(
 ): Promise<Snapshot> {
   const state = await inspect(dir, branchName);
   const index = await temporaryIndexPath(dir, moveId);
-  const { tagsByPath, skippedPaths, indexInfo } = await readIndex(dir);
+  const { entriesByPath, skippedPaths, indexInfo } = await readIndex(dir);
   const changed = await diffPaths(dir, ["-c", "status.showUntrackedFiles=all", "diff-files"]);
   const untracked = names(await git(dir, ["ls-files", "--others", "--exclude-standard", "-z"]));
   if (await statIfPresent(index)) throw new Error(`Temporary index already exists: ${index}`);
   try {
     const staged = await writeStagedTree(dir, index, indexInfo);
     const stagedPaths = (await changedTreePaths(dir, state.head, staged)).filter((file) =>
-      tagsByPath.has(file),
+      entriesByPath.has(file),
     );
     const files = new Set([...stagedPaths, ...changed, ...skippedPaths, ...untracked]);
-    const working = await writeWorkingTree(dir, index, files, tagsByPath, state.head.length);
+    const working = await writeWorkingTree(dir, index, files, entriesByPath, state.head.length);
     return {
       ...state,
       staged,

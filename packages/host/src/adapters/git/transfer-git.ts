@@ -15,6 +15,18 @@ const io = <A>(work: () => Promise<A>) =>
     try: work,
     catch: (cause) => toHostOperationError(cause, "runner.transfer.git"),
   });
+// index-pack exits as soon as it sees the trailer. Hold the last chunk until the
+// runner signals EOF so Git cannot close stdin while the relay is still reading.
+async function* packUntilEnd(input: Bytes): Bytes {
+  let last: Uint8Array | undefined;
+  for await (const chunk of input) {
+    if (!chunk.length) continue;
+    if (last) yield last;
+    last = chunk;
+  }
+  if (last) yield last;
+}
+
 export const transferGit = {
   checkContent: (repo: string, state: TransferGit) => io(() => checkTransferContent(repo, state)),
   inspect: (dir: string, branchName?: string | null) => io(() => inspect(dir, branchName)),
@@ -130,7 +142,7 @@ export const transferGit = {
     input: Bytes,
     signal: AbortSignal,
   ) => {
-    await git(dir, ["index-pack", "--stdin", "--strict"], { input, signal });
+    await git(dir, ["index-pack", "--stdin", "--strict"], { input: packUntilEnd(input), signal });
     const parents = await run(dir, ["show", "-s", "--format=%P", state.worktreeCommit]);
     if (
       parents !== state.head + " " + state.indexCommit ||
