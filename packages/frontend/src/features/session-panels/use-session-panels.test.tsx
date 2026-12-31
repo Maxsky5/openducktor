@@ -71,11 +71,13 @@ describe("useSessionPanels", () => {
 
     // The open unique tabs have no entry.
     expect(view.result.current.right.launcher).toEqual([
+      { kind: "files", disabledReason: null },
       { kind: "terminal", disabledReason: "Terminals are loading." },
     ]);
     act(() => view.result.current.right.onClose("diffs"));
     expect(view.result.current.right.launcher).toEqual([
       { kind: "diffs", disabledReason: null },
+      { kind: "files", disabledReason: null },
       { kind: "terminal", disabledReason: "Terminals are loading." },
     ]);
     expect(view.result.current.bottom.launcher).toEqual([
@@ -146,7 +148,6 @@ describe("useSessionPanels", () => {
     expect(view.result.current.right.tabs.map((tab) => tab.kind)).toEqual([
       "document",
       "diffs",
-      "files",
       "terminal",
     ]);
     expect(view.result.current.right.selectedTabId).toBe("terminal:creating:1");
@@ -214,7 +215,6 @@ describe("useSessionPanels", () => {
     expect(view.result.current.right.tabs.map((entry) => entry.kind)).toEqual([
       "document",
       "diffs",
-      "files",
     ]);
     expect(view.result.current.right.terminalMounts).toEqual([
       expect.objectContaining({
@@ -259,7 +259,8 @@ describe("useSessionPanels", () => {
         useSessionPanels({ owner, selectionKey, unavailableKinds: WITHOUT_CI_CHECKS, terminals }),
       { initialProps: builder, wrapper },
     );
-    act(() => view.result.current.right.onSelect("files"));
+    act(() => view.result.current.right.onAddTab());
+    act(() => view.result.current.right.onPick("files"));
 
     view.rerender({ selectionKey: "spec" });
     act(() => view.result.current.right.onClose("files"));
@@ -279,16 +280,15 @@ describe("useSessionPanels", () => {
     act(() =>
       view.result.current.onDrop(entryIdOf(view.result.current.bottom.tabs, "terminal"), "right", {
         id: "diffs",
-        position: "after",
+        position: "before",
       }),
     );
 
     expect(view.result.current.right.isVisible).toBe(true);
     expect(view.result.current.right.tabs.map((entry) => entry.kind)).toEqual([
       "document",
-      "diffs",
       "terminal",
-      "files",
+      "diffs",
     ]);
   });
 
@@ -442,7 +442,12 @@ describe("useSessionPanels", () => {
 
   test("closes the other tabs at once when no tab asks, and selects the right-clicked tab", () => {
     const view = renderPanels(newTaskOwner(), {});
-    expect(view.result.current.right.tabs.map((tab) => tab.id)).toEqual(DEFAULT_RIGHT_IDS);
+    act(() => view.result.current.right.onAddTab());
+    act(() => view.result.current.right.onPick("files"));
+    expect(view.result.current.right.tabs.map((tab) => tab.id)).toEqual([
+      ...DEFAULT_RIGHT_IDS,
+      "files",
+    ]);
 
     act(() => view.result.current.right.onBulkClose("diffs", "to_right"));
     expect(view.result.current.right.tabs.map((tab) => tab.id)).toEqual(["document", "diffs"]);
@@ -555,7 +560,6 @@ describe("useSessionPanels", () => {
         expect(view.result.current.right.tabs.map((tab) => tab.kind)).toEqual([
           "document",
           "diffs",
-          "files",
         ]);
         expect(view.result.current.bottom.tabs).toEqual([]);
 
@@ -587,6 +591,7 @@ describe("useSessionPanels browser tabs", () => {
       disabledReason: "Close a browser tab to open another one.",
     };
     expect(view.result.current.right.launcher).toEqual([
+      { kind: "files", disabledReason: null },
       { kind: "terminal", disabledReason: null },
       browserCard,
     ]);
@@ -865,31 +870,10 @@ describe("useSessionPanels browser tabs", () => {
     const view = renderPanels(owner, {});
 
     expect(view.result.current.right.tabs.map((tab) => tab.id)).toEqual(DEFAULT_RIGHT_IDS);
-    expect(view.result.current.right.launcher.map((entry) => entry.kind)).toEqual(["terminal"]);
+    expect(view.result.current.right.launcher.map((entry) => entry.kind)).toEqual([
+      "files",
+      "terminal",
+    ]);
     expect(findPanelTab(layoutStore().read(owner), `browser:${TAB_1}`)).not.toBeNull();
-  });
-
-  test("defers right panel visibility during draft handoff and slides it open once revealed", () => {
-    const owner = newTaskOwner();
-    const terminals = createTerminalSessionsFixture({ scopeKey: sessionPanelOwnerKey(owner) });
-    const view = renderHook(
-      ({ deferRightReveal }: { deferRightReveal: boolean }) =>
-        useSessionPanels({
-          owner,
-          selectionKey: "build",
-          unavailableKinds: WITHOUT_CI_CHECKS,
-          terminals,
-          deferRightReveal,
-        }),
-      { initialProps: { deferRightReveal: true }, wrapper },
-    );
-
-    expect(view.result.current.right.presence).toBe("closed");
-    expect(view.result.current.right.isVisible).toBe(false);
-
-    view.rerender({ deferRightReveal: false });
-
-    expect(view.result.current.right.presence).toBe("opening");
-    expect(view.result.current.right.isVisible).toBe(true);
   });
 });

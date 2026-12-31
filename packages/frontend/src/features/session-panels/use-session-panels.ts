@@ -181,11 +181,6 @@ type SessionPanelsInput = {
    * `revealRevision` selects the tab and opens the right panel. Closing the tab calls `onClose`.
    */
   toolCallTab?: { revealRevision: number; onClose: () => void } | null;
-  /**
-   * Keeps a right panel without a saved state closed for a draft and while its session starts, then
-   * slides it in once the session is ready.
-   */
-  deferRightReveal?: boolean;
 };
 
 type LatestControllerState = LatestPanelState &
@@ -431,7 +426,6 @@ export function useSessionPanels({
   terminals,
   browser = null,
   toolCallTab = null,
-  deferRightReveal = false,
 }: SessionPanelsInput): SessionPanelsModel {
   const isActive = useSessionViewActive();
   const layoutStore = useSessionPanelLayoutStore();
@@ -515,7 +509,6 @@ export function useSessionPanels({
       context.hostTabs.terminal.synced,
     ),
     isActive,
-    deferRightReveal,
   });
   const { isRightOpen, isBottomOpen, setBottomOpen, toggleRight, showRight, requestFocus } =
     visibility;

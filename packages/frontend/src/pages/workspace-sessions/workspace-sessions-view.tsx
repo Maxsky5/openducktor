@@ -136,7 +136,6 @@ function useWorkspaceChatPanels(
   subject: SessionSubject | null,
   runnerId: string | null,
   folder: SessionWorkFolder,
-  deferRightReveal: boolean,
 ) {
   const selected = subject?.kind === "session" ? subject.record : null;
   const selectedId = selected?.id ?? null;
@@ -185,8 +184,6 @@ function useWorkspaceChatPanels(
     terminals,
     browser,
     toolCallTab: toolDetails.toolCallTab,
-    // The panels of a draft start closed. The right panel slides in with the ready session.
-    deferRightReveal: deferRightReveal || isDraft,
   });
   useSessionDraftToolItems({
     draft: isDraft ? panelOwner : null,
@@ -287,7 +284,7 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
   const selected = isDraftMode ? null : resolvedSelected;
   const selectedId = selected?.id ?? null;
   const closing = useWorkspaceSessionClosing(workspace.workspaceId, selectedId);
-  const { deferRightReveal, headerChromeReveal, startupTitleFallback } = useHandedOffSessionState(
+  const { headerChromeReveal, startupTitleFallback } = useHandedOffSessionState(
     workspace.workspaceId,
     selectedId,
     isDraftMode,
@@ -313,7 +310,6 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
     subject?.kind === "draft" && !supportsDraftTools ? null : subject,
     choice.runnerId,
     folder,
-    deferRightReveal,
   );
   const repoPath = subject
     ? (checkoutForRunner(workspace, choice.runnerId)?.repoPath ?? null)

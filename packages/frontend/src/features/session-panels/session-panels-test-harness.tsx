@@ -204,7 +204,7 @@ export const entryIdOf = (tabs: { id: string; kind: string }[], kind: string): s
 
 export const TAB_1 = browserTabIdFixture(1);
 export const TAB_2 = browserTabIdFixture(2);
-export const DEFAULT_RIGHT_IDS = ["document", "diffs", "files"];
+export const DEFAULT_RIGHT_IDS = ["document", "diffs"];
 
 /** Saves the default tool tabs of a task and the given browser entries before the page shows. */
 export const saveLayout = (
@@ -215,12 +215,7 @@ export const saveLayout = (
   layoutStore().update(owner, (layout) => ({
     ...layout,
     panels: {
-      right: [
-        { id: "document", kind: "document" },
-        { id: "diffs", kind: "diffs" },
-        { id: "files", kind: "files" },
-        ...right,
-      ],
+      right: [{ id: "document", kind: "document" }, { id: "diffs", kind: "diffs" }, ...right],
       bottom,
     },
   }));

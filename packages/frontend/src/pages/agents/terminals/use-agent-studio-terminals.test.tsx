@@ -73,11 +73,7 @@ describe("useAgentStudioTerminals", () => {
       await waitFor(() => expect(bottomTerminalIds(view.panels())).toEqual(["terminal-task-a"]));
       expect(selectedBottomTerminal(view.panels())?.terminalId).toBe("terminal-task-a");
       expect(view.panels().bottom.isVisible).toBe(true);
-      expect(view.panels().right.tabs.map((tab) => tab.kind)).toEqual([
-        "document",
-        "diffs",
-        "files",
-      ]);
+      expect(view.panels().right.tabs.map((tab) => tab.kind)).toEqual(["document", "diffs"]);
     } finally {
       view.unmount();
     }
