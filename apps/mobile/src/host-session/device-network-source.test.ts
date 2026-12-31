@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { createNetworkSource } from "./device-network-source";
-import type { DeviceNetwork } from "./lifecycle-controller";
+import {
+  type AppActivity,
+  type DeviceNetwork,
+  startLifecycleController,
+} from "./lifecycle-controller";
 import { manualSource } from "../test-support/manual-source";
 
 const offline = { isConnected: false, type: "NONE" };
@@ -45,4 +49,36 @@ test("a new foreground shares a fresh read and ignores the last period's result"
   reads[1]!.resolve(cellular);
   await reads[1]!.promise;
   expect(network.current()).toEqual(cellular);
+});
+
+test("a background launch reads the link again on the first foreground", async () => {
+  const { network, reads } = setup();
+  const activity = manualSource<AppActivity>("background");
+  const controller = startLifecycleController(
+    activity,
+    network,
+    {
+      remote: {
+        setActive: () => {},
+        retry: async () => {},
+        readState: () => ({ status: "connected", generation: 1 }),
+        subscribeState: () => () => {},
+        confirmEventStream: async () => true,
+      },
+      saveDrafts: async () => {},
+      onDraftSaveFailure: () => {},
+    },
+    0,
+  );
+  try {
+    activity.emit("foreground");
+    expect(reads).toHaveLength(2);
+    reads[1]!.resolve(cellular);
+    reads[0]!.resolve(offline);
+    await Promise.all(reads.map((read) => read.promise));
+    expect(network.current()).toEqual(cellular);
+    expect(controller.deviceOnline()).toBe(true);
+  } finally {
+    controller.stop();
+  }
 });

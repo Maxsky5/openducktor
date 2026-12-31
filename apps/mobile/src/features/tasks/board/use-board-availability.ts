@@ -19,11 +19,20 @@ export type BoardAvailability = {
   importState: IssueImportState;
 };
 
-export function useBoardAvailability(workspace: WorkspaceRecord): BoardAvailability {
-  // A preloaded Tasks tab must not hold up the visible screen on reconnect.
+/** Only this leaf renders again when a sheet takes focus from the board or create menu. */
+export function BoardAvailabilityReads({ workspace }: { workspace: WorkspaceRecord }): null {
   const enabled = useIsFocused();
-  const taskStore = useQuery({ ...taskStoreCheckQueryOptionsOrSkip(workspace), enabled });
-  const provider = useQuery({ ...repositoryGitProviderContextQueryOptions(workspace), enabled });
+  useQuery({ ...taskStoreCheckQueryOptionsOrSkip(workspace), enabled });
+  useQuery({ ...repositoryGitProviderContextQueryOptions(workspace), enabled });
+  return null;
+}
+
+export function useBoardAvailability(workspace: WorkspaceRecord): BoardAvailability {
+  const taskStore = useQuery({ ...taskStoreCheckQueryOptionsOrSkip(workspace), enabled: false });
+  const provider = useQuery({
+    ...repositoryGitProviderContextQueryOptions(workspace),
+    enabled: false,
+  });
   return {
     creationBlockedReason: taskCreationBlockedReason({
       data: taskStore.data ?? null,

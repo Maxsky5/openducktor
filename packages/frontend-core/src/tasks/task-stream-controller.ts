@@ -370,9 +370,10 @@ export const createTaskStreamController = ({
           },
           owner.abort.signal,
           () => {
-            // End the old snapshot before workflow recovery can cancel one of its reads.
-            // Only the next subscription can acknowledge the replacement.
-            if (isCurrentOwner(owner) && pendingSnapshot) replaceSnapshot(null);
+            // An interrupted read can wait for the connection that needs this acknowledgement.
+            // Replay restarts unfinished changes from the last acknowledged cursor.
+            if (isCurrentOwner(owner) && (pendingSnapshot || pendingChanges.size > 0))
+              replaceSnapshot(null);
           },
         ),
       );

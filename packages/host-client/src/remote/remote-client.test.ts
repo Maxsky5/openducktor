@@ -2066,6 +2066,32 @@ test("a resume keeps the longer deadline until the last command completes", asyn
   }
 });
 
+test("a multipart reply can delay a pending resume probe", async () => {
+  const f = probingClient({
+    answer: (request) => (request.method === "probe" ? "none" : undefined),
+  });
+  const deadlines = captureTimers(1_500);
+  try {
+    await f.remote.connect();
+    f.setInvoke(() => "none");
+    const result = f.remote.client.setTheme("dark").catch((cause: unknown) => cause);
+    const command = f.channel.requests.at(-1)!;
+    const check = f.remote.confirmEventStream();
+    const probe = f.channel.requests.at(-1)!;
+    const socket = f.channel.sockets[0]!;
+    socket.send({ type: "result_part", id: command.id }, "nu");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    deadlines[0]!();
+    expect(f.remote.readState().status).toBe("connected");
+    socket.send({ type: "result", id: command.id }, "ll");
+    socket.send({ type: "result", id: probe.id }, "null");
+    expect(await check).toBe(true);
+    expect(await result).toBeUndefined();
+  } finally {
+    await f.remote.disconnect();
+  }
+});
+
 test("a probe queued behind a large upload gets the channel silence budget", async () => {
   const f = probingClient({
     answer: (request) => (request.method === "probe" ? "none" : undefined),

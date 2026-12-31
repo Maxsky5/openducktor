@@ -18,6 +18,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
+import { BoardAvailabilityReads } from "@/features/tasks/board/use-board-availability";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { Icon } from "@/ui/icon";
@@ -167,13 +168,16 @@ function WorkspaceActions({
   onClose: () => void;
 }): ReactElement {
   return (
-    <Actions
-      actions={useWorkspaceCreateActions(workspace)}
-      workspaceId={workspace.workspaceId}
-      placement={placement}
-      progress={progress}
-      onClose={onClose}
-    />
+    <>
+      <BoardAvailabilityReads workspace={workspace} />
+      <Actions
+        actions={useWorkspaceCreateActions(workspace)}
+        workspaceId={workspace.workspaceId}
+        placement={placement}
+        progress={progress}
+        onClose={onClose}
+      />
+    </>
   );
 }
 

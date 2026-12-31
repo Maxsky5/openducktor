@@ -86,6 +86,17 @@ export const synchronizeConnectionState = async (
       { cancelRefetch: false },
     );
   await queryClient.refetchQueries({ type: "active", predicate: blocking });
+  // A live change can invalidate a cached catalog while the other reads finish.
+  // Join the replacement read that the change started.
+  if (background.size)
+    await queryClient.refetchQueries(
+      {
+        type: "active",
+        predicate: (query) =>
+          background.has(query) && query.state.status === "success" && query.state.isInvalidated,
+      },
+      { cancelRefetch: false },
+    );
   // A read that the host answers with an error shows that error in its own view. Only a lost
   // connection fails the barrier, so the next attempt reads again.
   const lost = queryClient

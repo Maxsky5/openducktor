@@ -83,7 +83,7 @@ A replay gap or unknown coverage makes loaded history `unverified`. The snapshot
 
 A remote connection that drops holds the live changes of each repository. When the host replay has every missed change of a repository, the transport delivers them in order without a new attachment, so loaded transcripts stay current. A replay gap or another host instance attaches again with `historyReplayGap`.
 
-Mobile loses its live stream while the phone sleeps, so it sets `keepActiveTranscriptsCurrent` on `AgentStudioStateProvider`. On return, the app keeps previously loaded messages visible with a refresh notice. A live tail without loaded history still shows the loader. Session controls wait for the connection and the history check. Each open workspace then reads the history of its active sessions, which work or wait for input, and of the stale transcripts among its six most recent read ones.
+Mobile loses its live stream while the phone sleeps, so it sets `keepActiveTranscriptsCurrent` on `AgentStudioStateProvider`. On return, the app keeps previously loaded messages visible. It shows a refresh notice while it checks the history or a working session waits for replay. A live tail without loaded history still shows the loader. Session controls wait for the connection and the history check. Each open workspace then reads the history of its active sessions, which work or wait for input, and of the stale transcripts among its six most recent read ones.
 
 The history keeper reads one session at a time when its runner and runtime are ready. A change to the task list or another runner keeps the current read and the list of attempted reads. The keeper does not retry a failed read. It reads a session again only after its history loaded and went stale again.
 

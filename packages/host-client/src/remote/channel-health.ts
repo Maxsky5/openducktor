@@ -17,6 +17,7 @@ const BULK_BYTES = 256 * 1024;
 export const createChannelHealth = (
   lifetime: AbortSignal,
   probe: ((signal: AbortSignal) => Promise<void>) | null,
+  hasPartialResult: () => boolean,
   onFailure: (cause: unknown, resuming: boolean) => void,
 ) => {
   const openedAt = Date.now();
@@ -67,20 +68,26 @@ export const createChannelHealth = (
       );
       const resumeTimeout = inFlight ? ACTIVE_RESUME_MS : idleTimeout;
       const timeout = resuming ? resumeTimeout : BUSY_TIMEOUT_MS;
-      const timer = setTimeout(
-        () => {
-          if (!signal.aborted)
-            onFailure(
-              remoteError(
-                "transport_failure",
-                "The host did not answer the channel check.",
-                "Check the network and the connection to the host.",
-              ),
-              resuming,
-            );
-        },
-        bulk ? HOST_CHANNEL_SILENCE_LIMIT_MS : timeout,
-      );
+      const fail = () => {
+        if (!signal.aborted && !lifetime.aborted)
+          onFailure(
+            remoteError(
+              "transport_failure",
+              "The host did not answer the channel check.",
+              "Check the network and the connection to the host.",
+            ),
+            resuming,
+          );
+      };
+      // A multipart reply can start after the probe. Its next part can queue ahead
+      // of the probe reply. Keep the same upper bound as for a large upload.
+      let timer = bulk
+        ? setTimeout(fail, HOST_CHANNEL_SILENCE_LIMIT_MS)
+        : setTimeout(() => {
+            if (hasPartialResult() || bulk)
+              timer = setTimeout(fail, HOST_CHANNEL_SILENCE_LIMIT_MS - timeout);
+            else fail();
+          }, timeout);
       try {
         const sentAt = Date.now();
         await probe(signal);

@@ -217,3 +217,53 @@ test("a return to connected refetches active host reads until the watch stops", 
     queryClient.clear();
   }
 });
+
+test("recovery waits for a catalog invalidated while other reads finish", async () => {
+  const client = new QueryClient();
+  const started = Promise.withResolvers<void>();
+  const blocking = Promise.withResolvers<string>();
+  const catalog = Promise.withResolvers<string>();
+  let reads = 0;
+  let admitted = false;
+  const observe = (key: string, queryFn: () => Promise<string>) =>
+    new QueryObserver(client, {
+      queryKey: [key],
+      queryFn,
+      initialData: "cached",
+      staleTime: Infinity,
+    }).subscribe(() => {});
+  const stopCatalog = observe("catalog", () => {
+    reads++;
+    return catalog.promise;
+  });
+  const stopOther = observe("other", () => {
+    started.resolve();
+    return blocking.promise;
+  });
+  try {
+    const recovery = synchronizeConnectionState(
+      client,
+      [],
+      false,
+      { hostChanged: false, missedEventNames: [] },
+      undefined,
+      ["catalog"],
+    ).then(() => {
+      admitted = true;
+    });
+    await started.promise;
+    void client.invalidateQueries({ queryKey: ["catalog"] });
+    blocking.resolve("done");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(admitted).toBe(false);
+    expect(reads).toBe(2);
+    catalog.resolve("current");
+    await recovery;
+    expect(client.getQueryData(["catalog"])).toBe("current");
+  } finally {
+    catalog.resolve("current");
+    stopCatalog();
+    stopOther();
+    client.clear();
+  }
+});

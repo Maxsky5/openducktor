@@ -419,6 +419,7 @@ export const createRemoteHostClient = (
     const health = createChannelHealth(
       signal,
       state.capabilities?.includes(REMOTE_HOST_CHANNEL_PROBE_CAPABILITY) ? probe : null,
+      () => channel?.generation === current && channel.opened.session.hasPartialResult(),
       (cause, resuming) => lost(current, cause, resuming),
     );
     signal.addEventListener(

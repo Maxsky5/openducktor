@@ -96,6 +96,7 @@ export type ChannelRequester<Request> = {
    * read, which also fails its request.
    */
   receiveReply(message: HostChannelReplyMessage, body: Uint8Array | null): void;
+  hasPartialResult(): boolean;
   /** Reads one event of a running request. Throws `HostChannelProtocolError` for a bad body. */
   receiveEvent(id: number, body: Uint8Array | null): void;
   /** Fails one pending request with `cause`. */
@@ -143,6 +144,10 @@ export const createChannelRequester = <Request extends { readonly method: string
   };
 
   return {
+    hasPartialResult() {
+      for (const entry of pending.values()) if (entry.parts.length) return true;
+      return false;
+    },
     request: (request, options = {}) =>
       new Promise((resolve, reject) => {
         const { signal } = options;

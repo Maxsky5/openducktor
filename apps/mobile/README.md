@@ -126,7 +126,7 @@ flowchart TD
 - A return after 60 seconds starts a new connection even if suspension stopped the close timer. A short absence keeps an attempt in progress. After 10 seconds in the background, the client replaces an unfinished attempt.
 - On return, a disconnected client starts a new attempt immediately. The connection phase shows Reconnecting while the app waits for the new attempt. A permanent failure stays visible until the user corrects it.
 - For 5 seconds after a return, the app shows Reconnecting between attempts while the VPN or Wi-Fi radio starts. If an attempt is in progress when that period ends, the app waits for its result. A permanent failure shows at once.
-- While the app restores a session, it shows messages from the last successful history read in memory. A notice identifies cached messages. The session controls wait for current history.
+- While the app restores a session, it shows messages from the last successful history read in memory. A refresh notice appears while the app checks the history or a working session waits for replay. The session controls wait for current history.
 - The task board checks the task store and Git provider when its screen has focus. A preloaded board does not delay the return to Sessions.
 - The connection banner shows Reconnecting and Restoring only after 800 ms, so a quick reconnect after unlock shows nothing. A failure shows at once.
 - A host read, such as the session history, waits for the reconnect and runs again. The [reconnect timeout](../../docs/remote-host-protocol.md#portable-client-and-recovery) pauses while the connection is inactive. A session history that failed while the host was away loads again when the connection returns.

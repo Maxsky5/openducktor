@@ -95,6 +95,7 @@ export const startLifecycleController = (
     activity === "background"
       ? { since: Date.now(), linkChanged: false, expired: true, timer: null }
       : null;
+  if (background) networkSource.invalidate();
   const onlineListeners = new Set<(online: boolean) => void>();
   const resumingListeners = new Set<(resuming: boolean) => void>();
   let resuming = false;

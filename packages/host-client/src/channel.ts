@@ -108,6 +108,7 @@ export type HostChannelSessionOptions = {
 
 /** The protocol state of one open host channel socket. */
 export type HostChannelSession = {
+  hasPartialResult(): boolean;
   /**
    * Sends one request and resolves with its result. Rejects with `HostChannelRequestError` when the
    * host answers without a result, with the close cause when the channel ends first, and with the
@@ -174,6 +175,7 @@ export const createHostChannelSession = ({
   };
 
   return {
+    hasPartialResult: requester.hasPartialResult,
     // The host interrupts a cancelled read and sends no answer.
     request: (request, signal) => requester.request(request, { signal }),
     subscribeTaskEvents: async (input, onFrame) => {
