@@ -126,7 +126,7 @@ describe("branch naming", () => {
       { request: { withTitle: true } },
     ).named;
     expect(named.notice).toBe(
-      "Could not generate a name, so OpenDucktor used the branch odt/task-1-fix-login-redirect and the default title. Codex stopped. Check or clear the naming model in the workspace settings.",
+      "Could not generate a name, so OpenDucktor used the branch odt/task-1-fix-login-redirect and the default title. Codex stopped. Check or clear the naming model in Settings > Models or Settings > Repositories > Agents.",
     );
   });
 

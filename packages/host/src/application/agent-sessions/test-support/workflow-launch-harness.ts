@@ -50,10 +50,7 @@ import {
   type SharedSettingName,
 } from "@openducktor/contracts";
 import type { RepositoryFilesPort } from "../../../ports/repository-files-port";
-import {
-  readRepoSettingsOf,
-  type RepoSettingsRead,
-} from "../../workspaces/shared-repo-settings-reads";
+import { readRepoSettingsOf } from "../../workspaces/shared-repo-settings-reads";
 import { Deferred, Effect } from "effect";
 import { collectTaskStatusChanges } from "../../../ports/task-status-changes";
 import { createTaskStoreTestDouble } from "../../../test-support/task-store-test-double";
@@ -473,9 +470,10 @@ export const createLaunchHarness = async (
         },
         config,
       ).pipe(
-        Effect.map((read): RepoSettingsRead =>
-          brokenSettings.length === 0 ? read : blockSharedSettings(read, [...brokenSettings]),
-        ),
+        Effect.map((read) => ({
+          ...(brokenSettings.length === 0 ? read : blockSharedSettings(read, [...brokenSettings])),
+          inheritedModels: [],
+        })),
       );
     },
     getLocalRepoConfigByRepoPath: () => Effect.succeed(config),
@@ -695,7 +693,6 @@ export const createLaunchHarness = async (
             return withModelAvailability(
               { models: { status: "available", catalog } },
               gates.modelPreferences?.disabledModels ?? [],
-              gates.modelPreferences?.name,
             );
           }),
       },

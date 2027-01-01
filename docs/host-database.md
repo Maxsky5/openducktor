@@ -6,9 +6,9 @@ OpenDucktor stores shared workspace data and settings in `<config-root>/database
 
 | Store | Data |
 |---|---|
-| `database.sqlite` | Workspaces and runner bindings, runner registrations and proof hashes, replay cursors, tasks, session records, handoffs, turns, subagents, snoozes, queues, workflows, roles, prompts, policies, Git defaults, workspace environment, host identity and remote access settings. |
+| `database.sqlite` | Workspaces and runner bindings, runner registrations and proof hashes, replay cursors, tasks, session records, handoffs, turns, subagents, snoozes, queues, workflows, roles, prompts, model choices, global default models, policies, Git defaults, workspace environment, host identity and remote access settings. |
 | `runner.sqlite` | Runner identity and server binding, checkouts, trust, worktree settings, branch claims, runner overrides, runtime profiles, journal counter and pending facts. |
-| `config.json` | Theme, appearance, chat, Kanban, general UI, notifications with `notifications.snoozeEnded` and `notifications.runnerResourcesLow`, reusable prompts, runner and profile model favorites, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
+| `config.json` | Theme, appearance, chat, Kanban, general UI, notifications with `notifications.snoozeEnded` and `notifications.runnerResourcesLow`, reusable prompts, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
 | `usage-index.sqlite` | A disposable cache of the native runtime history and the last downloaded API rates for the Usage page. Deleting it costs one rebuild. See [Usage](usage.md#index). |
 | Existing external files | Asset bytes and owner markers, worktrees, browser permissions and saved tabs, MCP discovery, logs, Electron profiles, and keychain secrets. |
 | Files of a registered checkout | The shared settings in `.openducktor.json` and the shared workflows in `.openducktor/workflows`. The team edits them through Git. See [Shared repository files](#shared-repository-files). |
@@ -43,9 +43,18 @@ Use the OS secure store. On Linux without a keychain, see [headless key setup](w
 
 An existing OS marker or encrypted record selects its store. Conflicting markers, a wrong key or a damaged record stop the operation. Restore the original key, records and permissions. Do not delete the marker or change stores to bypass a read failure.
 
-### Model favorites
+### Model settings
 
-`agentModelFavorites` in version 5 preferences keys each favorite by runner ID, runtime kind, resolved profile ID, provider ID and model ID. The built-in profile omits `runtimeProfileId`. A favorite edit reads current preferences under the write guard and sets or clears one key. It keeps entries for other runners, profiles and unavailable models.
+- `model_choices` stores the on/off choice and the favorite of a model. `runtime_kind`, `provider_id` and `model_id` name the model, for every profile of the runtime. `enabled` or `favorite` is NULL when the row does not set it.
+- `global_model_defaults` stores the default, naming and role models. `slot` is `default`, `naming` or `role`, and `role_id` is empty for the first two.
+- `runner_id` gives the level of a row in both tables. NULL means all runners. A value means an exception of that runner. Two partial unique indexes keep one row for each key in each level.
+- A shared default always uses the built-in profile of its runtime. A default of a runner can name a profile of that runner.
+- `resolveModelSlot` in `packages/core/src/services/model-settings.ts` reads levels from specific to general: repository, runner, then all runners. In each level, the role model wins over the default model. A model with no choice is on and is not a favorite.
+- A write that sets an exception back to the shared value deletes the exception. A write of a shared value keeps all exceptions.
+- The same transaction that forgets a runner deletes its rows.
+- A later level, such as a user, needs one more optional column and one more partial index per table. The existing rows keep their meaning.
+- Migration `0023_model_settings.sql` adds the tables. Its data step reads the models that the embedded runner turns off in every profile that is not removed, and the migration saves them as shared choices. If two profiles disagree about a model, the model stays on. Lists of other runners are not imported.
+- After the migration, startup merges the favorites of `config.json` into the shared choices, then rewrites the file without `agentModelFavorites`. A restart after a failure between these steps imports the same favorites again and changes nothing.
 
 ### Agent session turns
 
@@ -99,7 +108,7 @@ Startup marks saved in-flight entries as Delivery unknown. This can include a co
 ### Runtime profiles
 
 - The runner store table `runtime_profiles` stores one row for each runtime profile of the runner, including the default profile of each runtime kind (whose ID equals the runtime kind) and user-created named profiles. Each row stores `runtime_kind`, `name`, `enabled`, `executable_path`, `login_folder`, `arguments_json`, and `environment_json`.
-- Runner migration `0001_disabled_models` adds `disabled_models_json`. It stores each excluded provider ID and its distinct model IDs. An empty array enables all models. Omission from an update preserves the saved exclusions.
+- Runner migration `0001_disabled_models` adds `disabled_models_json`. Only a server without [model settings](#model-settings) uses this list and edits it. A newer server keeps the choices for all its runners.
 - `environment_json` stores ordinary variable values and secret variable names with `secret: true`, never secret values. The OS secure store keeps the secret values under the service name `OpenDucktor Runtime Profiles`, keyed by a hash of the resolved configuration directory and the profile ID, with no plain-file fallback.
 - `task_sessions`, `workspace_sessions`, workspace model defaults, role defaults, and session handoff links store `runtime_profile_id`. Existing rows backfill to their `runtime_kind` default profile ID on migration. Each runner has its own profiles, so these columns have no foreign key to a profile. A launch with a removed, disabled, or unknown profile fails.
 - The `enabled` state and executable of a runtime kind are the values of its default profile in the runner store. The server database keeps the runtime policy.
@@ -201,7 +210,7 @@ A missing or ambiguous owner, duplicate queue identity or runner ID mismatch sto
 
 The upgrade names the original ID `Embedded runner`. The next start replaces this name with the name of the computer. A name that the user gave stays. The upgrade imports checkout bindings and assigns prior turns and queues to that ID. It preserves the assignments of tasks and sessions and leaves unassigned tasks free to choose. `tasks.pending_runner_id` holds a first launch reservation. Turn, queue and handoff keys now include the runner. The `0016_side_chats` links, boundaries, digests, receipts and titles stay intact.
 
-Unmarked machine actions, their order, the default action, removal commands and copy paths stay with the original checkout. Marked overrides remain on the server. Existing grants remain valid. Legacy favorites gain the original embedded ID before duplicate removal, including favorites for unavailable models. A fresh headless server starts with zero registrations.
+Unmarked machine actions, their order, the default action, removal commands and copy paths stay with the original checkout. Marked overrides remain on the server. Existing grants remain valid. A fresh headless server starts with zero registrations.
 
 Migration preserves the data and migration history from `main`. The host also recognizes preview migrations at earlier positions. Runtime handoffs moved from `0005` to `0008`. Subagents moved from `0017` to `0018`. Remote runners moved from `0017` or `0019` to `0020` and runner recovery from `0001` to `0002`. The stores check the original date, SQL hash and preceding history before they apply the intervening migrations and update the migration history. They do not run the same SQL twice.
 
@@ -238,7 +247,7 @@ When you upgrade again, the host database is already complete, so the host does 
 
 Hosts acquire write ownership before reading values used by a mutation. The runner store uses the same connection rules as the server database: no exclusive lock, rollback journal mode, and an immediate write lock for each write. Embedded instances that share a config root use the same runner ID and runner store. Independent field edits merge against current rows. For valid edits to the same field, the last committed save wins. A stale save cannot recreate a removed target.
 
-Each server uses its own live registry. Owner-only local IPC announces committed registration, binding, placement, favorite, workspace removal and journal changes. Peers read the committed data, reject revoked credentials and publish their own state. If only one server has a remote link, the other servers report that runner offline. Each terminal revision belongs to a runner instance. Other local changes still need an explicit read where no event covers them.
+Each server uses its own live registry. Owner-only local IPC announces committed registration, binding, placement, model settings, workspace removal and journal changes. Peers read the committed data, reject revoked credentials and publish their own state. If only one server has a remote link, the other servers report that runner offline. Each terminal revision belongs to a runner instance. Other local changes still need an explicit read where no event covers them.
 
 Autopilot starts only from qualifying local committed transitions. Startup, migration, and reads do not dispatch work. Autopilot launch attempts retain their host-local cancellation rules. A host checks saved queue state before changing it, so a stale host cannot dispatch a message another host has already changed.
 

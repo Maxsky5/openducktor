@@ -24,6 +24,10 @@ import {
   type AgentModelFavorite,
   type AgentModelFavoriteEdit,
   agentModelFavoriteEditSchema,
+  type ModelSettings,
+  type ModelSettingsUpdateInput,
+  type ModelSettingsUpdateResult,
+  modelSettingsUpdateInputSchema,
   runnerRenameSchema,
   runnerTokenRefSchema,
   runnerTokenCreateSchema,
@@ -333,6 +337,14 @@ export class HostWorkspaceClient {
       ...(runtimeConfirmation !== undefined && { runtimeConfirmation }),
       ...(targetRunnerId && { targetRunnerId }),
     });
+  }
+
+  async modelSettingsRead(): Promise<ModelSettings> {
+    return this.invokeFn("model_settings_read", undefined);
+  }
+
+  async modelSettingsUpdate(input: ModelSettingsUpdateInput): Promise<ModelSettingsUpdateResult> {
+    return this.invokeFn("model_settings_update", modelSettingsUpdateInputSchema.parse(input));
   }
 
   async workspaceUpdateAgentModelFavorites(

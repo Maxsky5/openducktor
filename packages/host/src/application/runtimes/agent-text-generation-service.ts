@@ -49,7 +49,6 @@ export const createAgentTextGenerationService = ({
         const { models } = withModelAvailability(
           toCatalogResponse(native, runtime),
           profile.disabledModels,
-          profile.name,
         );
         yield* validateCatalogChoice(runtimeKind, profile, input.model, models);
       }

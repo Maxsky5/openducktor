@@ -21,21 +21,56 @@ export const isModelDisabled = (
       providerId === selection.providerId && modelIds.includes(selection.modelId),
   );
 
-export function withModelAvailability(
-  native: AgentRuntimeCatalog,
+/** The excluded models of a catalog, with and without a catalog entry. */
+export const catalogDisabledModels = (catalog: AgentModelCatalog): DisabledProviderModels[] =>
+  mergeDisabledModels(
+    (catalog.disabledEntries ?? []).map(({ providerId, modelId }) => ({
+      providerId,
+      modelIds: [modelId],
+    })),
+    catalog.unlistedDisabledModels ?? [],
+  );
+
+export const mergeDisabledModels = (
+  ...lists: (readonly DisabledProviderModels[])[]
+): DisabledProviderModels[] => {
+  const providers = new Map<string, Set<string>>();
+  for (const { providerId, modelIds } of lists.flat()) {
+    const merged = providers.get(providerId) ?? new Set();
+    for (const modelId of modelIds) merged.add(modelId);
+    providers.set(providerId, merged);
+  }
+  return [...providers].map(([providerId, modelIds]) => ({ providerId, modelIds: [...modelIds] }));
+};
+
+/** Every model of a catalog, on or off, in the order of the runtime. */
+export const catalogEntries = (catalog: AgentModelCatalog): AgentModelDescriptor[] => {
+  const entries = [...catalog.models];
+  const last = Number.MAX_SAFE_INTEGER;
+  // The lowest position first, so each model finds the ones before it in place.
+  const disabled = (catalog.disabledEntries ?? []).toSorted(
+    (a, b) => (a.position ?? last) - (b.position ?? last),
+  );
+  for (const { position = last, ...entry } of disabled) entries.splice(position, 0, entry);
+  return entries;
+};
+
+/** Splits the entries of a catalog into enabled and disabled models. It replaces an earlier split. */
+export function catalogWithAvailability(
+  catalog: AgentModelCatalog,
   disabled: readonly DisabledProviderModels[],
-  profileName?: string,
-): AgentRuntimeCatalog {
-  if (!disabled.length || native.models?.status !== "available") return native;
-  const catalog = native.models.catalog;
+): AgentModelCatalog {
+  const { disabledEntries: previous = [], unlistedDisabledModels: _unlisted, ...rest } = catalog;
+  if (!disabled.length && !previous.length) return rest;
   const excluded = new Map(
     disabled.map(({ providerId, modelIds }) => [providerId, new Set(modelIds)]),
   );
   const models: AgentModelDescriptor[] = [];
-  const disabledEntries: AgentModelDescriptor[] = [];
-  for (const entry of catalog.models) {
-    const target = excluded.get(entry.providerId)?.has(entry.modelId) ? disabledEntries : models;
-    target.push(entry);
+  const disabledEntries: NonNullable<AgentModelCatalog["disabledEntries"]> = [];
+  for (const [position, entry] of catalogEntries(catalog).entries()) {
+    if (excluded.get(entry.providerId)?.has(entry.modelId))
+      disabledEntries.push({ ...entry, position });
+    else models.push(entry);
   }
   for (const entry of disabledEntries) excluded.get(entry.providerId)?.delete(entry.modelId);
   const unlistedDisabledModels: DisabledProviderModels[] = [];
@@ -48,20 +83,27 @@ export function withModelAvailability(
     ),
   );
   return {
-    ...native,
-    models: {
-      status: "available",
-      catalog: {
-        ...catalog,
-        models,
-        disabledEntries,
-        ...(unlistedDisabledModels.length && { unlistedDisabledModels }),
-        defaultModelsByProvider,
-        ...(profileName && { disabledProfileName: profileName }),
-      },
-    },
+    ...rest,
+    models,
+    disabledEntries,
+    ...(unlistedDisabledModels.length && { unlistedDisabledModels }),
+    defaultModelsByProvider,
   };
 }
+
+export const withModelAvailability = (
+  native: AgentRuntimeCatalog,
+  disabled: readonly DisabledProviderModels[],
+): AgentRuntimeCatalog =>
+  native.models?.status === "available"
+    ? {
+        ...native,
+        models: {
+          status: "available",
+          catalog: catalogWithAvailability(native.models.catalog, disabled),
+        },
+      }
+    : native;
 
 function catalogExclusion(catalog: AgentModelCatalog, choice: ModelId) {
   if (isModelDisabled(catalog.unlistedDisabledModels ?? [], choice)) return "unlisted";
@@ -88,19 +130,17 @@ export const isCatalogModelDisabled = (catalog: AgentModelCatalog, choice: Model
 export function disabledSelectionMessage(
   catalog: AgentModelCatalog | null | undefined,
   choice?: ModelId | null,
-  profileName?: string,
 ) {
   if (!catalog?.disabledEntries?.length && !catalog?.unlistedDisabledModels?.length) return null;
-  const profile = profileName ?? catalog.disabledProfileName ?? catalog.runtime?.label;
   if (!catalog.models.length)
-    return `No models are enabled${profile ? " in profile “" + profile + "”" : ""}. Enable a model in Settings > Agent runtimes.`;
-  return choice && isCatalogModelDisabled(catalog, choice)
-    ? disabledModelMessage(profile ?? "Default", choice)
-    : null;
+    return `No ${catalog.runtime ? `${catalog.runtime.label} ` : ""}models are on. Turn on a model in Settings > Models.`;
+  if (!choice || !isCatalogModelDisabled(catalog, choice)) return null;
+  return disabledModelMessage(choice, excludedCatalogModel(catalog, choice));
 }
 
-export const disabledModelMessage = (profile: string, choice: ModelId) =>
-  `“${choice.modelId}” from “${choice.providerId}” is disabled in profile “${profile}”. Enable it in Settings > Agent runtimes or choose a different model.`;
+/** Names the model as the pickers do. A model without a catalog entry shows its IDs. */
+export const disabledModelMessage = (choice: ModelId, entry?: AgentModelDescriptor) =>
+  `“${entry?.modelName ?? choice.modelId}” from “${entry?.providerName ?? choice.providerId}” is off. Turn it on in Settings > Models or choose a different model.`;
 
 function runtimeSelection({ effort, ...model }: SubagentStartInput["model"]): AgentModelSelection {
   return { ...model, ...(effort !== null && { variant: effort }) };
@@ -126,7 +166,7 @@ export function exactModelProblem(
   catalog: AgentModelCatalog,
   selection: AgentModelSelection,
 ): string | null {
-  const disabled = disabledSelectionMessage(catalog, selection, profile.name);
+  const disabled = disabledSelectionMessage(catalog, selection);
   if (disabled) return disabled;
   const matches = catalog.models.filter(
     (entry) => entry.providerId === selection.providerId && entry.modelId === selection.modelId,

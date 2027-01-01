@@ -238,7 +238,9 @@ test("rejects a disabled target before it saves the draft or prepares a worktree
       }),
     ),
   );
-  expect(result.failure?.message).toContain("No models are enabled in profile “codex”");
+  expect(result.failure?.message).toContain(
+    "No models are on. Turn on a model in Settings > Models.",
+  );
   expect(snapshots.at(-1)?.steps.find((step) => step.id === "checks")?.state).toBe("failed");
   expect(result.record).toBeUndefined();
   expect(h.starts).toHaveLength(0);

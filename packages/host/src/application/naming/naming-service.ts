@@ -96,4 +96,4 @@ export const createNamingService = ({
 
 /** Why naming failed and what the user can do, for a notice in the session or startup. */
 export const namingFailureNotice = (message: string, fallback: string): string =>
-  `Could not generate a name, so OpenDucktor used ${fallback}. ${message} Check or clear the naming model in the workspace settings.`;
+  `Could not generate a name, so OpenDucktor used ${fallback}. ${message} Check or clear the naming model in Settings > Models or Settings > Repositories > Agents.`;

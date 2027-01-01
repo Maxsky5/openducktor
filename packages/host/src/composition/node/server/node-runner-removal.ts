@@ -13,7 +13,7 @@ export const createNodeRunnerRemoval = ({
   notificationService,
   sessionSnoozes,
   autopilot,
-  eventBus,
+  modelSettings,
   removeUnusedConnections,
   logFailure,
 }: Pick<
@@ -26,7 +26,7 @@ export const createNodeRunnerRemoval = ({
   | "notificationService"
   | "sessionSnoozes"
   | "autopilot"
-  | "eventBus"
+  | "modelSettings"
 > & {
   removeUnusedConnections: UnusedConnectionRemoval;
   logFailure: FailureLog;
@@ -49,11 +49,7 @@ export const createNodeRunnerRemoval = ({
       taskSessions.taskEventStream.reset();
     },
     publishBindings: ports.runners.publishBindings,
-    publishFavorites: (runnerId, favorites) =>
-      eventBus.publish({
-        channel: "openducktor://model-favorites-changed",
-        payload: { runnerId, favorites },
-      }),
+    publishModelSettings: modelSettings.publishCurrent,
     notify: ports.peers.notify,
     removeUnusedConnections,
     logFailure,

@@ -2,6 +2,10 @@ import type { AgentSessionLiveEnvelope, HostEventEnvelope } from "@openducktor/c
 import { type Cause, Effect, Queue, Deferred } from "effect";
 import type { AgentMessageDeliveryService } from "../../../application/agent-sessions/agent-message-delivery-service";
 import { createLiveChangeQueueFeed } from "../../../application/agent-sessions/server-message-queue-live";
+import {
+  type ReadDisabledModels,
+  withServerCatalogChoices,
+} from "../../../application/runtimes/runtime-model-selection";
 import { runnerFailure } from "../../../application/runners/runner-failure";
 import { qualifyUsageProgress } from "../../../domain/usage/aggregate-usage";
 import {
@@ -35,6 +39,7 @@ export const createRunnerHostEventForwarder = ({
   publish,
   messageQueues,
   confirmQueued,
+  readDisabledModels,
   observeLive,
   reportFailure,
 }: {
@@ -46,6 +51,8 @@ export const createRunnerHostEventForwarder = ({
   confirmQueued?:
     | ((envelope: AgentSessionLiveEnvelope) => Effect.Effect<AgentSessionLiveEnvelope, HostError>)
     | undefined;
+  /** The models that are off on the runner, for a runner that cannot read them itself. */
+  readDisabledModels: ReadDisabledModels;
   observeLive: (envelope: AgentSessionLiveEnvelope) => void;
   reportFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>;
 }): RunnerHostEventForwarder => {
@@ -84,6 +91,15 @@ export const createRunnerHostEventForwarder = ({
       ) {
         // Match a late receipt before the queue removes the submission.
         payload = yield* confirmQueued(payload);
+      } else if (payload.type === "runtime_catalog_partial") {
+        payload = {
+          ...payload,
+          catalog: yield* withServerCatalogChoices(
+            payload.catalog,
+            payload.scope.runtimeKind,
+            readDisabledModels,
+          ),
+        };
       }
       yield* queueFeed.publish(
         payload,

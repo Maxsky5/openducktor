@@ -19,6 +19,7 @@ import {
   runners,
   workspaceRunners,
 } from "./sqlite-host-settings-schema";
+import { deleteRunnerModelSettings } from "./sqlite-model-settings-store";
 import { sessionMessageQueues as queues } from "./sqlite-session-message-queue-schema";
 import { bumpCatalogRevision } from "./sqlite-shared-settings-database";
 
@@ -113,6 +114,7 @@ export const removeRunner = (session: HostDatabaseSession, runnerId: string) =>
     yield* run((db) =>
       db.update(tasks).set({ pendingRunnerId: null }).where(eq(tasks.pendingRunnerId, runnerId)),
     );
+    yield* deleteRunnerModelSettings(session, runnerId);
     yield* run((db) => db.delete(tokens).where(eq(tokens.targetRunnerId, runnerId)));
     yield* run((db) => db.delete(runners).where(eq(runners.runnerId, runnerId)));
     yield* bumpCatalogRevision(session);

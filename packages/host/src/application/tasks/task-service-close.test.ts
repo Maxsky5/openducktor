@@ -1,7 +1,9 @@
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
-import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
+import {
+  blockSharedSettings,
+  savedRepoSettings,
+} from "../../test-support/repo-settings-test-doubles";
 import { SHARED_SETTING_NAMES, type SharedSettingName } from "@openducktor/contracts";
-import { localRepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, mock, test } from "bun:test";
 import type {
@@ -127,7 +129,7 @@ const createWorkspaceSettingsService = (
 ): WorkspaceSettingsService =>
   createWorkspaceSettingsServiceTestDouble({
     readRepoSettings: () => {
-      const read = localRepoSettingsRead(repoConfig);
+      const read = savedRepoSettings(repoConfig);
       if (blockedNames.length === 0) return Effect.succeed(read);
       return Effect.succeed(blockSharedSettings(read, [...blockedNames]));
     },

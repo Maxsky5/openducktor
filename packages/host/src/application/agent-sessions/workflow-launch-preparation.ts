@@ -41,7 +41,10 @@ import {
   withSpeed,
 } from "./workflow-automatic-launch";
 import { promptSettings, targetBranchSettings } from "../workspaces/shared-setting-needs";
-import { requireShared, type RepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
+import {
+  requireShared,
+  type RepoSettingsWithModels,
+} from "../workspaces/shared-repo-settings-reads";
 
 /**
  * The shared settings that a launch of the action reads: the prompts that the session builds and
@@ -64,7 +67,7 @@ const launchSettingNeeds = (
 export const prepareWorkflowLaunch = (
   deps: WorkflowLaunchPreparationDependencies,
   request: WorkflowLaunchAttemptRequest,
-  { repoPath, repoSettings }: { repoPath: string; repoSettings: RepoSettingsRead },
+  { repoPath, repoSettings }: { repoPath: string; repoSettings: RepoSettingsWithModels },
   onReuse: (source: AgentSessionLiveRef) => void,
 ) =>
   Effect.gen(function* () {

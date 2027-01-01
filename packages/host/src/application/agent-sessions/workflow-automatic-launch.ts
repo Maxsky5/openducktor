@@ -6,7 +6,7 @@ import {
   type AgentSessionRecord,
   type WorkflowLaunchDecision,
 } from "@openducktor/contracts";
-import type { RepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
+import type { RepoSettingsWithModels } from "../workspaces/shared-repo-settings-reads";
 import { readModelDefault } from "../workspaces/shared-setting-needs";
 import {
   disabledSelectionMessage,
@@ -89,7 +89,7 @@ export const decideAutomaticLaunch = (
     latest: AgentSessionRecord | undefined;
     alwaysStartQaReviewsFresh: boolean;
     /** The settings that the launch read. The model default comes from them. */
-    repoSettings: RepoSettingsRead;
+    repoSettings: RepoSettingsWithModels;
   },
 ) =>
   Effect.gen(function* () {
@@ -166,7 +166,7 @@ export const decideAutomaticLaunch = (
 const resolveConfiguredDefaultModel = (
   deps: WorkflowLaunchPreparationDependencies,
   runnerId: string,
-  repoSettings: RepoSettingsRead,
+  repoSettings: RepoSettingsWithModels,
   repoPath: string,
   role: string,
   options: { validateSpeed: boolean },
@@ -174,11 +174,12 @@ const resolveConfiguredDefaultModel = (
   Effect.gen(function* () {
     const workspaceId = repoSettings.local.workspaceId;
     // Only a decision that needs the configured model requires its setting.
-    const savedDefault = yield* readModelDefault(repoSettings, role);
-    if (!savedDefault)
+    const saved = yield* readModelDefault(repoSettings, role);
+    if (!saved)
       return yield* launchValidationError(
-        `Configure the ${role} role default or repository default model in workspace '${workspaceId}'.`,
+        `No default model applies to the ${role} role in workspace '${workspaceId}'. Set one in Settings > Models.`,
       );
+    const { model: savedDefault, settings } = saved;
     const runtimeKind = savedDefault.runtimeKind;
     const transfer = (yield* CurrentLaunchPosition)?.transfer;
     const runtimeProfileId = transfer
@@ -194,13 +195,9 @@ const resolveConfiguredDefaultModel = (
     });
     if (models?.status !== "available")
       return yield* launchValidationError(
-        `The ${role} default model for runtime ${runtimeKind} could not load: ${models?.status === "failed" ? models.message : "the runtime returned no model catalog."} Update the default in repository settings.`,
+        `The ${role} default model for runtime ${runtimeKind} could not load: ${models?.status === "failed" ? models.message : "the runtime returned no model catalog."} Update the default in ${settings}.`,
       );
-    const disabled = disabledSelectionMessage(
-      models.catalog,
-      savedDefault,
-      models.catalog.disabledProfileName ?? runtimeProfileId,
-    );
+    const disabled = disabledSelectionMessage(models.catalog, savedDefault);
     if (disabled) return yield* launchValidationError(disabled);
     const configured = resolveSavedModelAlias(models.catalog, savedDefault);
     const entry = findCatalogModel(models.catalog, configured);
@@ -220,17 +217,17 @@ const resolveConfiguredDefaultModel = (
       !profileAvailable
     )
       return yield* launchValidationError(
-        `The ${role} default model '${configured.providerId}/${configured.modelId}' is not available for runtime ${runtimeKind}. Update the default in repository settings.`,
+        `The ${role} default model '${configured.providerId}/${configured.modelId}' is not available for runtime ${runtimeKind}. Update the default in ${settings}.`,
       );
     if (options.validateSpeed && configured.speed !== undefined) {
       const supportsSpeed = entry.speedLevels?.some((level) => level.id === configured.speed);
       if (!supportsSpeed)
         return yield* launchValidationError(
-          `The ${role} default speed '${configured.speed}' is not supported by model '${configured.providerId}/${configured.modelId}' on runtime ${runtimeKind}. Update the default in repository settings.`,
+          `The ${role} default speed '${configured.speed}' is not supported by model '${configured.providerId}/${configured.modelId}' on runtime ${runtimeKind}. Update the default in ${settings}.`,
         );
       if (models.catalog.speedAvailability?.status === "blocked")
         return yield* launchValidationError(
-          `The ${role} default speed '${configured.speed}' cannot be used on runtime ${runtimeKind}: ${models.catalog.speedAvailability.reason.message} Update the default in repository settings.`,
+          `The ${role} default speed '${configured.speed}' cannot be used on runtime ${runtimeKind}: ${models.catalog.speedAvailability.reason.message} Update the default in ${settings}.`,
         );
     }
     const model: AgentSessionModelSelection = { ...configured };

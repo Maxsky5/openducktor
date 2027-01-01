@@ -21,7 +21,7 @@ import {
 import { createTaskBranchClaimsTestDouble } from "../../../test-support/task-store-test-double";
 import { createRemoteTaskGit, createRemoteTaskMergeGit } from "./remote-task-git";
 import { createTaskMergeDetectionService } from "../../../application/tasks/merge-detection/task-merge-detection-service";
-import { localRepoSettingsRead } from "../../../application/workspaces/shared-repo-settings-reads";
+import { savedRepoSettings } from "../../../test-support/repo-settings-test-doubles";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
@@ -197,7 +197,7 @@ describe("remote task Git steps", () => {
       workspaceSettingsService: {
         readRepoSettings: () =>
           Effect.succeed(
-            localRepoSettingsRead(
+            savedRepoSettings(
               repoConfigFixture({
                 checkouts: [
                   {

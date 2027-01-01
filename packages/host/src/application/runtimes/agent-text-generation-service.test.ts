@@ -97,8 +97,8 @@ test.each([
     };
     const reason =
       providerId === "claude"
-        ? "disabled in profile “Team”"
-        : "enabled Claude model from profile “Team”";
+        ? "is off. Turn it on in Settings > Models"
+        : "Select a Claude model that is on.";
     await expect(Effect.runPromise(service.generate(input))).rejects.toThrow(reason);
     await expect(
       Effect.runPromise(

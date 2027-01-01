@@ -4,6 +4,7 @@ import { usageHistoryKeys } from "../../../adapters/usage/usage-locations";
 import type { UsageIndexProgress } from "@openducktor/contracts";
 import {
   createServerAgentRuntimesReader,
+  createServerModelChoiceReads,
   createServerSettingsConfigReads,
   createServerTaskReads,
   createServerUsageCommitReads,
@@ -29,7 +30,10 @@ import { createNodeModelCatalogPreview } from "../../../adapters/runtimes/proces
 import { createModelCatalogPreviewService } from "../../../application/runtimes/model-catalog-preview-service";
 import { createRuntimeDefinitionsService } from "../../../application/runtimes/runtime-definitions-service";
 import { createRuntimeExecutableCheckService } from "../../../application/runtimes/runtime-executable-check-service";
-import { readModelPreferences } from "../../../application/runtimes/runtime-model-selection";
+import {
+  type ReadModelPreferences,
+  readModelPreferences,
+} from "../../../application/runtimes/runtime-model-selection";
 import { createRuntimeExecutableCommandHandlers } from "../../../interface/commands/runtime-executable-command-handlers";
 import { guardModelCatalogPreview } from "../shared/user-path-guards";
 import type { NodeRunnerLocalTools } from "./local-tool-runner-commands";
@@ -50,6 +54,8 @@ export type NodeRunnerRuntimeSettingsTools = {
 /** The inputs of the runtimes of the runner. */
 export type NodeRunnerRuntimeInputs = {
   readonly runtimeProfiles: RuntimeProfileService;
+  /** The model choices that apply to each profile of this runner. */
+  readonly readModelPreferences: ReadModelPreferences;
   readonly agentRuntimes: AgentRuntimesReaderPort;
   readonly repoConfigs: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
 };
@@ -60,7 +66,7 @@ export type NodeRunnerRuntimeInputs = {
  * server as host events.
  */
 export const createRuntimeSettingsRunnerServices = (
-  link: Pick<ServerLinkPort, "server" | "publishHostEvent">,
+  link: Pick<ServerLinkPort, "server" | "serverSupports" | "publishHostEvent">,
   machine: {
     git: GitPort;
     worktreeBases: WorktreeBasesPort;
@@ -84,9 +90,19 @@ export const createRuntimeSettingsRunnerServices = (
   });
   const runtimeDefinitionsService = createRuntimeDefinitionsService();
   const { toolDiscovery, userEnvironment } = machine.localTools;
+  const runtimeInputs: NodeRunnerRuntimeInputs = {
+    runtimeProfiles: tools.runtimeProfiles,
+    readModelPreferences: readModelPreferences(
+      tools.runtimeProfiles,
+      createServerModelChoiceReads(link),
+    ),
+    agentRuntimes: createServerAgentRuntimesReader(link.server),
+    repoConfigs: createServerWorkspaceSettingsReads(link.server, machine),
+  };
   const modelCatalogPreview = createModelCatalogPreviewService({
-    readModelPreferences: readModelPreferences(tools.runtimeProfiles),
+    readModelPreferences: runtimeInputs.readModelPreferences,
     gitPort: machine.git,
+    homeDirectory: homedir,
     runtimeDefinitionsService,
     readModels: guardModelCatalogPreview(
       createNodeModelCatalogPreview({
@@ -128,11 +144,7 @@ export const createRuntimeSettingsRunnerServices = (
         }),
       ),
     },
-    runtimeInputs: {
-      runtimeProfiles: tools.runtimeProfiles,
-      agentRuntimes: createServerAgentRuntimesReader(link.server),
-      repoConfigs: createServerWorkspaceSettingsReads(link.server, machine),
-    } satisfies NodeRunnerRuntimeInputs,
+    runtimeInputs,
     /** Saves the runner part of each settings save of the server. */
     runnerSettingsCommit: createRunnerSettingsCommit(tools.runtimeProfiles, tools.runnerSettings),
     /** The Usage index, whose enabled runtimes follow each settings commit of the server. */

@@ -1,5 +1,8 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
+import {
+  blockSharedSettings,
+  savedRepoSettings,
+} from "../../test-support/repo-settings-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, mock, test } from "bun:test";
 import {
@@ -14,7 +17,6 @@ import type { LoadAgentRuntimeCatalogInput } from "@openducktor/core";
 import { emptyArtifactSummary } from "@openducktor/workflows/test-support";
 import { Effect } from "effect";
 import { createSessionTurnPreparation } from "./session-turn-preparation";
-import { localRepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
@@ -58,7 +60,7 @@ const setup = (brokenSharedFile = false, supportsSubagents = true) => {
   let description = "First task context";
   const settings = createDefaultGlobalConfig();
   const readGlobalConfig = mock(() => Effect.succeed(settings));
-  const getSettingsSnapshot = mock(() => Effect.succeed(toSettingsSnapshot(settings)));
+  const getSettingsSnapshot = mock(() => Effect.succeed(toSettingsSnapshot(settings, [])));
   const preparation = createSessionTurnPreparation({
     supportsSubagents: Effect.succeed(supportsSubagents),
     taskWorkflows: builtinTaskWorkflows,
@@ -66,7 +68,7 @@ const setup = (brokenSharedFile = false, supportsSubagents = true) => {
     settings: createWorkspaceSettingsServiceTestDouble({
       readRepoSettings: () =>
         Effect.sync(() => {
-          const read = localRepoSettingsRead(repoConfigFixture({ workspaceName: "Workspace" }));
+          const read = savedRepoSettings(repoConfigFixture({ workspaceName: "Workspace" }));
           if (!brokenSharedFile) return read;
           return blockSharedSettings(read, [...SHARED_SETTING_NAMES]);
         }),
@@ -176,10 +178,11 @@ describe("session turn preparation", () => {
       ...catalog,
       models: [],
       disabledEntries: catalog.models,
-      disabledProfileName: "Team",
       defaultModelsByProvider: {},
     });
-    await expect(Effect.runPromise(preparation.model(target, selected))).rejects.toThrow("Team");
+    await expect(Effect.runPromise(preparation.model(target, selected))).rejects.toThrow(
+      "Settings > Models",
+    );
     await expect(
       Effect.runPromise(
         preparation.model(target, selected, {
@@ -187,7 +190,7 @@ describe("session turn preparation", () => {
           previous: { ...selected, modelId: "other" },
         }),
       ),
-    ).rejects.toThrow("No models are enabled in profile “Team”");
+    ).rejects.toThrow("Turn on a model in Settings > Models");
     expect(
       await Effect.runPromise(preparation.model(target, selected, { kind: "continuation" })),
     ).toMatchObject(selected);
@@ -273,10 +276,9 @@ describe("session turn preparation", () => {
         ...aliasCatalog,
         models: aliasCatalog.models.slice(1),
         disabledEntries: aliasCatalog.models.slice(0, 1),
-        disabledProfileName: "Default",
       });
       await expect(Effect.runPromise(preparation.model(claudeTarget, savedAlias))).rejects.toThrow(
-        "disabled",
+        "is off",
       );
       expect(
         await Effect.runPromise(

@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { globalConfigSchema, unqualifiedModelFavoriteSchema } from "../config-schemas";
+import { globalConfigSchema } from "../config-schemas";
+import { runtimeKindSchema } from "../agent-runtime-schemas";
+import { disabledModelsSchema } from "../model-availability";
 import type { SharedSettingField } from "../shared-repo-settings-schemas";
 import { workspaceIdSchema, workspaceRefSchema } from "../workspace-id-schemas";
 import { workspaceSessionSchema } from "../workspace-session-schemas";
@@ -93,14 +95,16 @@ export const SERVER_READ_REQUESTS = {
   /** Without `workspaceIds`, the config has all workspaces. With `[]`, it has none. */
   "settings.configRead": {
     input: z.strictObject({ workspaceIds: z.array(workspaceIdSchema).optional() }),
-    // An earlier version 1 server had only its embedded runner and omitted the owner.
-    result: serverConfigSchema.extend({
-      agentModelFavorites: z.array(unqualifiedModelFavoriteSchema).default([]),
-    }),
+    result: serverConfigSchema,
   },
   "settings.agentRuntimesRead": {
     input: emptyOperationInputSchema,
     result: serverAgentRuntimesSchema,
+  },
+  /** The models of a runtime that the server turns off for this runner. */
+  "settings.disabledModelsRead": {
+    input: z.strictObject({ runtimeKind: runtimeKindSchema }),
+    result: disabledModelsSchema,
   },
   /** The tasks of the workspaces in any state, also in a closed workspace. */
   "tasks.worktreeOwnershipRead": {

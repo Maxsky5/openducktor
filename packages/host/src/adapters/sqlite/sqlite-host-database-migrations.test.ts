@@ -944,8 +944,13 @@ test.each(["current", "runner preview"])(
         yield* Effect.promise(() => rm(runnerStorePath));
         if (source === "runner preview") {
           // Recreate the preview that applied remote runners before the session pull request columns.
+          // It has no embedded runner, so no model choices wait in a runner store.
           const run = (query: ReturnType<typeof sql>) =>
             session.execute((db) => db.run(query), "test.restorePreview");
+          yield* run(sql`DELETE FROM runners`);
+          yield* run(sql`DROP TABLE model_choices`);
+          yield* run(sql`DROP TABLE global_model_defaults`);
+          yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at = 1798852254322`);
           yield* run(sql`ALTER TABLE workspaces DROP COLUMN branch_auto_update`);
           yield* run(sql`ALTER TABLE workspaces DROP COLUMN branch_auto_update_interval_minutes`);
           yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at = 1798809716844`);
@@ -1283,10 +1288,12 @@ test("existing workspaces get automatic branch updates off, with an interval of 
   const rows = await withDatabase(databasePath, ({ session, run }) =>
     Effect.gen(function* () {
       yield* ensureHostSchema(session, databasePath);
-      // Undo the last migration, so the workspace exists before it.
+      // Undo the migration and the one after it, so the workspace exists before them.
+      yield* run("DROP TABLE model_choices");
+      yield* run("DROP TABLE global_model_defaults");
       yield* run("ALTER TABLE workspaces DROP COLUMN branch_auto_update");
       yield* run("ALTER TABLE workspaces DROP COLUMN branch_auto_update_interval_minutes");
-      yield* run("DELETE FROM __drizzle_migrations WHERE created_at = 1798809716844");
+      yield* run("DELETE FROM __drizzle_migrations WHERE created_at >= 1798809716844");
       yield* run(
         "INSERT INTO workspaces (workspace_id, workspace_name, branch_prefix, default_target_branch, closed) VALUES ('repo', 'Repo', 'odt', 'main', 0)",
       );
@@ -1302,4 +1309,52 @@ test("existing workspaces get automatic branch updates off, with an interval of 
   );
 
   expect(rows).toEqual([[0, 5]]);
+});
+
+test("0023 turns a model off for all runners only when each profile of the embedded runner does", async () => {
+  const { directory, databasePath } = await createDatabaseFolder();
+  const runnerStorePath = resolveRunnerStorePath(directory);
+  const previous = await copyMigrationsUpTo(directory, 22);
+  const profiles = [
+    { id: "codex", kind: "codex", disabled: { openai: ["both", "one"] }, removedAt: null },
+    { id: "codex:work", kind: "codex", disabled: { openai: ["both"] }, removedAt: null },
+    { id: "codex:old", kind: "codex", disabled: {}, removedAt: 5 },
+    { id: "claude", kind: "claude", disabled: { claude: ["haiku"] }, removedAt: null },
+  ];
+
+  const choices = await withDatabase(databasePath, ({ session, read }) =>
+    Effect.gen(function* () {
+      yield* prepareTestRunnerStore(runnerStorePath);
+      yield* withAttachedRunnerStore(session, runnerStorePath, () =>
+        Effect.gen(function* () {
+          const run = (query: ReturnType<typeof sql>) =>
+            session.execute((db) => db.run(query), "test.seed");
+          yield* run(
+            sql`CREATE TEMP TABLE runner_split_task_worktrees (workspace_id TEXT NOT NULL, task_id TEXT NOT NULL)`,
+          );
+          yield* applyMigrations(session, previous, databasePath, "exact");
+          yield* run(sql`DELETE FROM runner.runtime_profiles`);
+          for (const { id, kind, disabled, removedAt } of profiles) {
+            const models = Object.entries(disabled).map(([providerId, modelIds]) => ({
+              providerId,
+              modelIds,
+            }));
+            yield* run(
+              sql`INSERT INTO runner.runtime_profiles (id, runtime_kind, name, enabled, executable_path, arguments_json, environment_json, created_at_ms, removed_at_ms, disabled_models_json)
+                VALUES (${id}, ${kind}, ${id}, 0, '', '[]', '[]', 1, ${removedAt}, ${JSON.stringify(models)})`,
+            );
+          }
+        }),
+      );
+      yield* ensureSchema(session, databasePath, runnerStorePath);
+      return yield* read(
+        "SELECT runner_id, runtime_kind, provider_id, model_id, enabled, favorite FROM model_choices ORDER BY model_id",
+      );
+    }),
+  );
+
+  expect(choices).toEqual([
+    [null, "codex", "openai", "both", 0, null],
+    [null, "claude", "claude", "haiku", 0, null],
+  ]);
 });

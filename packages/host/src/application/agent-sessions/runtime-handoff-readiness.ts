@@ -52,11 +52,7 @@ export const readHandoffDestination = (
       ...(forSubagent && { forSubagent }),
     });
     const models = catalog.models?.status === "available" ? catalog.models.catalog : null;
-    const disabled = disabledSelectionMessage(
-      models,
-      input.destination,
-      models?.disabledProfileName ?? targetProfileId,
-    );
+    const disabled = disabledSelectionMessage(models, input.destination);
     if (disabled) return yield* invalid(disabled);
     const model = findCatalogModel(models, input.destination);
     if (!models || !model)

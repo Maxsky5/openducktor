@@ -2,13 +2,11 @@ import { createMediaPreviews } from "./media-preview";
 import { MAX_NEGOTIATION_BYTES, NegotiationBodyTooLarge, readLimitedJson } from "./limited-json";
 import { WebHostRequestError } from "./effect/web-errors";
 import {
-  type AgentModelFavorite,
   runnerCommandCapability,
   agentModelFavoriteEditSchema,
   HOST_COMMAND_NAMES,
   hostChannelEventsOpenSchema,
   type HostCommandInputRecord,
-  isDefaultRuntimeProfileId,
   parseJsonWith,
   REMOTE_BASELINE_CAPABILITIES,
   REMOTE_HOST_CHANNEL_OPEN_CAPABILITY,
@@ -24,7 +22,6 @@ import {
   REMOTE_AGENT_ASSETS_CAPABILITY,
   REMOTE_PULL_REQUEST_SEARCH_CAPABILITY,
   REMOTE_RUNTIME_PROFILES_CAPABILITY,
-  REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY,
   REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY,
   REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
   REMOTE_BROWSER_VIEWPORT_CAPABILITY,
@@ -38,7 +35,7 @@ import {
   REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
   REMOTE_BROWSER_CAPABILITY,
   REMOTE_SUBAGENTS_CAPABILITY,
-  REMOTE_MODEL_SELECTION_CAPABILITY,
+  REMOTE_MODEL_SETTINGS_CAPABILITY,
   REMOTE_SIDE_CHATS_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
@@ -114,15 +111,6 @@ type Connection = {
   expiry: ReturnType<typeof setTimeout> | null;
 };
 
-const defaultProfileFavoritesOnly = (
-  favorites: readonly AgentModelFavorite[],
-): AgentModelFavorite[] =>
-  favorites.flatMap((favorite) => {
-    if (favorite.runtimeProfileId === undefined) return [favorite];
-    if (!isDefaultRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId)) return [];
-    const { runtimeProfileId: _defaultProfileId, ...canonical } = favorite;
-    return [canonical];
-  });
 const MAX_CONNECTIONS = 128;
 const MAX_LEASES_PER_CONNECTION = 32;
 const readNegotiationBody = async (request: Request): Promise<RemoteConnectionRequest> => {
@@ -142,7 +130,7 @@ const HOST_CAPABILITIES: readonly string[] = [
   REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
   ...REMOTE_RUNNER_CAPABILITIES,
   REMOTE_SUBAGENTS_CAPABILITY,
-  REMOTE_MODEL_SELECTION_CAPABILITY,
+  REMOTE_MODEL_SETTINGS_CAPABILITY,
   REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
   REMOTE_BROWSER_CAPABILITY,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
@@ -155,7 +143,6 @@ const HOST_CAPABILITIES: readonly string[] = [
   REMOTE_PULL_REQUEST_SEARCH_CAPABILITY,
   REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
   REMOTE_RUNTIME_PROFILES_CAPABILITY,
-  REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY,
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
   REMOTE_SESSION_MCP_CAPABILITY,
   REMOTE_COMPOSER_PREDICTIONS_CAPABILITY,
@@ -415,7 +402,6 @@ export const createRemoteWorkInterface = (
         `This command requires ${capability}.`,
         "Update the remote client and reconnect.",
       );
-    const profiles = granted.has(REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY);
     if (command === "system_list_open_in_tools") {
       if (!systemListOpenInToolsRequestSchema.safeParse(args).success)
         return refused(
@@ -432,15 +418,6 @@ export const createRemoteWorkInterface = (
         const cards = await Effect.runPromise(services.dispatch(command, args), { signal });
         return { result: compactTaskList(cards) };
       }
-      if (command === "workspace_get_settings_snapshot" && !profiles) {
-        const snapshot = await Effect.runPromise(services.dispatch(command, args), { signal });
-        return {
-          result: {
-            ...snapshot,
-            agentModelFavorites: defaultProfileFavoritesOnly(snapshot.agentModelFavorites),
-          },
-        };
-      }
       if (command === "workspace_update_agent_model_favorites") {
         const edit = agentModelFavoriteEditSchema.safeParse(args.change);
         if (!edit.success || Object.keys(args).length !== 1)
@@ -449,14 +426,6 @@ export const createRemoteWorkInterface = (
             "Set one favorite at a time.",
             "Update the remote client and reload Settings.",
           );
-        if (!profiles && edit.data.target.runtimeProfileId !== undefined)
-          return refused(
-            "function_unavailable",
-            "This client cannot edit a named profile favorite.",
-            "Update the remote client before editing this profile.",
-          );
-        const saved = await Effect.runPromise(services.dispatch(command, args), { signal });
-        return { result: profiles ? saved : defaultProfileFavoritesOnly(saved) };
       }
       return { result: await Effect.runPromise(services.dispatch(command, args), { signal }) };
     } catch (cause) {

@@ -132,6 +132,7 @@ export const runnerLinkPort = (
         options?.onSend,
       ),
   },
+  serverSupports: (capability) => runner.welcome.optionalCapabilities.includes(capability),
   publishHostEvent: runner.publishHostEvent,
   batchHostEvents: runner.batchHostEvents,
   journal: runner.journal,

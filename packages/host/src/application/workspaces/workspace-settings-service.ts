@@ -2,10 +2,6 @@ import { createSerialLane } from "../../effect/serial-gate";
 import { selectedRunnerId } from "../../ports/runner-registry-port";
 import { requireCheckout } from "../../domain/workspace-checkout";
 import {
-  type AgentModelFavorite,
-  agentModelFavoriteKey,
-  type AgentModelCatalog,
-  agentModelFavoriteEditSchema,
   repoConfigSchema,
   type RuntimeProfileSettings,
   type UsageSource,
@@ -13,13 +9,12 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { parseConfig } from "../../config/parse-config";
-import { findCatalogModel, resolveSavedModelAlias } from "@openducktor/core";
+import type { ModelSettingsService } from "../models/model-settings-service";
 import type { RuntimeProfileSettingsPort } from "../runtimes/runtime-profile-settings";
 import type { ReadWorkflowSettingsSource } from "./task-workflow-settings";
 import {
   errorMessage,
   HostValidationError,
-  type HostValidationErrorAggregate,
   type HostOperationErrorAggregate,
 } from "../../effect/host-errors";
 import type { RepositoryFilesPort } from "../../ports/repository-files-port";
@@ -69,9 +64,6 @@ export type { WorkspaceSettingsError, WorkspaceSettingsService } from "./workspa
  * checks of its disk.
  */
 export type WorkspaceSettingsRunner = {
-  readonly favoriteModels?: (
-    target: AgentModelFavorite,
-  ) => Effect.Effect<AgentModelCatalog, HostValidationErrorAggregate | HostOperationErrorAggregate>;
   readonly checkouts: WorkspaceCheckoutsPort;
   readonly runnerSettings: ServerRunnerSettingsPort;
   readonly filesystem: Pick<FilesystemPort, "canonicalize" | "exists" | "join">;
@@ -88,6 +80,7 @@ export const createWorkspaceSettingsService = (
   readWorkflowSettings: ReadWorkflowSettingsSource,
   repositoryFiles: RepositoryFilesPort,
   runtimeProfiles: RuntimeProfileSettingsPort,
+  modelSettings: Pick<ModelSettingsService, "readInheritedDefaults" | "readFavorites">,
   resolveUsageSources?: ResolveUsageSources,
 ): WorkspaceSettingsService => {
   const serialize = createSerialLane().run;
@@ -101,11 +94,21 @@ export const createWorkspaceSettingsService = (
       .viewInventory(repo.workspaceId)
       .pipe(Effect.map((inventory) => repoWithCheckouts(repo, inventory)));
   const readRepoSettings: WorkspaceSettingsService["readRepoSettings"] = (workspace) =>
-    readCheckout(workspace).pipe(
-      Effect.flatMap(({ config: saved, machine }) =>
-        readRepoSettingsOf({ files: repositoryFiles, checkouts: runner.checkouts }, saved, machine),
-      ),
-    );
+    Effect.gen(function* () {
+      const { config: saved, machine } = yield* readCheckout(workspace);
+      const [read, inheritedModels] = yield* Effect.all(
+        [
+          readRepoSettingsOf(
+            { files: repositoryFiles, checkouts: runner.checkouts },
+            saved,
+            machine,
+          ),
+          modelSettings.readInheritedDefaults(yield* selectedRunnerId),
+        ],
+        { concurrency: 2 },
+      );
+      return { ...read, inheritedModels };
+    });
   const lifecycle = createWorkspaceLifecycleSettingsMethods(settingsConfig, runner);
   const service: WorkspaceSettingsService = {
     ...createCustomAgentRoleOperations(settingsConfig),
@@ -248,7 +251,10 @@ export const createWorkspaceSettingsService = (
           const workspaceId = workspace instanceof Object ? workspace.workspaceId : workspace;
           const saved = yield* settingsConfig.readRepoConfig(workspaceId);
           if (!saved) return yield* workspaceNotConfigured(workspaceId);
-          return effectiveRepoConfigOf(localRepoSettingsRead({ ...saved, checkouts: [] }));
+          return effectiveRepoConfigOf({
+            ...localRepoSettingsRead({ ...saved, checkouts: [] }),
+            inheritedModels: yield* modelSettings.readInheritedDefaults(null),
+          });
         });
       return readRepoSettings(workspace).pipe(Effect.map(effectiveRepoConfigOf));
     },
@@ -313,9 +319,13 @@ export const createWorkspaceSettingsService = (
     },
     getSettingsSnapshot() {
       return Effect.gen(function* () {
-        const [server, inventory] = yield* Effect.all(
-          [settingsConfig.readConfig(), runner.runnerSettings.viewInventory()],
-          { concurrency: 2 },
+        const [server, inventory, favorites] = yield* Effect.all(
+          [
+            settingsConfig.readConfig(),
+            runner.runnerSettings.viewInventory(),
+            modelSettings.readFavorites(),
+          ],
+          { concurrency: 3 },
         );
         const profiles = inventory.selected ? yield* runtimeProfiles.listActiveProfiles() : [];
         const config = settingsWithInventory(server, inventory);
@@ -324,7 +334,7 @@ export const createWorkspaceSettingsService = (
             ? yield* resolveUsageSources(profiles)
             : undefined;
         return yield* Effect.try({
-          try: () => toSettingsSnapshot(config, profiles, usageSources),
+          try: () => toSettingsSnapshot(config, favorites, profiles, usageSources),
           catch: (cause) => new HostValidationError({ message: errorMessage(cause), cause }),
         });
       });
@@ -347,45 +357,6 @@ export const createWorkspaceSettingsService = (
         runtimeProfiles,
         rawSnapshot,
       );
-    },
-    updateAgentModelFavorites(change) {
-      return Effect.gen(function* () {
-        const { favorite, target } = yield* parseConfig(agentModelFavoriteEditSchema, change);
-        let models: AgentModelCatalog | undefined;
-        if (favorite) {
-          if (!runner.favoriteModels)
-            return yield* new HostValidationError({
-              field: "target",
-              message: "Connect a runner with a model catalog before adding a favorite.",
-            });
-          models = yield* runner.favoriteModels(target);
-          if (!findCatalogModel(models, resolveSavedModelAlias(models, target)))
-            return yield* new HostValidationError({
-              field: "modelId",
-              message:
-                "This model is unavailable on the selected runner and profile. Refresh the model list.",
-            });
-        }
-        const canonical = models ? resolveSavedModelAlias(models, target) : target;
-        const key = agentModelFavoriteKey(canonical);
-        const saved = yield* settingsConfig
-          .updatePreferences((current) => {
-            const others = current.agentModelFavorites.filter(
-              (entry) =>
-                agentModelFavoriteKey(
-                  models &&
-                    entry.runnerId === target.runnerId &&
-                    entry.runtimeKind === target.runtimeKind &&
-                    entry.runtimeProfileId === target.runtimeProfileId
-                    ? resolveSavedModelAlias(models, entry)
-                    : entry,
-                ) !== key,
-            );
-            return { ...current, agentModelFavorites: favorite ? [...others, canonical] : others };
-          })
-          .pipe(serialize);
-        return saved.agentModelFavorites;
-      });
     },
     updateKanbanTaskCardView(taskCardView) {
       return settingsConfig

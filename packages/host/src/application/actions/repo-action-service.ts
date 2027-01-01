@@ -5,7 +5,7 @@ import type { StartedCommandTerminal, TerminalCommandRequest } from "../terminal
 import type { TerminalServiceError } from "../terminals/terminal-service-error";
 import type {
   WorkspaceSettingsError,
-  WorkspaceSettingsService,
+  RepoSettingsReader,
 } from "../workspaces/workspace-settings-model";
 import { actionCommandLines, type RepoActionHasNoCommandError } from "./repo-action-command";
 
@@ -38,7 +38,7 @@ export const createRepoActionService = ({
   settings,
 }: {
   terminals: RepoActionTerminals;
-  settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
+  settings: RepoSettingsReader;
 }): RepoActionService => ({
   run: (request) =>
     Effect.gen(function* () {

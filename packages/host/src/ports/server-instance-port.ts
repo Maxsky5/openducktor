@@ -8,7 +8,7 @@ export const changeSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("workspace_removed"), workspaceId: z.string().min(1) }),
   z.strictObject({ type: z.literal("registration"), runnerId: runnerIdSchema }),
   z.strictObject({ type: z.literal("cursor"), runnerId: runnerIdSchema }),
-  z.strictObject({ type: z.literal("favorites"), runnerId: runnerIdSchema }),
+  z.strictObject({ type: z.literal("model_settings") }),
   z.strictObject({
     type: z.literal("binding"),
     runnerId: runnerIdSchema,

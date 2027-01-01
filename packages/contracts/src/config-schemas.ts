@@ -1106,7 +1106,6 @@ const globalConfigSharedFields = {
   agentRuntimes: agentRuntimesSchema,
   runtimeProfiles: z.array(runtimeProfileSettingsSchema).optional(),
   usageSources: z.array(usageSourceSchema).optional(),
-  agentModelFavorites: agentModelFavoritesSchema,
   workspaces: z.record(workspaceIdSchema, repoConfigSchema).default({}),
   globalPromptOverrides: repoPromptOverridesSchema.default({}),
   globalPromptAppends: repoPromptAppendsSchema,
@@ -1119,6 +1118,8 @@ const globalConfigSharedFields = {
 
 const persistedGlobalConfigFields = {
   ...globalConfigSharedFields,
+  /** Startup moves these favorites to the host database. */
+  agentModelFavorites: z.array(unqualifiedModelFavoriteSchema).default([]),
   system: systemSettingsSchema.strict().default({}),
   git: globalGitConfigSchema.strict().default(DEFAULT_GLOBAL_GIT_CONFIG),
   general: generalSettingsSchema.strict().default(DEFAULT_GENERAL_SETTINGS),
@@ -1176,7 +1177,6 @@ export const HOST_PREFERENCE_FIELDS = {
   chat: true,
   kanban: true,
   reusablePrompts: true,
-  agentModelFavorites: true,
   notifications: true,
   activeWorkspace: true,
   workspaceOrder: true,

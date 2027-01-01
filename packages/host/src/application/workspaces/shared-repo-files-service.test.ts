@@ -1,3 +1,4 @@
+import { noModelSettings } from "../../test-support/model-settings-test-doubles";
 import { describe, expect, onTestFinished, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -100,6 +101,7 @@ const setup = async ({ storesBugFlow = false, trusted = false } = {}) => {
         () => Effect.die(new Error("unexpected workflow settings read")),
         repositoryFiles,
         runner.runtimeProfiles,
+        noModelSettings,
       ),
       workflows: {
         settingsOwners: () =>

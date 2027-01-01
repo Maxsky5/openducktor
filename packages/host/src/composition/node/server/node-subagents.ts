@@ -6,6 +6,7 @@ import { createSubagentEffortCheck } from "../../../application/subagents/subage
 import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
 import type { AgentSessionLiveControlPort } from "../../../application/agent-sessions/agent-session-live-state-service";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
+import type { ModelSettingsService } from "../../../application/models/model-settings-service";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { NodeServerPorts } from "./node-server-ports";
 import type { createNodeSessionMessageQueues } from "./node-session-message-queues";
@@ -56,6 +57,7 @@ export function createNodeSubagents(
     live: AgentSessionLiveControlPort;
     messages: ReturnType<typeof createNodeSessionMessageQueues>;
     settingsConfig: SettingsConfigPort;
+    modelSettings: Pick<ModelSettingsService, "readFavorites">;
     eventBus: HostEventBusPort;
     onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>;
   },
@@ -98,7 +100,7 @@ export function createNodeSubagents(
     discover: createModelDiscovery({
       profiles: runner.runtimeProfiles,
       queries: agentRuntimeQueries,
-      settings: input.settingsConfig,
+      modelSettings: input.modelSettings,
       digest,
     }),
     requireEffort: createSubagentEffortCheck(agentRuntimeQueries),

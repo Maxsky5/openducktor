@@ -1,5 +1,5 @@
 import { requireShared } from "../workspaces/shared-repo-settings-reads";
-import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-model";
+import type { RepoSettingsReader } from "../workspaces/workspace-settings-model";
 import {
   type TerminalCloseRequest,
   type TerminalContext,
@@ -92,7 +92,7 @@ export type TerminalService = {
 };
 
 type CreateTerminalServiceInput = TerminalTargetServices &
-  Pick<WorkspaceSettingsService, "readRepoSettings"> & {
+  RepoSettingsReader & {
     runnerId: string;
     /** The workspace admission of each terminal start and write. */
     processStartAdmission: ProcessStartAdmissionPort;

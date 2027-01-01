@@ -391,7 +391,11 @@ export const toHostPreferences = (config: ServerConfig): HostPreferences =>
 export const parseHostPreferences = (payload: JSONType): HostPreferences => {
   if (!isPersistedConfigObject(payload))
     throw new HostValidationError({ message: "Config file must contain a JSON object." });
-  if (payload.version === 5) return hostPreferencesSchema.parse(payload);
+  if (payload.version === 5) {
+    // Startup moves these favorites to the host database before it writes the file again.
+    const { agentModelFavorites: _favorites, ...preferences } = payload;
+    return hostPreferencesSchema.parse(preferences);
+  }
   readPersistedGlobalConfigVersion(payload);
   const legacy = migrateReusablePrompts(payload);
   const workspaceUi = isPersistedConfigObject(legacy.workspaces)

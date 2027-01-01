@@ -7,6 +7,7 @@ import { subagentLinkSchema } from "./managed-subagent-schemas";
 import { sideChatSchema, sideChatStartResultSchema } from "./side-chat-schemas";
 import { sessionSnoozeSchema } from "./session-snooze-schemas";
 import { z } from "zod";
+import { modelSettingsSchema, modelSettingsUpdateResultSchema } from "./model-settings-schemas";
 import {
   runnersListResultSchema,
   runnerTokenSummarySchema,
@@ -322,6 +323,8 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   filesystem_resolve_path: filesystemResolvedPathSchema,
   filesystem_write_text_file: workspaceTextFileWriteResultSchema,
   get_theme: themePreferenceSchema.unwrap(),
+  model_settings_read: modelSettingsSchema,
+  model_settings_update: modelSettingsUpdateResultSchema,
   git_abort_conflict: gitConflictAbortResultSchema,
   git_cancel_clone: z.boolean(),
   git_canonicalize_path: gitCanonicalPathSchema,

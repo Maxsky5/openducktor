@@ -1,3 +1,4 @@
+import { noModelSettings } from "../../test-support/model-settings-test-doubles";
 import { createRepositoryFilesAdapter } from "../filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import { withConfigCommit } from "../config/config-commit";
@@ -50,6 +51,7 @@ const settingsServiceOf = (
       testWorkflowSettings(),
       createRepositoryFilesAdapter(),
       runner.runtimeProfiles,
+      noModelSettings,
     ),
   );
 };

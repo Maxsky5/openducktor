@@ -54,6 +54,7 @@ import { createBranchAutoUpdateCommandHandlers } from "../../../interface/comman
 import { createTaskMergeStatusCommandHandlers } from "../../../interface/commands/task-merge-status-command-handlers";
 import { createTaskStoreCheckCommandHandlers } from "../../../interface/commands/task-store-check-command-handlers";
 import { createTaskWorktreeCommandHandlers } from "../../../interface/commands/task-worktree-command-handlers";
+import { createServerModelChoiceCommandHandlers } from "../../../interface/commands/server-model-choice-command-handlers";
 import { createDraftReleaseAfterLaunchHandlers } from "../../../interface/commands/workspace-session-draft-command-handlers";
 import { createWorkflowLibraryCommandHandlers } from "../../../interface/commands/workflow-library-command-handlers";
 import { createWorkflowReadCommandHandlers } from "../../../interface/commands/workflow-read-command-handlers";
@@ -70,6 +71,11 @@ import { createRunnerCommandRelay } from "../../../interface/runner-link/server/
 import { createRuntimeHostServerRequests } from "../../../interface/runner-link/server/runtime-host-server-requests";
 import { createRuntimeSettingsServerRequests } from "../../../interface/runner-link/server/runtime-settings-server-requests";
 import { createServerReadRequests } from "../../../interface/runner-link/server/server-read-requests";
+import type { ModelSettingsService } from "../../../application/models/model-settings-service";
+import { createRepositoryModelReads } from "../../../application/models/repository-model-reads";
+import type { ServerModelChoices } from "../../../application/runtimes/runtime-model-selection";
+import { requireCheckout } from "../../../domain/workspace-checkout";
+import { createModelSettingsCommandHandlers } from "../../../interface/commands/model-settings-command-handlers";
 import type { RunnerRemoval } from "../../../application/runners/runner-removal";
 import type { RunnerLinkServerSide } from "../../../ports/runner-link-channel-port";
 import type { RuntimeProfileSessionsPort } from "../../../ports/runtime-profile-store-port";
@@ -100,6 +106,8 @@ export type NodeServerServices = {
   readonly profileSessions: RuntimeProfileSessionsPort;
   readonly setupHandlers: ReturnType<typeof createNodeWorkspaceProviderSetup>["handlers"];
   readonly workspaceSettingsService: WorkspaceSettingsService;
+  readonly modelSettings: ModelSettingsService;
+  readonly serverModelChoices: ServerModelChoices;
   readonly workspaceAdmissionService: WorkspaceAdmissionService;
   readonly workspaceLifecycleService: ReturnType<typeof createNodeWorkspaceLifecycle>;
   readonly workspaceSessions: ReturnType<typeof createNodeWorkspaceSessionPersistence>;
@@ -187,6 +195,14 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       workspace_stage_local_attachment: createRunnerResources(ports.runners.registry).stage,
       ...services.setupHandlers,
       ...services.workspaceChats.handlers,
+      ...createModelSettingsCommandHandlers(
+        services.modelSettings,
+        createRepositoryModelReads({
+          settingsConfig,
+          registry: ports.runners.registry,
+          settings: workspaceSettingsService,
+        }),
+      ),
       ...createNotificationCommandHandlers(notificationService),
       ...createAutopilotCommandHandlers(services.autopilot),
       ...createWorkflowLibraryCommandHandlers(taskSessions.workflowLibrary),
@@ -263,6 +279,12 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       ),
     }),
     ...relayed,
+    ...createServerModelChoiceCommandHandlers(relayed, services.serverModelChoices, (scope) =>
+      workspaceSettingsService.getLocalRepoConfig(scope).pipe(
+        Effect.flatMap(requireCheckout),
+        Effect.map(({ repoPath }) => repoPath),
+      ),
+    ),
     // The server runs the launch of a draft, so it knows when the runner can release the tools.
     ...createDraftReleaseAfterLaunchHandlers(
       services.workspaceChats.workspaceSessionLaunchService,
@@ -349,6 +371,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
           const confirmed = sideChats ? yield* sideChats.confirmQueued(envelope) : envelope;
           return handoff ? yield* handoff.projectEvent(confirmed) : confirmed;
         }),
+      readDisabledModels: services.serverModelChoices.readDisabledModels,
       observeLive: (envelope) => {
         observeWorkflowOperation(envelope);
         if (envelope.type === "session_removed")
@@ -391,7 +414,13 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
               workspaceSessions: workspaceSessions.store,
             }),
           }),
-          ...createServerReadRequests(settingsConfig, assets, runnerId, boundWorkspaces),
+          ...createServerReadRequests(
+            settingsConfig,
+            assets,
+            services.modelSettings,
+            runnerId,
+            boundWorkspaces,
+          ),
           ...createRuntimeSettingsServerRequests(services.runtimeSettings, runnerId),
           ...createRuntimeHostServerRequests(() => agentSessionCommandService.handoff),
           ...createLiveServerRequests({

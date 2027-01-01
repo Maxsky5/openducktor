@@ -37,6 +37,7 @@ export const HOST_READ_COMMAND_NAMES = [
   "filesystem_read_text_file",
   "filesystem_resolve_path",
   "get_theme",
+  "model_settings_read",
   "git_canonicalize_path",
   "git_check",
   "git_comparison_target_get",

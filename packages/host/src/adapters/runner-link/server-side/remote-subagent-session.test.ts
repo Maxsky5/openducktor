@@ -1,3 +1,4 @@
+import { noServerModelChoices } from "../../../test-support/model-settings-test-doubles";
 import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
@@ -76,7 +77,7 @@ test("the runner binds a Codex Builder to a named Claude profile before native a
     admit: <A, E, R>(_id: string, action: Effect.Effect<A, E, R>) => action,
   };
   const live = createTestLiveStateService({
-    readModelPreferences: readModelPreferences(runtimeProfiles),
+    readModelPreferences: readModelPreferences(runtimeProfiles, noServerModelChoices),
     adapterRegistry,
     runtimeAdmission,
   });

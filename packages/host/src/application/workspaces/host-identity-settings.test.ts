@@ -1,3 +1,4 @@
+import { noModelSettings } from "../../test-support/model-settings-test-doubles";
 import { createFilesystemAdapter } from "../../adapters/filesystem/filesystem-adapter";
 import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
@@ -46,6 +47,7 @@ const startHost = (configPath: string, fixture: SharedSettingsFixture) => {
     testWorkflowSettings(),
     createRepositoryFilesAdapter(),
     runner.runtimeProfiles,
+    noModelSettings,
   );
 };
 

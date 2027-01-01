@@ -22,6 +22,11 @@ export const runnerStatusSchema = z.enum(["offline", "recovering", "online", "re
 export const runnerNameSchema = z.string().trim().min(1).max(128);
 export const RUNNER_SUBAGENTS_CAPABILITY = "live.subagents.v2";
 export const RUNNER_MODEL_SELECTION_CAPABILITY = "runtime.model_selection.v1";
+/**
+ * The runner reads its model choices with `settings.disabledModelsRead`. It also previews its models
+ * without a folder.
+ */
+export const RUNNER_MODEL_CHOICES_CAPABILITY = "models.server_choices.v1";
 /** The runner runs the tools of Workspace Session drafts and serves their release. */
 export const RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY = "session.draft_tools.v1";
 

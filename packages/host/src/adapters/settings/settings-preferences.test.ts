@@ -1,3 +1,4 @@
+import { noModelSettings } from "../../test-support/model-settings-test-doubles";
 import { createFilesystemAdapter } from "../filesystem/filesystem-adapter";
 import { createRepositoryFilesAdapter } from "../filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
@@ -77,6 +78,7 @@ test("preference-only edits use scoped reads and do not notify shared-config obs
       testWorkflowSettings(),
       createRepositoryFilesAdapter(),
       runner.runtimeProfiles,
+      noModelSettings,
     );
     await Effect.runPromise(service.setTheme("dark"));
     expect(reads).toEqual([]);

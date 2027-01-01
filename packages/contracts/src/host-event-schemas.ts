@@ -2,6 +2,7 @@ import { transferSnapshotSchema } from "./runner-transfer-schemas";
 import { runnerIdSchema, runnersListResultSchema } from "./runner-id-schemas";
 import { backgroundOperationProgressEventSchema } from "./background-operation-schemas";
 import { agentModelFavoritesSchema } from "./config-schemas";
+import { modelSettingsSchema } from "./model-settings-schemas";
 import { z } from "zod";
 import { sessionStartupProgressEventSchema } from "./session-startup-schemas";
 import {
@@ -53,6 +54,10 @@ export const hostEventEnvelopeSchema = z.discriminatedUnion("channel", [
       runnerId: runnerIdSchema,
       favorites: agentModelFavoritesSchema.optional(),
     }),
+  }),
+  z.strictObject({
+    channel: z.literal("openducktor://model-settings-changed"),
+    payload: modelSettingsSchema,
   }),
   sessionStartupProgressEventSchema,
   backgroundOperationProgressEventSchema,

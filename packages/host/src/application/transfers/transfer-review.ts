@@ -391,16 +391,18 @@ export const reviewTransfer = (
             );
       }
       if (!catalogs.has(selectedId)) {
-        const { models } = yield* target.link.runner.invoke("runtimeQuery.loadRuntimeCatalog", {
-          input: {
+        // The query applies the choices of the server also for an older target.
+        const { models } = yield* withRunner(
+          target,
+          services.queries.loadRuntimeCatalog({
             workspaceId,
             runnerId: targetId,
             runtimeKind: kind,
             runtimeProfileId: selectedId,
             workingDirectory: prepared ? destination.directory : targetConfig.repoPath,
             modelsOnly: true,
-          },
-        });
+          }),
+        );
         catalogs.set(selectedId, models);
       }
       const models = catalogs.get(selectedId);

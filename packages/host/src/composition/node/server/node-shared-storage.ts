@@ -17,6 +17,7 @@ import type { SettingsConfigError } from "../../../ports/settings-config-port";
 import {
   loadLegacySettingsConfig,
   migrateSettingsConfig,
+  readSavedFavorites,
 } from "../../../adapters/settings/settings-config-file";
 import { createSettingsConfigAdapter } from "../../../adapters/settings/settings-config-adapter";
 import { runHostDatabaseImportWorker } from "../../../adapters/sqlite/host-database-import-worker-client";
@@ -28,7 +29,11 @@ import {
 import { resolveSqliteHostDatabasePath } from "../../../infrastructure/sqlite/sqlite-host-database-path";
 import { createSqliteSharedSettingsDatabase } from "../../../adapters/sqlite/sqlite-shared-settings-database";
 import { createSqliteHostDatabaseManager } from "../../../adapters/sqlite/sqlite-task-repository-context";
-import { runners, gitlabAccounts } from "../../../adapters/sqlite/sqlite-host-settings-schema";
+import { gitlabAccounts } from "../../../adapters/sqlite/sqlite-host-settings-schema";
+import {
+  createSqliteModelSettingsStore,
+  importSharedFavorites,
+} from "../../../adapters/sqlite/sqlite-model-settings-store";
 import { createRuntimeConfigInitializer } from "../../../application/runtimes/runtime-config-initializer";
 import type { TaskWorkflowVersionCache } from "../../../ports/task-workflow-port";
 import { createSqliteWorkflowLibraryStore } from "../../../adapters/sqlite/sqlite-workflow-library-store";
@@ -86,14 +91,6 @@ export const createNodeSharedStorage = <Ports extends StoragePorts>(
       createRuntimeConfigInitializer(ports.toolDiscovery),
       ports.userEnvironment,
     );
-    const favoriteOwners = taskDatabase.withHostDatabase(
-      "hostDatabase.readFavoriteOwners",
-      (session) =>
-        session.execute(
-          (db) => db.select({ runnerId: runners.runnerId, kind: runners.kind }).from(runners),
-          "hostDatabase.readFavoriteOwners",
-        ),
-    );
     const readImportPending = taskDatabase.withHostDatabase(
       "hostDatabase.readImportState",
       isHostDatabaseImportPending,
@@ -117,23 +114,26 @@ export const createNodeSharedStorage = <Ports extends StoragePorts>(
       if (yield* readImportPending) {
         // Tool discovery for an old config starts processes, so it runs before the import lock.
         const config = yield* loadConfigToImport(
-          loadLegacySettingsConfig(
-            configPath,
-            (legacy) =>
-              initializeHeadless && legacy === null
-                ? Effect.succeed(persistedGlobalConfigV4Schema.parse({ version: 4 }))
-                : initializeConfig(legacy),
-            yield* favoriteOwners,
+          loadLegacySettingsConfig(configPath, (legacy) =>
+            initializeHeadless && legacy === null
+              ? Effect.succeed(persistedGlobalConfigV4Schema.parse({ version: 4 }))
+              : initializeConfig(legacy),
           ),
           readImportPending,
         );
         if (config !== null) yield* importLegacyData(config);
       }
+      // The favorites commit before the file loses them. A stop in between repeats the merge.
+      yield* taskDatabase.withHostDatabase("hostDatabase.importFavorites", (session) =>
+        session.transaction("hostDatabase.importFavorites", (transaction) =>
+          readSavedFavorites(configPath).pipe(
+            Effect.flatMap((models) => importSharedFavorites(transaction, models)),
+          ),
+        ),
+      );
       yield* taskDatabase.withHostDatabase("hostDatabase.migratePreferences", (session) =>
         session.transaction("hostDatabase.migratePreferences", () =>
-          favoriteOwners.pipe(
-            Effect.flatMap((owners) => migrateSettingsConfig(configPath, owners)),
-          ),
+          migrateSettingsConfig(configPath),
         ),
       );
     }).pipe(Effect.mapError(toHostStorageStartupError), closeOnError);
@@ -178,6 +178,7 @@ export const createNodeSharedStorage = <Ports extends StoragePorts>(
       ...ports,
       secrets,
       settingsConfig,
+      modelSettingsStore: createSqliteModelSettingsStore(taskDatabase.withHostDatabase),
       taskDatabase,
       registrations: createSqliteRunnerRegistrations(taskDatabase.withHostDatabase),
       journal: createSqliteSessionFactCommit(taskDatabase.withHostDatabase),

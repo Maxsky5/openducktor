@@ -7,6 +7,7 @@ import {
   SHARED_SETTINGS_FILE_PATH,
   sharedSettingKey,
   type EffectiveRepoConfig,
+  type ModelDefaultsLevel,
   type RepoConfig,
   type SharedSettingEntry,
   type SharedSettingField,
@@ -55,6 +56,12 @@ export type RepoSettingsRead = {
     SharedSettingsResolution,
     "config" | "overrides" | "blocked"
   >;
+};
+
+/** The settings of a workspace with the default models that it inherits. */
+export type RepoSettingsWithModels = RepoSettingsRead & {
+  /** The defaults of the runner, then of all runners. */
+  readonly inheritedModels: readonly ModelDefaultsLevel[];
 };
 
 type NeedName<Need extends SharedSettingNeed> = Need extends SharedSettingEntry
@@ -195,9 +202,13 @@ export const readRepoSettingsOf = (
  * The effective settings of a read. A broken shared file does not fail it: blocked settings keep
  * their local values and `blockedSharedSettings` names them.
  */
-export const effectiveRepoConfigOf = (read: RepoSettingsRead): EffectiveRepoConfig => {
+export const effectiveRepoConfigOf = (read: RepoSettingsWithModels): EffectiveRepoConfig => {
   const { config, blocked } = read[repoSettingsResolution];
-  return { ...config, blockedSharedSettings: blocked };
+  return {
+    ...config,
+    blockedSharedSettings: blocked,
+    inheritedModels: [...read.inheritedModels],
+  };
 };
 
 const isEntryNeed = (need: SharedSettingNeed): need is SharedSettingEntry => need instanceof Object;

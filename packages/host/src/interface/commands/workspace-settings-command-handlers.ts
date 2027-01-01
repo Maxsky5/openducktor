@@ -1,5 +1,4 @@
 import {
-  agentModelFavoriteEditSchema,
   customAgentRoleInputSchema,
   kanbanTaskCardViewSchema,
   settingsRunnerInputSchema,
@@ -67,7 +66,6 @@ export const createWorkspaceSettingsCommandHandlers = (
     | "selectWorkspace"
     | "getTheme"
     | "setTheme"
-    | "updateAgentModelFavorites"
     | "updateKanbanTaskCardView"
     | "updateSidebarSessionGrouping"
   >,
@@ -167,14 +165,6 @@ export const createWorkspaceSettingsCommandHandlers = (
       );
       return hostRuntimeService.saveSettings({ snapshot, runtimeConfirmation });
     },
-    workspace_update_agent_model_favorites: (args) =>
-      workspaceSettingsService.updateAgentModelFavorites(
-        parseCommandInput(
-          z.strictObject({ change: agentModelFavoriteEditSchema }),
-          args,
-          "workspace_update_agent_model_favorites",
-        ).change,
-      ),
     workspace_update_kanban_task_card_view: (args) =>
       workspaceSettingsService.updateKanbanTaskCardView(
         requireParsedInput(

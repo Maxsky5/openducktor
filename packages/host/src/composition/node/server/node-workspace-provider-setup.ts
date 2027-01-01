@@ -1,6 +1,5 @@
 import type { GlobalConfig } from "@openducktor/contracts";
-import { createFavoriteModelReader } from "../../../application/workspaces/favorite-models";
-import { createRunnerCommandRelay } from "../../../interface/runner-link/server/runner-command-relay";
+import type { ModelSettingsService } from "../../../application/models/model-settings-service";
 import { createWorkspaceCheckoutService } from "../../../application/workspaces/workspace-checkout-service";
 import { linkedGitlabAccountId, repositoryCloneUrl } from "@openducktor/core";
 import { Effect } from "effect";
@@ -42,7 +41,6 @@ export const createNodeWorkspaceProviderSetup = (
     | "settingsConfig"
     | "secrets"
     | "runners"
-    | "peers"
     | "configDir"
     | "startupEnv"
     | "systemCommands"
@@ -52,23 +50,15 @@ export const createNodeWorkspaceProviderSetup = (
   input: Pick<NodeServerCoreInput, "eventBus" | "gitProviderFetch"> &
     Pick<NodeGitProviderComposition, "gitlab"> & {
       removeUnusedConnections: UnusedConnectionRemoval;
+      modelSettings: ModelSettingsService;
     },
   onWorkspaceAdded: (workspaceId: string) => void,
   readWorkflowSettings: ReadWorkflowSettingsSource,
 ) => {
   const { runner } = ports;
-  const relay = createRunnerCommandRelay(runner, ["agent_runtime_preview_models"]);
   const savedSettings = createWorkspaceSettingsService(
     ports.settingsConfig,
     {
-      favoriteModels: createFavoriteModelReader({
-        registry: ports.runners.registry,
-        settings: ports.settingsConfig,
-        runnerSettings: runner.runnerSettings,
-        runtimeProfiles: runner.runtimeProfiles,
-        previewModels: (input) =>
-          relay.agent_runtime_preview_models({ runnerId: input.runnerId, input }),
-      }),
       checkouts: runner.checkouts,
       runnerSettings: runner.runnerSettings,
       filesystem: runner.filesystem,
@@ -76,25 +66,12 @@ export const createNodeWorkspaceProviderSetup = (
     readWorkflowSettings,
     runner.repositoryFiles,
     runner.runtimeProfiles,
+    input.modelSettings,
     runner.usage.resolveSources,
   );
   const { gitlab, removeUnusedConnections } = input;
   const settings: WorkspaceSettingsService = {
     ...savedSettings,
-    updateAgentModelFavorites: (change) =>
-      savedSettings.updateAgentModelFavorites(change).pipe(
-        Effect.tap((favorites) =>
-          Effect.sync(() => {
-            input.eventBus.publish({
-              channel: "openducktor://model-favorites-changed",
-              payload: { runnerId: change.target.runnerId, favorites },
-            });
-          }),
-        ),
-        Effect.tap(() =>
-          ports.peers.notify({ type: "favorites", runnerId: change.target.runnerId }),
-        ),
-      ),
     // A save can unlink a GitLab account: Disconnect, a provider change, or an instance change.
     // The release runs after the commit, so it deletes only accounts that no workspace links now.
     saveSettingsSnapshotWith: (prepared, commit) =>

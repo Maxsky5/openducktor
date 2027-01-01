@@ -106,19 +106,18 @@ describe("loadConfigToImport", () => {
   });
 });
 
-test("keeps unavailable legacy stars on the original embedded runner through preflight and migration", async () => {
+test("moves the stars of every runner and profile from the settings file to the shared list", async () => {
   const ports = await makePorts();
   const root = ports.configDir.root;
   const configPath = path.join(root, "config.json");
-  const star = {
-    runtimeKind: "codex",
-    runtimeProfileId: "codex:old",
-    providerId: "codex",
-    modelId: "retired",
-  };
+  const model = { runtimeKind: "codex", providerId: "codex", modelId: "retired" } as const;
+  const stars = [
+    { ...model, runtimeProfileId: "codex:old" },
+    { ...model, runnerId: crypto.randomUUID() },
+  ];
   for (const payload of [
-    { ...createDefaultGlobalConfig(), agentModelFavorites: [star] },
-    { version: 5, agentModelFavorites: [star] },
+    { ...createDefaultGlobalConfig(), agentModelFavorites: stars },
+    { version: 5, agentModelFavorites: [...stars, { ...model, modelId: "second" }] },
   ]) {
     await writeFile(configPath, JSON.stringify(payload));
     await Effect.runPromise(checkStartupSettingsEffect("test", { OPENDUCKTOR_CONFIG_DIR: root }));
@@ -127,10 +126,20 @@ test("keeps unavailable legacy stars on the original embedded runner through pre
       createNodeSharedStorage(ports, builtinTaskWorkflows, undefined, true),
     );
     try {
-      const [owner] = await Effect.runPromise(opened.registrations.list());
-      expect(owner?.kind).toBe("embedded");
-      expect(JSON.parse(await readFile(configPath, "utf8")).agentModelFavorites).toEqual([
-        { ...star, runnerId: owner!.runnerId },
+      expect(JSON.parse(await readFile(configPath, "utf8"))).not.toHaveProperty(
+        "agentModelFavorites",
+      );
+      const { levels } = await Effect.runPromise(opened.modelSettingsStore.read());
+      expect(levels.map(({ runnerId, choices }) => [runnerId, choices])).toEqual([
+        [
+          null,
+          payload.version === 5
+            ? [
+                { ...model, favorite: true },
+                { ...model, modelId: "second", favorite: true },
+              ]
+            : [{ ...model, favorite: true }],
+        ],
       ]);
     } finally {
       await Effect.runPromise(opened.taskDatabase.dispose());

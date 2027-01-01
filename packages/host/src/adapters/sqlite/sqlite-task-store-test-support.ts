@@ -78,6 +78,7 @@ export const toLegacyGlobalConfig = ({
   ...config
 }: GlobalConfig): LegacyGlobalConfig => ({
   ...config,
+  agentModelFavorites: [],
   workspaces: Object.fromEntries(
     Object.entries(workspaces).map(
       ([

@@ -32,11 +32,11 @@ import type {
   AgentSessionRolePolicyOption,
 } from "./agent-session-live-state-service.types";
 import { storeWorkflowSession, toControlSessionRef } from "./task-workflow-session-storage";
-import type { RepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
+import type { RepoSettingsWithModels } from "../workspaces/shared-repo-settings-reads";
 
 /** A start of a workflow session. A launch gives the settings that it read, so the start reuses them. */
 export type TaskWorkflowSessionStartInput = AgentWorkflowSessionStartInput & {
-  repoSettings?: RepoSettingsRead;
+  repoSettings?: RepoSettingsWithModels;
 };
 
 export const createStartTaskWorkflowSession =

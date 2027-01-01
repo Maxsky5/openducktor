@@ -1,11 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { serverRepoConfigSchema } from "../../config/server-settings";
-import {
-  HostInvariantError,
-  HostValidationError,
-  toHostOperationError,
-} from "../../effect/host-errors";
+import { HostValidationError } from "../../effect/host-errors";
 import type { SharedSettingsDatabase } from "../../ports/settings-config-port";
 import { applyHostSharedConfigEdits, readHostSharedConfig } from "./sqlite-host-settings-store";
 import {
@@ -20,16 +16,13 @@ import {
   readHostGlobalConfig,
   readHostRepoConfig,
 } from "./sqlite-host-settings-store-reads";
-import { validateHostSettings } from "./sqlite-host-settings-store-validation";
+import { hostSettingsError, validateHostSettings } from "./sqlite-host-settings-store-validation";
 import type { SqliteHostDatabaseManager } from "./sqlite-task-repository-context";
 import { hostMetadata, type HostDatabaseSession } from "./sqlite-host-database-schema";
 
 const operation = "hostSettings.update";
 const readOperation = "hostSettings.read";
-const settingsError = (cause: unknown) =>
-  cause instanceof HostValidationError || cause instanceof HostInvariantError
-    ? cause
-    : toHostOperationError(cause, operation);
+const settingsError = hostSettingsError(operation);
 
 /** Tells the readers of the catalog that a workspace or one of its bindings changed. */
 export const bumpCatalogRevision = (session: HostDatabaseSession) =>

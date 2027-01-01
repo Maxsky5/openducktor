@@ -1,4 +1,3 @@
-import type { AgentModelFavorite } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
 import type { RunnerRegistrationPort } from "../../ports/runner-registration-port";
@@ -8,13 +7,14 @@ import type { UnusedConnectionRemoval } from "../workspaces/unused-folder-connec
 
 type RunnerRemovalServices = {
   store: Pick<RunnerRegistrationPort, "listBindings" | "previewForget" | "forget">;
-  settingsConfig: Pick<SettingsConfigPort, "readConfig" | "updatePreferences">;
+  settingsConfig: Pick<SettingsConfigPort, "readConfig">;
   /** Drops the queues, runs and other live state that this host keeps for the runner. */
   dropLiveState(runnerId: string): void;
   /** Makes each client read the committed tasks and their sessions again. */
   resyncTasks(): void;
   publishBindings(): Effect.Effect<unknown, HostError>;
-  publishFavorites(runnerId: string, favorites: AgentModelFavorite[]): void;
+  /** The removal deletes the model exceptions of the runner. */
+  publishModelSettings(): Effect.Effect<void, HostError>;
   notify: ServerInstancePort["notify"];
   removeUnusedConnections: UnusedConnectionRemoval;
   logFailure(message: string): Effect.Effect<void>;
@@ -26,7 +26,7 @@ export const createRunnerRemoval = ({
   dropLiveState,
   resyncTasks,
   publishBindings,
-  publishFavorites,
+  publishModelSettings,
   notify,
   removeUnusedConnections,
   logFailure,
@@ -38,19 +38,7 @@ export const createRunnerRemoval = ({
     Effect.suspend(() => {
       dropLiveState(runnerId);
       resyncTasks();
-      return publishBindings();
-    }).pipe(Effect.asVoid);
-
-  const removeFavorites = (runnerId: string) =>
-    Effect.gen(function* () {
-      const { agentModelFavorites } = yield* settingsConfig.updatePreferences((current) => ({
-        ...current,
-        agentModelFavorites: current.agentModelFavorites.filter(
-          (favorite) => favorite.runnerId !== runnerId,
-        ),
-      }));
-      publishFavorites(runnerId, agentModelFavorites);
-      yield* notify({ type: "favorites", runnerId });
+      return Effect.andThen(publishBindings(), publishModelSettings());
     });
 
   /** Nobody can disconnect the Azure DevOps connection of a folder on the lost machine. */
@@ -71,7 +59,6 @@ export const createRunnerRemoval = ({
         // The removal is committed, so a later failure cannot restore the runner.
         yield* removed(runnerId).pipe(Effect.catch(reportFailure));
         yield* notify({ type: "registration", runnerId });
-        yield* removeFavorites(runnerId).pipe(Effect.catch(reportFailure));
         yield* removeConnections(bindings.map((row) => row.workspaceId)).pipe(
           Effect.catch(reportFailure),
         );

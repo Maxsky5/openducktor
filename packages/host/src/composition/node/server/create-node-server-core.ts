@@ -18,8 +18,8 @@ import {
   createAutopilotRunner,
 } from "../../../application/autopilot/autopilot-runner";
 import { Effect } from "effect";
-import { readServerModelPreferences } from "../../../application/runtimes/runtime-model-selection";
 import { createSqliteRuntimeProfileSessions } from "../../../adapters/sqlite/sqlite-runtime-profile-sessions";
+import { createNodeModelSettings } from "./create-node-model-settings";
 import { withServerMessageQueues } from "../../../application/agent-sessions/server-message-queue-live";
 import { sessionRolePolicyOf } from "../../../application/agent-sessions/session-role-policies";
 import type { PrepareRolePolicy } from "../../../application/agent-sessions/task-session-operations";
@@ -130,12 +130,11 @@ const buildNodeServerCore = (
       return autopilot ? autopilot.configCommitted(config) : Effect.void;
     },
   );
-  const profileSessions = createSqliteRuntimeProfileSessions({
-    hostDatabase: ports.taskDatabase,
-  });
+  const profileSessions = createSqliteRuntimeProfileSessions({ hostDatabase: ports.taskDatabase });
+  const { modelSettings, ...modelReads } = createNodeModelSettings(ports, runnerPorts, eventBus);
   const setup = createNodeWorkspaceProviderSetup(
     { ...ports, settingsConfig },
-    { ...input, gitlab, removeUnusedConnections },
+    { ...input, gitlab, removeUnusedConnections, modelSettings },
     (workspaceId) => observeWorkflowWorkspace(workspaceId),
     readWorkflowSettings,
   );
@@ -160,7 +159,7 @@ const buildNodeServerCore = (
   });
   const naming = createNamingService({
     settingsConfig,
-    textGeneration: runnerPorts.runtimeHost.textGeneration,
+    textGeneration: modelReads.textGeneration,
   });
   const workspaceSessions = createNodeWorkspaceSessionPersistence({
     taskStore,
@@ -221,7 +220,6 @@ const buildNodeServerCore = (
         ),
     },
   });
-  const readModelPreferences = readServerModelPreferences(runnerPorts.runtimeProfiles);
   const taskRunners = createTaskRunnerAccess(ports.runners.registry);
   const taskSessions = createNodeTaskSessionServices({
     placement: {
@@ -298,10 +296,9 @@ const buildNodeServerCore = (
       supportsSubagents: Effect.map(selectedRunner, (connection) =>
         connection.capabilities.includes(RUNNER_SUBAGENTS_CAPABILITY),
       ),
-      readModelPreferences,
+      ...modelReads,
       messageDelivery,
       resolveParts: (parts) => resolveSessionMessageParts(parts, attachments),
-      queryReads: runnerPorts.runtimes.queryReads,
     },
   });
   const observeWorkflowWorkspace = createWorkflowWorkspaceObservation(
@@ -324,6 +321,7 @@ const buildNodeServerCore = (
     messages: messageDelivery,
     settings: workspaceSettingsService,
     settingsConfig,
+    modelSettings,
     worktreeReads: taskSessionLifecycleCoordinator,
     observeWork: notificationComposition.acceptSubagentWork,
     log: createLiveSessionFaultLogger(lifecycleLogger),
@@ -394,7 +392,7 @@ const buildNodeServerCore = (
   });
   const workspaceChats = createNodeWorkspaceSessionServices({
     queries: taskSessions.agentRuntimeQueries,
-    readModelPreferences,
+    readModelPreferences: modelReads.readModelPreferences,
     subagents,
     naming,
     terminalService: terminals,
@@ -435,6 +433,7 @@ const buildNodeServerCore = (
   const shared = {
     ports,
     settingsConfig,
+    modelSettings,
     taskSessions,
     messageDelivery,
     eventBus,
@@ -457,21 +456,19 @@ const buildNodeServerCore = (
   });
   const { server, transfers } = createNodeServerRouter(
     {
+      ...shared,
       mcpDelegation: input.mcpDelegation,
-      ports,
-      settingsConfig,
       gitProviders,
       assets,
       profileSessions,
       setupHandlers: setup.handlers,
       workspaceSettingsService,
+      serverModelChoices: modelReads.serverModelChoices,
       workspaceAdmissionService,
       workspaceLifecycleService,
       workspaceSessions,
       workspaceChats,
-      taskSessions,
       taskWorktreeService,
-      messageDelivery,
       subagents,
       launchCommands: { ...launchControls.commands, replyQuestion: subagents.replyQuestion },
       notificationService,
@@ -481,8 +478,6 @@ const buildNodeServerCore = (
       runtimeDefinitionsService,
       runtimeSettings,
       runnerRemoval,
-      eventBus,
-      logFailure,
     },
     {
       embedded,

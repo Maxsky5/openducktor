@@ -2,9 +2,11 @@ import {
   createExistingPathsFilesystemTestDouble,
   createWorkspaceSettingsServiceTestDouble,
 } from "../../test-support/service-test-doubles";
-import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
+import {
+  blockSharedSettings,
+  savedRepoSettings,
+} from "../../test-support/repo-settings-test-doubles";
 import { DEFAULT_GLOBAL_GIT_CONFIG, SHARED_SETTING_NAMES } from "@openducktor/contracts";
-import { localRepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
 import { builtinTaskWorkflows, reviewTaskWorkflows } from "../../test-support/task-workflows";
 import { Effect } from "effect";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
@@ -230,7 +232,7 @@ describe("approval preparation", () => {
         getTaskMetadata: () => read("metadata", { artifacts: {}, agentSessions: [] }),
       },
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-        readRepoSettings: () => read("repo", localRepoSettingsRead(repoConfig)),
+        readRepoSettings: () => read("repo", savedRepoSettings(repoConfig)),
       }),
       filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
       settingsConfig: extendSettingsConfigPort(createBuildSettingsConfig(), {
@@ -357,7 +359,7 @@ test.each([
               type: "repo",
               workspaceId: workspace instanceof Object ? workspace.workspaceId : workspace,
             });
-            return localRepoSettingsRead(repoConfig);
+            return savedRepoSettings(repoConfig);
           }),
       }),
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
@@ -433,7 +435,7 @@ test("approval context with a saved task target needs no shared setting", async 
     filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
     workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
       readRepoSettings: () => {
-        const read = localRepoSettingsRead(repoConfig);
+        const read = savedRepoSettings(repoConfig);
         return Effect.succeed(blockSharedSettings(read, [...SHARED_SETTING_NAMES]));
       },
     }),

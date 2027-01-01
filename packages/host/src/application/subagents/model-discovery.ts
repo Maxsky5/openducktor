@@ -6,14 +6,14 @@ import {
   type SubagentModelPage,
   type SubagentModelSearch,
   SUBAGENT_MODEL_PAGE_LIMIT,
-  agentModelFavoriteKey,
   fitsModelToolResponse,
+  modelRefKey,
   odtStructuredToolResult,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { AgentRuntimeQueryPort } from "../../ports/agent-runtime-query-port";
-import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { ModelSettingsService } from "../models/model-settings-service";
 import type { RuntimeProfileSettingsPort } from "../runtimes/runtime-profile-settings";
 
 type ModelMatches = Pick<SubagentModelPage, "models" | "problem">;
@@ -109,7 +109,7 @@ type ModelDiscovery = (
 export function createModelDiscovery(deps: {
   profiles: Pick<RuntimeProfileSettingsPort, "listActiveProfiles">;
   queries: Pick<AgentRuntimeQueryPort, "loadRuntimeCatalog">;
-  settings: Pick<SettingsConfigPort, "readGlobalConfig">;
+  modelSettings: Pick<ModelSettingsService, "readFavorites">;
   digest: Digest;
 }): ModelDiscovery {
   const loadCatalog = (caller: AgentSessionLiveRef, profile: RuntimeProfileSettings) =>
@@ -140,11 +140,11 @@ export function createModelDiscovery(deps: {
       const profiles = active.filter((profile) => matchesSubagentProfile(profile, search));
       const favoriteKeys = new Set<string>();
       if (!search.query) {
-        const { agentModelFavorites } = yield* deps.settings
-          .readGlobalConfig()
+        const favorites = yield* deps.modelSettings
+          .readFavorites()
           .pipe(Effect.mapError(settingsUnavailable));
-        for (const favorite of agentModelFavorites)
-          favoriteKeys.add(agentModelFavoriteKey(favorite));
+        for (const favorite of favorites)
+          if (favorite.runnerId === caller.runnerId) favoriteKeys.add(modelRefKey(favorite));
       }
       const catalogs = yield* Effect.forEach(profiles, (profile) => loadCatalog(caller, profile), {
         concurrency: "unbounded",

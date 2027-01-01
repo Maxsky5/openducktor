@@ -64,3 +64,10 @@ export const runnerJournalCursors = sqliteTable(
     check("chk_applied_cursor", sql`${column(table.appliedCursor)} between 0 and 9007199254740991`),
   ],
 );
+
+export const runnerRegistryTables = {
+  runners,
+  runnerCredentials,
+  runnerJournalCursors,
+  runnerRegistrationTokens,
+};

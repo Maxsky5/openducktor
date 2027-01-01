@@ -242,6 +242,8 @@ export const createHostClient = (invokeWithSchema: InvokeFn): HostClient => {
       workspaceClient.workspaceApplyAgentStudioStateAction.bind(workspaceClient),
     workspaceGetSettingsSnapshot:
       workspaceClient.workspaceGetSettingsSnapshot.bind(workspaceClient),
+    modelSettingsRead: workspaceClient.modelSettingsRead.bind(workspaceClient),
+    modelSettingsUpdate: workspaceClient.modelSettingsUpdate.bind(workspaceClient),
     workspaceUpdateAgentModelFavorites:
       workspaceClient.workspaceUpdateAgentModelFavorites.bind(workspaceClient),
     workspaceGetKeyboardShortcuts:

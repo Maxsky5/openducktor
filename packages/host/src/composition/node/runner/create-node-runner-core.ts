@@ -57,7 +57,6 @@ import {
 } from "../../../interface/runner-link/runner/runtime-operation-handlers";
 import { createSessionAutomationCommandHandlers } from "../../../interface/commands/agent-session-live-command-handlers";
 import { createWorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
-import { readModelPreferences } from "../../../application/runtimes/runtime-model-selection";
 import { createRuntimeQueryReads } from "../../../application/runner-steps/runtimes/runtime-query-reads";
 import { createRunnerStoreOperationHandlers } from "../../../interface/runner-link/runner/runner-store-operation-handlers";
 import { createRunnerSettingsOperationHandlers } from "../../../interface/runner-link/runner/runner-settings-operation-handlers";
@@ -221,7 +220,7 @@ export const createNodeRunnerCore = (
     targetBranchUpdates,
   );
   const runtimeQueryReads = createRuntimeQueryReads({
-    readModelPreferences: readModelPreferences(runtimeSettings.runtimeInputs.runtimeProfiles),
+    readModelPreferences: runtimeSettings.runtimeInputs.readModelPreferences,
     publishLive: createLiveSessionPublisher({ publish: link.publishHostEvent }),
     checkouts: machine.store.checkouts,
     checkoutReads,

@@ -5,13 +5,18 @@ import {
   type RuntimeProfileId,
   type RuntimeKind,
   type AgentSessionModelSettings,
+  type AgentTextGenerationInput,
+  type DisabledProviderModels,
+  RUNNER_MODEL_CHOICES_CAPABILITY,
   RUNTIME_DESCRIPTORS_BY_KIND,
   resolveRuntimeProfileId,
 } from "@openducktor/contracts";
 import {
+  catalogDisabledModels,
   disabledSelectionMessage,
   disabledModelMessage,
   isModelDisabled,
+  mergeDisabledModels,
   withModelAvailability,
 } from "@openducktor/core";
 import { Effect } from "effect";
@@ -23,7 +28,10 @@ import {
   HostValidationError,
   type HostError,
 } from "../../effect/host-errors";
-import { runtimeQueryError } from "../../ports/runtime-query-error";
+import { selectedRunner } from "../../ports/runner-registry-port";
+import { RuntimeQueryError, runtimeQueryError } from "../../ports/runtime-query-error";
+import type { RuntimeQueryReadPort } from "../../ports/runtime-query-read-port";
+import type { SettingsConfigError } from "../../ports/settings-config-port";
 
 type SelectionProfile = Pick<RuntimeProfileSettings, "name" | "disabledModels">;
 export type ReadModelPreferences = (
@@ -31,14 +39,31 @@ export type ReadModelPreferences = (
   profileId: RuntimeProfileId,
 ) => Effect.Effect<SelectionProfile, HostError>;
 
+/** The models of a runtime that are off on a runner. They apply to each profile of the runtime. */
+export type ReadDisabledModels = (
+  kind: RuntimeKind,
+) => Effect.Effect<DisabledProviderModels[], SettingsConfigError>;
+
+/** The choices that the server keeps for a runner, or null when the server keeps none. */
+export type ReadServerModelChoices = (
+  kind: RuntimeKind,
+) => Effect.Effect<DisabledProviderModels[] | null, SettingsConfigError>;
+
 const missingProfile = () =>
   new HostValidationError({
     field: "runtimeProfileId",
     message: "This profile is unavailable. Select another runtime profile.",
   });
 
+/**
+ * The choices of a runner profile. A server of an older version keeps no choices. It edits the list
+ * of each profile in the runner store, so that list applies.
+ */
 export const readModelPreferences =
-  (profiles: Pick<RuntimeProfileService, "requireProfileForKind">): ReadModelPreferences =>
+  (
+    profiles: Pick<RuntimeProfileService, "requireProfileForKind">,
+    readServerChoices: ReadServerModelChoices,
+  ): ReadModelPreferences =>
   (kind, id) =>
     Effect.gen(function* () {
       const { profile } = yield* profiles.requireProfileForKind(kind, id, {
@@ -46,18 +71,65 @@ export const readModelPreferences =
         rejectRemoved: true,
       });
       if (!profile) return yield* missingProfile();
-      return profile;
+      return {
+        name: profile.name,
+        disabledModels: (yield* readServerChoices(kind)) ?? profile.disabledModels,
+      };
     });
 
 export const readServerModelPreferences =
-  (profiles: Pick<RuntimeProfileSettingsPort, "listActiveProfiles">): ReadModelPreferences =>
+  (
+    profiles: Pick<RuntimeProfileSettingsPort, "listActiveProfiles">,
+    readDisabledModels: ReadDisabledModels,
+  ): ReadModelPreferences =>
   (kind, id) =>
-    profiles.listActiveProfiles().pipe(
-      Effect.map((active) =>
-        active.find((profile) => profile.id === id && profile.runtimeKind === kind),
-      ),
-      Effect.filterOrFail((profile) => profile !== undefined, missingProfile),
+    Effect.gen(function* () {
+      const active = yield* profiles.listActiveProfiles();
+      const profile = active.find((entry) => entry.id === id && entry.runtimeKind === kind);
+      if (!profile) return yield* missingProfile();
+      return { name: profile.name, disabledModels: yield* readDisabledModels(kind) };
+    });
+
+/** True for a selected runner that applies the choices of the server itself. */
+const runnerReadsChoices = Effect.map(selectedRunner, ({ capabilities }) =>
+  capabilities.includes(RUNNER_MODEL_CHOICES_CAPABILITY),
+);
+
+/**
+ * Applies the choices of the server to a catalog of a runner that cannot read them. That runner also
+ * excludes the models of its own list.
+ */
+export const withServerCatalogChoices = (
+  native: AgentRuntimeCatalog,
+  runtimeKind: RuntimeKind,
+  readDisabledModels: ReadDisabledModels,
+) =>
+  Effect.gen(function* () {
+    if (native.models?.status !== "available" || (yield* runnerReadsChoices)) return native;
+    const disabled = yield* readDisabledModels(runtimeKind);
+    return withModelAvailability(
+      native,
+      mergeDisabledModels(catalogDisabledModels(native.models.catalog), disabled),
     );
+  });
+
+export const withServerModelChoices = (
+  reads: RuntimeQueryReadPort,
+  readDisabledModels: ReadDisabledModels,
+): RuntimeQueryReadPort => ({
+  ...reads,
+  loadRuntimeCatalog: (input) =>
+    reads.loadRuntimeCatalog(input).pipe(
+      Effect.flatMap((native) =>
+        withServerCatalogChoices(native, input.runtimeKind, readDisabledModels),
+      ),
+      Effect.mapError((cause) =>
+        cause instanceof RuntimeQueryError
+          ? cause
+          : runtimeQueryError("loadRuntimeCatalog", input, "request_failed", cause.message, cause),
+      ),
+    ),
+});
 
 export type LaunchModelDependencies = {
   readModelPreferences: ReadModelPreferences;
@@ -82,6 +154,35 @@ export const requireLaunchModel = (
     yield* validateCatalogChoice(input.runtimeKind, profile, selection, models);
   });
 
+/**
+ * Checks the model of a text generation for a runner that cannot read the choices of the server. That
+ * runner then checks its own list.
+ */
+export const createServerGenerationCheck =
+  (deps: LaunchModelDependencies) =>
+  (
+    {
+      runnerId,
+      workspaceId,
+      model,
+    }: Pick<AgentTextGenerationInput, "runnerId" | "workspaceId" | "model">,
+    readRepoPath: Effect.Effect<string, HostError>,
+  ) =>
+    Effect.gen(function* () {
+      if (yield* runnerReadsChoices) return;
+      yield* requireLaunchModel(
+        deps,
+        {
+          runnerId,
+          workspaceId,
+          runtimeKind: model.runtimeKind,
+          runtimeProfileId: model.runtimeProfileId,
+          workingDirectory: yield* readRepoPath,
+        },
+        model,
+      );
+    });
+
 export const validateCatalogChoice = (
   runtimeKind: RuntimeKind,
   profile: SelectionProfile,
@@ -94,7 +195,7 @@ export const validateCatalogChoice = (
         field: "model",
         message: `Cannot check models in profile “${profile.name}”. ${models?.message ?? "The runtime returned no model catalog."} Check Settings > Agent runtimes.`,
       });
-    const message = disabledSelectionMessage(models.catalog, selection, profile.name);
+    const message = disabledSelectionMessage(models.catalog, selection);
     if (message) return yield* new HostValidationError({ field: "model", message });
     // The catalog can omit a saved disabled ID.
     yield* requireEnabledModel(runtimeKind, profile, selection);
@@ -107,9 +208,7 @@ export const applyModelPreferences = (
   native: AgentRuntimeCatalog,
 ) =>
   read(input.runtimeKind, resolveRuntimeProfileId(input.runtimeKind, input.runtimeProfileId)).pipe(
-    Effect.map((profile) =>
-      withModelAvailability(native, profile.disabledModels ?? [], profile.name),
-    ),
+    Effect.map((profile) => withModelAvailability(native, profile.disabledModels ?? [])),
     Effect.mapError((cause) =>
       runtimeQueryError(method, input, "request_failed", cause.message, cause),
     ),
@@ -126,7 +225,7 @@ export function requireEnabledModel(
     return Effect.fail(
       new HostValidationError({
         field: "model",
-        message: `Select an enabled ${RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label} model from profile “${profile.name}”. The selected provider is unavailable.`,
+        message: `Select a ${RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label} model that is on. The selected provider is unavailable.`,
       }),
     );
   if (!selection || isModelDisabled(profile.disabledModels, selection))
@@ -134,9 +233,15 @@ export function requireEnabledModel(
       new HostValidationError({
         field: "model",
         message: selection
-          ? disabledModelMessage(profile.name, selection)
-          : `Choose an enabled model for “${profile.name}” in Settings > Agent runtimes.`,
+          ? disabledModelMessage(selection)
+          : `Choose a model for “${profile.name}” that is on in Settings > Models.`,
       }),
     );
   return Effect.void;
 }
+
+/** What the server applies to a runner that cannot read its model choices. */
+export type ServerModelChoices = {
+  readonly readDisabledModels: ReadDisabledModels;
+  readonly checkGeneration: ReturnType<typeof createServerGenerationCheck>;
+};

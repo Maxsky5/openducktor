@@ -8,7 +8,7 @@ import type { AgentSessionLiveControlPort } from "../../../application/agent-ses
 
 type RecoveryServices = Pick<
   NodeServerServices,
-  "ports" | "messageDelivery" | "taskSessions" | "settingsConfig" | "eventBus"
+  "ports" | "messageDelivery" | "taskSessions" | "settingsConfig" | "modelSettings"
 > & {
   live: AgentSessionLiveControlPort;
   runnerRemoval: Pick<RunnerRemoval, "removed">;
@@ -23,7 +23,7 @@ export const createNodeRunnerRecovery = ({
   settingsConfig,
   messageDelivery,
   logFailure,
-  eventBus,
+  modelSettings,
   observeWorkflowWorkspace,
   runnerRemoval,
 }: RecoveryServices) => {
@@ -34,13 +34,7 @@ export const createNodeRunnerRecovery = ({
         yield* ports.runners.publishBindings();
         return;
       }
-      if (notice.type === "favorites") {
-        const { agentModelFavorites } = yield* settingsConfig.readGlobalConfig();
-        return eventBus.publish({
-          channel: "openducktor://model-favorites-changed",
-          payload: { runnerId: notice.runnerId, favorites: agentModelFavorites },
-        });
-      }
+      if (notice.type === "model_settings") return yield* modelSettings.publishCurrent();
       const { runnerId } = notice;
       switch (notice.type) {
         case "registration": {

@@ -1,4 +1,5 @@
 import { runnerFailure } from "../../../application/runners/runner-failure";
+import type { ModelSettingsService } from "../../../application/models/model-settings-service";
 import type { HostError } from "../../../effect/host-errors";
 import type { SERVER_READ_REQUESTS } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
@@ -26,6 +27,7 @@ export const createServerReadRequests = (
     taskOwnership: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
     workspaceSessionStore: Pick<WorkspaceSessionStorePort, "get" | "listForWorktreeOwnership">;
   },
+  modelSettings: Pick<ModelSettingsService, "readDisabledModels">,
   runnerId: string,
   workspaces: () => Effect.Effect<Set<string>, HostError>,
 ): ServerReadRequestHandlers => ({
@@ -65,12 +67,11 @@ export const createServerReadRequests = (
             : undefined,
         workspaceOrder: config.workspaceOrder.filter((id) => allowed.has(id)),
         recentWorkspaces: config.recentWorkspaces.filter((id) => allowed.has(id)),
-        agentModelFavorites: config.agentModelFavorites.filter(
-          (entry) => entry.runnerId === runnerId,
-        ),
       };
     }),
   "settings.agentRuntimesRead": () => agentRuntimesReaderOf(settingsConfig).readAgentRuntimes(),
+  "settings.disabledModelsRead": ({ runtimeKind }) =>
+    modelSettings.readDisabledModels(runnerId, runtimeKind),
   "tasks.worktreeOwnershipRead": (input) =>
     stores.taskOwnership.listTaskDirectoriesForWorktreeOwnership({ ...input, runnerId }),
   "tasks.ownerCheck": (input) =>

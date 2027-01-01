@@ -142,7 +142,10 @@ describe("readRepoSettingsOf", () => {
           defaultActionId,
         },
       });
-      const config = effectiveRepoConfigOf(await readOf(local, false));
+      const config = effectiveRepoConfigOf({
+        ...(await readOf(local, false)),
+        inheritedModels: [],
+      });
       expect(config.actions.defaultActionId).toBe(items[0]?.id ?? null);
       expect(effectiveRepoConfigSchema.safeParse(config).success).toBe(true);
     },
@@ -150,7 +153,7 @@ describe("readRepoSettingsOf", () => {
 
   test("a broken trusted file does not fail the effective config of a client", async () => {
     const read = await brokenRead([sharedSettingKey({ name: "branchPrefix" })]);
-    const config = effectiveRepoConfigOf(read);
+    const config = effectiveRepoConfigOf({ ...read, inheritedModels: [] });
     expect(config.branchPrefix).toBe(DEFAULT_BRANCH_PREFIX);
     expect(config.blockedSharedSettings?.problem.message).toContain("is not valid JSON");
     expect(config.blockedSharedSettings?.names).toContain("actions");

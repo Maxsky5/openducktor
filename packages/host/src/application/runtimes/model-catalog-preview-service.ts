@@ -14,7 +14,10 @@ export const createModelCatalogPreviewService =
     runtimeDefinitionsService,
     readModels,
     readModelPreferences,
+    homeDirectory,
   }: {
+    /** The folder of a preview without a repository. */
+    homeDirectory: () => string;
     gitPort: Pick<GitPort, "canonicalizePath" | "isGitRepository">;
     runtimeDefinitionsService: RuntimeDefinitionsService;
     readModels: ModelCatalogPreviewReader;
@@ -24,7 +27,11 @@ export const createModelCatalogPreviewService =
   ) => Effect.Effect<AgentRuntimeCatalog, RuntimeQueryError>) =>
   (input) =>
     Effect.gen(function* () {
-      const repoPath = yield* resolveRepoPath(gitPort, input.repoPath).pipe(
+      const folder =
+        input.repoPath === undefined
+          ? gitPort.canonicalizePath(homeDirectory())
+          : resolveRepoPath(gitPort, input.repoPath);
+      const repoPath = yield* folder.pipe(
         Effect.mapError((cause) =>
           runtimeQueryError(
             "agent_runtime_preview_models",
@@ -49,7 +56,7 @@ export const createModelCatalogPreviewService =
           ),
         ),
       );
-      const request: AgentRuntimePreviewModelsInput = {
+      const request: Parameters<ModelCatalogPreviewReader>[0] = {
         runnerId: input.runnerId,
         repoPath,
         runtimeKind: input.runtimeKind,

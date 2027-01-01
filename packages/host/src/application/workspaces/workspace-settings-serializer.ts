@@ -2,8 +2,8 @@ import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import type { SerialLane } from "../../effect/serial-gate";
 
 /**
- * `selectWorkspace`, the Agent Studio state edits, and `updateAgentModelFavorites` serialize only
- * their write, because the rest of the call waits for a runner.
+ * `selectWorkspace` and the Agent Studio state edits serialize only their write, because the rest of
+ * the call waits for a runner.
  */
 export const withSerializedConfigWrites = (
   service: WorkspaceSettingsService,

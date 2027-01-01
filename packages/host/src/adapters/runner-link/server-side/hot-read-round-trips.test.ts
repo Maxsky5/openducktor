@@ -1,3 +1,4 @@
+import { noModelSettings } from "../../../test-support/model-settings-test-doubles";
 import { afterEach, expect, test } from "bun:test";
 import {
   type HostCommandInputRecord,
@@ -187,6 +188,7 @@ const openServer = async () => {
     () => Effect.die(new Error("The test reads no workflow settings.")),
     ports.repositoryFiles,
     ports.runtimeProfiles,
+    noModelSettings,
   );
   const git = (command: string, args: HostCommandInputRecord) =>
     router.dispatch(command, {

@@ -22,6 +22,7 @@ const createService = (
       isGitRepository: () => Effect.succeed(true),
     },
     runtimeDefinitionsService: { listRuntimeDefinitions: () => [OPENCODE_RUNTIME_DESCRIPTOR] },
+    homeDirectory: () => "/home/user",
     readModels: () => Effect.succeed(catalog),
     ...overrides,
   });
@@ -44,6 +45,23 @@ test("reads models for a canonical Git repository without a saved workspace", as
     runtimeKind: "opencode",
   });
   expect(result.models).toEqual({ status: "available", catalog });
+});
+
+test("reads models in the home folder when the runner has no repository", async () => {
+  const readModels = mock(() => Effect.succeed(catalog));
+  const service = createService({
+    gitPort: {
+      canonicalizePath: (folder) => Effect.succeed(folder),
+      isGitRepository: () => Effect.succeed(false),
+    },
+    readModels,
+  });
+  await Effect.runPromise(service({ runnerId: TEST_RUNNER_ID, runtimeKind: "opencode" }));
+  expect(readModels).toHaveBeenCalledWith({
+    runnerId: TEST_RUNNER_ID,
+    repoPath: "/home/user",
+    runtimeKind: "opencode",
+  });
 });
 
 test("rejects a non-Git folder before starting a catalog reader", async () => {

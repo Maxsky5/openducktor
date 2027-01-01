@@ -1,3 +1,4 @@
+import { noModelSettings } from "../../test-support/model-settings-test-doubles";
 import { describe, expect, mock, test } from "bun:test";
 import { Effect } from "effect";
 import {
@@ -166,6 +167,7 @@ function createWorkspaceProviderSetupHarness() {
         testWorkflowSettings(),
         createRepositoryFilesAdapter(),
         runner.runtimeProfiles,
+        noModelSettings,
       ),
     ),
     credentials,

@@ -1,3 +1,4 @@
+import { noModelSettings } from "../../test-support/model-settings-test-doubles";
 import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import type { ReadWorkflowSettingsSource } from "./task-workflow-settings";
 import { builtinWorkflowSettingsOwners } from "../../test-support/task-workflows";
@@ -118,24 +119,11 @@ const createWorkspaceSettingsService = (
       {
         ...runner,
         runnerSettings: settings.runnerSettings,
-        favoriteModels: () =>
-          Effect.succeed({
-            defaultModelsByProvider: {},
-            models: [
-              {
-                id: "gpt-5",
-                providerId: "openai",
-                providerName: "OpenAI",
-                modelId: "gpt-5",
-                modelName: "GPT-5",
-                variants: [],
-              },
-            ],
-          }),
       },
       workflowSettings,
       createRepositoryFilesAdapter(),
       settings.runtimeProfiles,
+      noModelSettings,
     ),
   );
 };
@@ -822,50 +810,6 @@ describe("createWorkspaceSettingsService", () => {
       await fixture.cleanup();
       await rm(tempDir, { recursive: true, force: true });
     }
-  });
-
-  test("updates only canonical agent model favorites", async () => {
-    const settingsConfig = createFakeSettingsConfig({
-      config: globalConfig({
-        theme: "dark",
-        recentWorkspaces: ["repo"],
-        agentModelFavorites: [
-          {
-            runnerId: TEST_RUNNER_ID,
-            runtimeKind: "claude",
-            providerId: "anthropic",
-            modelId: "claude-opus",
-          },
-        ],
-      }),
-    });
-    const service = createWorkspaceSettingsService(settingsConfig);
-
-    const snapshot = await Effect.runPromise(
-      service.updateAgentModelFavorites({
-        favorite: true,
-        target: {
-          runnerId: TEST_RUNNER_ID,
-          runtimeKind: "opencode",
-          providerId: " openai ",
-          modelId: " gpt-5 ",
-        },
-      }),
-    );
-    expect(snapshot).toEqual([
-      {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "claude",
-        providerId: "anthropic",
-        modelId: "claude-opus",
-      },
-      { runnerId: TEST_RUNNER_ID, runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
-    ]);
-    expect(await Effect.runPromise(settingsConfig.readConfig())).toMatchObject({
-      theme: "dark",
-      recentWorkspaces: ["repo"],
-      agentModelFavorites: snapshot,
-    });
   });
 
   test("persists sidebar grouping across host restarts without changing other preferences", async () => {
@@ -2045,6 +1989,7 @@ describe("createWorkspaceSettingsService", () => {
         testWorkflowSettings(builtinTaskWorkflows),
         createRepositoryFilesAdapter(),
         runtimeProfiles,
+        noModelSettings,
       );
       const saved = await Effect.runPromise(
         service.applyAgentStudioStateAction("repo", { type: "ensure_tab", taskId: "task-1" }),
@@ -2090,6 +2035,7 @@ describe("createWorkspaceSettingsService", () => {
       testWorkflowSettings(builtinTaskWorkflows),
       createRepositoryFilesAdapter(),
       runtimeProfiles,
+      noModelSettings,
     );
     const tab = Effect.runPromise(
       service.applyAgentStudioStateAction("slow", { type: "ensure_tab", taskId: "task-1" }),
@@ -2332,49 +2278,6 @@ describe("createWorkspaceSettingsService", () => {
     expect(persisted.theme).toBe("light");
     expect(persisted.general.openAgentStudioTabOnBackgroundSessionStart).toBe(false);
   });
-  test.each(["settings", "favorite"] as const)(
-    "preserves both edits when the %s write starts first",
-    async (first) => {
-      const started = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<void>();
-      const original = {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode" as const,
-        providerId: "openai",
-        modelId: "gpt-4",
-      };
-      const target = { ...original, runtimeKind: "codex" as const, modelId: "gpt-5" };
-      const config = createFakeSettingsConfig({
-        config: globalConfig({ agentModelFavorites: [original] }),
-        beforeWrite: () => {
-          started.resolve();
-          return release.promise;
-        },
-      });
-      const service = createWorkspaceSettingsService(config);
-      const snapshot = await Effect.runPromise(service.getSettingsSnapshot());
-      const save = () =>
-        Effect.runPromise(
-          saveSettingsSnapshot(service, {
-            ...snapshot,
-            general: { openAgentStudioTabOnBackgroundSessionStart: false },
-          }),
-        );
-      const favorite = () =>
-        Effect.runPromise(service.updateAgentModelFavorites({ favorite: true, target }));
-
-      const pending = first === "settings" ? save() : favorite();
-      await started.promise;
-      const next = first === "settings" ? favorite() : save();
-      release.resolve();
-      await Promise.all([pending, next]);
-
-      const persisted = await Effect.runPromise(service.getSettingsSnapshot());
-      expect(persisted.general.openAgentStudioTabOnBackgroundSessionStart).toBe(false);
-      expect(persisted.agentModelFavorites).toEqual([original, target]);
-    },
-  );
-
   test("rejects invalid Codex snapshot settings without writing config", async () => {
     const settingsConfig = createFakeSettingsConfig({
       config: globalConfig(),
@@ -2458,6 +2361,7 @@ describe("createWorkspaceSettingsService", () => {
         testWorkflowSettings(builtinTaskWorkflows),
         createRepositoryFilesAdapter(),
         createRunnerRuntimeProfileSettings(runtimeProfileService),
+        noModelSettings,
       ),
     );
 
