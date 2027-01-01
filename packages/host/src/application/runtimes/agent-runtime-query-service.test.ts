@@ -1,4 +1,5 @@
 import { createLocalRuntimeQueryService as createAgentRuntimeQueryService } from "../../test-support/local-runtime-query-service";
+import { createAgentRuntimeQueryService as createServerRuntimeQueryService } from "./agent-runtime-query-service";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { createMemoryAgentSessionTurnStore } from "../../ports/agent-session-turn-store.test-support";
@@ -422,6 +423,33 @@ for (const directory of [repoPath, `${repoPath}/nested`, workingDirectory, "/leg
   });
 }
 
+test("reports a settings read failure before a catalog request reaches the runner", async () => {
+  const cause = new HostOperationError({
+    operation: "readRepoConfig",
+    message: "Database unavailable",
+  });
+  const service = createServerRuntimeQueryService({
+    settingsConfig: { readRepoConfig: () => Effect.fail(cause) },
+    reads: unexpectedRuntimeQueries,
+    sessionTurns: createMemoryAgentSessionTurnStore().store,
+    taskReader: { getTaskMetadata: () => Effect.die(new Error("Unexpected task read")) },
+  });
+  const error = await Effect.runPromise(
+    Effect.flip(
+      service.loadRuntimeCatalog({
+        ...workspace,
+        runtimeKind: "opencode",
+        workingDirectory: repoPath,
+      }),
+    ),
+  );
+  expect(error.cause).toBe(cause);
+  expect(error.failure).toMatchObject({
+    code: "request_failed",
+    detail: expect.stringContaining("workspace settings"),
+  });
+});
+
 for (const directory of ["/missing", "/unrelated", "/remote/repository"]) {
   test(`rejects invalid directory ${directory} before dispatch`, async () => {
     const h = await harness();
@@ -435,7 +463,9 @@ for (const directory of ["/missing", "/unrelated", "/remote/repository"]) {
         }),
       ),
     );
-    expect(failure.failure.code).toBe("scope_mismatch");
+    expect(failure.failure.code).toBe(
+      directory === "/missing" ? "request_failed" : "scope_mismatch",
+    );
     expect(h.calls).toHaveLength(0);
   });
 }
@@ -503,7 +533,9 @@ for (const runtime of [
         const directoryFailure = await Effect.runPromise(
           Effect.flip(h.service.searchFiles({ ...searchInput, workingDirectory: directory })),
         );
-        expect(directoryFailure.failure.code).toBe("scope_mismatch");
+        expect(directoryFailure.failure.code).toBe(
+          directory === "/missing" ? "request_failed" : "scope_mismatch",
+        );
       }
       expect(h.calls).toHaveLength(2);
     });

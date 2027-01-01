@@ -158,7 +158,7 @@ export function WorkspaceSessionContent({
   const { onActionsReady, ...conflictHelp } = useConflictHelp(workspace, record, selectedKey);
   const sessionGit = useWorkspaceSessionGit({
     repo: checkout,
-    isReadable: runner !== null && runner.repoPath !== null,
+    isReadable: isActive && runner !== null && runner.repoPath !== null,
     folder,
     target,
     activeBranch,
@@ -257,7 +257,7 @@ export function WorkspaceSessionContent({
     repositoryBranchControl: REPOSITORY_BRANCH_CONTROL,
     git: sessionGit,
     applyTarget: target.applyTarget,
-    isFilesActive: rightPanel.activeKind === "files",
+    isFilesActive: isPanelOpen && rightPanel.activeKind === "files",
     onSelectFile: onOpenToolFile,
   });
   const toolTabs = useMemo<ToolTabViews>(
@@ -286,6 +286,7 @@ export function WorkspaceSessionContent({
         return rootPath === workingDirectory ? (
           <CurrentFolderFileTab
             {...props}
+            isShown={isActive && props.isShown}
             checkout={checkout}
             workspaceSession={isDraft ? undefined : owner}
             onFileSaved={refreshAfterChange}
@@ -307,6 +308,7 @@ export function WorkspaceSessionContent({
       backgroundOperations,
       checkout,
       fileContext,
+      isActive,
       isDraft,
       isSwitchingBranch,
       owner,

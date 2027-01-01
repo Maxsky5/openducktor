@@ -1,15 +1,16 @@
 import type { RunnerId } from "@openducktor/contracts";
 import { settleWithLimit } from "@openducktor/frontend-core/lib/settle-with-limit";
-import {
-  browserToolScreenshotPaths,
-  resolveLocalImageFilePath,
-} from "@openducktor/frontend-core/sessions/messages/local-image-path";
+import { resolveLocalImageFilePath } from "@openducktor/frontend-core/sessions/messages/local-image-path";
 import { extractToolCallImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { type QueryClient, QueryObserver, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { localImageQueryKeys, localImageQueryOptions } from "@/state/queries/local-images";
+import { use, useEffect, useMemo, useRef, useState } from "react";
+import {
+  localImageQueryKeys,
+  localImageQueryOptions,
+  LocalImageReadsEnabledContext,
+} from "@/state/queries/local-images";
 import { AGENT_CHAT_ROW_WINDOW_SIZE } from "./agent-chat-row-windows";
 import type { ToolRunWindowRows } from "./agent-chat-tool-run-layout";
 
@@ -45,9 +46,6 @@ const extractMessageLocalImagePaths = (
       if (image.kind === "local_file" && !image.pending) {
         paths.push(image.path);
       }
-    }
-    for (const screenshotPath of browserToolScreenshotPaths(message.meta.output)) {
-      paths.push(screenshotPath);
     }
   } else if (message.role === "assistant" && message.content.includes("![")) {
     for (const match of message.content.matchAll(MARKDOWN_IMAGE_DESTINATION)) {
@@ -144,7 +142,7 @@ export type TranscriptLocalImagesPrefetch = {
  */
 export function useTranscriptLocalImagesPrefetch({
   windowRows,
-  runnerId,
+  runnerId: sessionRunnerId,
   workingDirectory,
   loadKey,
 }: {
@@ -153,6 +151,7 @@ export function useTranscriptLocalImagesPrefetch({
   workingDirectory: string | null;
   loadKey: string | null;
 }): TranscriptLocalImagesPrefetch {
+  const runnerId = use(LocalImageReadsEnabledContext) ? sessionRunnerId : null;
   const queryClient = useQueryClient();
   const [settledLoadKey, setSettledLoadKey] = useState<string | null>(null);
 

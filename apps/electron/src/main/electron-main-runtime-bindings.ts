@@ -1,3 +1,4 @@
+import { LocalImageUnavailableError } from "@openducktor/host";
 import { Effect } from "effect";
 import { runElectronEffect } from "../effect/electron-boundary";
 import { ElectronOperationError } from "../effect/electron-errors";
@@ -53,8 +54,9 @@ export const createElectronMainRuntimeBindings = (logger: ElectronMainLogger) =>
       }
 
       const hostCommandEffect = operation.pipe(
-        Effect.tapError((commandFailure) =>
-          logger.error(`Electron host command '${command}' failed`, commandFailure).pipe(
+        Effect.tapError((commandFailure) => {
+          if (commandFailure instanceof LocalImageUnavailableError) return Effect.void;
+          return logger.error(`Electron host command '${command}' failed`, commandFailure).pipe(
             Effect.mapError(
               (persistenceFailure) =>
                 new ElectronHostCommandLoggingError({
@@ -68,8 +70,8 @@ export const createElectronMainRuntimeBindings = (logger: ElectronMainLogger) =>
                   },
                 }),
             ),
-          ),
-        ),
+          );
+        }),
       );
       const commandPromise = runElectronEffect(hostCommandEffect, signal);
       activeHostCommands.add(commandPromise);

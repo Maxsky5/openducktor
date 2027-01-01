@@ -274,7 +274,18 @@ describe("many untracked files", () => {
     });
   });
 
-  test("reports a file that disappears before the read as a single read does", async () => {
+  test("skips a missing file and keeps dangling and circular links", async () => {
+    await withRepository({ "kept.txt": "kept" }, async (root) => {
+      await symlink("gone.txt", path.join(root, "link"));
+      await symlink("loop", path.join(root, "loop"));
+      const diffs = await read(gitRunner, root, ["gone.txt", "kept.txt", "link", "loop"]);
+      expect(diffs.map((diff) => diff.file)).toEqual(["kept.txt", "link", "loop"]);
+      expect(diffs[1]?.diff).toContain("+gone.txt");
+      expect(diffs[2]?.diff).toContain("+loop");
+    });
+  });
+
+  test("reports a file that disappears after inspection during a batch read", async () => {
     await withRepository(numbered(), async (root, files) => {
       // The batch starts two commands at the same time. Windows rejects a second removal of a file
       // while the first one is in progress, so all commands wait for one removal.
@@ -283,8 +294,7 @@ describe("many untracked files", () => {
         Effect.promise(() => (removal ??= rm(path.join(root, files[2]!)))).pipe(
           Effect.andThen(gitRunner(directory, args, options)),
         );
-      const error = await read(runner, root, files).catch(String);
-      expect(error).toBe(await read(gitRunner, root, [files[2]!]).catch(String));
+      await expect(read(runner, root, files)).rejects.toThrow(files[2]!);
     });
   });
 
@@ -359,6 +369,26 @@ describe("many untracked files", () => {
       expect(count("single")).toBe(1);
     });
   });
+
+  test.skipIf(!isRestrictedUser)(
+    "shows a link into an inaccessible folder but fails a direct read",
+    async () => {
+      await withRepository({ "private/file": "secret" }, async (root) => {
+        const directory = path.join(root, "private");
+        await symlink("private/file", path.join(root, "link"));
+        await chmod(directory, 0o000);
+        try {
+          const [link] = await read(gitRunner, root, ["link"]);
+          expect(link?.diff).toContain("+private/file");
+          await expect(read(gitRunner, root, ["private/file"])).rejects.toMatchObject({
+            cause: { code: "EACCES" },
+          });
+        } finally {
+          await chmod(directory, 0o700);
+        }
+      });
+    },
+  );
 
   test("shows a link to a file that the user cannot read", async () => {
     await withRepository(numbered(), async (root, files) => {

@@ -8,6 +8,7 @@ import type { SessionModelTarget } from "./workspace-session-model-resources";
 /** Keeps catalog reads and model writes bound to the saved chat target. */
 export function useWorkspaceSessionModelTarget({
   workspaceId,
+  enabled,
   record,
   identity,
   selection,
@@ -15,6 +16,7 @@ export function useWorkspaceSessionModelTarget({
   update,
 }: {
   workspaceId: string;
+  enabled: boolean;
   record: WorkspaceSession;
   identity: SessionModelTarget["identity"];
   selection: SessionModelTarget["selection"];
@@ -34,6 +36,7 @@ export function useWorkspaceSessionModelTarget({
   }, [runnerId, workspaceId, runtimeKind, runtimeProfileId, workingDirectory]);
   const { loadRepoRuntimeCatalog } = useRuntimeDefinitionsContext();
   const { catalog, error, isLoading, retry } = useRuntimeModelCatalogQuery({
+    enabled,
     runtimeRef,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
   });

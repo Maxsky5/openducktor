@@ -8,6 +8,8 @@ import fixtures from "./fixtures/no-index-diffs.json";
 import { removeTestDirectory } from "../../test-support/temp-directory";
 import { createDefaultGitRunner, type GitCommandRunner } from "./git-command-runner";
 import { buildFileDiffs } from "./git-diff";
+import { patchBudget } from "./git-patch-stream";
+import { loadUntrackedDiffs } from "./git-untracked-diff";
 
 const status = (file: string): FileStatus => ({ path: file, status: "untracked", staged: false });
 const withFiles = async (files: string[], run: (root: string) => Promise<void>) => {
@@ -34,19 +36,18 @@ describe("untracked file diffs", () => {
           stdout: fixture.combined,
           stderr: "",
         });
-      await withFiles(["placeholder"], async (root) => {
-        await expect(
-          Effect.runPromise(buildFileDiffs(runner, root, [status(fixture.file)], "", "")),
-        ).resolves.toEqual([
-          {
-            file: fixture.file,
-            type: "added",
-            additions: fixture.additions,
-            deletions: 0,
-            diff: fixture.patch.replace(/\r?\n/g, "\n") + "\n",
-          },
-        ]);
-      });
+      const files = new Map([[fixture.file, { path: fixture.file, isFile: true }]]);
+      await expect(
+        Effect.runPromise(loadUntrackedDiffs(runner, "/repo", files, false, patchBudget())),
+      ).resolves.toEqual([
+        {
+          file: fixture.file,
+          type: "added",
+          additions: fixture.additions,
+          deletions: 0,
+          diff: fixture.patch.replace(/\r?\n/g, "\n") + "\n",
+        },
+      ]);
     });
   }
 
@@ -480,7 +481,7 @@ test("matches the recorded patches with real Git, including directory expansion"
       }
       await expect(
         Effect.runPromise(buildFileDiffs(runner, root, [status("missing.txt")], "", "")),
-      ).rejects.toThrow("missing.txt");
+      ).resolves.toEqual([]);
     },
   );
 });

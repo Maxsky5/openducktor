@@ -20,6 +20,7 @@ import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
  */
 export function useWorkspaceSessionBranch({
   repo,
+  enabled = true,
   workingDirectory,
   isWorktree,
   isSwitchingBranch,
@@ -27,6 +28,7 @@ export function useWorkspaceSessionBranch({
   visibility,
 }: {
   repo: WorkspaceCheckoutRef;
+  enabled?: boolean;
   workingDirectory: string | null;
   isWorktree: boolean;
   isSwitchingBranch: boolean;
@@ -37,7 +39,7 @@ export function useWorkspaceSessionBranch({
   const rootBranch = useQuery({ ...currentBranchQueryOptions(repo), enabled: false });
   const worktreeBranch = useQuery({
     ...worktreeBranchQueryOptions(repo, workingDirectory),
-    enabled: isWorktree && workingDirectory !== null,
+    enabled: enabled && isWorktree && workingDirectory !== null,
     staleTime: Infinity,
     refetchOnMount: false,
   });
@@ -51,7 +53,7 @@ export function useWorkspaceSessionBranch({
     previewBranch && workingDirectory ? JSON.stringify([workingDirectory, previewBranch]) : null,
   );
   useEffect(() => {
-    if (!previewBranch || !workingDirectory) return;
+    if (!enabled || !previewBranch || !workingDirectory) return;
     const key = JSON.stringify([workingDirectory, previewBranch]);
     if (!isWorktree && isSwitchingBranch) return;
     if (lastBranch.current === key) return;
@@ -60,7 +62,15 @@ export function useWorkspaceSessionBranch({
     void refreshWorkspaceFileQueries(queryClient, repo.runnerId, workingDirectory, "full").catch(
       () => {},
     );
-  }, [isSwitchingBranch, isWorktree, previewBranch, queryClient, repo.runnerId, workingDirectory]);
+  }, [
+    enabled,
+    isSwitchingBranch,
+    isWorktree,
+    previewBranch,
+    queryClient,
+    repo.runnerId,
+    workingDirectory,
+  ]);
 
   const refreshBranch = useCallback(() => {
     if (isWorktree) {
@@ -88,9 +98,9 @@ export function useWorkspaceSessionBranch({
     if (!visibility.isHidden()) refreshBranch();
   });
   useEffect(() => {
-    if (!isWorktree || !workingDirectory) return;
+    if (!enabled || !isWorktree || !workingDirectory) return;
     return visibility.subscribe(() => refreshOnFocus());
-  }, [isWorktree, visibility, workingDirectory]);
+  }, [enabled, isWorktree, visibility, workingDirectory]);
 
   return {
     currentBranch,

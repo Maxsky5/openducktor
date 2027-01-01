@@ -66,18 +66,21 @@ export const createAgentRuntimeQueryService = (
   /** Requires the saved workspace of a read. The runner reads the checkout of the workspace. */
   const requireWorkspace = (method: QueryMethod, input: QueryInput) =>
     dependencies.settingsConfig.readRepoConfig(input.workspaceId).pipe(
-      Effect.filterOrFail(
-        (saved) => saved !== null,
-        () => workspaceNotConfigured(input.workspaceId),
-      ),
       Effect.mapError((cause) =>
         runtimeQueryError(
           method,
           input,
-          "scope_mismatch",
-          "The checkout of the selected workspace is missing or inaccessible. Check the workspace folder.",
+          "request_failed",
+          "Could not read the workspace settings. Check the host logs and reload the workspace.",
           cause,
         ),
+      ),
+      Effect.filterOrFail(
+        (saved) => saved !== null,
+        () => {
+          const cause = workspaceNotConfigured(input.workspaceId);
+          return runtimeQueryError(method, input, "scope_mismatch", cause.message, cause);
+        },
       ),
     );
 

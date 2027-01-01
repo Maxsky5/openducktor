@@ -221,7 +221,6 @@ test("checks task, role, session, and directory ownership before reading removed
     { ...h.input, sessionScope: { ...h.input.sessionScope, taskId: "other-task" } },
     { ...h.input, sessionScope: { ...h.input.sessionScope, role: "qa" as const } },
     { ...h.input, workingDirectory: path.join(h.managedRoot, "other-task") },
-    { ...h.input, sessionScope: undefined },
   ]) {
     const failure = await Effect.runPromise(Effect.flip(h.service.loadSessionHistory(request)));
     expect(failure.failure.code).toBe("scope_mismatch");
@@ -246,16 +245,17 @@ test("rejects a symlink in the removed session directory", async () => {
   expect(h.calls).toEqual([]);
 });
 
-test("keeps file search and todos strict after worktree removal", async () => {
+test("refuses unscoped history, file search and todos after worktree removal", async () => {
   const h = await historyHarness();
   await rm(h.input.workingDirectory, { recursive: true });
   const queries: Effect.Effect<unknown, RuntimeQueryError>[] = [
+    h.service.loadSessionHistory({ ...h.input, sessionScope: undefined }),
     h.service.searchFiles({ ...h.input, query: "src" }),
     h.service.loadSessionTodos(h.input),
   ];
   for (const query of queries) {
     const failure = await Effect.runPromise(Effect.flip(query));
-    expect(failure.failure.code).toBe("scope_mismatch");
+    expect(failure.failure.code).toBe("request_failed");
   }
   expect(h.calls).toEqual([]);
 });
@@ -278,7 +278,7 @@ for (const code of ["EACCES", "EIO", "ENOTDIR"]) {
       },
     });
     const failure = await Effect.runPromise(Effect.flip(service.loadSessionHistory(h.input)));
-    expect(failure.failure.code).toBe("scope_mismatch");
+    expect(failure.failure.code).toBe("request_failed");
     expect(failure.cause).toBe(error);
     expect(h.calls).toEqual([]);
   });
@@ -297,7 +297,7 @@ test("propagates path resolution failures from the managed worktree root", async
     worktreeFiles: { resolvePathWithinRoot: () => Effect.fail(error) },
   });
   const failure = await Effect.runPromise(Effect.flip(service.loadSessionHistory(h.input)));
-  expect(failure.failure.code).toBe("scope_mismatch");
+  expect(failure.failure.code).toBe("request_failed");
   expect(failure.cause).toBe(error);
   expect(h.calls).toEqual([]);
 });
@@ -307,6 +307,6 @@ test("rejects removed-worktree history when the repository is also missing", asy
   await rm(h.input.workingDirectory, { recursive: true });
   await rm(h.repoPath, { recursive: true });
   const failure = await Effect.runPromise(Effect.flip(h.service.loadSessionHistory(h.input)));
-  expect(failure.failure.code).toBe("scope_mismatch");
+  expect(failure.failure.code).toBe("request_failed");
   expect(h.calls).toEqual([]);
 });

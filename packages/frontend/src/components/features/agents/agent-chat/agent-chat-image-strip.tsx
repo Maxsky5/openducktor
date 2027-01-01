@@ -20,6 +20,7 @@ import { AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   memo,
   type ReactElement,
+  use,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -36,6 +37,7 @@ import { cn } from "@/lib/utils";
 import {
   getKnownLocalImageDimensions,
   localImageQueryOptions,
+  LocalImageReadsEnabledContext,
   localImageThumbnailUrl,
   localImageUrl,
 } from "@/state/queries/local-images";
@@ -263,6 +265,7 @@ function AgentChatImageStripWithQueries({
   ...props
 }: AgentChatImageStripInternalProps): ReactElement {
   const queryClient = useQueryClient();
+  const readsEnabled = use(LocalImageReadsEnabledContext);
   const { localSources, deferredSources } = useMemo(
     () => partitionSources(props.images),
     [props.images],
@@ -271,9 +274,9 @@ function AgentChatImageStripWithQueries({
     if (runnerId === null || localSources.length === 0) return EMPTY_LOCAL_QUERY_CONFIGS;
     return localSources.map((source) => ({
       ...localImageQueryOptions(runnerId, source.path),
-      enabled: !source.pending,
+      enabled: readsEnabled && !source.pending,
     }));
-  }, [localSources, runnerId]);
+  }, [localSources, readsEnabled, runnerId]);
 
   const combineLocal = useCallback(
     (results: readonly LocalImageQueryResult[]) => {

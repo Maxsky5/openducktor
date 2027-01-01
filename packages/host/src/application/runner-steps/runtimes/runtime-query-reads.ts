@@ -17,7 +17,7 @@ import {
 } from "../../runtimes/runtime-model-selection";
 import { checkoutConfigOf, joinRepoConfig } from "../../../config/server-settings";
 import { requireCheckout } from "../../../domain/workspace-checkout";
-import { hasNestedNodeErrorCode } from "../../../effect/host-errors";
+import { hasNestedNodeErrorCode, HostValidationError } from "../../../effect/host-errors";
 import type { AgentRuntimeQueryPort } from "../../../ports/agent-runtime-query-port";
 import type { MachineCheckoutReadPort } from "../../../ports/checkout-read-port";
 import type {
@@ -79,39 +79,53 @@ export const createRuntimeQueryReads = (
     ) => Effect.Effect<Value, RuntimeQueryError>,
   ): Effect.Effect<Value, RuntimeQueryError> =>
     Effect.gen(function* () {
-      const { checkout, repoPath } = yield* dependencies.checkouts.read(input.workspaceId).pipe(
-        Effect.flatMap((record) =>
-          requireCheckout(
-            joinRepoConfig(
-              { workspaceId: input.workspaceId },
-              checkoutConfigOf(input.runnerId, record),
+      const record = yield* dependencies.checkouts
+        .read(input.workspaceId)
+        .pipe(
+          Effect.mapError((cause) =>
+            runtimeQueryError(
+              method,
+              input,
+              "request_failed",
+              "Could not read the checkout settings. Check the runner logs and reload the workspace.",
+              cause,
             ),
           ),
+        );
+      const checkout = yield* requireCheckout(
+        joinRepoConfig(
+          { workspaceId: input.workspaceId },
+          checkoutConfigOf(input.runnerId, record),
         ),
-        Effect.flatMap((checkout) =>
-          dependencies.checkoutReads
-            .resolveRepository(checkout.repoPath)
-            .pipe(Effect.map((repoPath) => ({ checkout, repoPath }))),
-        ),
+      ).pipe(
         Effect.mapError((cause) =>
-          runtimeQueryError(
-            method,
-            input,
-            "scope_mismatch",
-            "The checkout of the selected workspace is missing or inaccessible. Check the workspace folder.",
-            cause,
-          ),
+          runtimeQueryError(method, input, "scope_mismatch", cause.message, cause),
         ),
       );
+      const repoPath = yield* dependencies.checkoutReads
+        .resolveRepository(checkout.repoPath)
+        .pipe(
+          Effect.mapError((cause) =>
+            runtimeQueryError(
+              method,
+              input,
+              "request_failed",
+              "The checkout of the selected workspace is missing or inaccessible. Check the workspace folder.",
+              cause,
+            ),
+          ),
+        );
       const directory = input.workingDirectory ?? repoPath;
       const directoryFailure = (cause: unknown) =>
-        runtimeQueryError(
-          method,
-          input,
-          "scope_mismatch",
-          "The working directory is missing, inaccessible, or outside the selected workspace. Select an existing workspace directory.",
-          cause,
-        );
+        cause instanceof HostValidationError
+          ? runtimeQueryError(method, input, "scope_mismatch", cause.message, cause)
+          : runtimeQueryError(
+              method,
+              input,
+              "request_failed",
+              "Could not access the working directory. Check the folder and its permissions.",
+              cause,
+            );
       return yield* dependencies.worktreeGates.runWorktreeRead(
         directory,
         Effect.gen(function* () {

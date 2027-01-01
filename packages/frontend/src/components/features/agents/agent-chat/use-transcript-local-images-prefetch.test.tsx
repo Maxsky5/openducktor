@@ -15,6 +15,7 @@ import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-or
 import { HostUnreachableError } from "@openducktor/host-client";
 import { act, render } from "@testing-library/react";
 import { MarkdownLocalImage } from "@/components/ui/markdown-local-image";
+import { LocalImageReadsEnabledContext } from "@/state/queries/local-images";
 import type { ReactNode } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { buildToolRunWindowRows, type ToolRunWindowRows } from "./agent-chat-tool-run-layout";
@@ -234,6 +235,40 @@ const createImageHost = () => {
 const shots = (...indexes: number[]): string[] =>
   indexes.map((index) => `/repo/shots/${index}.png`);
 
+test("only reads screenshot markers from browser tools", async () => {
+  const host = createImageHost();
+  const rows = ["bash", "odt_browser_screenshot"].map((tool): AgentChatTranscriptRow => ({
+    kind: "message",
+    key: tool,
+    message: {
+      id: tool,
+      role: "tool",
+      content: "",
+      timestamp: "2026-12-15T22:00:00.000Z",
+      meta: {
+        kind: "tool",
+        partId: tool,
+        callId: tool,
+        tool,
+        toolType: tool === "bash" ? "bash" : "generic",
+        status: "completed",
+        output: `Saved to file:///repo/${tool}.png.`,
+      },
+    },
+  }));
+  const view = render(
+    <QueryProvider connection={host.connection}>
+      <PrefetchProbe windowRows={buildToolRunWindowRows(rows, [])} loadKey="screenshots" />
+    </QueryProvider>,
+  );
+  try {
+    await flushReads();
+    expect(host.requested).toEqual(["/repo/odt_browser_screenshot.png"]);
+  } finally {
+    view.unmount();
+  }
+});
+
 test("reads the last rows at once from the newest, then earlier turns two at a time", async () => {
   const host = createImageHost();
   const view = render(
@@ -254,6 +289,33 @@ test("reads the last rows at once from the newest, then earlier turns two at a t
     expect(host.openPaths()).toEqual(shots(9, 8));
     await host.finish("/repo/shots/9.png");
     expect(host.openPaths()).toEqual(shots(8, 7));
+  } finally {
+    view.unmount();
+    host.connection.queryClient.clear();
+  }
+});
+
+test("pausing a chat releases its background reads and stops the queue", async () => {
+  const host = createImageHost();
+  const rows = buildImageRows(30);
+  const tree = (enabled: boolean) => (
+    <QueryProvider connection={host.connection}>
+      <LocalImageReadsEnabledContext value={enabled}>
+        <PrefetchProbe windowRows={rows} loadKey="session" />
+      </LocalImageReadsEnabledContext>
+    </QueryProvider>
+  );
+  const view = render(tree(true));
+  try {
+    for (const path of host.openPaths()) await host.finish(path);
+    expect(host.openPaths()).toEqual(shots(9, 8));
+    view.rerender(tree(false));
+    await flushReads();
+    expect(host.openPaths()).toEqual([]);
+    expect(host.requested).toHaveLength(22);
+    view.rerender(tree(true));
+    await flushReads();
+    expect(host.openPaths()).toEqual(shots(9, 8));
   } finally {
     view.unmount();
     host.connection.queryClient.clear();

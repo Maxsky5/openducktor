@@ -7,9 +7,9 @@ import { Effect } from "effect";
 import {
   type HostOperationErrorAggregate,
   type HostPathAccessErrorAggregate,
-  type HostPathNotFoundErrorAggregate,
   HostValidationError,
   type HostValidationErrorAggregate,
+  isPathNotFoundError,
 } from "../../effect/host-errors";
 import type { LocalAttachmentPort } from "../../ports/local-attachment-port";
 import { readImageDimensions } from "./image-dimensions";
@@ -27,8 +27,8 @@ const mediaTypeOf = (bytes: Uint8Array): LocalImageReadResult["mediaType"] | nul
   return null;
 };
 
-const invalidImage = (path: string, message: string) =>
-  new HostValidationError({ message, details: { field: "path", path } });
+/** A chat can still refer to an image that the runner can no longer display. */
+export class LocalImageUnavailableError extends HostValidationError {}
 
 /**
  * Reads an image file of the host, such as an agent screenshot that a chat reply shows. Any
@@ -39,28 +39,31 @@ export const readLocalImage = (
   { path }: LocalImageReadInput,
 ): Effect.Effect<
   LocalImageReadResult,
-  | HostValidationErrorAggregate
-  | HostOperationErrorAggregate
-  | HostPathAccessErrorAggregate
-  | HostPathNotFoundErrorAggregate
+  HostValidationErrorAggregate | HostOperationErrorAggregate | HostPathAccessErrorAggregate
 > =>
   Effect.gen(function* () {
     if (!port.isAbsolutePath(path)) {
-      return yield* invalidImage(path, `Use an absolute path to show the image ${path}.`);
+      return yield* new HostValidationError({
+        field: "path",
+        message: `Use an absolute path to show the image ${path}.`,
+      });
     }
-    const unsupported = () => invalidImage(path, `${path} is not a PNG, JPEG, GIF, or WebP image.`);
+    const unavailable = (message: string) => new LocalImageUnavailableError({ message });
+    const missing = () => unavailable(`The image file no longer exists: ${path}`);
+    const unsupported = () => unavailable(`${path} is not a PNG, JPEG, GIF, or WebP image.`);
     if (!IMAGE_FILE.test(path)) return yield* unsupported();
-    const info = yield* port.fileInfo(path);
+    const info = yield* port.fileInfo(path).pipe(Effect.catchTag("HostPathNotFoundError", missing));
     if (!info.isFile) {
-      return yield* invalidImage(path, `${path} is not a file.`);
+      return yield* unavailable(`${path} is not a file.`);
     }
     const tooLarge = () =>
-      invalidImage(
-        path,
+      unavailable(
         `${path} is larger than ${LOCAL_IMAGE_MAX_BYTES / (1024 * 1024)} MB, so the app does not show it.`,
       );
     if (info.byteSize > LOCAL_IMAGE_MAX_BYTES) return yield* tooLarge();
-    const bytes = yield* port.readFile(path);
+    const bytes = yield* port
+      .readFile(path)
+      .pipe(Effect.mapError((error) => (isPathNotFoundError(error.cause) ? missing() : error)));
     // The file can grow between the two reads.
     if (bytes.length > LOCAL_IMAGE_MAX_BYTES) return yield* tooLarge();
     const mediaType = mediaTypeOf(bytes);

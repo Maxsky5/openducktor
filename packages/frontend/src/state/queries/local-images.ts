@@ -9,6 +9,7 @@ import {
   skippedQueryOptions,
 } from "@openducktor/frontend-core/queries/skipped-query";
 import { hashKey, type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
+import { createContext } from "react";
 import {
   getCachedBase64ImageUrl,
   getCachedThumbnailImageUrl,
@@ -16,6 +17,9 @@ import {
 } from "@/lib/image-object-url";
 
 export type LocalImageDimensions = { readonly width: number; readonly height: number };
+
+/** An inactive chat can still display cached images while its folder is being removed. */
+export const LocalImageReadsEnabledContext = createContext(true);
 
 export const localImageQueryKeys = {
   image: (runnerId: RunnerId, path: string) => ["local-image", runnerId, path] as const,

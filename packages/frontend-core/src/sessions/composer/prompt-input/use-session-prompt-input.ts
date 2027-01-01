@@ -22,6 +22,7 @@ import { useRuntimeGoalAvailability } from "../../goals/use-runtime-goal-availab
  */
 export function useSessionPromptInput({
   checkout,
+  enabled = true,
   runtimeKind,
   runtimeProfileId,
   workingDirectory,
@@ -31,6 +32,7 @@ export function useSessionPromptInput({
 }: {
   /** The checkout of the workspace, a stable object. Null without a workspace. */
   checkout: WorkspaceCheckoutRef | null;
+  enabled?: boolean;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | null | undefined;
   workingDirectory: string;
@@ -76,19 +78,19 @@ export function useSessionPromptInput({
   );
   const slashCommands = useChatComposerSlashCommands({
     promptInputRuntime,
-    runtimeSupportsSlashCommands: support.runtimeSupportsSlashCommands,
+    runtimeSupportsSlashCommands: enabled && support.runtimeSupportsSlashCommands,
     reusablePrompts,
     loadRuntimeCatalog: runtime.loadRepoRuntimeCatalog,
     goalsAvailable: goals?.available === true,
   });
   const skills = useChatComposerSkills({
     promptInputRuntime,
-    supportsSkillReferences: support.supportsSkillReferences,
+    supportsSkillReferences: enabled && support.supportsSkillReferences,
     loadRuntimeCatalog: runtime.loadRepoRuntimeCatalog,
   });
   const subagents = useChatComposerSubagents({
     promptInputRuntime,
-    supportsSubagentReferences: support.supportsSubagentReferences,
+    supportsSubagentReferences: enabled && support.supportsSubagentReferences,
     loadRuntimeCatalog: runtime.loadRepoRuntimeCatalog,
   });
   const searchFiles = useMemo(
