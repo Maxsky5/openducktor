@@ -20,9 +20,6 @@ import {
   type WorktreeRefreshRef,
 } from "./use-forwarded-worktree-refresh";
 
-/** The branch control of the Git tab. A constant keeps the tab view from rendering again. */
-const REPOSITORY_BRANCH_CONTROL = <RepositoryBranchSwitcher layout="inline" />;
-
 export const AgentsPageRightPanelRuntime = memo(function AgentsPageRightPanelRuntime({
   refreshWorktreeRef,
   renderPanel = true,
@@ -32,16 +29,23 @@ export const AgentsPageRightPanelRuntime = memo(function AgentsPageRightPanelRun
   renderPanel?: boolean;
 }): ReactElement | null {
   const { toolsModel: baseToolsModel, refreshWorktree } = useAgentsPageRightPanelModel(args);
-  // The Git panel shows the branch switcher only for the repository root.
+  const { selectedTask } = args.selectedView;
+  const taskRunnerId = selectedTask?.runnerId ?? selectedTask?.pendingRunnerId;
+  // The Git panel shows the branch switcher only for the repository root. The memo keeps its header
+  // from rendering again when another tool changes.
+  const repositoryBranchControl = useMemo(
+    () => <RepositoryBranchSwitcher layout="inline" runnerId={taskRunnerId} />,
+    [taskRunnerId],
+  );
   const toolsModel = useMemo(
     () => ({
       ...baseToolsModel,
       gitModel: {
         ...baseToolsModel.gitModel,
-        repositoryBranchControl: REPOSITORY_BRANCH_CONTROL,
+        repositoryBranchControl,
       },
     }),
-    [baseToolsModel],
+    [baseToolsModel, repositoryBranchControl],
   );
   const toolTabs = useTaskExecutionToolTabs(toolsModel);
 

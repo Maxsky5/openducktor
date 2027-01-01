@@ -12,6 +12,7 @@ import { RunnerIcon, RunnerLabel } from "@/components/features/runners/runner-ow
 import { Label } from "@/components/ui/label";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
+import { BranchAutoUpdateSettings } from "./settings-branch-auto-update";
 import { SharingControl, SharingHint } from "./repository-sharing/sharing-control";
 import { WorkspaceTile } from "@/components/layout/workspace-tile";
 import { type RepositoryRunner, RepositoryRunnerFolders } from "./settings-repository-runner";
@@ -88,6 +89,13 @@ export function RepositoryConfigurationSection({
           isDisabled={isDisabled}
           onRetryBranchesLoad={onRetrySelectedRepoBranchesLoad}
           onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
+        />
+        <BranchAutoUpdateSettings
+          value={selectedRepoConfig.branchAutoUpdate}
+          disabled={isDisabled}
+          onChange={(branchAutoUpdate) =>
+            onUpdateSelectedRepoConfig((repoConfig) => ({ ...repoConfig, branchAutoUpdate }))
+          }
         />
       </ConfigurationGroup>
     </div>

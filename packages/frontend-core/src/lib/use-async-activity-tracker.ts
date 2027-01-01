@@ -15,7 +15,8 @@ type AsyncActivityTracker = InFlightWork & {
   isActive: (key: string) => boolean;
 };
 
-const createInFlightWork = (
+/** `onChange` gets the keys with work each time that work starts or ends. */
+export const createInFlightWork = (
   onChange: (activeKeys: ReadonlySet<string>) => void = () => {},
 ): InFlightWork => {
   // Several works can share one key, so a key stays in flight until its last work ends.

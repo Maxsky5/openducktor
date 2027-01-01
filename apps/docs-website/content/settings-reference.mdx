@@ -239,6 +239,15 @@ A runner is a computer that runs your agents. This section shows the status of e
 - An action from an earlier version can be on this computer only. It shows here and in the [Scripts](#repository-scripts) of the repository. Use **Move up** and **Move down** to change its order, or **Delete** to remove it. Select **Save in repository** to add it to the shared file.
 - **Before worktree removal** and **Files to copy to worktrees** also have **Edit**, **Delete** and **Save in repository** when an earlier version left their values on this computer only.
 
+### Automatic branch updates [#runner-branch-updates]
+
+- With [automatic updates](#repository-configuration-branch-auto-update), each repository of the computer shows the state of its default target branch.
+- A current branch shows **is up to date** beside **Configure**. Point to it to see the time of the last check.
+- A branch that did not move shows a warning or an error below the repository, with the reason and what to do. Open **Error details** to read the text of Git.
+- Correct the problem, then select **Try again**. Without it, OpenDucktor checks the branch again after the update interval.
+- An orange dot marks a computer with such a branch in the list of runners.
+- A mark also shows beside the repository branch, in the Git tab and on the empty **Sessions** page. Select it to read the same text.
+
 ## Git [#git]
 
 This section sets the direct merge method and the cleanup when a task closes, for every workspace. See [Git and pull requests](/git-and-pull-requests/).
@@ -555,6 +564,17 @@ The tile marks the workspace in the workspace rail, the sidebar, and session lis
 - If Git does not tell the default branch, the field stays empty and you choose the branch.
 - A task or workspace session with its own target branch uses that branch.
 - If the branch list does not load, `Failed to load branches for repository:` shows with **Retry**.
+
+#### Update the default target branch automatically [#repository-configuration-branch-auto-update]
+
+- Keeps the default target branch current in the repository folder, on every computer that has the workspace. Sessions in **Current checkout**, the editor, and the terminal then work on recent code.
+- The default is off. You can also turn it on when you open a repository.
+- **Update interval (minutes)** sets the time between two updates, from 1 to 1440. The default is 5.
+- Each update first fetches the remote. The branch then moves forward only when it is checked out and the folder has no local commit, no change, no untracked file, and no Git operation in progress. OpenDucktor does not stash, rebase, or change the branch.
+- The Git hooks of the repository run during an update, also a hook that the update just received.
+- Submodules do not update. When an update changes the commit of a submodule, run `git submodule update` in the folder. Until then, the submodule counts as a local change and the next updates do not move the branch.
+- A running session does not stop an update. The files can change while an agent works, as long as the folder has no local change.
+- To see the last result on each computer, open [**Runners**](#runner-branch-updates).
 
 ### Scripts [#repository-scripts]
 

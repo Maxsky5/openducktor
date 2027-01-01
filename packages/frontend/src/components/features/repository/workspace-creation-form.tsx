@@ -1,3 +1,5 @@
+import { DEFAULT_BRANCH_AUTO_UPDATE } from "@openducktor/contracts";
+import { useBranchAutoUpdateSupport } from "@openducktor/frontend-core/git/use-branch-auto-update";
 import { ArrowLeft, ArrowRight, ChevronDown, FolderGit2, RefreshCw } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import {
@@ -18,6 +20,7 @@ import { Stepper, type StepperStep } from "@/components/ui/stepper";
 import { Switch } from "@/components/ui/switch";
 import { type RepositoryLayout, RepositorySource } from "./repository-source";
 import { Spinner } from "@/components/ui/spinner";
+import { BranchAutoUpdateCard } from "./branch-auto-update-card";
 import { DefaultTargetBranchField } from "./default-target-branch-field";
 import { FooterAction } from "./footer-action";
 import type { WorkspaceCreationController, WorkspaceCreationStage } from "./use-workspace-creation";
@@ -240,6 +243,19 @@ function CreationError({ controller }: ControllerProps): ReactElement | null {
   );
 }
 
+/** The option that keeps the default target branch current. An older host does not have it. */
+function BranchUpdateOption({ controller }: ControllerProps): ReactElement | null {
+  if (!useBranchAutoUpdateSupport()) return null;
+  return (
+    <BranchAutoUpdateCard
+      description={`Adds new remote commits every ${DEFAULT_BRANCH_AUTO_UPDATE.intervalMinutes} minutes. A folder with local work does not change. Git hooks run. You can change the interval in the repository settings.`}
+      checked={controller.updatesBranch}
+      disabled={controller.fieldsLocked || controller.createdWorkspaceId !== null}
+      onCheckedChange={controller.setUpdatesBranch}
+    />
+  );
+}
+
 function WorkspaceDetailsFields({ controller }: ControllerProps): ReactElement {
   const { validationError, invalidField, provider, targetBranches } = controller;
   const invalidName = invalidField === "workspaceName";
@@ -305,6 +321,7 @@ function WorkspaceDetailsFields({ controller }: ControllerProps): ReactElement {
             onChange={controller.updateDefaultTargetBranch}
           />
         </div>
+        <BranchUpdateOption controller={controller} />
         <Collapsible
           open={showAdvanced}
           onOpenChange={(open) => setIsAdvancedOpen(open || invalidId)}

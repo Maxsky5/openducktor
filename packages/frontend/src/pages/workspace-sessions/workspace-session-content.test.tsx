@@ -6,6 +6,7 @@ import {
 import { expect, mock, spyOn, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
+  testTwoRunnerWorkspace,
   testWorkspaceCheckout,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -27,19 +28,25 @@ import { toast } from "sonner";
 import { Tabs } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
+import { runnerWorkspaceKey } from "@openducktor/core";
 import { WorkspaceBranchStateContext } from "@/state/app-state-contexts";
+import { branchSwitchesOf } from "@/state/operations/workspace/branch-switches";
 import { AgentSessionReadModelStateContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import {
   filesystemQueryKeys,
   refreshWorkspaceFileQueries,
 } from "@openducktor/frontend-core/queries/filesystem";
 import { currentBranchQueryOptions } from "@openducktor/frontend-core/queries/git";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runner-keys";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import type { HostClient } from "@openducktor/host-client";
 import { connectionOf } from "@openducktor/frontend-core/connection/client-connection";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
+import {
+  createSettingsSnapshotFixture,
+  createWorkspaceRecordFixture,
+} from "@/test-utils/shared-test-fixtures";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import * as filePreview from "@/components/features/agents/task-execution-file-preview";
 import * as toolsModule from "@/components/features/agents/use-workspace-session-tools";
@@ -188,11 +195,7 @@ function renderClosedSession(
       </SessionViewContext>
     );
   }
-  const content = (
-    name: string | null | undefined,
-    currentRevision?: string,
-    isSwitchingBranch = false,
-  ) => (
+  const content = (name: string | null | undefined, currentRevision?: string) => (
     <ClientConnectionProvider connection={connectionOf(queryClient)}>
       <WorkspaceBranchStateContext.Provider
         value={{
@@ -205,7 +208,7 @@ function renderClosedSession(
                 ? { detached: true, revision: currentRevision }
                 : { name, detached: false },
           isLoadingBranches: false,
-          isSwitchingBranch,
+          isSwitchingBranch: false,
           branchSyncDegraded: false,
           switchBranch: async () => {},
         }}
@@ -238,11 +241,8 @@ function renderClosedSession(
       visible = next;
       view.rerender(content(branch, revision));
     },
-    setBranch: (
-      name: string | null | undefined,
-      nextRevision?: string,
-      isSwitchingBranch = false,
-    ) => view.rerender(content(name, nextRevision, isSwitchingBranch)),
+    setBranch: (name: string | null | undefined, nextRevision?: string) =>
+      view.rerender(content(name, nextRevision)),
   };
 }
 
@@ -657,7 +657,63 @@ test("the tools panel stays beside the chat", () => {
   }
 });
 
+test("the branch control of a repository session shows the runner of that session", async () => {
+  const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(() => <div>Chat</div>);
+  const tools = mockTools((props) => <>{props.repositoryBranchControl}</>);
+  const { list, remote, checkouts } = testTwoRunnerWorkspace();
+  const shared = { ...workspace, checkouts };
+  const queryClient = newQueryClient({
+    gitGetBranches: async () => [{ name: "studio-branch", isCurrent: true, isRemote: false }],
+    gitGetCurrentBranch: async ({ runnerId }) => ({
+      name: runnerId === remote.runnerId ? "studio-branch" : "local-branch",
+      detached: false,
+    }),
+  });
+  queryClient.setQueryData(runnerQueryKeys.list, list);
+  const view = render(
+    <ClientConnectionProvider connection={connectionOf(queryClient)}>
+      <WorkspaceBranchStateContext.Provider
+        value={{
+          activeWorkspace: createWorkspaceRecordFixture(shared),
+          branches: [],
+          activeBranch: { name: "local-branch", detached: false },
+          isLoadingBranches: false,
+          isSwitchingBranch: false,
+          branchSyncDegraded: false,
+          switchBranch: async () => {},
+        }}
+      >
+        <WorkspacePreviewTransitionGuardProvider>
+          <Tabs value={record.id}>
+            <WorkspaceSessionContent
+              workspace={shared}
+              {...sessionProps(shared, {
+                ...record,
+                runnerId: remote.runnerId,
+                executionTarget: { kind: "local_repo_root", workingDirectory: "/studio/repo" },
+              })}
+              draftMain={null}
+              isActive
+              panels={createSessionPanelsFixture()}
+            />
+          </Tabs>
+        </WorkspacePreviewTransitionGuardProvider>
+      </WorkspaceBranchStateContext.Provider>
+    </ClientConnectionProvider>,
+  );
+  try {
+    // The Files tab holds the mocked tools, and the right panel opens on another tab.
+    await screen.findByRole("button", { name: /^Current branch: studio-branch/, hidden: true });
+  } finally {
+    view.unmount();
+    queryClient.clear();
+    tools.mockRestore();
+    chat.mockRestore();
+  }
+});
+
 test("a branch change and later refresh each obtain a current read", async () => {
+  const checkout = testWorkspaceCheckout("/repo", workspace.workspaceId);
   const treeKey = filesystemQueryKeys.tree(TEST_RUNNER_ID, "/repo");
   let treeReads = 0;
   function ChatWithTree() {
@@ -675,13 +731,18 @@ test("a branch change and later refresh each obtain a current read", async () =>
   try {
     await waitFor(() => expect(treeReads).toBe(1));
 
-    await act(async () => view.setBranch("feature", undefined, true));
+    // Another view of this checkout switches its branch, such as the branch control of the Git tab.
+    let endSwitch = (): void => {};
+    await act(async () => {
+      endSwitch = branchSwitchesOf(connectionOf(queryClient)).begin(runnerWorkspaceKey(checkout));
+      view.setBranch("feature");
+    });
     await act(async () => {
       await refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo", "full");
     });
     expect(treeReads).toBe(2);
 
-    await act(async () => view.setBranch("feature"));
+    await act(async () => endSwitch());
 
     await waitFor(() => expect(treeReads).toBe(3));
   } finally {

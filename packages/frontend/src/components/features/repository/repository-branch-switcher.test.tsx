@@ -13,8 +13,13 @@ import { WorkspaceBranchStateContext } from "@/state/app-state-contexts";
 import type { WorkspaceBranchStateContextValue } from "@/types/state-slices";
 import { SessionViewShownContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { RepositoryBranchSwitcher } from "./repository-branch-switcher";
+import { type BranchUpdateOutcome, type RunnersListResult } from "@openducktor/contracts";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runner-keys";
+import type { HostClient } from "@openducktor/host-client";
 import {
-  seedTestRunner,
+  testRunnersList,
+  testTwoRunnerWorkspace,
+  TEST_RUNNER_ID,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
@@ -72,10 +77,14 @@ const flush = async (): Promise<void> => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
-const BranchStateProvider = ({ children }: PropsWithChildren) => {
+const BranchStateProvider = ({
+  children,
+  client,
+  runners = testRunnersList(),
+}: PropsWithChildren<{ client?: Partial<HostClient>; runners?: RunnersListResult }>) => {
   const [connection] = useState(() => {
-    const next = createTestClientConnection();
-    seedTestRunner(next.queryClient);
+    const next = createTestClientConnection(client ? { client } : {});
+    next.queryClient.setQueryData(runnerQueryKeys.list, runners);
     return next;
   });
   const currentBranchState = useSyncExternalStore(
@@ -126,6 +135,25 @@ const renderRepositoryBranchSwitcherMarkup = (): string =>
       <RepositoryBranchSwitcher />
     </BranchStateProvider>,
   );
+
+/** Null is the first update, which still runs. */
+const branchUpdateClient = (result: BranchUpdateOutcome | null): Partial<HostClient> => ({
+  branchAutoUpdateStatusGet: async ({ workspaceId }) => ({
+    workspaceId,
+    checkouts: [
+      {
+        runnerId: TEST_RUNNER_ID,
+        result: result && { ...result, checkedAt: "2027-01-01T10:00:00.000Z" },
+      },
+    ],
+  }),
+});
+
+const NOT_UPDATED: BranchUpdateOutcome = {
+  outcome: "not_updated",
+  branch: "main",
+  message: "The checkout has local changes. Commit or discard them.",
+};
 
 describe("RepositoryBranchSwitcher", () => {
   beforeEach(() => {
@@ -332,6 +360,93 @@ describe("RepositoryBranchSwitcher", () => {
     expect(chip.hasAttribute("disabled")).toBe(true);
     fireEvent.click(chip);
     expect(screen.queryByRole("dialog", { name: "Repository branch" })).toBeNull();
+  });
+
+  test.each<[string, string, BranchUpdateOutcome]>([
+    ["Not updated", "main was not updated automatically", NOT_UPDATED],
+    ["Failed", "main could not be updated", { ...NOT_UPDATED, outcome: "failed" }],
+  ])("marks a branch whose automatic update is %s and shows why", async (state, title, result) => {
+    render(
+      <BranchStateProvider client={branchUpdateClient(result)}>
+        <RepositoryBranchSwitcher layout="inline" />
+      </BranchStateProvider>,
+    );
+    const mark = await screen.findByRole("button", {
+      name: `Automatic branch update: ${state}. Show details.`,
+    });
+    await act(async () => {
+      fireEvent.click(mark);
+    });
+    const details = screen.getByRole("dialog", { name: "Automatic branch update" });
+    expect(details.textContent).toContain(title);
+    expect(details.textContent).toContain(NOT_UPDATED.message);
+  });
+
+  test.each<[string, Partial<HostClient>]>([
+    ["current", branchUpdateClient({ outcome: "up_to_date", branch: "main" })],
+    ["updated", branchUpdateClient({ outcome: "updated", branch: "main", commitOid: "abc" })],
+    ["in its first update", branchUpdateClient(null)],
+  ])("shows no mark for a branch that is %s", async (_name, client) => {
+    const readStatus = mock(client.branchAutoUpdateStatusGet!);
+    render(
+      <BranchStateProvider client={{ branchAutoUpdateStatusGet: readStatus }}>
+        <RepositoryBranchSwitcher />
+      </BranchStateProvider>,
+    );
+    await waitFor(() => expect(readStatus).toHaveBeenCalled());
+    await act(flush);
+    expect(screen.queryByRole("button", { name: /Automatic branch update/ })).toBeNull();
+  });
+
+  test("follows the runner of the shown session, not the one that the workspace selects", async () => {
+    const { list, remote, checkouts } = testTwoRunnerWorkspace();
+    updateBranchState({
+      activeWorkspace: { ...branchState.activeWorkspace!, checkouts },
+      activeBranch: { name: "local-branch", detached: false },
+    });
+    const onStudio = { runnerId: remote.runnerId, workspaceId: "workspace-repo" };
+    const client = branchUpdateClient(NOT_UPDATED);
+    const gitSwitchBranch = mock(async () => ({ name: "release", detached: false }));
+    const switcher = (runnerId?: string) => (
+      <BranchStateProvider
+        runners={list}
+        client={{
+          ...client,
+          branchAutoUpdateStatusGet: async ({ workspaceId }) => {
+            const { checkouts: results } = await client.branchAutoUpdateStatusGet!({ workspaceId });
+            return {
+              workspaceId,
+              checkouts: results.map((row) => ({ ...row, runnerId: remote.runnerId })),
+            };
+          },
+          gitGetBranches: async () => [
+            { name: "studio-branch", isCurrent: true, isRemote: false },
+            { name: "release", isCurrent: false, isRemote: false },
+          ],
+          gitGetCurrentBranch: async () => ({ name: "studio-branch", detached: false }),
+          gitSwitchBranch,
+        }}
+      >
+        <RepositoryBranchSwitcher layout="inline" runnerId={runnerId} />
+      </BranchStateProvider>
+    );
+    const mark = { name: /Automatic branch update: Not updated/ };
+    const view = render(switcher(remote.runnerId));
+    await screen.findByRole("button", mark);
+    await waitFor(() =>
+      expect(view.container.innerHTML).toContain('data-branch-value="studio-branch"'),
+    );
+
+    await act(async () => latestOnValueChange?.("release"));
+    await waitFor(() =>
+      expect(gitSwitchBranch).toHaveBeenCalledWith(expect.objectContaining(onStudio), "release"),
+    );
+    expect(switchBranch).not.toHaveBeenCalled();
+
+    // The workspace still selects the local runner, whose checkout has no result to warn about.
+    view.rerender(switcher(TEST_RUNNER_ID));
+    expect(view.container.innerHTML).toContain('data-branch-value="local-branch"');
+    expect(screen.queryByRole("button", mark)).toBeNull();
   });
 
   test("keeps the current branch when the preview guard cancels", async () => {

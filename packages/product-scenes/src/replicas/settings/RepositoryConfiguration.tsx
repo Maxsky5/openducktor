@@ -4,6 +4,7 @@ import { ChevronsUpDown, Copy, FolderGit2, GitBranch } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
+import { Switch } from "../ui/Switch";
 import "./RepositoryConfiguration.css";
 
 /** The words of the groups and the fields. */
@@ -19,6 +20,9 @@ export const CONFIGURATION_TEXT = {
   branchPrefix: "Branch prefix",
   targetBranch: "Default target branch",
   share: "Save in repository",
+  autoUpdate: "Update the default target branch automatically",
+  autoUpdateHint:
+    "Adds new remote commits to the repository folder. A folder with local work does not change. Git hooks run.",
 } as const;
 
 type RepositoryConfigurationProps = {
@@ -115,6 +119,13 @@ export function RepositoryConfiguration({
               <ChevronsUpDown />
             </span>
           </Field>
+        </div>
+        <div className="repo-cfg-card">
+          <div>
+            <b>{CONFIGURATION_TEXT.autoUpdate}</b>
+            <p className="repo-cfg-hint">{CONFIGURATION_TEXT.autoUpdateHint}</p>
+          </div>
+          <Switch />
         </div>
       </Group>
     </div>

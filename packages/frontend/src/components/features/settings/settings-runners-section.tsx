@@ -4,6 +4,7 @@ import {
   useRunnerManagement,
 } from "@openducktor/frontend-core/queries/runner-management";
 import type { DisplayRunner } from "@openducktor/core";
+import { useBranchUpdates } from "@openducktor/frontend-core/git/use-branch-auto-update";
 import { KeyRound, LoaderCircle, Plus, RefreshCw, Unplug } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useSettingsDialogFocus } from "./use-settings-dialog-focus";
@@ -118,6 +119,9 @@ function RunnerList({
   forget: (button: HTMLButtonElement, runner: DisplayRunner) => void;
 }) {
   const { list, change } = manage;
+  const branchUpdates = useBranchUpdates(
+    (repositories?.workspaces ?? []).map(({ workspaceId }) => workspaceId),
+  );
   if (list.isPending)
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -169,12 +173,19 @@ function RunnerList({
       <SettingsListEditor
         title="Runners"
         headerAction={add}
-        items={runners.map((row) => ({
-          id: row.runnerId,
-          label: row.displayName,
-          icon: <RunnerIcon status={row.status} />,
-          description: runnerStatusLabel(row),
-        }))}
+        items={runners.map((row) => {
+          const needsAttention = branchUpdates.hasProblem(row.runnerId);
+          return {
+            id: row.runnerId,
+            label: row.displayName,
+            icon: (
+              <RunnerIcon status={row.status} attention={needsAttention ? "warning" : undefined} />
+            ),
+            description: needsAttention
+              ? `${runnerStatusLabel(row)}, a branch update needs attention`
+              : runnerStatusLabel(row),
+          };
+        })}
         selectedId={selected.runnerId}
         onSelect={next.onSelect}
         disabled={change.isPending || repositories.saving}
