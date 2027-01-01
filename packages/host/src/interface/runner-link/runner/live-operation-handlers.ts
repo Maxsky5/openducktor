@@ -165,7 +165,7 @@ export const createLiveOperationHandlers = (
         Effect.sync(() => live.readStartedRoots(scope)),
       ),
     "live.readScheduledAutoResume": ({ ref }) =>
-      Effect.sync(() => ({ scheduled: autoResume.hasScheduled(ref) })),
+      autoResume.hasScheduled(ref).pipe(Effect.map((scheduled) => ({ scheduled }))),
     "live.resolveSessionProfileId": ({ ref }) => resolveSessionProfileId(ref),
     "live.finalizeStartupPreparation": ({ ref, expectedRuntimeId, ...request }, _signal, emit) =>
       runLiveCall(emit, request, () =>
