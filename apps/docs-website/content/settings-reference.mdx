@@ -86,7 +86,7 @@ A save sends only the values that you changed. If another client of the host cha
 | Desktop app | All sections. |
 | Local browser runner | All sections. **Updates** shows **Browser runner**. |
 | Hosted or remote browser client | All sections except **Remote control**, because only the host computer can share the host. **Updates** shows **Browser runner**. |
-| Mobile app | No Settings dialog. Its **Settings** tab has **Theme**, **Show Thinking Messages**, **Group Tool Calls**, and **Collapse Finished Tool Calls** for that device only. |
+| Mobile app | No Settings dialog. Its **Settings** tab has **Theme**, **Show Thinking Messages**, **Group Tool Calls**, **Collapse Finished Tool Calls**, and **Visible Tool Calls in a Group** for that device only. |
 
 The mobile app also uses these host settings: reusable prompts, **Steer messages by default**, **Auto-resume after usage limits**, **Suggest next prompt**, **Expand file diffs by default**, **Done tasks visible for**, **Empty columns**, and **Remove task worktree on close**. Change them from a desktop or browser client.
 
@@ -801,6 +801,13 @@ Sets message delivery and transcript display for task sessions and workspace ses
 - It needs **Group tool calls**.
 - The default is on.
 - The mobile app has its own switch on each device.
+
+### Visible tool calls in a group [#chat-visible-tool-calls-in-a-group]
+
+- Sets how many of its latest calls a long open group shows, from `1` to `10`. A button in the group shows the earlier calls.
+- It needs **Group tool calls**.
+- The default is `3`.
+- The mobile app has its own choice on each device.
 
 ### Show conversation minimap [#chat-show-conversation-minimap]
 

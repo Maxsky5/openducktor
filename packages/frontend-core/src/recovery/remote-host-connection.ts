@@ -29,6 +29,7 @@ import {
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
   REMOTE_SESSION_MCP_CAPABILITY,
   REMOTE_COMPOSER_PREDICTIONS_CAPABILITY,
+  REMOTE_TOOL_GROUP_VISIBLE_CALLS_CAPABILITY,
   REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
   REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
@@ -108,7 +109,7 @@ const remoteClientHello = (version: string, clientKind: RemoteClientKind) => ({
   appVersion: version,
   supportedProtocolVersions: [REMOTE_PROTOCOL_VERSION],
   requiredCapabilities: [...REMOTE_BASELINE_CAPABILITIES],
-  // Without composer predictions, the client hides their setting.
+  // Without composer predictions or the tool group size, the client hides their setting.
   optionalCapabilities: [
     ...(clientKind === "mobile"
       ? [REMOTE_HOST_CHANNEL_PROBE_CAPABILITY, REMOTE_HOST_CHANNEL_OPEN_CAPABILITY]
@@ -127,6 +128,7 @@ const remoteClientHello = (version: string, clientKind: RemoteClientKind) => ({
     REMOTE_SHARED_REPO_FILES_CAPABILITY,
     REMOTE_SESSION_MCP_CAPABILITY,
     REMOTE_COMPOSER_PREDICTIONS_CAPABILITY,
+    REMOTE_TOOL_GROUP_VISIBLE_CALLS_CAPABILITY,
     REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY,
     REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
     REMOTE_SESSION_MENTIONS_CAPABILITY,

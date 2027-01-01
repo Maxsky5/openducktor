@@ -397,13 +397,20 @@ describe("groupToolRuns", () => {
 
 describe("earlier calls", () => {
   test("shows the earlier calls of a run of hundreds a page at a time", () => {
-    expect(readEarlierCalls(300, undefined)).toEqual({
+    expect(readEarlierCalls(300, undefined, 5)).toEqual({
       earlierCallCount: 295,
       shownEarlierCount: 0,
     });
-    expect(readEarlierCalls(300, 270)).toEqual({ earlierCallCount: 270, shownEarlierCount: 25 });
-    // A run of six calls shows them all.
-    expect(readEarlierCalls(6, undefined)).toEqual({ earlierCallCount: 0, shownEarlierCount: 0 });
+    expect(readEarlierCalls(300, 270, 5)).toEqual({ earlierCallCount: 270, shownEarlierCount: 25 });
+    // A run with one call more than its visible calls shows them all.
+    expect(readEarlierCalls(4, undefined, 3)).toEqual({
+      earlierCallCount: 0,
+      shownEarlierCount: 0,
+    });
+    expect(readEarlierCalls(5, undefined, 3)).toEqual({
+      earlierCallCount: 2,
+      shownEarlierCount: 0,
+    });
     expect(readHideEarlierCallsLabel(25)).toBe("Hide 25 earlier calls");
     expect(readShowEarlierCallsLabel(295)).toBe("Show 25 of 295 earlier calls");
     expect(readEarlierCallStep(295)).toBe(25);

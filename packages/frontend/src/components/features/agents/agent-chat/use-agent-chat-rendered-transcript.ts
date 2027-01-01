@@ -24,6 +24,7 @@ import {
   buildToolRunWindowRows,
   buildTurnItems,
   foldUserMessageAnchors,
+  type ToolRunDisplay,
   type ToolRunFolds,
   type ToolRunWindowRows,
 } from "./agent-chat-tool-run-layout";
@@ -31,8 +32,8 @@ import { buildAgentChatTurnAnchors } from "@openducktor/frontend-core/sessions/t
 import {
   type ToolRunActions,
   type ToolRunFoldStore,
-  useCollapseFinishedToolRuns,
   useToolRunClassifier,
+  useToolRunDisplay,
   useToolRunFolds,
 } from "./agent-chat-tool-run-folds";
 import { REVEAL_ELEMENT_EVENT } from "@/lib/reveal-element";
@@ -104,12 +105,13 @@ const areTurnItemsIdentical = (
 const readTailOpenToolRun = (
   windowRows: ToolRunWindowRows,
   folds: ToolRunFolds,
+  visibleCalls: number,
 ): TailOpenToolRun | null => {
   const lastRow = windowRows.rows.at(-1);
   if (!lastRow) return null;
   const run = windowRows.runs.get(lastRow.key);
   if (!run || folds.choices.get(run.runKey) === "folded") return null;
-  const earlier = readEarlierCalls(run.rows.length, folds.keptHidden.get(run.runKey));
+  const earlier = readEarlierCalls(run.rows.length, folds.keptHidden.get(run.runKey), visibleCalls);
   if (earlier.earlierCallCount > 0) return null;
   return { runKey: run.runKey, callCount: run.rows.length };
 };
@@ -140,7 +142,7 @@ const buildRenderedTurn = ({
   visibleRows,
   windowRows,
   folds,
-  collapseFinishedRuns,
+  toolRunDisplay,
   sessionStreamingAssistantMessageId,
 }: {
   turn: AgentChatTurnAnchor;
@@ -148,7 +150,7 @@ const buildRenderedTurn = ({
   visibleRows: readonly AgentChatTranscriptRow[];
   windowRows: ReturnType<typeof buildToolRunWindowRows>;
   folds: ReturnType<typeof useToolRunFolds>;
-  collapseFinishedRuns: boolean;
+  toolRunDisplay: ToolRunDisplay;
   sessionStreamingAssistantMessageId: string | null;
 }): AgentChatRenderedTurn => {
   if (
@@ -163,7 +165,7 @@ const buildRenderedTurn = ({
       previous.items.some((item) => item.kind === "tool_run") ||
       previous.rows.some((row) => windowRows.runs.has(row.key));
     const items = hasToolRunInTurn
-      ? buildTurnItems(previous.rows, windowRows, folds, collapseFinishedRuns)
+      ? buildTurnItems(previous.rows, windowRows, folds, toolRunDisplay)
       : previous.items;
     if (
       previous.activeStreamingAssistantMessageId === activeStreamingAssistantMessageId &&
@@ -183,7 +185,7 @@ const buildRenderedTurn = ({
   return {
     key: turn.key,
     rows,
-    items: buildTurnItems(rows, windowRows, folds, collapseFinishedRuns),
+    items: buildTurnItems(rows, windowRows, folds, toolRunDisplay),
     activeStreamingAssistantMessageId: getTurnActiveStreamingAssistantMessageId(
       rows,
       sessionStreamingAssistantMessageId,
@@ -312,7 +314,7 @@ export function useAgentChatRenderedTranscript({
   );
   const effectiveShouldResetTranscriptWindow = shouldResetWindow || isTranscriptModelMissing;
   const folds = useToolRunFolds(toolRunFolds);
-  const collapseFinishedRuns = useCollapseFinishedToolRuns();
+  const toolRunDisplay = useToolRunDisplay();
   const previousTurnAnchorsRef = useRef<AgentChatTurnAnchor[]>([]);
   const turnAnchors = useMemo(() => {
     const next =
@@ -330,7 +332,10 @@ export function useAgentChatRenderedTranscript({
   const userMessageAnchors = localImages.waiting
     ? EMPTY_USER_MESSAGE_ANCHORS
     : rawUserMessageAnchors;
-  const tailOpenRun = useMemo(() => readTailOpenToolRun(windowRows, folds), [folds, windowRows]);
+  const tailOpenRun = useMemo(
+    () => readTailOpenToolRun(windowRows, folds, toolRunDisplay.toolGroupVisibleCalls),
+    [folds, toolRunDisplay.toolGroupVisibleCalls, windowRows],
+  );
   const gatedWindowRows = localImages.waiting ? EMPTY_TRANSCRIPT_ROWS : windowRows.rows;
   const gatedTurnAnchors = localImages.waiting ? EMPTY_TURN_ANCHORS : turnAnchors;
   const {
@@ -371,7 +376,7 @@ export function useAgentChatRenderedTranscript({
         visibleRows,
         windowRows,
         folds,
-        collapseFinishedRuns,
+        toolRunDisplay,
         sessionStreamingAssistantMessageId: transcriptModelState.activeStreamingAssistantMessageId,
       }),
     );
@@ -380,8 +385,8 @@ export function useAgentChatRenderedTranscript({
       ? previousTurns
       : turns;
   }, [
-    collapseFinishedRuns,
     folds,
+    toolRunDisplay,
     visibleRows,
     visibleTurnAnchors,
     windowRows,

@@ -147,6 +147,8 @@ export const REMOTE_SHARED_REPO_FILES_CAPABILITY = "repository.shared_files.v1";
 export const REMOTE_SESSION_MCP_CAPABILITY = "session.mcp_servers.v1";
 /** The host predicts the next prompt of a session and accepts the `chat.composerPredictions` setting. */
 export const REMOTE_COMPOSER_PREDICTIONS_CAPABILITY = "session.composer_predictions.v1";
+/** The host accepts the `chat.toolGroupVisibleCalls` setting. */
+export const REMOTE_TOOL_GROUP_VISIBLE_CALLS_CAPABILITY = "chat.tool_group_visible_calls.v1";
 /** The host serves `get_theme`, which reads the theme without a runner. */
 export const REMOTE_THEME_READ_CAPABILITY = "theme.read.v1";
 export const REMOTE_CONNECTION_HEADER = "x-openducktor-connection-id";

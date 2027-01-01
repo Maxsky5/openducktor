@@ -140,6 +140,7 @@ export const ICONS = {
   "message-square-plus": "message-square-plus",
   "message-square-text": "message-square-text",
   "messages-square": "messages-square",
+  minus: "minus",
   monitor: "monitor",
   moon: "moon",
   "moon-star": "moon-star",

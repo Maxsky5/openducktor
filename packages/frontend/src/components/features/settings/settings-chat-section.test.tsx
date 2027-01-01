@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { ChatSettings } from "@openducktor/contracts";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { REMOTE_COMPOSER_PREDICTIONS_CAPABILITY } from "@openducktor/contracts";
+import {
+  REMOTE_COMPOSER_PREDICTIONS_CAPABILITY,
+  REMOTE_TOOL_GROUP_VISIBLE_CALLS_CAPABILITY,
+} from "@openducktor/contracts";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import {
   createTestClientConnection,
@@ -125,6 +128,32 @@ describe("settings chat section", () => {
 
     renderSettingsChatSection(createChatSettings({ groupToolCalls: false }));
     expect(screen.getAllByRole("switch", { name }).at(-1)?.hasAttribute("disabled")).toBe(true);
+  });
+
+  test("edits the visible calls of a tool group, which need grouped tool calls", () => {
+    const chat = createChatSettings();
+    const { getLatestChat } = renderSettingsChatSectionWithUpdates(chat);
+
+    const name = "Visible tool calls in a group";
+    const field = screen.getByRole<HTMLInputElement>("spinbutton", { name });
+    expect(field.value).toBe("3");
+    fireEvent.change(field, { target: { value: "8" } });
+    expect(getLatestChat()).toEqual({ ...chat, toolGroupVisibleCalls: 8 });
+
+    cleanup();
+    renderSettingsChatSection(createChatSettings({ groupToolCalls: false }));
+    expect(screen.getByRole("spinbutton", { name }).hasAttribute("disabled")).toBe(true);
+  });
+
+  test("hides the visible calls of a tool group on a host without the capability", () => {
+    const connection = createTestClientConnection({
+      host: {
+        ...createTestHostConnection(),
+        hasCapability: (capability) => capability !== REMOTE_TOOL_GROUP_VISIBLE_CALLS_CAPABILITY,
+      },
+    });
+    renderSettingsChatSection(createChatSettings(), false, connection);
+    expect(screen.queryByText("Visible tool calls in a group")).toBeNull();
   });
 
   test("switch is disabled when disabled prop is true", () => {

@@ -1874,6 +1874,7 @@ describe("createWorkspaceSettingsService", () => {
       showThinkingMessages: true,
       groupToolCalls: false,
       collapseFinishedToolCalls: true,
+      toolGroupVisibleCalls: 7,
       expandFileDiffsByDefault: false,
       diffStyle: "unified" as const,
       diffIndicators: "none" as const,

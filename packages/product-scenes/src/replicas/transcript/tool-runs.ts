@@ -64,10 +64,13 @@ export function runCounts(kinds: readonly CallKind[]): string {
   }).join(" · ");
 }
 
-/** A long open run shows this many of its latest calls, under the bar of its earlier calls. */
-export const LATEST_CALL_COUNT = 5;
+/**
+ * A long open run shows this many of its latest calls, under the bar of its earlier calls: the
+ * default of the toolGroupVisibleCalls setting.
+ */
+export const LATEST_CALL_COUNT = 3;
 
-/** The calls that an open run hides under its bar. A run of six calls or fewer hides none. */
+/** The calls that an open run hides under its bar. A run with one call more hides none. */
 export function earlierCallCount(callCount: number): number {
   return callCount <= LATEST_CALL_COUNT + 1 ? 0 : callCount - LATEST_CALL_COUNT;
 }
@@ -75,13 +78,16 @@ export function earlierCallCount(callCount: number): number {
 /** The bar shows earlier calls a page at a time. */
 const EARLIER_CALL_PAGE_SIZE = 25;
 
+/** A page that would leave this many calls or fewer shows them too. */
+const MAX_JOINED_CALL_COUNT = 5;
+
 /**
  * The label of the bar of the earlier calls, such as `Show 3 earlier calls`, or `Show 25 of 180
  * earlier calls` when a page leaves more than a few.
  */
 export function showEarlierLabel(earlier: number): string {
   const step =
-    earlier <= EARLIER_CALL_PAGE_SIZE + LATEST_CALL_COUNT ? earlier : EARLIER_CALL_PAGE_SIZE;
+    earlier <= EARLIER_CALL_PAGE_SIZE + MAX_JOINED_CALL_COUNT ? earlier : EARLIER_CALL_PAGE_SIZE;
   const calls = `${earlier} earlier call${earlier === 1 ? "" : "s"}`;
   return step < earlier ? `Show ${step} of ${calls}` : `Show ${calls}`;
 }

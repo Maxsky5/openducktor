@@ -8,7 +8,7 @@ import {
   groupToolRuns,
   readToolRunClassifier,
 } from "@openducktor/frontend-core/sessions/transcript/tool-runs";
-import { buildToolRunWindowRows, buildTurnItems } from "./agent-chat-tool-run-layout";
+import { buildToolRunItems, buildToolRunWindowRows } from "./agent-chat-tool-run-layout";
 import {
   type AgentChatTurnRowProps,
   type AgentChatTurnGroupProps,
@@ -17,8 +17,6 @@ import {
   isAgentChatTurnRowStreamingAssistant,
 } from "./agent-chat-turn-group-comparator";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
-
-const NO_FOLDS = { choices: new Map(), keptHidden: new Map() };
 
 const createSessionIdentity = (): AgentSessionIdentity => ({
   runnerId: TEST_RUNNER_ID,
@@ -286,7 +284,7 @@ describe("areAgentChatTurnGroupPropsEqual", () => {
       return {
         ...baseProps().turn,
         rows: windowRows.rows,
-        items: buildTurnItems(windowRows.rows, windowRows, NO_FOLDS, false),
+        items: buildToolRunItems(rows, classify),
       };
     };
     const props = baseProps({ turn: turnOf([shown, running]) });

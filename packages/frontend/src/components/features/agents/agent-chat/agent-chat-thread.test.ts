@@ -1752,19 +1752,19 @@ describe("AgentChatThread", () => {
     // The run shows its latest calls under a control, so the answer after it stays in reach.
     expect(screen.getByText("All checks ran.")).toBeTruthy();
     expect(screen.getByText("echo check 39")).toBeTruthy();
-    expect(screen.queryByText("echo check 33")).toBeNull();
+    expect(screen.queryByText("echo check 35")).toBeNull();
     // The call before the latest calls waits hidden above them, to go out when a call comes.
-    expect(screen.getByText("echo check 34").closest("[aria-hidden='true']")).toBeTruthy();
+    expect(screen.getByText("echo check 36").closest("[aria-hidden='true']")).toBeTruthy();
     const header = screen.getByRole("button", { name: /40 commands/ });
 
     // The earlier calls show a page at a time, and hide again.
-    fireEvent.click(screen.getByRole("button", { name: "Show 25 of 35 earlier calls" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show 25 of 37 earlier calls" }));
     await act(flush);
-    expect(screen.getByText("echo check 10")).toBeTruthy();
-    expect(screen.queryByText("echo check 9")).toBeNull();
+    expect(screen.getByText("echo check 12")).toBeTruthy();
+    expect(screen.queryByText("echo check 11")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Hide 25 earlier calls" }));
     await act(flush);
-    expect(screen.queryByText("echo check 10")).toBeNull();
+    expect(screen.queryByText("echo check 12")).toBeNull();
 
     fireEvent.click(header);
     await act(flush);
@@ -1781,8 +1781,35 @@ describe("AgentChatThread", () => {
 
     // The run opens again with its latest calls.
     expect(header.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("button", { name: "Show 25 of 35 earlier calls" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show 25 of 37 earlier calls" })).toBeTruthy();
     expect(screen.getByText("echo check 39")).toBeTruthy();
+  });
+
+  test("a long tool run shows as many latest calls as the chat setting gives", async () => {
+    const model = completeThreadModel({
+      ...longRunModel(8),
+      messagesContainerRef: createRef<HTMLDivElement>(),
+    });
+    const threadOf = (toolGroupVisibleCalls: number) =>
+      createElement(
+        AgentChatSettingsProvider,
+        {
+          value: createChatSettingsFixture({
+            collapseFinishedToolCalls: false,
+            toolGroupVisibleCalls,
+          }),
+        },
+        createElement(AgentChatThreadComponent, { model }),
+      );
+    const rendered = render(threadOf(5));
+    await act(flush);
+    expect(screen.getByRole("button", { name: "Show 3 earlier calls" })).toBeTruthy();
+
+    rendered.rerender(threadOf(1));
+    await act(flush);
+    expect(screen.getByRole("button", { name: "Show 7 earlier calls" })).toBeTruthy();
+    expect(screen.getByText("echo check 7")).toBeTruthy();
+    expect(screen.queryByText("echo check 5")).toBeNull();
   });
 
   test("showing every earlier call of a run longer than the row window keeps the rows above it", async () => {
@@ -1792,9 +1819,9 @@ describe("AgentChatThread", () => {
       within(screen.getByText(label).closest("button")!.parentElement!);
 
     for (const name of [
-      "Show 25 of 75 earlier calls",
-      "Show 25 of 50 earlier calls",
-      "Show 25 earlier calls",
+      "Show 25 of 77 earlier calls",
+      "Show 25 of 52 earlier calls",
+      "Show 27 earlier calls",
     ]) {
       fireEvent.click(earlierCallControls(name).getByRole("button", { name }));
       await act(flush);
@@ -1802,9 +1829,9 @@ describe("AgentChatThread", () => {
 
     // The window keeps the rows above the run, so nothing above the header moves, and mounts the
     // first calls under it, up to the most rows that it mounts.
-    const controls = earlierCallControls("Hide 75 earlier calls");
+    const controls = earlierCallControls("Hide 77 earlier calls");
     expect(controls.queryByRole("button", { name: /Show .* earlier calls/ })).toBeNull();
-    expect(controls.getByRole("button", { name: "Hide 75 earlier calls" })).toBeTruthy();
+    expect(controls.getByRole("button", { name: "Hide 77 earlier calls" })).toBeTruthy();
     expect(screen.getByText("echo check 0")).toBeTruthy();
     expect(screen.getByText("Run every check")).toBeTruthy();
     expect(rendered.container.querySelectorAll("[data-row-key]").length).toBeLessThanOrEqual(60);

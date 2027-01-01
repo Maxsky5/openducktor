@@ -31,12 +31,19 @@ type Meta = { tool: string; toolType: ToolType; input: { command?: string } };
 // SAFETY: tool-runs.ts exports these values and functions, and a missing export fails the test.
 const runs = await importProduct<{
   TOOL_RUN_CALL_KINDS: readonly string[];
-  TOOL_RUN_LATEST_CALL_COUNT: number;
   readToolRunCountLabels: (summary: Summary) => string[];
   readToolRunTitle: (summary: Summary) => string;
-  readEarlierCalls: (callCount: number, keptHidden: undefined) => { earlierCallCount: number };
+  readEarlierCalls: (
+    callCount: number,
+    keptHidden: undefined,
+    visibleCalls: number,
+  ) => { earlierCallCount: number };
   readShowEarlierCallsLabel: (earlierCallCount: number) => string;
 }>("packages/frontend-core/src/sessions/transcript/tool-runs.ts");
+// SAFETY: config-schemas.ts exports this value, and a missing export fails the test.
+const { DEFAULT_CHAT_SETTINGS } = await importProduct<{
+  DEFAULT_CHAT_SETTINGS: { toolGroupVisibleCalls: number };
+}>("packages/contracts/src/config-schemas.ts");
 // SAFETY: agent-chat-tool-presentation.ts exports these, and a missing export fails the test.
 const presentation = await importProduct<{
   readToolCallName: (meta: Meta, displayName: string) => string;
@@ -128,9 +135,9 @@ describe("the tool runs copied from the app", () => {
 
   test("a long run hides its earlier calls under the bar of the app", () => {
     expect<readonly string[]>(CALL_KINDS).toEqual(runs.TOOL_RUN_CALL_KINDS);
-    expect(LATEST_CALL_COUNT).toBe(runs.TOOL_RUN_LATEST_CALL_COUNT);
+    expect(LATEST_CALL_COUNT).toBe(DEFAULT_CHAT_SETTINGS.toolGroupVisibleCalls);
     for (let count = 1; count <= 60; count += 1) {
-      const earlier = runs.readEarlierCalls(count, undefined).earlierCallCount;
+      const earlier = runs.readEarlierCalls(count, undefined, LATEST_CALL_COUNT).earlierCallCount;
       expect(earlierCallCount(count)).toBe(earlier);
       if (earlier > 0)
         expect(showEarlierLabel(earlier)).toBe(runs.readShowEarlierCallsLabel(earlier));

@@ -74,7 +74,7 @@ describe("AgentChatImageStrip and transcript image integration", () => {
       windowRows.rows,
       windowRows,
       { choices: new Map(), keptHidden: new Map() },
-      true,
+      { collapseFinishedToolCalls: true, toolGroupVisibleCalls: 3 },
     );
     const toolRun = items.find((item) => item.kind === "tool_run");
     if (!toolRun || toolRun.kind !== "tool_run") {

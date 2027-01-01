@@ -77,12 +77,13 @@ export const ToolRunListRow = memo(function ToolRunListRow({
   const collapseFinished = useDevicePreferences(
     (state) => state.preferences.collapseFinishedToolCalls,
   );
+  const visibleCalls = useDevicePreferences((state) => state.preferences.toolGroupVisibleCalls);
   // A finished run that the agent wrote after folds, unless the reader opened it.
   const disclosure = useDisclosure(!(collapseFinished && item.settled), `${item.runKey}:tool-run`);
   const [keptHidden, chooseKeptHidden] = useKeptHiddenCalls(`${item.runKey}:kept-hidden`);
   const countLabels = readToolRunCountLabels(item);
   const title = readToolRunTitle(item);
-  const earlier = readEarlierCalls(item.rows.length, keptHidden);
+  const earlier = readEarlierCalls(item.rows.length, keptHidden, visibleCalls);
   const states = readToolRunStates(item, !disclosure.open);
   const stripImages = useMemo(
     () => readToolRunImages(item.rows, workingDirectory),
@@ -205,7 +206,7 @@ function ToolRunCalls({
 /**
  * The line at the top of a long open run. It shows the earlier calls that the run hides, a page
  * at a time, with the failed calls among them. After the reader showed some, it also hides them
- * again. A run of six calls or fewer has no such line.
+ * again. A run that hides no call has no such line.
  */
 function EarlierCallsBar({
   item,

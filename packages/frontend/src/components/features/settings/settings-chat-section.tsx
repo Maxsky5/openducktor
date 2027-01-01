@@ -6,10 +6,13 @@ import {
   CHAT_LINE_OVERFLOW_VALUES,
   type ChatSettings,
   REMOTE_COMPOSER_PREDICTIONS_CAPABILITY,
+  REMOTE_TOOL_GROUP_VISIBLE_CALLS_CAPABILITY,
+  TOOL_GROUP_VISIBLE_CALLS_RANGE,
 } from "@openducktor/contracts";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import type { ReactElement } from "react";
 import { isApplePlatform } from "@/lib/device-platform";
+import { SettingsNumberRow } from "./settings-number-row";
 import { SettingsSwitchRow } from "./settings-switch-row";
 import {
   type SettingsSegmentedOption,
@@ -61,8 +64,12 @@ export function SettingsChatSection({
   disabled,
   onUpdateChat,
 }: SettingsChatSectionProps): ReactElement {
-  // An older host refuses the setting in a settings save, so the row shows only on a host that has it.
+  // An older host refuses these settings in a settings save, so each row shows only on a host that
+  // has its setting.
   const composerPredictionsAvailable = useHostCapability(REMOTE_COMPOSER_PREDICTIONS_CAPABILITY);
+  const toolGroupVisibleCallsAvailable = useHostCapability(
+    REMOTE_TOOL_GROUP_VISIBLE_CALLS_CAPABILITY,
+  );
   return (
     <div className="grid gap-4 p-4">
       <div className="flex flex-col gap-2">
@@ -139,6 +146,19 @@ export function SettingsChatSection({
           onUpdateChat((current) => ({ ...current, collapseFinishedToolCalls: checked }))
         }
       />
+
+      {toolGroupVisibleCallsAvailable ? (
+        <SettingsNumberRow
+          title="Visible tool calls in a group"
+          description="How many of its latest calls an open group shows."
+          value={chat.toolGroupVisibleCalls}
+          {...TOOL_GROUP_VISIBLE_CALLS_RANGE}
+          disabled={disabled || !chat.groupToolCalls}
+          onValueChange={(toolGroupVisibleCalls) =>
+            onUpdateChat((current) => ({ ...current, toolGroupVisibleCalls }))
+          }
+        />
+      ) : null}
 
       <SettingsSwitchRow
         title="Show conversation minimap"

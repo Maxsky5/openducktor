@@ -7,7 +7,7 @@ import {
   type ToolRunClassifier,
 } from "@openducktor/frontend-core/sessions/transcript/tool-runs";
 import { createContext, useSyncExternalStore } from "react";
-import type { ToolRunFoldChoice, ToolRunFolds } from "./agent-chat-tool-run-layout";
+import type { ToolRunDisplay, ToolRunFoldChoice, ToolRunFolds } from "./agent-chat-tool-run-layout";
 import { createStore } from "zustand/vanilla";
 
 /**
@@ -81,10 +81,5 @@ export const useToolRunClassifier = (
   return groupToolCalls ? readToolRunClassifier(runtimePresentation.presentToolCall) : NO_TOOL_RUNS;
 };
 
-/**
- * Whether a tool run folds once its calls all ended and another row follows it. The
- * `collapseFinishedToolCalls` chat setting turns it off.
- */
-export const useCollapseFinishedToolRuns = (): boolean =>
-  useAgentChatSettings()?.collapseFinishedToolCalls ??
-  DEFAULT_CHAT_SETTINGS.collapseFinishedToolCalls;
+export const useToolRunDisplay = (): ToolRunDisplay =>
+  useAgentChatSettings() ?? DEFAULT_CHAT_SETTINGS;

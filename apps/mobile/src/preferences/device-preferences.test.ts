@@ -12,6 +12,7 @@ describe("device preferences", () => {
         showReasoning: false,
         groupToolCalls: true,
         collapseFinishedToolCalls: true,
+        toolGroupVisibleCalls: 3,
       },
       invalid: null,
     });
@@ -19,16 +20,17 @@ describe("device preferences", () => {
 
   test("persists each change", () => {
     const store = createMemoryDeviceStore();
-    createDevicePreferences(store).update({ theme: "dark" });
+    createDevicePreferences(store).update({ theme: "dark", toolGroupVisibleCalls: 7 });
     expect(createDevicePreferences(store).state.getState().preferences).toEqual({
       theme: "dark",
       showReasoning: false,
       groupToolCalls: true,
       collapseFinishedToolCalls: true,
+      toolGroupVisibleCalls: 7,
     });
   });
 
-  test("groups tool calls and folds finished groups for a record from before those preferences", () => {
+  test("gives a record from before the tool group preferences their defaults", () => {
     const store = createMemoryDeviceStore({
       [DEVICE_PREFERENCES_KEY]: JSON.stringify({ theme: "dark", showReasoning: true }),
     });
@@ -38,9 +40,21 @@ describe("device preferences", () => {
         showReasoning: true,
         groupToolCalls: true,
         collapseFinishedToolCalls: true,
+        toolGroupVisibleCalls: 3,
       },
       invalid: null,
     });
+  });
+
+  test("reports a count of visible calls that a tool group cannot show", () => {
+    const store = createMemoryDeviceStore({
+      [DEVICE_PREFERENCES_KEY]: JSON.stringify({
+        theme: "dark",
+        showReasoning: true,
+        toolGroupVisibleCalls: 0,
+      }),
+    });
+    expect(createDevicePreferences(store).state.getState().invalid?.name).toBe("Preferences");
   });
 
   test("reports a damaged record and resets only that record", () => {

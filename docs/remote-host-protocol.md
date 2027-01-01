@@ -216,6 +216,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `session.mcp_servers.v1` | The host serves `session_mcp_options`, `agent_runtime_load_session_mcp_servers`, and `workspace_session_set_draft_mcp_servers`, accepts optional `mcpServerOverrides` on session launch and fork commands, accepts optional `workingDirectory` on `agent_assets_mcp_connections`, and publishes optional `mcpNotices` on live session snapshots. Clients require both `agent.assets.v1` and `session.mcp_servers.v1` to show per-session MCP controls. |
 | `session.draft_tools.v1` | The host runs terminals and browser tabs for a new session draft. It accepts the optional `draft` field on `terminal_create`, `browser_tab_open`, and `browser_tab_start`, accepts the optional `sessionId` and `firstMessageComments` on `workspace_session_launch` and saves the session under `sessionId`, and serves `workspace_session_draft_busy_terminals`, `workspace_session_draft_release`, and `workspace_session_first_message_comments`. A client without it shows no panels on the draft page and sends none of these fields. |
 | `session.composer_predictions.v1` | The host accepts the `chat.composerPredictions` setting and publishes the optional `composerPrediction` field on live session snapshots. A client without it hides the setting. A client that reads no prediction shows its normal placeholder. |
+| `chat.tool_group_visible_calls.v1` | The host accepts the `chat.toolGroupVisibleCalls` setting. Without it, a desktop or browser client hides the setting and shows the default count. The mobile app does not use it, because each device keeps its own count. |
 
 Discovery returns `shell`, `appVersion`, `hostInstanceId`, `hostId`, optional `serverId`, `accessPolicy: "pairing"`, and supported protocol versions with capability names.
 `hostInstanceId` identifies the live host run; it is not a durable trust identity.
@@ -235,7 +236,7 @@ Negotiation sends this client hello:
   "clientKind": "mobile",
   "pairingCode": "123456",
   "requiredCapabilities": ["host.work.v1", "host.channel.v1", "agent.live.v1", "terminal.v3", "work.resources.v1"],
-  "optionalCapabilities": ["agent.queue_dismiss.v1", "history.tool_details.v1", "history.compact_pages.v1", "session.html_previews.v1", "agent.assets.v1", "git.pull_request_search.v1", "runtime.profiles.v1", "repository.shared_files.v1", "session.mcp_servers.v1", "session.directory_context.v1", "session.mentions.v1", "session.side_chats.v1", "session.side_chat_titles.v1", "session.snooze.v1", "session.pull_requests.v1", "session.composer_predictions.v1"]
+  "optionalCapabilities": ["agent.queue_dismiss.v1", "history.tool_details.v1", "history.compact_pages.v1", "session.html_previews.v1", "agent.assets.v1", "git.pull_request_search.v1", "runtime.profiles.v1", "repository.shared_files.v1", "session.mcp_servers.v1", "session.directory_context.v1", "session.mentions.v1", "session.side_chats.v1", "session.side_chat_titles.v1", "session.snooze.v1", "session.pull_requests.v1", "session.composer_predictions.v1", "chat.tool_group_visible_calls.v1"]
 }
 ```
 
