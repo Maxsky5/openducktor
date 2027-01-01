@@ -9,17 +9,6 @@ import { Deferred, Effect, type Scope } from "effect";
 export const createKeyedSharedFlight = <K, A, E>(options: { scope?: Scope.Scope } = {}) => {
   const flights = new Map<K, Deferred.Deferred<A, E>>();
 
-  const complete = (key: K, deferred: Deferred.Deferred<A, E>, work: Effect.Effect<A, E>) =>
-    Effect.onExit(work, (exit) =>
-      Effect.sync(() => {
-        // Release the key before waking callers, so a caller that resumes can start a new run.
-        if (flights.get(key) === deferred) {
-          flights.delete(key);
-        }
-        Deferred.doneUnsafe(deferred, exit);
-      }),
-    ).pipe(Effect.ignore);
-
   const run = (key: K, work: Effect.Effect<A, E>): Effect.Effect<A, E> =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
@@ -35,8 +24,16 @@ export const createKeyedSharedFlight = <K, A, E>(options: { scope?: Scope.Scope 
         });
         if (reservation.created) {
           // A fork inherits the uninterruptible region. Time limits in the work need interruption.
-          const shared = Effect.interruptible(complete(key, reservation.deferred, work));
-          yield* options.scope ? Effect.forkIn(shared, options.scope) : Effect.forkDetach(shared);
+          const shared = Effect.interruptible(work);
+          const fiber = yield* options.scope
+            ? Effect.forkIn(shared, options.scope)
+            : Effect.forkDetach(shared);
+          // The observer also runs when a closed scope interrupts the work before its first step.
+          fiber.addObserver((exit) => {
+            // Release the key before waking callers, so a caller that resumes can start a new run.
+            flights.delete(key);
+            Deferred.doneUnsafe(reservation.deferred, exit);
+          });
         }
         return yield* restore(Deferred.await(reservation.deferred));
       }),
