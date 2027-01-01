@@ -19,6 +19,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigation } from "expo-router";
 import { type ReactElement, useState } from "react";
 import { View } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { useFontScale } from "@/ui/window-metrics";
 import { SheetFrame } from "@/navigation/sheet-frame";
@@ -38,6 +39,7 @@ import {
 import type { ChatSheetParams } from "./chat-sheet-params";
 import { ChatSheetStateScreen } from "./chat-sheet-states";
 import { useChatRecord } from "./use-chat-record";
+import { runAfterSheetClose } from "@/navigation/after-transition";
 import { closeScreen } from "@/navigation/close-screen";
 
 /** What happens to the worktree, under the worktree switch. The branch name is code. */
@@ -274,6 +276,7 @@ function ArchiveChatForm({
 
 function ArchiveChatRead({ params }: { params: ChatSheetParams }): ReactElement {
   const navigation = useNavigation();
+  const reducedMotion = useReducedMotion();
   const read = useChatRecord(params.workspaceId, params.sessionId);
   const archive = useArchiveWorkspaceSession(params.workspaceId, params.sessionId);
   if (read.status !== "ready")
@@ -283,11 +286,14 @@ function ArchiveChatRead({ params }: { params: ChatSheetParams }): ReactElement 
       target={read}
       archive={archive}
       onConfirm={(input) => {
-        archive.submit(input, {
-          workspaceLabel: read.workspace.workspaceName,
-          targetLabel: workspaceSessionTitle(read.record),
-        });
         closeScreen(navigation);
+        // The archive takes the row out of the Sessions list at once.
+        runAfterSheetClose(reducedMotion, () => {
+          void archive.submit(input, {
+            workspaceLabel: read.workspace.workspaceName,
+            targetLabel: workspaceSessionTitle(read.record),
+          });
+        });
       }}
     />
   );

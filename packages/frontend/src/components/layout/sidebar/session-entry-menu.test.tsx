@@ -21,7 +21,8 @@ import {
   useFileTabsLeaveGuard,
 } from "@/features/file-tabs/use-file-tabs-leave-controller";
 import { editFileTab, startFileTabSave, endFileTabSave } from "@/test-utils/file-tab-edits";
-import { useRef } from "react";
+import { useRef, useSyncExternalStore } from "react";
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { Link, MemoryRouter, useLocation } from "react-router";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import { usePublishVisibleSessionTarget } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
@@ -63,9 +64,15 @@ function MenuHarness({
   const leave = useFileTabsLeaveController({ ownerKey: selected?.key ?? null, repoPath: null });
   useFileTabsLeaveGuard(leave);
   const records = useQuery({ ...workspaceSessionListQueryOptions("beta"), enabled: false });
+  const { backgroundOperations } = useClientConnection();
+  const archiving = useSyncExternalStore(
+    backgroundOperations.subscribe,
+    backgroundOperations.getArchivingChats,
+  );
   const visible = entries.flatMap((entry) => {
     if (entry.context.kind !== "workspace") return [entry];
     const id = entry.context.session.id;
+    if (archiving.some((chat) => chat.sessionId === id)) return [];
     const record = records.data?.find((record) => record.id === id);
     return record
       ? [
@@ -346,13 +353,13 @@ test.each(
       { operationId: expect.any(String) },
     );
     await waitFor(() => expect(view.queryByRole("dialog", { name: "Archive session" })).toBeNull());
+    expect(row.isConnected).toBe(false);
+    if (source !== "row") {
+      const next = view.getByRole("button", { name: /Chat keep/ });
+      await waitFor(() => expect(document.activeElement === next).toBe(true));
+    }
     if (selection === "left")
       fireEvent.click(view.getByRole("link", { name: "Kanban", hidden: true }));
-    await act(async () => {
-      view.client.setQueryData(workspaceSessionQueryKeys.list("beta", false), [
-        chatRecord(remaining),
-      ]);
-    });
     await act(async () => done.resolve({ ...record, archivedAt: NOW }));
     await waitFor(
       () => {
