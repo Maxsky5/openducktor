@@ -48,21 +48,16 @@ import {
   type CellIndex,
   CellIndexProvider,
   cellStartOffset,
-  createFoldMotionController,
-  FOLD_MOTION_END_MS,
   FOLD_MOTION_MS,
-  type FoldMotion,
-  type FoldMotionList,
   FoldMotionListProvider,
   FoldMotionProvider,
-  foldMotion as newFoldMotion,
   isBelowPivot,
   useFoldMotion,
 } from "./transcript-fold-motion";
 import { redrawOnScroll } from "../../../../modules/openducktor-scroll";
-import { BOTTOM_EDGE_HEIGHT, isAtTranscriptBottom } from "./transcript-follow";
+import { BOTTOM_EDGE_HEIGHT } from "./transcript-follow";
 import { type GlideHandle, GlideView } from "./glide-view";
-import { readTranscriptGrowth, readTranscriptTail, type TranscriptTail } from "./transcript-growth";
+import { useTranscriptFold, useTranscriptMotion } from "./use-transcript-motion";
 import { messageParts } from "./transcript-message-parts";
 import {
   createTranscriptListBuilder,
@@ -280,18 +275,7 @@ export const TranscriptChatList = memo(function TranscriptChatList({
     () => (groupToolCalls ? readToolRunClassifier(presentToolCall) : NO_TOOL_RUNS),
     [groupToolCalls, presentToolCall],
   );
-  // The rows that open or fold move the cells of this list with a FLIP motion. New rows wait for
-  // its end: each of its frames mounts the newest tree, also between two commits of the list, so a
-  // row that comes during the motion would show at a wrong place for a frame.
-  const [fold, setFold] = useState<{
-    motion: FoldMotion;
-    rows: readonly AgentChatTranscriptRow[];
-  } | null>(null);
-  const listRows = fold?.rows ?? rows;
-  const rowsRef = useRef(listRows);
-  useLayoutEffect(() => {
-    rowsRef.current = listRows;
-  }, [listRows]);
+  const { listRows, foldMotion, foldMotions } = useTranscriptFold(rows);
   const list = useMemo(
     () => buildList(kind, listRows, partsOf, classify),
     [buildList, classify, kind, listRows, partsOf],
@@ -325,72 +309,17 @@ export const TranscriptChatList = memo(function TranscriptChatList({
     });
   }, [items, kind, listRef, shown]);
 
-  const foldMotion = fold?.motion ?? null;
-  const [foldMotions] = useState(() =>
-    createFoldMotionController((update) =>
-      setFold((current) => {
-        const motion = update(current?.motion ?? null);
-        if (motion === (current?.motion ?? null)) return current;
-        return motion && { motion, rows: current?.rows ?? rowsRef.current };
-      }),
-    ),
-  );
-  // The latest rows at the last commit, which tell how far new content moves the rows.
-  const tail = useRef<TranscriptTail | null>(null);
-  // The cells mounted their start offsets in the commit before this effect, so the next frame
-  // runs the motion.
-  useEffect(() => {
-    if (foldMotion?.phase !== "start") return;
-    const { id } = foldMotion;
-    const frame = requestAnimationFrame(() => foldMotions.advance(id));
-    return () => cancelAnimationFrame(frame);
-  }, [foldMotion, foldMotions]);
-  const foldList = useMemo<FoldMotionList>(
-    () => ({
-      motions: foldMotions,
-      inverted: kind === "latest",
-      firstVisibleIndex: () => listRef.current?.computeVisibleIndices().startIndex ?? 0,
-      resizeRow: (index, delta) => {
-        // The cells already move for this change, so it is no growth of the tail.
-        tail.current = null;
-        listRef.current?.resizeItem(index, delta);
-      },
-    }),
-    [foldMotions, kind, listRef],
-  );
-
-  const reducedMotion = useReducedMotion();
   const glide = useRef<GlideHandle>(null);
-  /**
-   * Runs in each commit of the list layout. New content at the latest message moves the rows above
-   * it up at once, so they start from their old place and glide up, as the desktop transcript does.
-   */
-  const onCommitLayout = useCallback(() => {
-    const flashList = listRef.current;
-    const items = itemsRef.current?.items;
-    if (kind !== "latest" || !flashList || !items) return;
-    const layoutOf = (index: number) => flashList.getLayout(index);
-    const previous = tail.current;
-    tail.current = readTranscriptTail(items, layoutOf);
-    const followsLatest = isAtTranscriptBottom(flashList.getAbsoluteLastScrollOffset());
-    if (!previous || !shown || !settled || reducedMotion || !followsLatest) return;
-    const growth = readTranscriptGrowth(previous, items, layoutOf);
-    if (!growth) return;
+  const { foldList, onCommitLayout } = useTranscriptMotion({
+    kind,
+    listRef,
+    itemsRef,
+    glide,
+    foldMotions,
     // The list renders no row past this distance, so a longer glide would show empty space.
-    if (growth.tail > 0) glide.current?.glideFrom(Math.min(growth.tail, DRAW_DISTANCE));
-    if (growth.aboveIndex === null) return;
-    // A row over the latest row, such as "Worked for", moves only the rows over it.
-    foldMotions.start(
-      newFoldMotion({
-        id: foldMotions.nextId(),
-        pivot: growth.aboveIndex,
-        inverted: true,
-        latestRowInView: true,
-        delta: growth.inserted,
-      }),
-      FOLD_MOTION_END_MS,
-    );
-  }, [foldMotions, itemsRef, kind, listRef, reducedMotion, settled, shown]);
+    maxGlide: DRAW_DISTANCE,
+    moves: shown && settled,
+  });
 
   // Images and isolated pages load only in the rows near the screen of the list on screen.
   const [visibleRows] = useState(createVisibleRowsStore);
