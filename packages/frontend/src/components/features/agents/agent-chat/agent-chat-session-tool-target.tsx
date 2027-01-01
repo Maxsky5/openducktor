@@ -5,12 +5,8 @@ import {
 import type { ReactElement } from "react";
 import { cn } from "@/lib/utils";
 import { useActiveWorkspace } from "@/state/app-state-provider";
-import { AgentChatSessionChip } from "./agent-chat-session-chip";
-import {
-  AGENT_CHAT_SESSION_CHIP_COMPACT_CLASS_NAME,
-  AGENT_CHAT_SESSION_CHIP_LABEL_CLASS_NAME,
-  AGENT_CHAT_SESSION_CHIP_UNAVAILABLE_CLASS_NAME,
-} from "./agent-chat-session-chip-markup";
+import { chatChipClassName } from "./agent-chat-chip-tone";
+import { AgentChatSessionChip, SESSION_CHIP_COMPACT_CLASS_NAME } from "./agent-chat-session-chip";
 
 /**
  * The session that a session tool call names, as a chip. A session ID of the input resolves in the
@@ -23,14 +19,13 @@ export function SessionToolTargetChip({ target }: { target: SessionToolTarget })
   if (key === null) {
     return (
       <span
-        className={cn(
-          AGENT_CHAT_SESSION_CHIP_UNAVAILABLE_CLASS_NAME,
-          AGENT_CHAT_SESSION_CHIP_COMPACT_CLASS_NAME,
-          "font-mono",
+        className={chatChipClassName(
+          "unavailable",
+          cn(SESSION_CHIP_COMPACT_CLASS_NAME, "font-mono"),
         )}
         title={target.label}
       >
-        <span className={AGENT_CHAT_SESSION_CHIP_LABEL_CLASS_NAME}>{target.label}</span>
+        <span className="min-w-0 truncate">{target.label}</span>
       </span>
     );
   }
@@ -40,7 +35,7 @@ export function SessionToolTargetChip({ target }: { target: SessionToolTarget })
       <AgentChatSessionChip
         address={key}
         title={target.title}
-        className={AGENT_CHAT_SESSION_CHIP_COMPACT_CLASS_NAME}
+        className={SESSION_CHIP_COMPACT_CLASS_NAME}
       />
     </span>
   );

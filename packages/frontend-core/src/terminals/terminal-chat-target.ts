@@ -1,9 +1,4 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
-import {
-  type AgentChatComposerDraft,
-  type AgentChatComposerFocusTarget,
-  insertTerminalExcerptInDraft,
-} from "../drafts/agent-chat-composer-draft";
 import { fnv1a32 } from "../lib/fnv1a";
 import type { TerminalExcerpt } from "./terminal-excerpt";
 
@@ -12,11 +7,10 @@ export type TerminalChatTarget = Readonly<{
   appendExcerpt: (excerpt: TerminalExcerpt) => boolean;
 }>;
 
+/** The draft that gets the excerpts. `insert` returns false when the draft cannot take one. */
 export type TerminalChatDraftWriter = Readonly<{
   targetKey: string;
-  updateDraft: (
-    updater: (current: AgentChatComposerDraft) => AgentChatComposerDraft | null,
-  ) => boolean;
+  insert: (excerpt: TerminalExcerpt) => boolean;
 }>;
 
 /**
@@ -36,14 +30,12 @@ export function useGuardedTerminalChatTarget({
   bindingKey,
   draftWriter,
   enabled,
-  getInsertionTarget,
   onAppended,
 }: {
   bindingKey: string | null;
   draftWriter: TerminalChatDraftWriter | null;
   enabled: boolean;
-  getInsertionTarget?: () => AgentChatComposerFocusTarget | null;
-  onAppended?: (focusTarget: AgentChatComposerFocusTarget | null) => void;
+  onAppended?: () => void;
 }): TerminalChatTarget | null {
   const targetKey = draftWriter?.targetKey ?? null;
   const latestRef = useRef({
@@ -51,7 +43,6 @@ export function useGuardedTerminalChatTarget({
     bindingKey,
     targetKey,
     draftWriter,
-    getInsertionTarget,
     onAppended,
   });
   useLayoutEffect(() => {
@@ -60,10 +51,9 @@ export function useGuardedTerminalChatTarget({
       bindingKey,
       targetKey,
       draftWriter,
-      getInsertionTarget,
       onAppended,
     };
-  }, [bindingKey, draftWriter, enabled, getInsertionTarget, onAppended, targetKey]);
+  }, [bindingKey, draftWriter, enabled, onAppended, targetKey]);
 
   return useMemo<TerminalChatTarget | null>(() => {
     if (!enabled || !bindingKey || !targetKey) return null;
@@ -79,18 +69,9 @@ export function useGuardedTerminalChatTarget({
         ) {
           return false;
         }
-        let nextFocusTarget: AgentChatComposerFocusTarget | null = null;
-        const insertionTarget = current.getInsertionTarget?.() ?? null;
-        const updated = current.draftWriter.updateDraft((latestDraft) => {
-          const result = insertTerminalExcerptInDraft(latestDraft, excerpt, insertionTarget);
-          if (!result) return null;
-          nextFocusTarget = result.focusTarget;
-          return result.draft;
-        });
-        if (updated) {
-          current.onAppended?.(nextFocusTarget);
-        }
-        return updated;
+        const inserted = current.draftWriter.insert(excerpt);
+        if (inserted) current.onAppended?.();
+        return inserted;
       },
     };
   }, [bindingKey, enabled, targetKey]);

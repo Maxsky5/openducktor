@@ -609,6 +609,22 @@ Rules:
 - The host validates ownership and delivers the content to a prepared session. It checks current blocking input before it prepares work and again before dispatch.
 - A retained workspace pane owns its lifetime above React Activity. Each reveal prepares the selected session again before enabling its composer. Removing the pane or changing its recipient, workspace, or catalog target cancels a pending send.
 
+### Desktop composer model and editor
+
+Files: `components/features/agents/agent-chat/agent-chat.types.ts`, `use-session-composer-model.ts`, `composer-state.ts`, `agent-chat-composer.tsx`, and `composer-editor/*`. The mobile app keeps its own text field and shares only the draft, the composer policy, and the prompt input.
+
+- `AgentChatComposerModel` has four groups: `promptInput`, `modelControls`, `activity`, and `delivery`. `promptInput` is the whole `SessionPromptInput` of `useSessionPromptInput` with the sources of pull requests and session mentions. Pass a group as it is, and do not copy its fields.
+- `useComposerDraft` owns the draft of the composer and its latest value between renders. `useComposerSend` and `useComposerAttachments` change the draft only through it.
+- `useAgentChatSurfaceModel` connects the composer to the transcript: it reads the messages for the prompt recall, and it scrolls to the end before a send.
+- `useSessionComposerModel` builds the model of task and workspace sessions. `useNewDraftComposerModel` builds the model of a chat without a session. `composerStateOf` gives the flat state that the shared composer policy reads.
+- `ComposerEditor` is the only way to the editor. `composer-editor.types.ts` and `composer-catalog.ts` hold its interface, and other modules import nothing else from its folder. Its draft goes in and out as `AgentChatComposerDraft`, and its handle has `focus`, `hasFocus`, and `insert`. Do not read its DOM from another module, and do not store its document. The `data-composer-editor` attribute is the one exception: it marks the focused or open editor for the card style and for Escape in the start dialog.
+- The engine is Tiptap with the nodes document, paragraph, text, and `chip`. Each line of a text is a paragraph. A `chip` holds its draft segment and shows the chip component of the transcript.
+- Make each change of the text a transaction, so undo can take it back. Use `dispatchUndoStep` for a change that undo takes back alone, such as a picked menu row or Command+Backspace.
+- A new `draftKey` and a cleared draft start a new undo history, so undo never brings back the text of another chat or a sent message. A hidden session view keeps its history.
+- `useComposerEditor` connects the parts of the editor. `useComposerEngine` creates and mounts the engine, `useShownDraft` keeps the document and the draft the same, and `useComposerClipboard` owns copy, paste, and drop.
+- `useComposerMenu` owns the one open menu: its kind, rows, active row, and status.
+- The Edit menu of the desktop app gives Undo and Redo to the contents that have the focus. In the app page, the focused editor gets them first, because Chromium does not know the history of the editor. See `apps/electron/src/main/edit-history-command.ts`.
+
 Build-tool worktree reads belong to `frontend-core/src/git/task/use-task-git-panel.ts`, which `features/agent-studio-build-tools/use-agent-studio-build-tools-worktree-snapshot.ts` uses. Their key is repository, task ID, and task version. Git refresh belongs to `use-agent-studio-build-worktree-refresh.ts`. Transcript display state does not control either read.
 
 ## Session actions

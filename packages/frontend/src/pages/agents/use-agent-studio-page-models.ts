@@ -19,7 +19,7 @@ import type {
 import type { AgentStudioSelectedSessionContext } from "./selected-session/selected-session-context";
 import {
   type AgentStudioChatComposerContext,
-  type AgentStudioChatModelSelectionContext,
+  type AgentStudioChatComposerInput,
   type AgentStudioChatSessionActionsContext,
   useAgentStudioChatModel,
 } from "./use-agent-studio-chat-model";
@@ -39,7 +39,7 @@ type UseAgentStudioPageModelsArgs = {
   artifactScope?: TaskArtifactsProps | null;
   selectedSession: AgentStudioSelectedSessionContext;
   sessionActions: AgentStudioSessionActionsContext;
-  modelSelection: AgentStudioChatModelSelectionContext;
+  composerInput: AgentStudioChatComposerInput;
   chatSettings: ChatSettings | null;
   runtimeDefinitions: RuntimeDescriptor[];
   composer: AgentStudioChatComposerContext;
@@ -49,7 +49,7 @@ export function useAgentStudioPageModels({
   artifactScope = null,
   selectedSession,
   sessionActions,
-  modelSelection,
+  composerInput,
   chatSettings,
   runtimeDefinitions,
   composer,
@@ -120,8 +120,8 @@ export function useAgentStudioPageModels({
     selectedSession.selectedTask?.runnerId ?? selectedSession.selectedTask?.pendingRunnerId,
   );
   const mcpNotices = selectedSession.selectedSession.loadedSession?.mcpNotices;
-  const runtimeKind = modelSelection.selectedModelSelection?.runtimeKind ?? null;
-  const runtimeProfileId = modelSelection.selectedModelSelection?.runtimeProfileId;
+  const runtimeKind = composerInput.modelControls.selectedModelSelection?.runtimeKind ?? null;
+  const runtimeProfileId = composerInput.modelControls.selectedModelSelection?.runtimeProfileId;
   const sessionMcpControl = useMemo<SessionMcpControlProps | null>(() => {
     if (identity && activeWorkspaceId) {
       return {
@@ -165,7 +165,7 @@ export function useAgentStudioPageModels({
   const agentChatModel = useAgentStudioChatModel({
     selectedSession,
     sessionActions,
-    modelSelection,
+    composerInput,
     chatSettings,
     runtimeDefinitions,
     composer,

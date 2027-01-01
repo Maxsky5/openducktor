@@ -40,6 +40,7 @@ describe("main menu template", () => {
       appName: "OpenDucktor",
       onCheckForUpdates: () => {},
       onReloadWindow,
+      onEditHistory: () => {},
     });
     const items = submenuItems(template.find((item) => item.label === "OpenDucktor")?.submenu);
     const window = { id: 1 };
@@ -71,6 +72,7 @@ describe("main menu template", () => {
       appName: "OpenDucktor",
       onCheckForUpdates,
       onReloadWindow: () => {},
+      onEditHistory: () => {},
     });
     const updateItem = template
       .flatMap((item) => submenuItems(item.submenu))

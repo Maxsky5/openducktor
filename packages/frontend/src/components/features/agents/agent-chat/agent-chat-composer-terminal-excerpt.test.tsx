@@ -6,12 +6,10 @@ import {
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToUserMessageParts } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useRef, useState } from "react";
-import {
-  AgentChatComposerEditor,
-  type AgentChatComposerEditorCatalog,
-} from "./agent-chat-composer-editor";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { buildComposerCatalog } from "./agent-chat-composer-test-helpers";
+import { ComposerEditor } from "./composer-editor/composer-editor";
 import { UserMessageContent } from "./agent-chat-message-card-content";
 import { mapUserMessageToRecallDraft } from "./agent-chat-prompt-recall";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -25,30 +23,6 @@ import { appendTerminalExcerptToDraft } from "@openducktor/frontend-core/test-su
 
 afterEach(cleanup);
 
-const EMPTY_CATALOG: AgentChatComposerEditorCatalog = {
-  supportsSlashCommands: false,
-  supportsFileSearch: false,
-  supportsSkillReferences: false,
-  supportsSubagentReferences: false,
-  slashCommands: [],
-  slashCommandsError: null,
-  isSlashCommandsLoading: false,
-  isMcpPromptsLoading: false,
-  skills: [],
-  skillsError: null,
-  isSkillsLoading: false,
-  subagents: [],
-  subagentsError: null,
-  isSubagentsLoading: false,
-  retrySlashCommands: () => {},
-  retrySkills: () => {},
-  retrySubagents: () => {},
-  onCatalogMenuOpen: () => {},
-  searchFiles: async () => [],
-  pullRequestSource: null,
-  sessionMentionScope: null,
-};
-
 function InlineComposerHarness({
   initialDraft,
   disabled = false,
@@ -59,19 +33,18 @@ function InlineComposerHarness({
   onSend?: () => void;
 }) {
   const [draft, setDraft] = useState(initialDraft);
-  const editorRef = useRef<HTMLDivElement>(null);
+  const [catalog] = useState(buildComposerCatalog);
   return (
     <QueryProvider>
-      <AgentChatComposerEditor
+      <ComposerEditor
+        draftKey="draft-1"
         draft={draft}
         onDraftChange={setDraft}
         onAddFiles={() => {}}
         placeholder="Type a message"
         disabled={disabled}
-        editorRef={editorRef}
-        onEditorInput={() => {}}
-        onSend={onSend}
-        catalog={EMPTY_CATALOG}
+        onSubmit={onSend}
+        catalog={catalog}
       />
       <output data-testid="excerpt-count">
         {draft.segments.filter((segment) => segment.kind === "terminal_excerpt").length}
@@ -81,7 +54,7 @@ function InlineComposerHarness({
 }
 
 describe("inline terminal excerpt chips in composer and transcript", () => {
-  test("renders inline chips in the composer, previews terminal logs on hover, and removes by ID", () => {
+  test("renders inline chips in the composer, previews terminal logs on focus, and removes by ID", async () => {
     const first = appendTerminalExcerptToDraft(
       { segments: [createTextSegment("Compare")], attachments: [] },
       {
@@ -109,17 +82,18 @@ describe("inline terminal excerpt chips in composer and transcript", () => {
     expect(chips).toHaveLength(2);
     expect(screen.getByTestId("excerpt-count").textContent).toBe("2");
 
-    fireEvent.mouseOver(chips[0]!);
-    const preview = screen.getByTestId("terminal-excerpt-log-preview");
-    expect(preview.textContent).toContain("FAIL src/app.test.ts");
-    expect(preview.textContent).toContain("10");
-
     const removeButtons = screen.getAllByRole("button", {
       name: "Remove terminal excerpt from vitest (lines 10-12)",
     });
     expect(removeButtons).toHaveLength(2);
 
-    fireEvent.click(removeButtons[0]!);
+    await act(async () => removeButtons[0]?.focus());
+    // The tooltip repeats its content for screen readers.
+    const [preview] = screen.getAllByTestId("terminal-excerpt-log-preview");
+    expect(preview?.textContent).toContain("FAIL src/app.test.ts");
+    expect(preview?.textContent).toContain("10");
+
+    await act(async () => void fireEvent.click(removeButtons[0]!));
     expect(screen.getByTestId("excerpt-count").textContent).toBe("1");
     expect(screen.getAllByTestId("terminal-excerpt-chip")).toHaveLength(1);
     expect(screen.queryByTestId("terminal-excerpt-log-preview")).toBeNull();
@@ -141,7 +115,7 @@ describe("inline terminal excerpt chips in composer and transcript", () => {
     expect(screen.getByTestId("excerpt-count").textContent).toBe("1");
   });
 
-  test("lets Enter on the remove button activate removal instead of sending the composer message", () => {
+  test("lets Enter on the remove button activate removal instead of sending the composer message", async () => {
     let sendCount = 0;
     const initialDraft = appendTerminalExcerptToDraft(
       { segments: [createTextSegment("Unfinished")], attachments: [] },
@@ -161,74 +135,10 @@ describe("inline terminal excerpt chips in composer and transcript", () => {
     const removeButton = screen.getByRole("button", {
       name: "Remove terminal excerpt from Shell (line 1)",
     });
-    removeButton.focus();
+    await act(async () => removeButton.focus());
     const notCancelled = fireEvent.keyDown(removeButton, { key: "Enter" });
     expect(notCancelled).toBe(true);
     expect(sendCount).toBe(0);
-  });
-
-  test("focuses the trailing text segment after a chip when clicking past the end of the composer", () => {
-    const initialDraft = appendTerminalExcerptToDraft(
-      { segments: [createTextSegment("Before", "seg-before")], attachments: [] },
-      { terminalName: "Frontend", firstRow: 7, lastRow: 12, text: "VITE ready" },
-      "ex-end",
-    );
-
-    render(<InlineComposerHarness initialDraft={initialDraft} />);
-
-    const editor = screen.getByRole("combobox", { name: "Message composer" });
-    const chip = screen.getByTestId("terminal-excerpt-chip");
-    const trailingSegmentId = initialDraft.segments[initialDraft.segments.length - 1]?.id;
-    expect(trailingSegmentId).toBeTruthy();
-
-    // Prime remembered selection at the start segment before the chip.
-    const beforeSpan = editor.querySelector<HTMLElement>('[data-text-segment-id="seg-before"]')!;
-    const beforeRange = document.createRange();
-    beforeRange.setStart(beforeSpan.firstChild!, 0);
-    beforeRange.collapse(true);
-    const selection = window.getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(beforeRange);
-    fireEvent.click(beforeSpan);
-
-    const readFocusedSegmentId = (): string | undefined => {
-      const anchorNode = window.getSelection()?.anchorNode;
-      const anchorElement =
-        anchorNode instanceof HTMLElement ? anchorNode : (anchorNode?.parentElement ?? null);
-      return anchorElement?.closest<HTMLElement>("[data-text-segment-id]")?.dataset.textSegmentId;
-    };
-
-    // Click empty editor area to the right of the trailing chip (including top padding on line 1).
-    const chipRect: DOMRect = {
-      left: 10,
-      top: 10,
-      right: 180,
-      bottom: 34,
-      width: 170,
-      height: 24,
-      x: 10,
-      y: 10,
-      toJSON: () => ({}),
-    };
-    chip.getBoundingClientRect = () => chipRect;
-    fireEvent.mouseDown(editor, { clientX: 240, clientY: 20 });
-    fireEvent.click(editor, { clientX: 240, clientY: 20 });
-    expect(readFocusedSegmentId()).toBe(trailingSegmentId);
-
-    // Clicking the left half of the chip places the caret before it; right half places it after.
-    fireEvent.mouseDown(chip, { clientX: 40, clientY: 20 });
-    fireEvent.click(chip, { clientX: 40, clientY: 20 });
-    expect(readFocusedSegmentId()).toBe("seg-before");
-
-    fireEvent.mouseDown(chip, { clientX: 150, clientY: 20 });
-    fireEvent.click(chip, { clientX: 150, clientY: 20 });
-    expect(readFocusedSegmentId()).toBe(trailingSegmentId);
-
-    // Top-padding click right of the chip on a single-line draft still focuses the trailing segment.
-    fireEvent.mouseDown(chip, { clientX: 40, clientY: 20 });
-    fireEvent.mouseDown(editor, { clientX: 240, clientY: 4 });
-    fireEvent.click(editor, { clientX: 240, clientY: 4 });
-    expect(readFocusedSegmentId()).toBe(trailingSegmentId);
   });
 
   test("renders sent terminal excerpts inline inside user messages and restores them on prompt recall", () => {

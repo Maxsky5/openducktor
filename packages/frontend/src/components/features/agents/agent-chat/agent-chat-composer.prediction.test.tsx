@@ -7,13 +7,14 @@ import type { ComposerPredictionModel } from "@openducktor/frontend-core/session
 import { QueryProvider } from "@/test-utils/query-provider";
 import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
 import type { AgentChatComposerModel } from "./agent-chat.types";
-import { AgentChatComposerEditor } from "./agent-chat-composer-editor";
+import { ComposerEditor } from "./composer-editor/composer-editor";
 import {
   AgentChatComposer,
+  buildComposerCatalog,
   buildModel,
-  typeIntoComposer,
+  patchModel,
 } from "./agent-chat-composer-test-helpers";
-import { readEditableTextContent } from "./agent-chat-composer-selection";
+import { typeIntoComposer } from "./composer-editor/composer-editor.test-support";
 
 const render = (element: ReactElement) => renderView(element, { wrapper: QueryProvider });
 
@@ -27,14 +28,12 @@ const createPrediction = (
   ...overrides,
 });
 
-const renderComposer = (overrides: Partial<AgentChatComposerModel> = {}) => {
+const renderComposer = (composerPrediction: ComposerPredictionModel) => {
   const onSend = mock(async () => true);
-  const model: AgentChatComposerModel = {
-    ...buildModel(),
+  const model: AgentChatComposerModel = buildModel({
     draftScope: { key: "session-1", persistence: createMemoryDraftPersistence() },
-    onSend,
-    ...overrides,
-  };
+    delivery: { onSend, composerPrediction },
+  });
   render(<AgentChatComposer model={model} />);
   return { onSend, editor: screen.getByRole("combobox", { name: "Message composer" }) };
 };
@@ -47,7 +46,7 @@ const pressKey = async (editor: HTMLElement, key: string, init: KeyboardEventIni
 
 describe("AgentChatComposer prediction", () => {
   test("shows the prediction with its hint in place of the placeholder", () => {
-    const { editor } = renderComposer({ composerPrediction: createPrediction() });
+    const { editor } = renderComposer(createPrediction());
     expect(screen.getByText(PREDICTION_TEXT)).toBeDefined();
     expect(screen.getByRole("button", { name: "Use suggested prompt" })).toBeDefined();
     expect(screen.queryByText("@ for files; / for commands")).toBeNull();
@@ -57,25 +56,25 @@ describe("AgentChatComposer prediction", () => {
   test.each(["Tab", "ArrowRight"])(
     "%s puts the prediction in the draft without a send",
     async (key) => {
-      const { editor, onSend } = renderComposer({ composerPrediction: createPrediction() });
+      const { editor, onSend } = renderComposer(createPrediction());
       await pressKey(editor, key);
-      expect(readEditableTextContent(editor)).toBe(PREDICTION_TEXT);
+      expect(editor.textContent).toBe(PREDICTION_TEXT);
       expect(onSend).not.toHaveBeenCalled();
       expect(screen.queryByRole("button", { name: "Use suggested prompt" })).toBeNull();
     },
   );
 
   test("a click on the hint puts the prediction in the draft", async () => {
-    const { editor } = renderComposer({ composerPrediction: createPrediction() });
+    const { editor } = renderComposer(createPrediction());
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Use suggested prompt" }));
     });
-    expect(readEditableTextContent(editor)).toBe(PREDICTION_TEXT);
+    expect(editor.textContent).toBe(PREDICTION_TEXT);
   });
 
   test("a press under a wrapped prediction focuses the editor", async () => {
-    const { editor } = renderComposer({ composerPrediction: createPrediction() });
-    const cell = editor.parentElement;
+    const { editor } = renderComposer(createPrediction());
+    const cell = editor.parentElement?.parentElement;
     if (!cell) throw new Error("The editor has no cell.");
     await act(async () => {
       editor.blur();
@@ -89,30 +88,24 @@ describe("AgentChatComposer prediction", () => {
 
   test("Escape dismisses the prediction of the turn", async () => {
     const prediction = createPrediction();
-    const { editor } = renderComposer({ composerPrediction: prediction });
+    const { editor } = renderComposer(prediction);
     await pressKey(editor, "Escape");
     expect(prediction.suppress).toHaveBeenCalledTimes(1);
-    expect(readEditableTextContent(editor)).toBe("");
+    expect(editor.textContent).toBe("");
   });
 
   test("typed text hides the prediction, and an empty draft shows it again", async () => {
-    const { editor } = renderComposer({ composerPrediction: createPrediction() });
-    await act(async () => {
-      typeIntoComposer(editor, "Ship it");
-    });
+    renderComposer(createPrediction());
+    typeIntoComposer(document.body, "Ship it");
     expect(screen.queryByText(PREDICTION_TEXT)).toBeNull();
-    await act(async () => {
-      typeIntoComposer(editor, "");
-    });
+    typeIntoComposer(document.body, "");
     expect(screen.getByText(PREDICTION_TEXT)).toBeDefined();
   });
 
   test("a send suppresses the prediction of the turn", async () => {
     const prediction = createPrediction();
-    const { editor, onSend } = renderComposer({ composerPrediction: prediction });
-    await act(async () => {
-      typeIntoComposer(editor, "Another request");
-    });
+    const { editor, onSend } = renderComposer(prediction);
+    typeIntoComposer(document.body, "Another request");
     await pressKey(editor, "Enter");
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(prediction.suppress).toHaveBeenCalledTimes(1);
@@ -120,13 +113,23 @@ describe("AgentChatComposer prediction", () => {
 });
 
 describe("AgentChatComposer prediction height", () => {
-  const offer = (sessionKey: string, composerPrediction: ComposerPredictionModel | null) => (
-    <AgentChatComposer model={{ ...model, displayedSessionKey: sessionKey, composerPrediction }} />
+  const offer = (
+    sessionKey: keyof typeof draftScopes,
+    composerPrediction: ComposerPredictionModel | null,
+  ) => (
+    <AgentChatComposer
+      model={patchModel(model, {
+        displayedSessionKey: sessionKey,
+        draftScope: draftScopes[sessionKey],
+        delivery: { composerPrediction },
+      })}
+    />
   );
-  const model: AgentChatComposerModel = {
-    ...buildModel(),
-    draftScope: { key: "session-1", persistence: createMemoryDraftPersistence() },
+  const draftScopes = {
+    "session-1": { key: "session-1", persistence: createMemoryDraftPersistence() },
+    "session-2": { key: "session-2", persistence: createMemoryDraftPersistence() },
   };
+  const model = buildModel();
 
   test("moves from the height on screen when a prediction comes or goes, and not for a session switch", () => {
     // The browser lays out the height of the content, then tells it to the observer of the cell.
@@ -136,7 +139,7 @@ describe("AgentChatComposer prediction height", () => {
     globalThis.ResizeObserver = class implements ResizeObserver {
       constructor(private readonly callback: ResizeObserverCallback) {}
       observe(target: Element) {
-        if (target.querySelector(":scope > [data-composer-editor]") === null) return;
+        if (!target.matches("[role=presentation].grid")) return;
         showFrame = () => {
           const size = [{ blockSize: contentHeight, inlineSize: 600 }];
           this.callback(
@@ -172,7 +175,7 @@ describe("AgentChatComposer prediction height", () => {
       const { rerender } = render(offer("session-1", null));
       const show = (
         height: number,
-        sessionKey: string,
+        sessionKey: keyof typeof draftScopes,
         prediction: ComposerPredictionModel | null,
       ) => {
         contentHeight = height;
@@ -193,21 +196,19 @@ describe("AgentChatComposer prediction height", () => {
   });
 });
 
-describe("AgentChatComposerEditor prediction", () => {
+describe("ComposerEditor prediction", () => {
   test("an accept does not join the prediction to a draft that holds text", async () => {
     const onDraftChange = mock(() => {});
-    const model = buildModel();
     render(
-      <AgentChatComposerEditor
+      <ComposerEditor
+        draftKey="draft-1"
         draft={{ segments: [createTextSegment("Hi", "segment-1")], attachments: [] }}
         onDraftChange={onDraftChange}
         onAddFiles={() => {}}
         placeholder="Type a message"
         disabled={false}
-        editorRef={model.composerEditorRef}
-        onEditorInput={() => {}}
-        onSend={() => {}}
-        catalog={model}
+        onSubmit={() => {}}
+        catalog={buildComposerCatalog()}
         prediction={{ text: PREDICTION_TEXT, suppress: () => {} }}
       />,
     );
@@ -217,6 +218,6 @@ describe("AgentChatComposerEditor prediction", () => {
       fireEvent.click(screen.getByRole("button", { name: "Use suggested prompt" }));
     });
     expect(onDraftChange).not.toHaveBeenCalled();
-    expect(readEditableTextContent(editor)).toBe("Hi");
+    expect(editor.textContent).toBe("Hi");
   });
 });

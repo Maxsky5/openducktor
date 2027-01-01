@@ -1,5 +1,4 @@
 import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
-import type { AgentSessionState } from "../../types/agent-orchestrator";
 import { type AgentDeliveryAvailability, resolveRuntimeGoalAvailability } from "@openducktor/core";
 import { useMemo } from "react";
 import { useRuntimeAvailabilityContext } from "../../app-state/app-state-contexts";
@@ -29,13 +28,3 @@ export const useRuntimeGoalAvailability = (
     return descriptor ? resolveRuntimeGoalAvailability(descriptor, version) : MISSING_RUNTIME;
   }, [runtimeDefinitions, runtimeKind, version]);
 };
-
-/** Tells if the runtime of a selected session has goals. Without a session, it has none. */
-export const useSessionGoalsAvailable = (
-  session: Pick<AgentSessionState, "runtimeKind" | "runtimeProfileId" | "runnerId"> | null,
-): boolean =>
-  useRuntimeGoalAvailability(
-    session?.runtimeKind ?? null,
-    session?.runtimeProfileId,
-    session?.runnerId,
-  )?.available === true;

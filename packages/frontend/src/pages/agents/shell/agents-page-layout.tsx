@@ -357,7 +357,7 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
   // The chat and the Artifacts tab share the citations of the task chat.
   const artifactCitations = useTaskChatArtifactCitations(
     chatArtifactLinkOwner,
-    chatModel.composer?.citationOwnerKey ?? null,
+    chatModel.composer?.delivery.citationOwnerKey ?? null,
   );
   const refreshWorktreeRef = useRef<GitDiffRefresh | null>(null);
   const refreshWorktreeAfterFileSave = useCallback((): void => {
@@ -398,7 +398,7 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
       }),
     [transcriptMessages, transcriptTarget, subagentPendingApprovals, subagentPendingQuestions],
   );
-  const contextUsage = chatModel.composer?.contextUsage ?? null;
+  const contextUsage = chatModel.composer?.activity.contextUsage ?? null;
   const sessionDetails = useMemo(
     () => ({
       workingDirectory: openInTargetPath,

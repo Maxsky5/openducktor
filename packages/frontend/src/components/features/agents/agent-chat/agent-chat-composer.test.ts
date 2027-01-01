@@ -17,7 +17,9 @@ import type { AgentChatComposerModel } from "./agent-chat.types";
 import {
   AgentChatComposer,
   buildModel as buildSharedModel,
+  type ComposerModelOverrides,
   queueModel,
+  patchModel,
 } from "./agent-chat-composer-test-helpers";
 import { buildModelSelection } from "./agent-chat-test-fixtures";
 
@@ -26,45 +28,58 @@ const render = (element: ReactElement) => renderView(element, { wrapper: QueryPr
 const renderToStaticMarkup = (element: ReactElement): string =>
   renderMarkup(createElement(QueryProvider, null, element));
 
-const readComposerCard = (html: string): Element => {
-  const card = new DOMParser().parseFromString(html, "text/html").body.querySelector("form > div");
+const readComposerCard = (html: string): Element =>
+  requireComposerCard(new DOMParser().parseFromString(html, "text/html").body);
+
+const requireComposerCard = (root: ParentNode): Element => {
+  const card = root.querySelector("form > div");
   if (!card) throw new Error("Expected the composer card");
   return card;
 };
 
-const buildModel = () => {
-  const model = buildSharedModel();
-  return {
-    ...model,
-    modelPicker: {
-      ...model.modelPicker,
-      runtimes: [
-        {
-          descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-          isEnabledForFavorites: true,
-          resource: {
-            status: "ready" as const,
-            catalog: {
-              runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-              models: [
-                catalogModel("openai", "OpenAI", "gpt-5.3-codex", "GPT-5.3 Codex", {
-                  variants: ["high"],
-                }),
-              ],
-              defaultModelsByProvider: { openai: "gpt-5.3-codex" },
+const baseModelPicker = buildSharedModel().modelControls.modelPicker;
+/** An OpenCode session that can stop, with the catalog of its model. */
+const buildModel = (overrides: ComposerModelOverrides = {}): AgentChatComposerModel =>
+  patchModel(
+    buildSharedModel({
+      activity: {
+        accentColor: "#d97706",
+        contextUsage: { totalTokens: 45_000, contextWindow: 200_000, outputLimit: 8_000 },
+        canStopSession: true,
+      },
+      modelControls: {
+        modelPicker: {
+          ...baseModelPicker,
+          runtimes: [
+            {
+              descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
+              isEnabledForFavorites: true,
+              resource: {
+                status: "ready" as const,
+                catalog: {
+                  runtime: OPENCODE_RUNTIME_DESCRIPTOR,
+                  models: [
+                    catalogModel("openai", "OpenAI", "gpt-5.3-codex", "GPT-5.3 Codex", {
+                      variants: ["high"],
+                    }),
+                  ],
+                  defaultModelsByProvider: { openai: "gpt-5.3-codex" },
+                },
+              },
             },
+          ],
+          value: {
+            runtimeKind: "opencode" as const,
+            providerId: "openai",
+            modelId: "gpt-5.3-codex",
           },
         },
-      ],
-      value: { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5.3-codex" },
-    },
-    accentColor: "#d97706",
-    contextUsage: { totalTokens: 45_000, contextWindow: 200_000, outputLimit: 8_000 },
-    canStopSession: true,
-  };
-};
+      },
+    }),
+    overrides,
+  );
 
-const queuedFollowUp = queueModel(["Queued follow-up"], async () => {}).messageQueue;
+const queuedFollowUp = queueModel(["Queued follow-up"], async () => {}).delivery.messageQueue;
 
 const buildCodexModelSelectionWithoutProfile = () => {
   const { profileId: _profileId, ...selection } = buildModelSelection({ runtimeKind: "codex" });
@@ -73,8 +88,8 @@ const buildCodexModelSelectionWithoutProfile = () => {
 
 const codexModelPicker = (
   modelFields: Partial<AgentModelCatalog["models"][number]> = {},
-): AgentChatComposerModel["modelPicker"] => ({
-  ...buildModel().modelPicker,
+): AgentChatComposerModel["modelControls"]["modelPicker"] => ({
+  ...buildModel().modelControls.modelPicker,
   runtimes: [
     {
       descriptor: CODEX_RUNTIME_DESCRIPTOR,
@@ -156,30 +171,10 @@ describe("AgentChatComposer", () => {
     expect(html).toContain("high");
   });
 
-  test("shows keyboard focus on the borderless model trigger with a neutral ring", () => {
-    const view = render(createElement(AgentChatComposer, { model: buildModel() }));
-    try {
-      const trigger = view.container.querySelector<HTMLButtonElement>(
-        'button[aria-label^="Select model,"]',
-      );
-      expect(trigger).not.toBeNull();
-      expect(trigger?.className).toContain("!border-transparent");
-      expect(trigger?.className).toContain("focus-visible:ring-2");
-      expect(trigger?.className).toContain("focus-visible:ring-ring");
-      expect(trigger?.className).not.toContain("focus-visible:ring-0");
-    } finally {
-      view.unmount();
-    }
-  });
-
   test("hides stop and context widgets when not available", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          contextUsage: null,
-          canStopSession: false,
-        },
+        model: buildModel({ activity: { contextUsage: null, canStopSession: false } }),
       }),
     );
 
@@ -188,14 +183,14 @@ describe("AgentChatComposer", () => {
   });
 
   test("hides the agent profile label when runtime profiles are unsupported", () => {
-    const base = buildModel();
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
-        model: {
-          ...base,
-          selectedModelSelection: buildCodexModelSelectionWithoutProfile(),
-          modelPicker: codexModelPicker(),
-        },
+        model: buildModel({
+          modelControls: {
+            selectedModelSelection: buildCodexModelSelectionWithoutProfile(),
+            modelPicker: codexModelPicker(),
+          },
+        }),
       }),
     );
 
@@ -206,12 +201,9 @@ describe("AgentChatComposer", () => {
   test("stop button is enabled when session is working even when sends are otherwise disabled", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          isInteractionEnabled: false,
-          canStopSession: true,
-          isSessionWorking: true,
-        },
+        model: buildModel({
+          activity: { isInteractionEnabled: false, canStopSession: true, isSessionWorking: true },
+        }),
       }),
     );
 
@@ -219,7 +211,7 @@ describe("AgentChatComposer", () => {
     expect(html).not.toContain('aria-label="Stop session" disabled');
   });
 
-  test.each<[string, Partial<AgentChatComposerModel>, boolean]>([
+  test.each<[string, Partial<AgentChatComposerModel["activity"]>, boolean]>([
     ["background work", { isSessionWorking: true, foregroundTurnActive: false }, false],
     ["a foreground turn", { isSessionWorking: true, foregroundTurnActive: true }, false],
     ["pending input", { isSessionWorking: true, isWaitingInput: true }, false],
@@ -235,28 +227,29 @@ describe("AgentChatComposer", () => {
     const baseModel = buildModel();
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
-        model: {
-          ...baseModel,
-          ...state,
-          modelPicker: {
-            ...baseModel.modelPicker,
-            selectionPolicy: {
-              kind: "runtime_locked",
-              runtimeKind: "opencode",
-              reason: "An existing session cannot change runtime.",
+        model: patchModel(baseModel, {
+          activity: state,
+          modelControls: {
+            modelPicker: {
+              ...baseModel.modelControls.modelPicker,
+              selectionPolicy: {
+                kind: "runtime_locked",
+                runtimeKind: "opencode",
+                reason: "An existing session cannot change runtime.",
+              },
+            },
+            speed: {
+              key: "session",
+              choice: "standard",
+              levels: [{ id: "fast", label: "Fast" }],
+              blockedReason: undefined,
+              pending: false,
+              disabled: false,
+              error: null,
+              onChange: () => {},
             },
           },
-          speed: {
-            key: "session",
-            choice: "standard",
-            levels: [{ id: "fast", label: "Fast" }],
-            blockedReason: undefined,
-            pending: false,
-            disabled: false,
-            error: null,
-            onChange: () => {},
-          },
-        },
+        }),
       }),
     );
     const card = readComposerCard(html);
@@ -272,31 +265,37 @@ describe("AgentChatComposer", () => {
 
   // The reference keys stay, so the composer still teaches them while the agent works.
   for (const steerMessagesByDefault of [false, true]) {
-    test.each<[string, Partial<AgentChatComposerModel>, string]>([
+    test.each<[string, ComposerModelOverrides, string]>([
       [
         "a working session",
-        { isSessionWorking: true },
+        { activity: { isSessionWorking: true } },
         steerMessagesByDefault
           ? `@ for files; / for commands; Enter to steer; ${steerShortcutLabel()} to queue`
           : `@ for files; / for commands; Enter to queue; ${steerShortcutLabel()} to steer`,
       ],
       [
         "a working session that cannot steer",
-        { isSessionWorking: true, steerBlockedReason: "OpenCode 1.0.0 cannot steer running work." },
+        {
+          activity: { isSessionWorking: true },
+          delivery: { steerBlockedReason: "OpenCode 1.0.0 cannot steer running work." },
+        },
         steerMessagesByDefault
           ? `@ for files; / for commands; ${steerShortcutLabel()} to queue`
           : "@ for files; / for commands; Enter to queue",
       ],
       [
         "an idle session with queued messages",
-        { messageQueue: queuedFollowUp },
+        { delivery: { messageQueue: queuedFollowUp } },
         steerMessagesByDefault
           ? `@ for files; / for commands; Enter to send now; ${steerShortcutLabel()} to queue`
           : `@ for files; / for commands; Enter to queue; ${steerShortcutLabel()} to send now`,
       ],
       [
         "background-only running with queued messages",
-        { isSessionWorking: true, foregroundTurnActive: false, messageQueue: queuedFollowUp },
+        {
+          activity: { isSessionWorking: true, foregroundTurnActive: false },
+          delivery: { messageQueue: queuedFollowUp },
+        },
         steerMessagesByDefault
           ? `@ for files; / for commands; Enter to send now; ${steerShortcutLabel()} to queue`
           : `@ for files; / for commands; Enter to queue; ${steerShortcutLabel()} to send now`,
@@ -304,20 +303,22 @@ describe("AgentChatComposer", () => {
       [
         "the gap between two goal turns with queued messages",
         {
-          isSessionWorking: true,
-          foregroundTurnActive: false,
-          messageQueue: queuedFollowUp,
-          goalRow: {
-            objective: "Ship",
-            status: "active",
-            statusLabel: "Active",
-            tone: "info",
-            detail: null,
-            actions: ["pause", "clear"],
-            pendingAction: null,
-            error: null,
-            onAction: () => {},
+          activity: {
+            isSessionWorking: true,
+            foregroundTurnActive: false,
+            goalRow: {
+              objective: "Ship",
+              status: "active",
+              statusLabel: "Active",
+              tone: "info",
+              detail: null,
+              actions: ["pause", "clear"],
+              pendingAction: null,
+              error: null,
+              onAction: () => {},
+            },
           },
+          delivery: { messageQueue: queuedFollowUp },
         },
         steerMessagesByDefault
           ? `@ for files; / for commands; Enter to steer; ${steerShortcutLabel()} to queue`
@@ -326,24 +327,26 @@ describe("AgentChatComposer", () => {
       ["an idle session without queued messages", {}, "@ for files; / for commands"],
     ])("names the queue keys in the placeholder for %s", (_name, overrides, placeholder) => {
       // The queued message list reads its edit drafts from the host connection.
-      const html = renderToStaticMarkup(
+      const { container } = render(
         createElement(
           ClientConnectionProvider,
           { connection: createTestClientConnection() },
           createElement(AgentChatComposer, {
             settings: { ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault },
-            model: { ...buildModel(), ...overrides },
+            model: buildModel(overrides),
           }),
         ),
       );
 
-      const card = readComposerCard(html);
+      const card = requireComposerCard(container);
       // The placeholder shows beside the empty editing host.
       expect(
-        card.querySelector('[aria-label="Message composer"]')?.parentElement?.textContent,
+        card.querySelector('[aria-label="Message composer"]')?.closest(".grid")?.textContent,
       ).toBe(placeholder);
       expect(card.querySelector('[aria-label="Send message"]')).not.toBeNull();
-      expect(html.includes("Queued follow-up")).toBe(overrides.messageQueue !== undefined);
+      expect(container.textContent?.includes("Queued follow-up")).toBe(
+        overrides.delivery?.messageQueue !== undefined,
+      );
     });
   }
 
@@ -363,14 +366,14 @@ describe("AgentChatComposer", () => {
       onStop: () => {},
     };
     const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, { model: { ...buildModel(), backgroundTasks } }),
+      createElement(AgentChatComposer, { model: buildModel({ activity: { backgroundTasks } }) }),
     );
     expect(html).toContain('aria-label="Background tasks"');
     expect(html).toContain("1 background task");
 
     const readOnly = renderToStaticMarkup(
       createElement(AgentChatComposer, {
-        model: { ...buildModel(), backgroundTasks, isReadOnly: true },
+        model: buildModel({ activity: { backgroundTasks, isReadOnly: true } }),
       }),
     );
     expect(readOnly).not.toContain('aria-label="Background tasks"');
@@ -379,54 +382,39 @@ describe("AgentChatComposer", () => {
   test("disables send when input is blank", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-        },
+        model: buildModel({}),
       }),
     );
 
     expect(html).toContain('aria-label="Send message" disabled');
   });
 
-  test("keeps send enabled for caller-owned pending send items when the draft is empty", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          pendingSendItems: [
-            { key: "review_comments", count: 3, accessibleLabel: "3 pending review comments" },
-          ],
-        },
-      }),
-    );
-
-    expect(html).not.toContain('aria-label="Send message" disabled');
-  });
-
   test.each([false, true])(
     "shows the speed icon in the merged trigger and keeps send open while pending=%s",
     (pending) => {
-      const base = buildModel();
       const html = renderToStaticMarkup(
         createElement(AgentChatComposer, {
-          model: {
-            ...base,
-            selectedModelSelection: buildCodexModelSelectionWithoutProfile(),
-            modelPicker: codexModelPicker({ speedLevels: [{ id: "fast", label: "Fast" }] }),
-            pendingSendItems: [
-              { key: "review_comments", count: 1, accessibleLabel: "1 pending review comment" },
-            ],
-            speed: {
-              key: "session",
-              choice: "fast",
-              levels: [{ id: "fast", label: "Fast" }],
-              blockedReason: undefined,
-              pending,
-              disabled: false,
-              error: null,
-              onChange: () => {},
+          model: buildModel({
+            delivery: {
+              pendingSendItems: [
+                { key: "review_comments", count: 1, accessibleLabel: "1 pending review comment" },
+              ],
             },
-          },
+            modelControls: {
+              selectedModelSelection: buildCodexModelSelectionWithoutProfile(),
+              modelPicker: codexModelPicker({ speedLevels: [{ id: "fast", label: "Fast" }] }),
+              speed: {
+                key: "session",
+                choice: "fast",
+                levels: [{ id: "fast", label: "Fast" }],
+                blockedReason: undefined,
+                pending,
+                disabled: false,
+                error: null,
+                onChange: () => {},
+              },
+            },
+          }),
         }),
       );
 
@@ -440,23 +428,24 @@ describe("AgentChatComposer", () => {
   );
 
   test("warns when pending comments are not saved for later", () => {
-    const html = renderToStaticMarkup(
+    const { container } = render(
       createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          pendingSendItems: [
-            {
-              key: "review_comments",
-              count: 2,
-              accessibleLabel: "2 pending review comments",
-              warning: "These comments are not saved for this session.",
-            },
-          ],
-        },
+        model: buildModel({
+          delivery: {
+            pendingSendItems: [
+              {
+                key: "review_comments",
+                count: 2,
+                accessibleLabel: "2 pending review comments",
+                warning: "These comments are not saved for this session.",
+              },
+            ],
+          },
+        }),
       }),
     );
 
-    const card = readComposerCard(html);
+    const card = requireComposerCard(container);
     const warning = card.querySelector('[data-testid="agent-chat-pending-items-warning"]');
     const editor = card.querySelector('[aria-label="Message composer"]');
     expect(warning?.textContent).toBe("These comments are not saved for this session.");
@@ -471,66 +460,51 @@ describe("AgentChatComposer", () => {
   test("hides the warning when there are no pending comments", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          pendingSendItems: [
-            {
-              key: "review_comments",
-              count: 0,
-              accessibleLabel: "0 pending review comments",
-              warning: "These comments are not saved for this session.",
-            },
-          ],
-        },
+        model: buildModel({
+          delivery: {
+            pendingSendItems: [
+              {
+                key: "review_comments",
+                count: 0,
+                accessibleLabel: "0 pending review comments",
+                warning: "These comments are not saved for this session.",
+              },
+            ],
+          },
+        }),
       }),
     );
 
     expect(html).not.toContain("agent-chat-pending-items-warning");
   });
 
-  test("renders a colored border ray while the session is working", () => {
+  test("asks for the answer and blocks Send while input is pending", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          isSessionWorking: true,
-        },
+        model: buildModel({
+          activity: {
+            isSessionWorking: true,
+            isWaitingInput: true,
+            waitingInputPlaceholder: "Answer the pending question above to continue",
+          },
+        }),
       }),
     );
 
-    expect(html).toContain('class="odt-border-ray"');
-    expect(html).toContain("--odt-border-ray-color:#d97706");
-  });
-
-  test("uses the waiting-input shell and suppresses the border ray while input is pending", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          isSessionWorking: true,
-          isWaitingInput: true,
-          waitingInputPlaceholder: "Answer the pending question above to continue",
-        },
-      }),
-    );
-
-    const card = readComposerCard(html);
-    expect(card.className).toContain("odt-waiting-input-card");
-    expect(card.className).not.toContain("bg-chat-surface/60");
     expect(html).toContain("Answer the pending question above to continue");
     expect(html).toContain('aria-label="Send message" disabled');
     expect(html).not.toContain("Enter to queue");
-    expect(html).not.toContain('class="odt-border-ray"');
   });
 
   test("renders read-only mode when selected role is unavailable", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
-        model: {
-          ...buildModel(),
-          isReadOnly: true,
-          readOnlyReason: "Planner is unavailable for this task right now.",
-        },
+        model: buildModel({
+          activity: {
+            isReadOnly: true,
+            readOnlyReason: "Planner is unavailable for this task right now.",
+          },
+        }),
       }),
     );
 

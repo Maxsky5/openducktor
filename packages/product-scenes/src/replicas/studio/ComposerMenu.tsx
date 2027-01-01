@@ -1,8 +1,7 @@
-// A menu of the composer: the frame of agent-chat-composer-menu.tsx, with its label, the place of
-// the active row, and the list. It opens above the draft. The slash, skill, and reference menus of
-// agent-chat-composer-slash-menu.tsx, agent-chat-composer-skill-menu.tsx, and
-// agent-chat-composer-reference-menu.tsx fill the list with ComposerMenuRow. composer-menu.ts opens
-// it, filters it, and moves its active row.
+// A menu of the composer: the frame of composer-menu-list.tsx, with its label, the place of the
+// active row, and the list. It opens above the draft. The slash, skill, and reference menus of
+// composer-menu-view.tsx fill the list with ComposerMenuRow. composer-menu.ts opens it, filters it,
+// and moves its active row.
 import type { ReactElement, ReactNode } from "react";
 import "./ComposerMenu.css";
 

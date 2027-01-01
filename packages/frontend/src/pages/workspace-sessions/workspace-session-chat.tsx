@@ -20,10 +20,11 @@ import {
 import { useSessionPromptInput } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-session-prompt-input";
 import type { ChatSettings, ReusablePrompt, WorkspaceSession } from "@openducktor/contracts";
 import type { AgentUserMessagePart } from "@openducktor/core";
-import { type ReactElement, useMemo } from "react";
+import { type ReactElement, useMemo, useRef } from "react";
 import { useStartedSessionNextModel } from "@openducktor/frontend-core/sessions/startup/use-chat-start";
 import { useContinuedDraftComposer } from "@/features/session-startup/composer-dock-glide";
 import { InlineStartup } from "@/features/session-startup/inline-session-startup";
+import type { AgentChatComposerHandle } from "@/components/features/agents/agent-chat/agent-chat-composer";
 import { AgentChatSurface } from "@/components/features/agents/agent-chat/agent-chat";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
 import { useAgentChatSurfaceModel } from "@/components/features/agents/agent-chat/use-agent-chat-surface-model";
@@ -407,6 +408,7 @@ function useWorkspaceSessionChatSurface({
     pullRequestSource,
     sessionMentionScope,
     composerPrediction,
+    canInteract,
   });
   const approvals = useMemo(
     () => ({
@@ -494,13 +496,14 @@ function useWorkspaceSessionChatSurface({
     interruptedTurnResume,
     composer,
   });
-  useContinuedDraftComposer(record.id, surface.composer?.composerFormRef);
   return { surface, fork, pendingFirstMessage };
 }
 
 export function WorkspaceSessionChat(props: WorkspaceSessionChatProps): ReactElement {
   const { workspace, record } = props;
   const { surface, fork, pendingFirstMessage } = useWorkspaceSessionChatSurface(props);
+  const composerRef = useRef<AgentChatComposerHandle | null>(null);
+  useContinuedDraftComposer(record.id, composerRef);
   const topContent = useMemo(
     () => (
       <InlineStartup
@@ -529,7 +532,7 @@ export function WorkspaceSessionChat(props: WorkspaceSessionChatProps): ReactEle
   );
   return (
     <LocalImageReadsEnabledContext value={props.isActive}>
-      <AgentChatSurface model={model} />
+      <AgentChatSurface model={model} composerRef={composerRef} />
     </LocalImageReadsEnabledContext>
   );
 }

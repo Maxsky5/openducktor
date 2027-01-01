@@ -3,7 +3,8 @@
 // the last turn that ended, and answers while the Builder works on. Mention in parent puts a chip of
 // the side chat in the composer of the Builder. Sources: session-child-view.tsx and
 // session-panel-tab-icon.tsx in packages/frontend/src/features/session-panels,
-// agent-chat-composer-slash-menu.tsx in packages/frontend/src/components/features/agents/agent-chat,
+// composer-editor/composer-menu-rows.tsx in
+// packages/frontend/src/components/features/agents/agent-chat,
 // and use-chat-composer-slash-commands.ts in packages/frontend-core. The markup holds the last
 // frame: both turns ended, and the draft holds the chip and the next message. A narrow stage shows
 // one column at a time: the chat, the side chat, then the chat again.

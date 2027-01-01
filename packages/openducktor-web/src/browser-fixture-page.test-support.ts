@@ -1,3 +1,28 @@
+import tailwindcss from "@tailwindcss/vite";
+import { build } from "vite";
+
+const FRONTEND_SOURCE = new URL("../../frontend/src/", import.meta.url);
+const FRONTEND_STYLES = ["fonts/faces.css", "styles.css"].map((file) =>
+  Bun.fileURLToPath(new URL(file, FRONTEND_SOURCE)),
+);
+
+/**
+ * The compiled styles of the app, for a test that measures its layout. The fixture page serves the
+ * fonts that they name.
+ */
+export async function buildAppStyles(): Promise<string> {
+  const result = await build({
+    configFile: false,
+    logLevel: "error",
+    plugins: [tailwindcss()],
+    build: { write: false, rollupOptions: { input: FRONTEND_STYLES } },
+  });
+  if (!("output" in result)) throw new Error("The styles of the app did not build.");
+  return result.output
+    .flatMap((file) => (file.type === "asset" ? [String(file.source)] : []))
+    .join("\n");
+}
+
 /**
  * A real browser for a test: system WebKit on macOS, and an installed Chrome, Chromium, Edge, or
  * Brave elsewhere. The first start on a fresh GitHub Linux runner took 1 to 14 seconds, and a
@@ -30,6 +55,8 @@ export async function serveFixturePage(fixture: URL, head = ""): Promise<Bun.Ser
         { headers: { "content-type": "text/html" } },
       ),
       "/fixture.js": new Response(script, { headers: { "content-type": "text/javascript" } }),
+      "/fonts/:file": ({ params }) =>
+        new Response(Bun.file(new URL(`fonts/${params.file}`, FRONTEND_SOURCE))),
       "/favicon.ico": new Response(null, { status: 204 }),
     },
   });

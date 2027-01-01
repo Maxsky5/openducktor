@@ -26,9 +26,14 @@ import {
   AgentChatComposer,
   attachFile,
   buildModel,
+  patchModel,
+} from "./agent-chat-composer-test-helpers";
+import {
+  composerText,
+  editorOf,
   getEditorRoot,
   typeIntoComposer,
-} from "./agent-chat-composer-test-helpers";
+} from "./composer-editor/composer-editor.test-support";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const render = (element: ReactNode, options?: RenderOptions) =>
@@ -116,22 +121,20 @@ describe("AgentChatComposer attachments", () => {
     const sessionB = sessionIdentity("session-shared", "/repo-b");
     const { container, rerender } = render(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
+        model={buildModel({
           displayedSessionKey: "session-a",
           draftScope: persistedDraftScope("draft-a", sessionA, drafts),
-        }}
+        })}
       />,
     );
 
     typeIntoComposer(container, "hello A");
     rerender(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
+        model={buildModel({
           displayedSessionKey: "session-b",
           draftScope: persistedDraftScope("draft-b", sessionB, drafts),
-        }}
+        })}
       />,
     );
     await waitFor(() => {
@@ -141,11 +144,10 @@ describe("AgentChatComposer attachments", () => {
     typeIntoComposer(container, "hello B");
     rerender(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
+        model={buildModel({
           displayedSessionKey: "session-a",
           draftScope: persistedDraftScope("draft-a", sessionA, drafts),
-        }}
+        })}
       />,
     );
 
@@ -164,29 +166,26 @@ describe("AgentChatComposer attachments", () => {
 
     const { rerender } = render(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
+        model={buildModel({
           displayedSessionKey: "session-a",
           draftScope: persistedDraftScope("draft-a", sessionA, drafts),
-        }}
+        })}
       />,
     );
     rerender(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
+        model={buildModel({
           displayedSessionKey: "session-b",
           draftScope: persistedDraftScope("draft-b", sessionB, drafts),
-        }}
+        })}
       />,
     );
     rerender(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
+        model={buildModel({
           displayedSessionKey: "session-a",
           draftScope: persistedDraftScope("draft-a", sessionA, drafts),
-        }}
+        })}
       />,
     );
 
@@ -212,11 +211,10 @@ describe("AgentChatComposer attachments", () => {
 
     const { container } = render(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
+        model={buildModel({
           displayedSessionKey: "session-a",
           draftScope: persistedDraftScope("draft-a", identity, drafts),
-        }}
+        })}
       />,
     );
 
@@ -225,45 +223,18 @@ describe("AgentChatComposer attachments", () => {
     });
   });
 
-  test("clears the submitted session draft after a successful send", async () => {
-    const storage = createMemoryClientStorage();
-    const identity = sessionIdentity("session-a");
-    const onSend = mock(async () => true);
-    const drafts = createDraftStore(storage);
-    const { container } = render(
-      <AgentChatComposer
-        model={{
-          ...buildModel(),
-          onSend,
-          displayedSessionKey: "session-a",
-          draftScope: persistedDraftScope("draft-a", identity, drafts),
-        }}
-      />,
-    );
-
-    typeIntoComposer(container, "send me");
-    await drafts.flush(identity);
-    expect(storage.getItem(toAgentChatDraftStorageKey(identity))).not.toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-
-    await waitFor(() => {
-      expect(onSend).toHaveBeenCalledTimes(1);
-      expect(storage.getItem(toAgentChatDraftStorageKey(identity))).toBeNull();
-    });
-  });
-
   test("sends pending review comments with Enter when the typed draft is empty", async () => {
     const onSend = mock(async () => true);
     const { container } = render(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
-          onSend,
-          pendingSendItems: [
-            { key: "review_comments", count: 1, accessibleLabel: "1 pending review comment" },
-          ],
-        }}
+        model={buildModel({
+          delivery: {
+            onSend,
+            pendingSendItems: [
+              { key: "review_comments", count: 1, accessibleLabel: "1 pending review comment" },
+            ],
+          },
+        })}
       />,
     );
 
@@ -273,6 +244,44 @@ describe("AgentChatComposer attachments", () => {
       expect(onSend).toHaveBeenCalledTimes(1);
     });
   });
+
+  test.each(["a file", "review comments"])(
+    "undo brings deleted text back until a message with only %s is sent",
+    async (sent) => {
+      const onSend = mock(async () => true);
+      const pendingSendItems = [
+        { key: "review_comments" as const, count: 1, accessibleLabel: "1 pending review comment" },
+      ];
+      const { container } = render(
+        <AgentChatComposer
+          model={buildModel({
+            modelControls: { selectedModelDescriptor: pdfModelDescriptor({ image: false }) },
+            delivery: { onSend, ...(sent === "review comments" && { pendingSendItems }) },
+          })}
+        />,
+      );
+      const undo = () => act(() => void editorOf(container).commands.undo());
+      const deleteText = () => {
+        act(() => void editorOf(container).commands.selectAll());
+        fireEvent.keyDown(getEditorRoot(container), { key: "Backspace", keyCode: 8 });
+        expect(composerText(container)).toBe("");
+      };
+      typeIntoComposer(container, "discarded");
+      if (sent === "a file") {
+        attachFile(container, new File(["pdf"], "brief.pdf", { type: "application/pdf" }));
+        await screen.findByTitle("brief.pdf");
+      }
+      deleteText();
+      undo();
+      expect(composerText(container)).toBe("discarded");
+      deleteText();
+
+      fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+      undo();
+      expect(composerText(container)).toBe("");
+    },
+  );
 
   test("does not rehydrate a submitted slash command while its send is pending", async () => {
     const storage = createMemoryClientStorage();
@@ -287,13 +296,12 @@ describe("AgentChatComposer attachments", () => {
       description: "Review the current changes",
       hints: [],
     };
-    const model = {
-      ...buildModel(),
-      onSend,
+    const model = buildModel({
       displayedSessionKey: "session-a",
       draftScope: persistedDraftScope("draft-a", identity, drafts),
-      slashCommands: [slashCommand],
-    };
+      delivery: { onSend },
+      promptInput: { slashCommands: { slashCommands: [slashCommand] } },
+    });
     const rendered = render(<AgentChatComposer model={model} />);
 
     typeIntoComposer(rendered.container, "/");
@@ -301,7 +309,7 @@ describe("AgentChatComposer attachments", () => {
       await screen.findByRole("option", { name: /review the current changes/i }),
     );
     await waitFor(() => {
-      expect(rendered.container.querySelector("[data-chip-segment-id]")?.textContent).toContain(
+      expect(rendered.container.querySelector("[data-composer-chip]")?.textContent).toContain(
         "/review",
       );
     });
@@ -309,13 +317,13 @@ describe("AgentChatComposer attachments", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => {
       expect(onSend).toHaveBeenCalledTimes(1);
-      expect(rendered.container.querySelector("[data-chip-segment-id]")).toBeNull();
+      expect(rendered.container.querySelector("[data-composer-chip]")).toBeNull();
     });
 
     try {
       rendered.unmount();
       const remounted = render(<AgentChatComposer model={model} />);
-      expect(remounted.container.querySelector("[data-chip-segment-id]")).toBeNull();
+      expect(remounted.container.querySelector("[data-composer-chip]")).toBeNull();
     } finally {
       sendResult.resolve(true);
     }
@@ -327,12 +335,12 @@ describe("AgentChatComposer attachments", () => {
     const sendResult = Promise.withResolvers<boolean>();
     const onSend = mock(() => sendResult.promise);
     const drafts = createDraftStore(storage);
-    const buildPersistedModel = () => ({
-      ...buildModel(),
-      onSend,
-      displayedSessionKey: "session-a",
-      draftScope: persistedDraftScope("draft-a", identity, drafts),
-    });
+    const buildPersistedModel = () =>
+      buildModel({
+        displayedSessionKey: "session-a",
+        draftScope: persistedDraftScope("draft-a", identity, drafts),
+        delivery: { onSend },
+      });
     const { container, rerender } = render(<AgentChatComposer model={buildPersistedModel()} />);
 
     typeIntoComposer(container, "send once");
@@ -372,13 +380,12 @@ describe("AgentChatComposer attachments", () => {
     );
     const { container } = render(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
-          onSend,
+        model={buildModel({
           displayedSessionKey: "session-a",
           draftScope: persistedDraftScope("draft-a", identity, drafts),
-          selectedModelDescriptor: pdfModelDescriptor({ image: false }),
-        }}
+          delivery: { onSend },
+          modelControls: { selectedModelDescriptor: pdfModelDescriptor({ image: false }) },
+        })}
       />,
     );
 
@@ -399,36 +406,6 @@ describe("AgentChatComposer attachments", () => {
 
     await waitFor(() => {
       expect(storage.getItem(toAgentChatDraftStorageKey(identity))).toBeNull();
-    });
-  });
-
-  test("restores the submitted draft when send returns false", async () => {
-    const sendResult = Promise.withResolvers<boolean>();
-    const onSend = mock(() => sendResult.promise);
-    const storage = createMemoryClientStorage();
-    const identity = sessionIdentity("session-a");
-    const drafts = createDraftStore(storage);
-    const { container } = render(
-      <AgentChatComposer
-        model={{
-          ...buildModel(),
-          onSend,
-          displayedSessionKey: "session-a",
-          draftScope: persistedDraftScope("draft-a", identity, drafts),
-        }}
-      />,
-    );
-
-    typeIntoComposer(container, "keep me");
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => {
-      expect(container.textContent).not.toContain("keep me");
-    });
-
-    sendResult.resolve(false);
-
-    await waitFor(() => {
-      expect(container.textContent).toContain("keep me");
     });
   });
 
@@ -454,10 +431,9 @@ describe("AgentChatComposer attachments", () => {
 
     rerender(
       <AgentChatComposer
-        model={{
-          ...model,
-          selectedModelDescriptor: pdfModelDescriptor({ image: false }),
-        }}
+        model={patchModel(model, {
+          modelControls: { selectedModelDescriptor: pdfModelDescriptor({ image: false }) },
+        })}
       />,
     );
 
@@ -484,11 +460,7 @@ describe("AgentChatComposer attachments", () => {
     const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
     const { container } = render(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
-          isReadOnly: true,
-          readOnlyReason: "Read-only",
-        }}
+        model={buildModel({ activity: { isReadOnly: true, readOnlyReason: "Read-only" } })}
       />,
     );
 
@@ -503,10 +475,7 @@ describe("AgentChatComposer attachments", () => {
     const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
     const { container } = render(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
-          supportsAttachments: false,
-        }}
+        model={buildModel({ promptInput: { support: { supportsAttachments: false } } })}
       />,
     );
 
@@ -524,10 +493,7 @@ describe("AgentChatComposer attachments", () => {
   test("does not restore a failed send draft after the draft key changes", async () => {
     const sendResult = Promise.withResolvers<boolean>();
     const onSend = mock(() => sendResult.promise);
-    const initialModel = {
-      ...buildModel(),
-      onSend,
-    };
+    const initialModel = buildModel({ delivery: { onSend } });
     const { container, rerender } = render(<AgentChatComposer model={initialModel} />);
 
     typeIntoComposer(container, "old session draft");
@@ -536,14 +502,13 @@ describe("AgentChatComposer attachments", () => {
     expect(onSend).toHaveBeenCalledTimes(1);
     rerender(
       <AgentChatComposer
-        model={{
-          ...initialModel,
+        model={patchModel(initialModel, {
           draftScope: {
             key: "draft-2",
             persistence: createMemoryDraftPersistence(),
           },
           displayedSessionKey: "session-2",
-        }}
+        })}
       />,
     );
     await act(async () => sendResult.resolve(false));
@@ -554,10 +519,9 @@ describe("AgentChatComposer attachments", () => {
   test("pastes unnamed images as attachments without disturbing existing text", async () => {
     const { container } = render(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
-          selectedModelDescriptor: pdfModelDescriptor({ image: true }),
-        }}
+        model={buildModel({
+          modelControls: { selectedModelDescriptor: pdfModelDescriptor({ image: true }) },
+        })}
       />,
     );
 
@@ -577,10 +541,9 @@ describe("AgentChatComposer attachments", () => {
   test("shows existing attachment validation errors for pasted images", async () => {
     const { container } = render(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
-          selectedModelDescriptor: pdfModelDescriptor({ image: false }),
-        }}
+        model={buildModel({
+          modelControls: { selectedModelDescriptor: pdfModelDescriptor({ image: false }) },
+        })}
       />,
     );
 
@@ -598,39 +561,18 @@ describe("AgentChatComposer attachments", () => {
       screen.getByRole("button", { name: "Send message" }).getAttribute("disabled"),
     ).not.toBeNull();
   });
-
-  test("stages one attachment when the same paste is exposed through items and files", async () => {
-    const { container } = render(
-      <AgentChatComposer
-        model={{
-          ...buildModel(),
-          selectedModelDescriptor: pdfModelDescriptor({ image: true }),
-        }}
-      />,
-    );
-
-    fireEvent.paste(getEditorRoot(container), {
-      clipboardData: createClipboardData({
-        itemFile: new File(["image"], "image.png", { type: "image/png", lastModified: 1 }),
-        files: [new File(["image"], "image.png", { type: "image/png", lastModified: 2 })],
-      }),
-    });
-
-    await waitFor(() => {
-      expect(screen.getAllByTitle("image.png")).toHaveLength(1);
-    });
-  });
 });
 
 describe("AgentChatComposer selection controls", () => {
   test("names no model in the trigger until one is selected", () => {
     render(
       <AgentChatComposer
-        model={{
-          ...buildModel(),
-          selectedModelSelection: null,
-          modelPicker: { ...buildModel().modelPicker, value: null },
-        }}
+        model={buildModel({
+          modelControls: {
+            selectedModelSelection: null,
+            modelPicker: { ...buildModel().modelControls.modelPicker, value: null },
+          },
+        })}
       />,
     );
 
@@ -641,7 +583,7 @@ describe("AgentChatComposer selection controls", () => {
 describe("AgentChatComposer resume lock", () => {
   test("locks the composer input while a resume is in flight", () => {
     const resuming = render(
-      <AgentChatComposer model={{ ...buildModel(), isResumingSession: true }} />,
+      <AgentChatComposer model={buildModel({ activity: { isResumingSession: true } })} />,
     );
 
     const disabledEditor = screen.getByRole("combobox", { name: "Message composer" });
@@ -653,7 +595,7 @@ describe("AgentChatComposer resume lock", () => {
     resuming.unmount();
 
     const idle = render(
-      <AgentChatComposer model={{ ...buildModel(), isResumingSession: false }} />,
+      <AgentChatComposer model={buildModel({ activity: { isResumingSession: false } })} />,
     );
 
     const enabledEditor = screen.getByRole("combobox", { name: "Message composer" });

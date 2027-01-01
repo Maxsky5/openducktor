@@ -11,7 +11,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { AgentRuntimeIcon } from "../agent-runtime-icon";
 import { ModelMentionScopeContext } from "./agent-chat-model-mention-context";
 
-type MentionProps = { target: ModelTarget; compact?: boolean };
+type MentionProps = { target: ModelTarget; compact?: boolean; className?: string };
 
 export function MessageModelMention(props: MentionProps) {
   const scope = use(ModelMentionScopeContext);
@@ -29,11 +29,10 @@ function CheckedModelMention({ scope, ...props }: MentionProps & { scope: Sessio
 
 export function ModelMention({
   target,
-  segmentId,
   compact,
+  className,
   display,
 }: MentionProps & {
-  segmentId?: string;
   display?: SessionChipDisplay | undefined;
 }) {
   const unavailable = display?.unavailable;
@@ -41,21 +40,14 @@ export function ModelMention({
   const description = unavailable ? `${label}. ${MODEL_UNAVAILABLE_GUIDANCE}` : label;
   const mention = (
     <span
-      contentEditable={false}
-      data-chip-segment-id={segmentId}
-      data-segment-id={segmentId}
-      data-model-mention={segmentId}
-      data-model-label={display?.label}
-      data-model-unavailable={unavailable || undefined}
-      data-chip-tooltip={segmentId ? description : undefined}
       tabIndex={0}
       aria-label={description}
       className={cn(
         "group/model inline-flex w-max items-baseline gap-1 text-sm leading-[inherit] font-bold focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
         unavailable ? "text-warning-muted" : "text-transcript-file-link-foreground",
-        // The editor keeps a one-pixel caret position on each side of the mention.
-        segmentId ? "max-w-[calc(100%-2px)] align-middle" : "max-w-full cursor-help",
+        "max-w-full cursor-help",
         compact && "text-xs",
+        className,
       )}
     >
       <AgentRuntimeIcon runtimeKind={target.runtimeKind} className="h-[1lh] w-[1em] self-start" />
@@ -65,7 +57,6 @@ export function ModelMention({
       </span>
     </span>
   );
-  if (segmentId) return mention;
   return (
     <TooltipProvider>
       <Tooltip>

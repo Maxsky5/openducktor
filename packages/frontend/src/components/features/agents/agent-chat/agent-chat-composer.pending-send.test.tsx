@@ -37,17 +37,18 @@ const TEXT_ONLY_ANNOTATIONS: AgentChatPendingSendGroup = {
 const modelWith = (
   pendingSendItems: AgentChatPendingSendGroup[],
   imageSupport: boolean,
-  onSend: AgentChatComposerModel["onSend"] = async () => true,
-): AgentChatComposerModel => ({
-  ...buildModel(),
-  onSend,
-  pendingSendItems,
-  selectedModelDescriptor: catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
-    contextWindow: 200_000,
-    outputLimit: 8_192,
-    attachmentSupport: { image: imageSupport, audio: false, video: false, pdf: true },
-  }),
-});
+  onSend: AgentChatComposerModel["delivery"]["onSend"] = async () => true,
+): AgentChatComposerModel =>
+  buildModel({
+    delivery: { onSend, pendingSendItems },
+    modelControls: {
+      selectedModelDescriptor: catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
+        contextWindow: 200_000,
+        outputLimit: 8_192,
+        attachmentSupport: { image: imageSupport, audio: false, video: false, pdf: true },
+      }),
+    },
+  });
 
 const sendButton = (): HTMLButtonElement => {
   const button = screen.getByRole("button", { name: "Send message" });

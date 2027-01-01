@@ -139,12 +139,6 @@ export type AgentChatComposerFocusTarget = {
 
 export type AgentChatComposerDraftEdit =
   | {
-      type: "update_text";
-      segmentId: string;
-      text: string;
-      caretOffset?: number | null;
-    }
-  | {
       type: "insert_newline";
       segmentId: string;
       caretOffset: number;
@@ -198,14 +192,6 @@ export type AgentChatComposerDraftEdit =
       rangeEnd: number;
       session: SessionAddress;
       label: string;
-    }
-  | { type: "remove_chip"; segmentId: string }
-  | {
-      type: "remove_segment_range";
-      startTextSegmentId: string;
-      startOffset: number;
-      endTextSegmentId: string;
-      endOffset: number;
     };
 
 export type AgentChatComposerDraftEditResult = {
@@ -323,19 +309,6 @@ export const acceptedPredictionDraft = (
     ? { segments: [createTextSegment(prediction)], attachments: [] }
     : null;
 
-export const findTextSegment = (
-  draft: AgentChatComposerDraft,
-  segmentId: string,
-): AgentChatComposerTextSegment | null => {
-  for (const segment of draft.segments) {
-    if (segment.kind === "text" && segment.id === segmentId) {
-      return segment;
-    }
-  }
-
-  return null;
-};
-
 /** The draft with one text segment around each chip. Other fields of the draft stay. */
 export const normalizeComposerDraft = <Draft extends AgentChatComposerDraft>(
   draft: Draft,
@@ -401,80 +374,6 @@ const insertNewlineInTextSegment = (
     focusTarget: {
       segmentId,
       offset: boundedOffset + 1,
-    },
-  };
-};
-
-const removeNonTextSegmentFromDraft = (
-  draft: AgentChatComposerDraft,
-  segmentId: string,
-): AgentChatComposerDraftEditResult | null => {
-  const index = draft.segments.findIndex((segment) => segment.id === segmentId);
-  const kind = draft.segments[index]?.kind;
-  if (kind === undefined || kind === "text") {
-    return null;
-  }
-
-  const previous = draft.segments[index - 1];
-  const next = draft.segments[index + 1];
-  if (!previous || !next || previous.kind !== "text" || next.kind !== "text") {
-    return null;
-  }
-
-  const mergedText = previous.text + next.text;
-  const segments = draft.segments.slice();
-  segments.splice(index - 1, 3, createTextSegment(mergedText, previous.id));
-
-  return {
-    draft: { ...draft, segments },
-    focusTarget: {
-      segmentId: previous.id,
-      offset: previous.text.length,
-    },
-  };
-};
-
-const removeSegmentRangeFromDraft = (
-  draft: AgentChatComposerDraft,
-  startTextSegmentId: string,
-  startOffset: number,
-  endTextSegmentId: string,
-  endOffset: number,
-): AgentChatComposerDraftEditResult | null => {
-  const startIndex = draft.segments.findIndex((segment) => segment.id === startTextSegmentId);
-  const endIndex = draft.segments.findIndex((segment) => segment.id === endTextSegmentId);
-  const startSegment = draft.segments[startIndex];
-  const endSegment = draft.segments[endIndex];
-  if (
-    startIndex < 0 ||
-    endIndex < startIndex ||
-    startSegment?.kind !== "text" ||
-    endSegment?.kind !== "text"
-  ) {
-    return null;
-  }
-
-  const boundedStartOffset = Math.max(0, Math.min(startOffset, startSegment.text.length));
-  const boundedEndOffset = Math.max(0, Math.min(endOffset, endSegment.text.length));
-  if (startIndex === endIndex && boundedStartOffset >= boundedEndOffset) {
-    return null;
-  }
-
-  const mergedText = `${startSegment.text.slice(0, boundedStartOffset)}${endSegment.text.slice(
-    boundedEndOffset,
-  )}`;
-  const segments = draft.segments.slice();
-  segments.splice(
-    startIndex,
-    endIndex - startIndex + 1,
-    createTextSegment(mergedText, startSegment.id),
-  );
-
-  return {
-    draft: { ...draft, segments },
-    focusTarget: {
-      segmentId: startSegment.id,
-      offset: boundedStartOffset,
     },
   };
 };
@@ -550,18 +449,6 @@ export const applyComposerDraftEdit = (
   edit: AgentChatComposerDraftEdit,
 ): AgentChatComposerDraftEditResult | null => {
   switch (edit.type) {
-    case "update_text": {
-      return {
-        draft: updateTextSegmentInDraft(draft, edit.segmentId, edit.text),
-        focusTarget:
-          edit.caretOffset !== undefined && edit.caretOffset !== null
-            ? {
-                segmentId: edit.segmentId,
-                offset: Math.max(0, Math.min(edit.caretOffset, edit.text.length)),
-              }
-            : null,
-      };
-    }
     case "insert_newline":
       return insertNewlineInTextSegment(draft, edit.segmentId, edit.caretOffset);
     case "insert_slash_command":
@@ -620,16 +507,6 @@ export const applyComposerDraftEdit = (
         edit.rangeEnd,
         createSessionMentionSegment(edit.session, edit.label),
       );
-    case "remove_chip":
-      return removeNonTextSegmentFromDraft(draft, edit.segmentId);
-    case "remove_segment_range":
-      return removeSegmentRangeFromDraft(
-        draft,
-        edit.startTextSegmentId,
-        edit.startOffset,
-        edit.endTextSegmentId,
-        edit.endOffset,
-      );
   }
 };
 
@@ -661,26 +538,6 @@ export const appendTextToDraft = (
   return {
     ...normalizedDraft,
     segments: [...normalizedDraft.segments.slice(0, -1), { ...lastSegment, text }],
-  };
-};
-
-/**
- * The place of a caret after `joinComposerDrafts` put another draft before `written`. Null when the
- * caret was not in a text of `written`.
- */
-export const caretInJoinedDraft = (
-  written: AgentChatComposerDraft,
-  joined: AgentChatComposerDraft,
-  caret: AgentChatComposerFocusTarget,
-): AgentChatComposerFocusTarget | null => {
-  const index = written.segments.findIndex(({ id }) => id === caret.segmentId);
-  const before = written.segments[index];
-  const after = joined.segments[joined.segments.length - written.segments.length + index];
-  if (before?.kind !== "text" || after?.kind !== "text" || !after.text.endsWith(before.text))
-    return null;
-  return {
-    segmentId: after.id,
-    offset: after.text.length - before.text.length + caret.offset,
   };
 };
 

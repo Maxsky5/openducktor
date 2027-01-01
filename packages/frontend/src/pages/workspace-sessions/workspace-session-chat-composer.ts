@@ -1,6 +1,15 @@
-import { useMemo, useRef } from "react";
-import type { AgentChatComposerConfig } from "@/components/features/agents/agent-chat/use-agent-chat-composer-model";
-import type { AgentChatComposerModel } from "@/components/features/agents/agent-chat/agent-chat.types";
+import { useMemo } from "react";
+import {
+  type ComposerModelPicker,
+  useComposerModelControls,
+  useSessionComposerModel,
+} from "@/components/features/agents/agent-chat/use-session-composer-model";
+import type {
+  AgentChatComposerModel,
+  ComposerDelivery,
+  ComposerActivity,
+  ComposerModelControls,
+} from "@/components/features/agents/agent-chat/agent-chat.types";
 import { resolveAgentSessionAccentColor } from "@/components/features/agents/agent-accent-color";
 import type { AgentChatDraftPersistence } from "@openducktor/frontend-core/sessions/send/agent-chat-draft-scope";
 import type { WorkspaceSessionDraftValidation } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-draft-validation";
@@ -25,20 +34,9 @@ import type {
   useCreateModelPickerProps,
   useWorkspaceSessionModelPicker,
 } from "./use-workspace-session-model-picker";
+import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
+import type { ComposerCatalog } from "@/components/features/agents/agent-chat/composer-editor/composer-catalog";
 import type { SessionPromptInput } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-session-prompt-input";
-
-type WorkspaceSessionComposerPicker = Pick<
-  ReturnType<typeof useWorkspaceSessionModelPicker> & ReturnType<typeof useCreateModelPickerProps>,
-  | "selection"
-  | "speed"
-  | "selectedModelEntry"
-  | "agentProfileOptions"
-  | "variantOptions"
-  | "handleSelectAgentProfile"
-  | "handleSelectVariant"
-> & {
-  modelPicker: AgentChatComposerConfig["modelPicker"];
-};
 
 export function useWorkspaceSessionChatDelivery({
   workspace,
@@ -52,7 +50,7 @@ export function useWorkspaceSessionChatDelivery({
   /** The checkout of the workspace of the session. */
   checkout: WorkspaceCheckoutRef | null;
   record: WorkspaceSession;
-  modelPicker: AgentChatComposerConfig["modelPicker"];
+  modelPicker: ComposerModelControls["modelPicker"];
   handoff: ReturnType<typeof useRuntimeHandoff>;
   send: Omit<Parameters<typeof useAgentChatSend>[0], "handoff">;
 }) {
@@ -80,82 +78,20 @@ export function useWorkspaceSessionChatDelivery({
   return { messageDelivery, handoffModelPicker, pendingSendContext };
 }
 
-type ComposerPromptInput = Pick<
-  SessionPromptInput,
-  "support" | "slashCommands" | "skills" | "subagents" | "refreshCatalogIfStale" | "searchFiles"
->;
-
-/** The model and prompt input fields that both composers show. */
-function useComposerCatalogFields(
-  picker: WorkspaceSessionComposerPicker,
-  promptInput: ComposerPromptInput,
-) {
-  const {
-    selection,
-    speed,
-    selectedModelEntry,
-    agentProfileOptions,
-    variantOptions,
-    handleSelectAgentProfile,
-    handleSelectVariant,
-    modelPicker,
-  } = picker;
-  const { support, slashCommands, skills, subagents, searchFiles, refreshCatalogIfStale } =
-    promptInput;
-  return useMemo(
-    () => ({
-      selectedModelSelection: selection,
-      speed,
-      selectedModelDescriptor: selectedModelEntry,
-      supportsAttachments: support.supportsAttachments,
-      supportsFileSearch: support.supportsFileSearch,
-      supportsSkillReferences: support.supportsSkillReferences,
-      supportsSubagentReferences: support.supportsSubagentReferences,
-      ...slashCommands,
-      ...skills,
-      ...subagents,
-      onCatalogMenuOpen: refreshCatalogIfStale,
-      searchFiles,
-      agentOptions: agentProfileOptions,
-      variantOptions,
-      onSelectAgent: handleSelectAgentProfile,
-      onSelectVariant: handleSelectVariant,
-      modelPicker,
-    }),
-    [
-      agentProfileOptions,
-      handleSelectAgentProfile,
-      handleSelectVariant,
-      modelPicker,
-      refreshCatalogIfStale,
-      searchFiles,
-      selectedModelEntry,
-      selection,
-      skills,
-      slashCommands,
-      speed,
-      subagents,
-      support,
-      variantOptions,
-    ],
-  );
-}
-
 const NOOP = (): void => {};
 
 type NewDraftComposerInput = {
   displayedSessionKey: string;
-  pullRequestSource: AgentChatComposerModel["pullRequestSource"];
+  pullRequestSource: ComposerCatalog["pullRequestSource"];
   startup: { isStarting: boolean; showingTranscript: boolean; readOnlyReason: string | null };
   validation: Pick<WorkspaceSessionDraftValidation, "canSubmit" | "fieldErrors">;
   draftPersistence: AgentChatDraftPersistence;
   /** The draft of the session that starts. It takes the text that the user writes meanwhile. */
   nextPersistence: AgentChatDraftPersistence;
-  onSend: AgentChatComposerModel["onSend"];
-  picker: WorkspaceSessionComposerPicker &
-    Pick<ReturnType<typeof useCreateModelPickerProps>, "runtimeKind">;
-  promptInput: ComposerPromptInput;
-  sessionMentionScope: AgentChatComposerModel["sessionMentionScope"];
+  onSend: ComposerDelivery["onSend"];
+  picker: ComposerModelPicker & Pick<ReturnType<typeof useCreateModelPickerProps>, "runtimeKind">;
+  promptInput: SessionPromptInput;
+  sessionMentionScope: ComposerCatalog["sessionMentionScope"];
   /** The diff comments and the browser annotations that the first message sends. */
   pendingSend?: Pick<
     ReturnType<typeof usePendingSendContext>,
@@ -181,80 +117,72 @@ export function useNewDraftComposerModel({
   sessionMentionScope,
   pendingSend,
 }: NewDraftComposerInput): AgentChatComposerModel {
-  const pendingSendItems = pendingSend?.pendingSendItems;
-  const commentOwnerKey = pendingSend?.commentOwnerKey ?? null;
-  const carriesPendingItems = pendingSend !== undefined;
-  const composerFormRef = useRef<HTMLFormElement | null>(null);
-  const composerEditorRef = useRef<HTMLDivElement | null>(null);
-  const scrollToBottomOnSendRef = useRef<(() => void) | null>(null);
   const { isStarting, showingTranscript, readOnlyReason } = startup;
   const { canSubmit } = validation;
-  const composerError = validation.fieldErrors.composer;
+  const composerError = validation.fieldErrors.composer ?? null;
   const { runtimeKind } = picker;
-  const catalogFields = useComposerCatalogFields(picker, promptInput);
-
-  return useMemo<AgentChatComposerModel>(
+  const modelControls = useComposerModelControls(picker);
+  const catalog = useMemo<ComposerCatalog>(
     () => ({
+      ...promptInput,
+      // A draft without a runtime takes files until the user picks one.
+      support: runtimeKind
+        ? promptInput.support
+        : { ...promptInput.support, supportsAttachments: true },
       pullRequestSource,
-      displayedSessionKey,
+      sessionMentionScope,
+    }),
+    [promptInput, pullRequestSource, runtimeKind, sessionMentionScope],
+  );
+  const activity = useMemo<ComposerActivity>(
+    () => ({
       isInteractionEnabled: true,
       isReadOnly: showingTranscript && !isStarting,
-      // A new-session draft has no transcript, so it takes no citations.
-      citationOwnerKey: null,
-      commentOwnerKey: showingTranscript ? null : commentOwnerKey,
-      ...(pendingSendItems && { pendingSendItems }),
-      canSend: !showingTranscript && canSubmit,
       readOnlyReason,
-      externalSendBlockedReason: showingTranscript ? null : composerError,
-      draftScope: isStarting
-        ? { key: nextPersistence.targetKey, persistence: nextPersistence }
-        : { key: draftPersistence.targetKey, persistence: draftPersistence },
-      // Pending items join only a regular message, so a typed `/goal` becomes the command before
-      // them. Without them, the draft validation and the launch handle it.
-      typedGoalIsCommand: carriesPendingItems,
-      onSend,
       isStarting,
       startsFirstMessage: isStarting,
       isSessionWorking: false,
       isWaitingInput: false,
-      waitingInputPlaceholder: null,
-      steerBlockedReason: null,
-      runningTurnModel: null,
-      messageQueue: null,
+      isResumingSession: false,
+      canStopSession: false,
+      onStopSession: NOOP,
       goalRow: null,
       goalRowScope: null,
       backgroundTasks: null,
-      ...catalogFields,
-      supportsAttachments: !runtimeKind || catalogFields.supportsAttachments,
-      sessionMentionScope,
-      accentColor: resolveAgentSessionAccentColor({ runtimeKind }),
       contextUsage: null,
-      canStopSession: false,
-      onStopSession: NOOP,
-      isResumingSession: false,
-      composerFormRef,
-      composerEditorRef,
-      onComposerEditorInput: NOOP,
-      scrollToBottomOnSendRef,
+      accentColor: resolveAgentSessionAccentColor({ runtimeKind }),
     }),
-    [
-      canSubmit,
-      carriesPendingItems,
-      catalogFields,
-      commentOwnerKey,
-      composerError,
-      displayedSessionKey,
-      draftPersistence,
-      isStarting,
-      nextPersistence,
+    [isStarting, readOnlyReason, runtimeKind, showingTranscript],
+  );
+  const delivery = useMemo<ComposerDelivery>(
+    () => ({
+      messageQueue: null,
+      steerBlockedReason: null,
+      runningTurnModel: null,
+      canSend: !showingTranscript && canSubmit,
+      // Pending items join only a regular message, so a typed `/goal` becomes the command before
+      // them. Without them, the draft validation and the launch handle it.
+      typedGoalIsCommand: pendingSend !== undefined,
       onSend,
-      pendingSendItems,
-      pullRequestSource,
-      readOnlyReason,
-      runtimeKind,
-      sessionMentionScope,
-      showingTranscript,
-    ],
+      externalSendBlockedReason: showingTranscript ? null : composerError,
+      pendingSendItems: pendingSend?.pendingSendItems,
+      // A new-session draft has no transcript, so it takes no citations.
+      citationOwnerKey: null,
+      commentOwnerKey: showingTranscript ? null : (pendingSend?.commentOwnerKey ?? null),
+    }),
+    [canSubmit, composerError, onSend, pendingSend, showingTranscript],
+  );
+  const persistence = isStarting ? nextPersistence : draftPersistence;
+  return useMemo(
+    () => ({
+      displayedSessionKey,
+      draftScope: { key: persistence.targetKey, persistence },
+      promptInput: catalog,
+      modelControls,
+      activity,
+      delivery,
+    }),
+    [activity, catalog, delivery, displayedSessionKey, modelControls, persistence],
   );
 }
 
@@ -278,19 +206,21 @@ type WorkspaceSessionComposerInput = {
     "isStarting" | "isResumingSession"
   >;
   delivery: ReturnType<typeof useAgentChatSend>;
-  goalRow: AgentChatComposerConfig["goalRow"];
-  goalRowScope: AgentChatComposerConfig["goalRowScope"];
-  backgroundTasks: AgentChatComposerConfig["backgroundTasks"];
+  goalRow: ComposerActivity["goalRow"];
+  goalRowScope: ComposerActivity["goalRowScope"];
+  backgroundTasks: ComposerActivity["backgroundTasks"];
   pendingSend: ReturnType<typeof usePendingSendContext>;
   draftPersistence: ReturnType<typeof createWorkspaceSessionChatDraftPersistence>;
   picker: Omit<ReturnType<typeof useWorkspaceSessionModelPicker>, "modelPicker">;
-  modelPicker: AgentChatComposerConfig["modelPicker"];
+  modelPicker: ComposerModelControls["modelPicker"];
   promptInput: SessionPromptInput;
   contextUsage: ReturnType<typeof useSelectedSessionContextUsage>;
   stopSession: AgentOperationsContextValue["stopAgentSession"];
-  pullRequestSource: AgentChatComposerConfig["pullRequestSource"];
-  sessionMentionScope: AgentChatComposerConfig["sessionMentionScope"];
-  composerPrediction: AgentChatComposerConfig["composerPrediction"];
+  pullRequestSource: ComposerCatalog["pullRequestSource"];
+  sessionMentionScope: ComposerCatalog["sessionMentionScope"];
+  composerPrediction: ComposerPredictionModel | null;
+  /** The chat can talk to its session now. */
+  canInteract: boolean;
 };
 
 /**
@@ -317,77 +247,44 @@ export function useWorkspaceSessionComposer({
   pullRequestSource,
   sessionMentionScope,
   composerPrediction,
-}: WorkspaceSessionComposerInput): AgentChatComposerConfig {
-  const { sessionKey, isWorking, foregroundTurnActive, canStopSession } = state;
-  const isWaitingInput = isAgentSessionBlockedOnInput(state);
-  const waitingInputPlaceholder = getAgentSessionWaitingInputPlaceholder(state);
-  // The user can write the next message while the session starts. Only Send waits.
-  const isReadOnly = !isStartupPending && state.isReadOnly;
-  const { readOnlyReason } = state;
-  const isStarting = isStartupPending || (identity === null && actions.isStarting);
-  const { isResumingSession } = actions;
-  const { onSend, pendingSendItems, citationOwnerKey, commentOwnerKey } = pendingSend;
-  const catalogFields = useComposerCatalogFields({ ...picker, modelPicker }, promptInput);
-  return useMemo(
-    () => ({
-      ...delivery,
-      messageQueue: archived || identity === null ? null : delivery.messageQueue,
-      goalRow,
-      goalRowScope,
-      backgroundTasks,
-      displayedSessionKey: sessionKey,
-      selectedSession: identity,
-      isSessionWorking: isWorking,
-      foregroundTurnActive,
-      isWaitingInput,
-      waitingInputPlaceholder,
-      canStopSession,
-      stopAgentSession: stopSession,
-      isResumingSession,
-      isReadOnly,
-      readOnlyReason,
-      draftScope: { key: draftPersistence.targetKey, persistence: draftPersistence },
-      onSend,
-      pendingSendItems,
-      citationOwnerKey,
-      commentOwnerKey,
-      isStarting,
-      startsFirstMessage: isStartupPending,
-      contextUsage,
-      pullRequestSource,
-      sessionMentionScope,
-      composerPrediction: archived ? null : composerPrediction,
-      ...catalogFields,
-    }),
-    [
-      archived,
-      backgroundTasks,
-      canStopSession,
-      catalogFields,
-      citationOwnerKey,
-      commentOwnerKey,
-      composerPrediction,
-      contextUsage,
-      delivery,
-      draftPersistence,
-      foregroundTurnActive,
-      goalRow,
-      goalRowScope,
-      identity,
-      isReadOnly,
-      isResumingSession,
-      isStarting,
-      isStartupPending,
-      isWaitingInput,
-      isWorking,
-      onSend,
-      pendingSendItems,
-      pullRequestSource,
-      readOnlyReason,
-      sessionKey,
-      sessionMentionScope,
-      stopSession,
-      waitingInputPlaceholder,
-    ],
+  canInteract,
+}: WorkspaceSessionComposerInput): AgentChatComposerModel {
+  const isArchived = archived === true;
+  const draftScope = useMemo(
+    () => ({ key: draftPersistence.targetKey, persistence: draftPersistence }),
+    [draftPersistence],
   );
+  const modelControls = useComposerModelControls({ ...picker, modelPicker });
+  return useSessionComposerModel({
+    displayedSessionKey: state.sessionKey,
+    draftScope,
+    identity,
+    stopSession,
+    modelControls,
+    promptInput,
+    pullRequestSource,
+    sessionMentionScope,
+    send: delivery,
+    hidesQueue: isArchived || identity === null,
+    pendingSend,
+    composerPrediction: isArchived ? null : composerPrediction,
+    activity: {
+      isInteractionEnabled: canInteract,
+      // The user can write the next message while the session starts. Only Send waits.
+      isReadOnly: !isStartupPending && state.isReadOnly,
+      readOnlyReason: state.readOnlyReason,
+      isStarting: isStartupPending || (identity === null && actions.isStarting),
+      startsFirstMessage: isStartupPending,
+      isSessionWorking: state.isWorking,
+      foregroundTurnActive: state.foregroundTurnActive,
+      isWaitingInput: isAgentSessionBlockedOnInput(state),
+      waitingInputPlaceholder: getAgentSessionWaitingInputPlaceholder(state),
+      isResumingSession: actions.isResumingSession,
+      canStopSession: state.canStopSession,
+      goalRow,
+      goalRowScope,
+      backgroundTasks,
+      contextUsage,
+    },
+  });
 }

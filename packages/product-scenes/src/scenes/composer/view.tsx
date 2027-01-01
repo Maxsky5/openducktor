@@ -1,7 +1,7 @@
 // The composer of a task session, with the end of the transcript above it. The slash, reference,
 // and skill menus open above the draft, and each pick becomes a chip. Sources:
-// packages/frontend/src/components/features/agents/agent-chat (agent-chat-composer-editor.tsx and
-// the agent-chat-composer-*-menu.tsx files). The markup holds the last frame.
+// packages/frontend/src/components/features/agents/agent-chat/composer-editor
+// (composer-editor.tsx and composer-menu-view.tsx). The markup holds the last frame.
 import { ScrollText, Terminal } from "lucide-react";
 import type { ReactElement } from "react";
 import { SceneFrame, type SceneViewProps } from "../../frame/SceneFrame";

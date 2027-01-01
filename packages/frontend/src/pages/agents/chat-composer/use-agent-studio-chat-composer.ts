@@ -6,17 +6,14 @@ import {
   type RuntimeProfileId,
 } from "@openducktor/contracts";
 import {
-  type AgentFileSearchResult,
   type AgentModelCatalog,
   type AgentModelSelection,
-  type AgentSkillCatalog,
-  type AgentSlashCommandCatalog,
-  type AgentSubagentCatalog,
   STANDARD_SPEED,
 } from "@openducktor/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AgentChatComposerModel } from "@/components/features/agents/agent-chat/agent-chat.types";
+import type { ComposerModelControls } from "@/components/features/agents/agent-chat/agent-chat.types";
+import { useComposerModelControls } from "@/components/features/agents/agent-chat/use-session-composer-model";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
   blockedSpeedReason,
@@ -31,7 +28,6 @@ import {
   type ModelPickerRuntime,
   type ModelPickerValue,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
-import type { ComboboxOption } from "@/components/ui/combobox";
 import type { AgentStudioContextUsage } from "@openducktor/frontend-core/sessions/composer/context-usage/context-usage-resolution";
 import { useSelectedSessionContextUsage } from "@openducktor/frontend-core/sessions/composer/context-usage/use-selected-session-context-usage";
 import { resolveModelSelectionOptions } from "@openducktor/frontend-core/sessions/model-selection/model-selection-options";
@@ -43,17 +39,10 @@ import { useRunnerModelValidation } from "@openducktor/frontend-core/sessions/mo
 import { useDraftModelSelectionState } from "@openducktor/frontend-core/sessions/model-selection/use-draft-model-selection";
 import { useModelSelectionActions } from "@openducktor/frontend-core/sessions/model-selection/use-model-selection-actions";
 import { useSpeedControl } from "@openducktor/frontend-core/sessions/model-selection/use-speed-control";
-import type { SpeedControlModel } from "@openducktor/frontend-core/sessions/model-selection/use-speed-control";
 import {
-  type ChatComposerPromptInputRuntimeSource,
-  resolveChatComposerPromptInputRuntime,
-} from "@openducktor/frontend-core/sessions/composer/prompt-input/chat-composer-prompt-input-runtime";
-import { createChatComposerFileSearch } from "@openducktor/frontend-core/sessions/composer/prompt-input/create-chat-composer-file-search";
-import { resolveRuntimePromptInputSupport } from "@openducktor/frontend-core/sessions/composer/prompt-input/runtime-prompt-input-support";
-import { useChatComposerCatalogRefresh } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-chat-composer-catalog-refresh";
-import { useChatComposerSkills } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-chat-composer-skills";
-import { useChatComposerSlashCommands } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-chat-composer-slash-commands";
-import { useChatComposerSubagents } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-chat-composer-subagents";
+  type SessionPromptInput,
+  useSessionPromptInput,
+} from "@openducktor/frontend-core/sessions/composer/prompt-input/use-session-prompt-input";
 import { availableDefaultSessionSelectionFor } from "@openducktor/frontend-core/sessions/session-start-selection";
 import {
   inactiveRuntimeReadinessTarget,
@@ -74,10 +63,7 @@ import {
   type RuntimeModelCatalogQueryResource,
   useRuntimeModelCatalogs,
 } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
-import {
-  buildAgentStudioModelPickerRuntimes,
-  buildPromptInputRuntimeSource,
-} from "./agent-studio-composer-model-picker";
+import { buildAgentStudioModelPickerRuntimes } from "./agent-studio-composer-model-picker";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { RepoSettingsInput } from "@/types/state-slices";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
@@ -88,7 +74,6 @@ import {
   chooseNextSessionModel,
   useNextSessionModel,
 } from "@openducktor/frontend-core/sessions/startup/use-chat-start";
-import { useSessionGoalsAvailable } from "@openducktor/frontend-core/sessions/goals/use-runtime-goal-availability";
 
 type UseAgentStudioChatComposerArgs = {
   sideChats?: import("@openducktor/frontend-core/sessions/side-chats").SideChatScope | undefined;
@@ -108,38 +93,12 @@ type UseAgentStudioChatComposerArgs = {
 
 type AgentStudioChatComposerState = {
   runtimeReadiness: RuntimeReadiness;
-  speed: SpeedControlModel | null;
   speedBlockedReason: string | null;
   selectionForNewSession: AgentModelSelection | null;
-  selectedModelSelection: AgentModelSelection | null;
-  selectedModelDescriptor: AgentModelCatalog["models"][number] | null;
   isSelectionCatalogLoading: boolean;
-  supportsAttachments: boolean;
-  supportsSlashCommands: boolean;
-  supportsFileSearch: boolean;
-  supportsSkillReferences: boolean;
-  supportsSubagentReferences: boolean;
-  slashCommands: AgentSlashCommandCatalog["commands"];
-  slashCommandsError: string | null;
-  isSlashCommandsLoading: boolean;
-  isMcpPromptsLoading: boolean;
-  retrySlashCommands: (() => void) | null;
-  skills: AgentSkillCatalog["skills"];
-  skillsError: string | null;
-  isSkillsLoading: boolean;
-  retrySkills: (() => void) | null;
-  subagents: AgentSubagentCatalog["subagents"];
-  subagentsError: string | null;
-  isSubagentsLoading: boolean;
-  retrySubagents: (() => void) | null;
-  onCatalogMenuOpen: () => void;
-  searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
-  agentProfileOptions: ComboboxOption[];
-  modelPicker: AgentChatComposerModel["modelPicker"];
-  variantOptions: ComboboxOption[];
+  promptInput: SessionPromptInput;
+  modelControls: ComposerModelControls;
   selectedSessionContextUsage: AgentStudioContextUsage;
-  handleSelectAgentProfile: (profileId: string) => void;
-  handleSelectVariant: (variant: string) => void;
 };
 
 const resolveAgentStudioUnsupportedDefaultSpeedKey = ({
@@ -247,6 +206,39 @@ function useNewChatModel({
   };
 }
 
+/** The prompt input of the selected session, or of the repository before a session starts. */
+function useTaskPromptInput({
+  workspaceCheckout,
+  selectedSession: { identity, worktreeUnavailable },
+  runtimeKind,
+  runtimeProfileId,
+  runtimeReadinessState,
+  reusablePrompts,
+  sideChats,
+}: Pick<
+  UseAgentStudioChatComposerArgs,
+  "workspaceCheckout" | "selectedSession" | "reusablePrompts" | "sideChats"
+> & {
+  runtimeKind: RuntimeKind | null;
+  runtimeProfileId: RuntimeProfileId | null | undefined;
+  runtimeReadinessState: RuntimeReadiness["state"];
+}): SessionPromptInput {
+  return useSessionPromptInput({
+    checkout: workspaceCheckout,
+    enabled: !worktreeUnavailable,
+    runtimeKind: identity || workspaceCheckout ? runtimeKind : null,
+    // The default profile of a runtime has the name of the runtime, and its catalog reads omit it.
+    runtimeProfileId: runtimeProfileId === runtimeKind ? undefined : runtimeProfileId,
+    workingDirectory: identity?.workingDirectory ?? workspaceCheckout?.repoPath ?? "",
+    identity,
+    runtimeReadinessState,
+    reusablePrompts,
+    // The first message of a task session starts it without a goal.
+    offersGoal: identity !== null,
+    sideChats,
+  });
+}
+
 function resolveSelectedComposerProfileId(
   selectedRuntimeKind: RuntimeKind | null,
   explicitDraftSelection: AgentModelSelection | null,
@@ -298,7 +290,6 @@ export function useAgentStudioChatComposer({
     availableRuntimeDefinitions,
     allRuntimeDefinitions,
     loadRepoRuntimeCatalog: loadRuntimeCatalog,
-    loadRepoRuntimeFileSearch: loadFileSearchForRepo,
   } = runtimes;
   const queryClient = useQueryClient();
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
@@ -348,15 +339,6 @@ export function useAgentStudioChatComposer({
   const selectedTargetProfileId = hasSessionTarget
     ? selectedSessionProfileId
     : selectedComposerProfileId;
-  const goalsAvailable = useSessionGoalsAvailable(
-    selectedSessionIdentity
-      ? {
-          runnerId: selectedSessionIdentity.runnerId,
-          runtimeKind: selectedSessionIdentity.runtimeKind,
-          runtimeProfileId: selectedSessionProfileId,
-        }
-      : null,
-  );
   const draftRuntimeReadiness = useRuntimeReadiness({
     runnerId,
     hasWorkspace: workspaceCheckout !== null,
@@ -369,53 +351,16 @@ export function useAgentStudioChatComposer({
     : draftRuntimeReadiness;
   const runtimeReadinessState = runtimeReadiness.state;
   const isRuntimeReady = runtimeReadinessState === "ready";
-  const selectedTargetRuntimeDefinitions = hasSessionTarget
-    ? allRuntimeDefinitions
-    : availableRuntimeDefinitions;
-  const promptInputRuntimeSource = useMemo<ChatComposerPromptInputRuntimeSource>(
-    () =>
-      buildPromptInputRuntimeSource(
-        selectedSessionIdentity,
-        selectedSessionProfileId,
-        selectedTargetRuntimeKind,
-        selectedComposerProfileId,
-      ),
-    [
-      selectedComposerProfileId,
-      selectedSessionIdentity,
-      selectedSessionProfileId,
-      selectedTargetRuntimeKind,
-    ],
-  );
-  const promptInputRuntime = useMemo(
-    () =>
-      resolveChatComposerPromptInputRuntime({
-        checkout: workspaceCheckout,
-        enabled: !selectedSession.worktreeUnavailable,
-        runtimeReadinessState,
-        source: promptInputRuntimeSource,
-      }),
-    [
-      promptInputRuntimeSource,
-      runtimeReadinessState,
-      selectedSession.worktreeUnavailable,
-      workspaceCheckout,
-    ],
-  );
-  const promptInputRuntimeKind =
-    promptInputRuntime.state === "available"
-      ? promptInputRuntime.runtimeRef.runtimeKind
-      : promptInputRuntime.runtimeKind;
-  const {
-    supportsAttachments,
-    runtimeSupportsSlashCommands,
-    supportsFileSearch,
-    supportsSkillReferences,
-    supportsSubagentReferences,
-  } = resolveRuntimePromptInputSupport({
-    runtimeDefinitions: selectedTargetRuntimeDefinitions,
-    runtimeKind: promptInputRuntimeKind,
+  const promptInput = useTaskPromptInput({
+    workspaceCheckout,
+    selectedSession,
+    runtimeKind: selectedTargetRuntimeKind,
+    runtimeProfileId: selectedTargetProfileId,
+    runtimeReadinessState,
+    reusablePrompts,
+    sideChats,
   });
+  const { refreshCatalogIfStale } = promptInput;
   const modelPickerRuntimeDefinitions = useMemo(
     () =>
       listModelPickerRuntimes(
@@ -509,32 +454,6 @@ export function useAgentStudioChatComposer({
   const effectiveExplicitDraftSelection = draftRunnerValidation.effectiveSelection;
   const effectiveSelectionCatalogLoading =
     isSelectionCatalogLoading || draftRunnerValidation.isValidating;
-  const {
-    supportsSlashCommands,
-    slashCommands,
-    slashCommandsError,
-    isSlashCommandsLoading,
-    isMcpPromptsLoading,
-    retrySlashCommands,
-  } = useChatComposerSlashCommands({
-    sideChats,
-    promptInputRuntime,
-    runtimeSupportsSlashCommands,
-    reusablePrompts,
-    loadRuntimeCatalog,
-    goalsAvailable,
-  });
-  const { skills, skillsError, isSkillsLoading, retrySkills } = useChatComposerSkills({
-    promptInputRuntime,
-    supportsSkillReferences,
-    loadRuntimeCatalog,
-  });
-  const { subagents, subagentsError, isSubagentsLoading, retrySubagents } =
-    useChatComposerSubagents({
-      promptInputRuntime,
-      supportsSubagentReferences,
-      loadRuntimeCatalog,
-    });
   const modelSelections = useMemo(
     () =>
       resolveChatComposerModelSelections({
@@ -584,21 +503,6 @@ export function useAgentStudioChatComposer({
       description: SPEED_RESET_TO_STANDARD_DESCRIPTION,
     });
   }, [feedback, unsupportedDefaultSpeedKey]);
-
-  const searchFiles = useMemo(
-    () =>
-      createChatComposerFileSearch({
-        promptInputRuntime,
-        supportsFileSearch,
-        queryClient,
-        loadFileSearchForRepo,
-      }),
-    [loadFileSearchForRepo, promptInputRuntime, queryClient, supportsFileSearch],
-  );
-  const refreshCatalogIfStale = useChatComposerCatalogRefresh({
-    promptInputRuntime,
-    loadRuntimeCatalog,
-  });
 
   const {
     handleSelectAgentProfile,
@@ -651,7 +555,7 @@ export function useAgentStudioChatComposer({
     [refreshCatalogIfStale],
   );
   // The chat model memoizes the composer on this object.
-  const modelPicker = useMemo<AgentChatComposerModel["modelPicker"]>(
+  const modelPicker = useMemo<ComposerModelControls["modelPicker"]>(
     () => ({
       runnerId: runnerId ?? null,
       runtimes: modelPickerRuntimes,
@@ -688,41 +592,25 @@ export function useAgentStudioChatComposer({
     onSelect: handleSelectSpeed,
   });
   const speedBlockedReason = blockedSpeedReason(speed);
+  const modelControls = useComposerModelControls({
+    selection: selectedModelSelection,
+    speed,
+    selectedModelEntry,
+    agentProfileOptions,
+    variantOptions,
+    handleSelectAgentProfile,
+    handleSelectVariant,
+    modelPicker,
+  });
 
   return {
     runtimeReadiness,
-    speed,
     speedBlockedReason,
     selectionForNewSession,
-    selectedModelSelection,
-    selectedModelDescriptor: selectedModelEntry,
     isSelectionCatalogLoading: effectiveSelectionCatalogLoading,
-    supportsAttachments,
-    supportsSlashCommands,
-    supportsFileSearch,
-    supportsSkillReferences,
-    supportsSubagentReferences,
-    slashCommands,
-    slashCommandsError,
-    isSlashCommandsLoading,
-    isMcpPromptsLoading,
-    retrySlashCommands,
-    skills,
-    skillsError,
-    isSkillsLoading,
-    retrySkills,
-    subagents,
-    subagentsError,
-    isSubagentsLoading,
-    retrySubagents,
-    onCatalogMenuOpen: refreshCatalogIfStale,
-    searchFiles,
-    agentProfileOptions,
-    modelPicker,
-    variantOptions,
+    promptInput,
+    modelControls,
     selectedSessionContextUsage,
-    handleSelectAgentProfile,
-    handleSelectVariant,
   };
 }
 

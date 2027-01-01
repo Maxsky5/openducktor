@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { AgentChatComposerModel } from "@/components/features/agents/agent-chat/agent-chat.types";
+import type { AgentChatSend } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { useBrowserAnnotationComposer } from "@/features/browser-annotations";
 import type { ChatCitationOwner } from "@openducktor/frontend-core/citations/chat-citation-storage";
 import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
@@ -27,14 +27,14 @@ export function usePendingSendContext({
    * and a review comment of another folder names its folder.
    */
   workingDirectory: string | null;
-  onSend: AgentChatComposerModel["onSend"];
+  onSend: AgentChatSend["onSend"];
   /** The review comments and citations are written when the app hides. */
   visibility: AppVisibility;
 }): {
   pendingSendItems: readonly AgentChatPendingSendGroup[];
   citationOwnerKey: string | null;
   commentOwnerKey: string | null;
-  onSend: AgentChatComposerModel["onSend"];
+  onSend: AgentChatSend["onSend"];
 } {
   const annotations = useBrowserAnnotationComposer({ owner, workingDirectory, onSend });
   const chatItems = useChatPendingItems({

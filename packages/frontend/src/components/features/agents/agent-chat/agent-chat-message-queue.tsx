@@ -10,15 +10,11 @@ import { toast } from "sonner";
 import { CssPresenceList, useCssPresence } from "@/components/ui/css-presence";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import type { AgentChatComposerModel } from "./agent-chat.types";
+import type { ComposerCatalog } from "./composer-editor/composer-catalog";
 import type { AgentChatMessageQueueModel } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import {
-  type EditingQueuedMessage,
-  QueuedMessageEditor,
-  type QueuedMessageEditorCatalog,
-} from "./agent-chat-queued-message-editor";
+import { type EditingQueuedMessage, QueuedMessageEditor } from "./agent-chat-queued-message-editor";
 import { QueuedMessageStack } from "./agent-chat-queued-message-stack";
 import type { QueuedMessageSteerContext } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
 import {
@@ -26,24 +22,21 @@ import {
   useQueuedMessageActionRuns,
 } from "@openducktor/frontend-core/sessions/send/use-queued-message-action-runs";
 
-/** The composer state that the queue reads, and the catalogs that an entry editor reuses. */
-export type AgentChatMessageQueueComposerModel = Pick<
-  AgentChatComposerModel,
-  "displayedSessionKey"
-> &
-  QueuedMessageSteerContext &
-  QueuedMessageEditorCatalog;
-
 /**
  * Messages that wait for the running turn to end. They stack on the top edge of the composer,
  * and a message that the user edits opens below the stack.
  */
 export function AgentChatMessageQueue({
   model,
-  composer,
+  displayedSessionKey,
+  steerContext,
+  catalog,
 }: {
   model: AgentChatMessageQueueModel;
-  composer: AgentChatMessageQueueComposerModel;
+  displayedSessionKey: string | null;
+  steerContext: QueuedMessageSteerContext;
+  /** What an entry editor can insert, as in the composer. */
+  catalog: ComposerCatalog;
 }): ReactElement {
   const { running, track } = useQueuedMessageActionRuns();
   const { queue, onAction, onSaveEdit } = model;
@@ -55,7 +48,7 @@ export function AgentChatMessageQueue({
   const section = useRef<HTMLElement | null>(null);
   const [dismissError, setDismissError] = useState<string | null>(null);
   const dismissId =
-    dismissTarget?.sessionKey === composer.displayedSessionKey ? dismissTarget.submissionId : null;
+    dismissTarget?.sessionKey === displayedSessionKey ? dismissTarget.submissionId : null;
   const isDismissing = dismissId !== null && running.has(dismissId);
 
   const run = (
@@ -83,7 +76,7 @@ export function AgentChatMessageQueue({
     <TooltipProvider disableHoverableContent>
       {/* Another chat shows its queue at once. Only later changes animate. */}
       <section
-        key={composer.displayedSessionKey ?? "none"}
+        key={displayedSessionKey ?? "none"}
         ref={section}
         tabIndex={-1}
         aria-label={entries.length > 0 || queue?.pause ? "Message queue" : undefined}
@@ -91,7 +84,7 @@ export function AgentChatMessageQueue({
         <QueuedMessageStack
           entries={stacked}
           isPaused={Boolean(queue?.pause)}
-          steerContext={composer}
+          steerContext={steerContext}
           runningActions={running}
           onAction={(action) => {
             if (action.kind === "dismiss") {
@@ -100,7 +93,7 @@ export function AgentChatMessageQueue({
               setDismissError(null);
               setDismissTarget({
                 submissionId: action.submissionId,
-                sessionKey: composer.displayedSessionKey,
+                sessionKey: displayedSessionKey,
               });
             } else run(action.submissionId, action.kind, () => onAction(action));
           }}
@@ -147,7 +140,7 @@ export function AgentChatMessageQueue({
                     key={submissionId}
                     target={queue.target}
                     entry={entry}
-                    composer={composer}
+                    catalog={catalog}
                     runningAction={running.get(submissionId)}
                     onSave={(draft) =>
                       run(
@@ -191,7 +184,7 @@ export function AgentChatMessageQueue({
 function QueuedMessageEditCard({
   target,
   entry,
-  composer,
+  catalog,
   runningAction,
   onSave,
   onCancel,
@@ -199,7 +192,7 @@ function QueuedMessageEditCard({
 }: {
   target: AgentMessageTarget;
   entry: EditingQueuedMessage;
-  composer: AgentChatMessageQueueComposerModel;
+  catalog: ComposerCatalog;
   /** The action of this message that runs now, if any. */
   runningAction: QueuedMessageActionRun | undefined;
   onSave: (draft: AgentChatComposerDraft) => void;
@@ -225,7 +218,7 @@ function QueuedMessageEditCard({
           key={entry.editId}
           target={target}
           entry={entry}
-          composer={composer}
+          catalog={catalog}
           isPending={isPending}
           isSaving={runningAction?.kind === "save_edit"}
           onSave={onSave}

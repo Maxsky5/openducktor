@@ -4,11 +4,9 @@ import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/sess
 import type { RuntimeHandoffNotice } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
 import type { RuntimeHandoffDirection } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { ArrowRight, ArrowRightLeft, X } from "lucide-react";
-import type { RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AgentRuntimeIcon } from "../agent-runtime-icon";
-import { focusEditorEnd } from "./agent-chat-composer-selection";
 import { AgentTranscriptSeparator } from "./agent-transcript-separator";
 
 function RuntimeLabel({
@@ -132,20 +130,18 @@ export function RuntimeHandoffCue({
   notice,
   sourceModel,
   currentRuntime,
-  editorRef,
+  onCancelled,
 }: {
   runnerId: string | null | undefined;
   notice: RuntimeHandoffNotice | null | undefined;
   sourceModel: string | undefined;
   currentRuntime: RuntimeKind | undefined;
-  editorRef: RefObject<HTMLDivElement | null>;
+  onCancelled: () => void;
 }) {
   if (!notice) return null;
   const { cancel, check } = notice;
   const cancelHandoff = () => {
-    if (!cancel?.()) return;
-    const editor = editorRef.current;
-    if (editor?.isConnected) focusEditorEnd(editor);
+    if (cancel?.()) onCancelled();
   };
   return (
     <div role="status" className="@container/handoff mb-2">

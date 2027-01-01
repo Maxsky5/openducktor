@@ -1,13 +1,16 @@
+import {
+  buildModel,
+  patchModel,
+} from "@/components/features/agents/agent-chat/agent-chat-composer-test-helpers";
 import { buildWorkflowModelContext } from "./use-agent-studio-page-model-builders";
 import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentChatSurfaceModel } from "@/components/features/agents/agent-chat/agent-chat.types";
 import { AgentChatSendProviders } from "@openducktor/frontend-core/test-support/agent-chat-send-providers";
 import { MemoryRouter } from "react-router";
-import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/send/agent-chat-send-result";
 import { createAgentChatSendFixture } from "@openducktor/frontend-core/test-support/agent-chat-send-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import { CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
-import { act, createElement, createRef, type ReactElement } from "react";
+import { act, createElement, type ReactElement } from "react";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { AgentChatComposer } from "@/components/features/agents/agent-chat/agent-chat-composer";
@@ -40,7 +43,6 @@ import {
   type AgentStudioChatDraftScope,
   agentStudioChatDraftScopeKey,
 } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
-import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 import {
   createAgentSessionFixture,
   createHookHarness as createSharedHookHarness,
@@ -61,7 +63,6 @@ const renderToStaticMarkup = (element: ReactElement): string =>
 type HookArgs = Parameters<typeof useAgentStudioPageModels>[0] & {
   sessions: AgentSessionSummary[];
 };
-const DEFAULT_SKILLS: HookArgs["modelSelection"]["skills"] = [];
 const reloadSessionReadModel = () => undefined;
 
 const draftScopeFixture = (taskId: string): AgentStudioChatDraftScope => ({
@@ -91,8 +92,9 @@ type HookArgsOverrides = {
   >;
   sessionActions?: Partial<HookArgs["sessionActions"]>;
   selectedSessionActions?: Partial<AgentStudioSelectedSessionContextInput["sessionActions"]>;
-  modelSelection?: Partial<HookArgs["modelSelection"]>;
-  selectedSessionContextUsage?: HookArgs["modelSelection"]["selectedSessionContextUsage"];
+  modelControls?: Partial<HookArgs["composerInput"]["modelControls"]>;
+  promptInput?: NonNullable<Parameters<typeof buildModel>[0]>["promptInput"];
+  selectedSessionContextUsage?: HookArgs["composerInput"]["contextUsage"];
   chatSettings?: Partial<NonNullable<HookArgs["chatSettings"]>> | null;
   composer?: Partial<HookArgs["composer"]>;
 };
@@ -238,47 +240,14 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
     onReplyApproval: async () => {},
     ...overrides.selectedSessionActions,
   };
-  const modelSelection: HookArgs["modelSelection"] = {
-    selectedModelSelection: null,
-    speed: null,
-    supportsAttachments: true,
-    supportsSlashCommands: true,
-    supportsFileSearch: true,
-    supportsSkillReferences: false,
-    supportsSubagentReferences: false,
-    slashCommands: [],
-    slashCommandsError: null,
-    isSlashCommandsLoading: false,
-    isMcpPromptsLoading: false,
-    skills: DEFAULT_SKILLS,
-    skillsError: null,
-    isSkillsLoading: false,
-    subagents: [],
-    subagentsError: null,
-    isSubagentsLoading: false,
-    retrySlashCommands: null,
-    retrySkills: null,
-    retrySubagents: null,
-    onCatalogMenuOpen: () => {},
-    searchFiles: async () => [],
-    agentOptions: [{ value: "spec", label: "Spec" }],
-    modelPicker: {
-      runnerId: null,
-      runtimes: [],
-      value: null,
-      selectionPolicy: { kind: "editable" as const },
-      favoriteState: createFavoriteStateFixture(),
-      onValueChange: () => {},
-      onOpenChange: () => {},
-    },
-    variantOptions: [],
-    onSelectAgent: () => {},
-    onSelectVariant: () => {},
-    selectedSessionContextUsage: overrides.selectedSessionContextUsage ?? {
-      totalTokens: 12,
-      contextWindow: 100,
-    },
-    ...overrides.modelSelection,
+  const { modelControls, promptInput } = buildModel({
+    modelControls: { selectedModelSelection: null, ...overrides.modelControls },
+    promptInput: overrides.promptInput,
+  });
+  const composerInput: HookArgs["composerInput"] = {
+    modelControls,
+    promptInput,
+    contextUsage: overrides.selectedSessionContextUsage ?? { totalTokens: 12, contextWindow: 100 },
   };
   const chatSettings =
     overrides.chatSettings === null ? null : createChatSettingsFixture(overrides.chatSettings);
@@ -324,7 +293,7 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
     sessions: overrides.sessions ?? sessionsForTask,
     selectedSession,
     sessionActions,
-    modelSelection,
+    composerInput,
     chatSettings,
     runtimeDefinitions: [
       structuredClone(OPENCODE_RUNTIME_DESCRIPTOR),
@@ -427,18 +396,20 @@ describe("useAgentStudioPageModels", () => {
     try {
       await harness.mount();
       const composer = harness.getLatest().agentChatModel.composer!;
-      expect(composer.canSend).toBe(false);
-      expect(composer.isReadOnly).toBe(false);
-      expect(composer.readOnlyReason).toBeNull();
+      expect(composer.delivery.canSend).toBe(false);
+      expect(composer.activity.isReadOnly).toBe(false);
+      expect(composer.activity.readOnlyReason).toBeNull();
       args.selectedSession.selectedSession.preparation = { ready: true, error: null };
       args.sessionActions.messageDelivery = createAgentChatSendFixture({ canSend: true });
       await harness.update(args);
       const prepared = harness.getLatest().agentChatModel.composer!;
-      expect(prepared.canSend).toBe(true);
-      expect(prepared.isReadOnly).toBe(false);
-      expect(prepared.selectedModelSelection).toEqual(composer.selectedModelSelection);
-      expect(prepared.contextUsage).toEqual(composer.contextUsage);
-      expect(prepared.speed).toEqual(composer.speed);
+      expect(prepared.delivery.canSend).toBe(true);
+      expect(prepared.activity.isReadOnly).toBe(false);
+      expect(prepared.modelControls.selectedModelSelection).toEqual(
+        composer.modelControls.selectedModelSelection,
+      );
+      expect(prepared.activity.contextUsage).toEqual(composer.activity.contextUsage);
+      expect(prepared.modelControls.speed).toEqual(composer.modelControls.speed);
     } finally {
       await harness.unmount();
     }
@@ -464,7 +435,7 @@ describe("useAgentStudioPageModels", () => {
         loadedSession: session,
         sessionsForTask: summarizeSessions([session]),
       },
-      modelSelection: { skills: [skill] },
+      promptInput: { skills: { skills: [skill] } },
     });
     const harness = createHookHarness(props);
     await harness.mount();
@@ -554,17 +525,15 @@ describe("useAgentStudioPageModels", () => {
     const harness = createHookHarness(
       createHookArgs({
         selectedSessionCore: { role: "spec", loadedSession: selected },
-        modelSelection: {
-          slashCommands: [command],
-        },
+        promptInput: { slashCommands: { slashCommands: [command] } },
       }),
     );
     try {
       await harness.mount();
       const composer = harness.getLatest().agentChatModel.composer!;
-      expect(composer.slashCommands).toEqual([command]);
-      expect(composer.slashCommandsError).toBeNull();
-      expect(composer.isReadOnly).toBe(false);
+      expect(composer.promptInput.slashCommands.slashCommands).toEqual([command]);
+      expect(composer.promptInput.slashCommands.slashCommandsError).toBeNull();
+      expect(composer.activity.isReadOnly).toBe(false);
     } finally {
       await harness.unmount();
     }
@@ -578,19 +547,23 @@ describe("useAgentStudioPageModels", () => {
           loadedSession: null,
           sessionsForTask: [],
         },
-        modelSelection: {
+        modelControls: {
           selectedModelSelection: { runtimeKind: "opencode", providerId: "test", modelId: "model" },
-          supportsSubagentReferences: true,
-          subagents: [{ id: "research", name: "research" }],
+        },
+        promptInput: {
+          support: { supportsSubagentReferences: true },
+          subagents: { subagents: [{ id: "research", name: "research" }] },
         },
       }),
     );
     try {
       await harness.mount();
       const composer = harness.getLatest().agentChatModel.composer!;
-      expect(composer.supportsSubagentReferences).toBe(true);
-      expect(composer.subagents).toEqual([{ id: "research", name: "research" }]);
-      expect(composer.subagentsError).toBeNull();
+      expect(composer.promptInput.support.supportsSubagentReferences).toBe(true);
+      expect(composer.promptInput.subagents.subagents).toEqual([
+        { id: "research", name: "research" },
+      ]);
+      expect(composer.promptInput.subagents.subagentsError).toBeNull();
     } finally {
       await harness.unmount();
     }
@@ -611,8 +584,8 @@ describe("useAgentStudioPageModels", () => {
     await harness.mount();
 
     const state = harness.getLatest();
-    expect(state.agentChatModel.composer!.isReadOnly).toBe(true);
-    expect(state.agentChatModel.composer!.readOnlyReason).toBe("Select a task to begin.");
+    expect(state.agentChatModel.composer!.activity.isReadOnly).toBe(true);
+    expect(state.agentChatModel.composer!.activity.readOnlyReason).toBe("Select a task to begin.");
     expect(state.agentChatModel.thread.emptyState?.title).toBe("Select a task to begin.");
 
     await harness.unmount();
@@ -639,7 +612,7 @@ describe("useAgentStudioPageModels", () => {
 
     const state = harness.getLatest();
     expect(state.agentStudioHeaderModel.taskId).toBe("task-1");
-    expect(state.agentChatModel.composer!.contextUsage).toEqual({
+    expect(state.agentChatModel.composer!.activity.contextUsage).toEqual({
       totalTokens: 12,
       contextWindow: 100,
     });
@@ -648,8 +621,8 @@ describe("useAgentStudioPageModels", () => {
     expect(state.agentChatModel.thread.isSessionWorking).toBe(true);
     expect(state.agentChatModel.chatSettings?.showThinkingMessages).toBe(false);
 
-    await state.agentChatModel.composer!.onSend(createComposerDraft("message"), "default");
-    state.agentChatModel.composer!.onStopSession();
+    await state.agentChatModel.composer!.delivery.onSend(createComposerDraft("message"), "default");
+    state.agentChatModel.composer!.activity.onStopSession();
 
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onStopSession).toHaveBeenCalledTimes(1);
@@ -697,7 +670,6 @@ describe("useAgentStudioPageModels", () => {
           loadedSession: staleLoadedSession,
           sessionsForTask: summarizeSessions([selectedSession]),
         },
-        modelSelection: {},
       }),
     );
 
@@ -707,7 +679,7 @@ describe("useAgentStudioPageModels", () => {
     expect(chatModel.thread.transcript.session).toBeNull();
     expect(chatModel.thread.isSessionWorking).toBe(false);
     expect(chatModel.thread.sessionAccentColor).toBe("var(--odt-runtime-accent-codex)");
-    expect(chatModel.composer!.accentColor).toBe("var(--odt-runtime-accent-codex)");
+    expect(chatModel.composer!.activity.accentColor).toBe("var(--odt-runtime-accent-codex)");
 
     await harness.unmount();
   });
@@ -724,7 +696,7 @@ describe("useAgentStudioPageModels", () => {
           sessionRuntimeData: { ...emptyRuntimeData, isLoadingModelCatalog: true },
           sessionsForTask: [toAgentSessionSummary(codexSession)],
         },
-        modelSelection: {
+        modelControls: {
           selectedModelSelection: {
             runtimeKind: "opencode",
             providerId: "openai",
@@ -738,7 +710,7 @@ describe("useAgentStudioPageModels", () => {
     await harness.mount();
 
     const composer = harness.getLatest().agentChatModel.composer!;
-    expect(composer.accentColor).toBe("var(--odt-runtime-accent-codex)");
+    expect(composer.activity.accentColor).toBe("var(--odt-runtime-accent-codex)");
 
     const html = renderToStaticMarkup(
       createElement(
@@ -746,7 +718,10 @@ describe("useAgentStudioPageModels", () => {
         { value: harness.getLatest().agentChatModel.chatSettings },
         // The accent check renders no session mentions, which need a router.
         createElement(AgentChatComposer, {
-          model: { ...composer!, isSessionWorking: true, sessionMentionScope: null },
+          model: patchModel(composer, {
+            activity: { isSessionWorking: true },
+            promptInput: { sessionMentionScope: null },
+          }),
         }),
       ),
     );
@@ -814,47 +789,6 @@ describe("useAgentStudioPageModels", () => {
     );
     expect(thread.sessionAuxiliaryError).toBeNull();
 
-    await harness.unmount();
-  });
-
-  test("scrolls to bottom immediately when sending a message", async () => {
-    const sendResolver = createRef<(value: boolean) => void>();
-    const onSend = mock(
-      () =>
-        new Promise<AgentChatSendResult>((resolve) => {
-          sendResolver.current = resolve;
-        }),
-    );
-    const scrollToBottomOnSend = mock(() => {});
-
-    const harness = createHookHarness(
-      createHookArgs({
-        sessionActions: {
-          messageDelivery: createAgentChatSendFixture({ onSend }),
-        },
-      }),
-    );
-
-    await harness.mount();
-    const state = harness.getLatest();
-    state.agentChatModel.composer!.scrollToBottomOnSendRef.current = scrollToBottomOnSend;
-
-    const draft = createComposerDraft("message");
-    let sendPromise: Promise<AgentChatSendResult> | null = null;
-    await act(async () => {
-      sendPromise = state.agentChatModel.composer!.onSend(draft, "steer");
-      await Promise.resolve();
-    });
-
-    expect(scrollToBottomOnSend).toHaveBeenCalledTimes(1);
-    expect(onSend).toHaveBeenCalledTimes(1);
-    expect(onSend).toHaveBeenCalledWith(draft, "steer");
-
-    if (!sendResolver.current) {
-      throw new Error("Expected pending send resolver");
-    }
-    sendResolver.current(true);
-    await sendPromise;
     await harness.unmount();
   });
 
@@ -1731,8 +1665,12 @@ describe("useAgentStudioPageModels", () => {
     const nextComposerModel = harness.getLatest().agentChatModel.composer!;
     expect(initialComposerModel.displayedSessionKey).toBe(selectedSessionKey);
     expect(nextComposerModel.displayedSessionKey).toBe(selectedSessionKey);
-    expect(nextComposerModel.isSessionWorking).toBe(initialComposerModel.isSessionWorking);
-    expect(nextComposerModel.isWaitingInput).toBe(initialComposerModel.isWaitingInput);
+    expect(nextComposerModel.activity.isSessionWorking).toBe(
+      initialComposerModel.activity.isSessionWorking,
+    );
+    expect(nextComposerModel.activity.isWaitingInput).toBe(
+      initialComposerModel.activity.isWaitingInput,
+    );
 
     await harness.unmount();
   });
@@ -1759,7 +1697,7 @@ describe("useAgentStudioPageModels", () => {
 
     await harness.mount();
     const initialComposerModel = harness.getLatest().agentChatModel.composer!;
-    expect(initialComposerModel.isWaitingInput).toBe(false);
+    expect(initialComposerModel.activity.isWaitingInput).toBe(false);
 
     const waitingSession = createSession("external-1", {
       status: "running",
@@ -1782,8 +1720,8 @@ describe("useAgentStudioPageModels", () => {
 
     const nextComposerModel = harness.getLatest().agentChatModel.composer!;
     expect(nextComposerModel).not.toBe(initialComposerModel);
-    expect(nextComposerModel.isWaitingInput).toBe(true);
-    expect(nextComposerModel.waitingInputPlaceholder).toBe(
+    expect(nextComposerModel.activity.isWaitingInput).toBe(true);
+    expect(nextComposerModel.activity.waitingInputPlaceholder).toBe(
       "Answer the pending question above to continue",
     );
 
@@ -1820,8 +1758,10 @@ describe("useAgentStudioPageModels", () => {
 
     const state = harness.getLatest();
     expect(state.agentChatModel.thread.emptyState?.actionLabel).toBeUndefined();
-    expect(state.agentChatModel.composer!.isReadOnly).toBe(true);
-    expect(state.agentChatModel.composer!.readOnlyReason).toContain("Planner is unavailable");
+    expect(state.agentChatModel.composer!.activity.isReadOnly).toBe(true);
+    expect(state.agentChatModel.composer!.activity.readOnlyReason).toContain(
+      "Planner is unavailable",
+    );
 
     await harness.unmount();
   });
@@ -1859,9 +1799,9 @@ describe("useAgentStudioPageModels", () => {
     await harness.mount();
 
     const state = harness.getLatest();
-    expect(state.agentChatModel.composer!.isReadOnly).toBe(false);
-    expect(state.agentChatModel.composer!.readOnlyReason).toBeNull();
-    expect(state.agentChatModel.composer!.canStopSession).toBe(true);
+    expect(state.agentChatModel.composer!.activity.isReadOnly).toBe(false);
+    expect(state.agentChatModel.composer!.activity.readOnlyReason).toBeNull();
+    expect(state.agentChatModel.composer!.activity.canStopSession).toBe(true);
 
     await harness.unmount();
   });

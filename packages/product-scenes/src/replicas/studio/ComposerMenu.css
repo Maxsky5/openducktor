@@ -1,6 +1,6 @@
 @layer replica {
   :where(.stage) {
-    /* agent-chat-composer-menu.tsx: absolute bottom-full left-0 z-20 mb-2 w-full max-w-md
+    /* composer-menu-list.tsx: absolute bottom-full left-0 z-20 mb-2 w-full max-w-md
        rounded-xl border bg-popover shadow-lg. It shows while it has data-open. */
     .cm-menu {
       position: absolute;

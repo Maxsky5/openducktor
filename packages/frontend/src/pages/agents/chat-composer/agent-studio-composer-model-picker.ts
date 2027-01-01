@@ -1,6 +1,5 @@
 import type {
   RuntimeDescriptor,
-  RuntimeKind,
   RuntimeProfileEntry,
   RuntimeProfileId,
 } from "@openducktor/contracts";
@@ -15,7 +14,6 @@ import type {
   RuntimeCatalogProfileTarget,
   RuntimeModelCatalogQueryResource,
 } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
-import type { ChatComposerPromptInputRuntimeSource } from "@openducktor/frontend-core/sessions/composer/prompt-input/chat-composer-prompt-input-runtime";
 import {
   buildLockedSessionModelPickerRuntimes,
   buildModelPickerRuntimesFromCatalogs,
@@ -94,29 +92,3 @@ export const buildAgentStudioModelPickerRuntimes = ({
     },
   });
 };
-
-export function buildPromptInputRuntimeSource(
-  selectedSessionIdentity: AgentSessionIdentity | null,
-  selectedSessionProfileId: RuntimeProfileId | undefined,
-  selectedTargetRuntimeKind: RuntimeKind | null,
-  selectedComposerProfileId: RuntimeProfileId | null,
-): ChatComposerPromptInputRuntimeSource {
-  if (selectedSessionIdentity) {
-    return {
-      kind: "session",
-      session: selectedSessionIdentity,
-      runtimeProfileId:
-        selectedSessionProfileId === selectedSessionIdentity.runtimeKind
-          ? undefined
-          : selectedSessionProfileId,
-    };
-  }
-  return {
-    kind: "repo",
-    runtimeKind: selectedTargetRuntimeKind,
-    runtimeProfileId:
-      selectedComposerProfileId === selectedTargetRuntimeKind
-        ? undefined
-        : selectedComposerProfileId,
-  };
-}

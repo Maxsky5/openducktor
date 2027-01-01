@@ -33,10 +33,10 @@ import { RegularToolMessage } from "./agent-chat-regular-tool-message";
 import { AgentChatTaskTool } from "./agent-chat-task-tool";
 import { MessageModelMention } from "./agent-chat-model-mention";
 import {
+  renderUserMessageGoalChip,
   renderUserMessagePullRequestChip,
   renderUserMessageReferenceChip,
 } from "./agent-chat-user-message-reference-chip";
-import { AgentChatGoalChip } from "./agent-chat-goal-chip";
 import {
   citationQuoteLine,
   type UserAttachmentPart,
@@ -135,7 +135,7 @@ const renderUserMessageInlineContent = (nodes: UserMessageContentNode[]): ReactE
     <AgentChatTranscriptProse className="leading-6">
       {nodes.map((node) => {
         if (node.kind === "text") return <Fragment key={node.key}>{node.text}</Fragment>;
-        if (node.kind === "goal_command") return <AgentChatGoalChip key={node.key} />;
+        if (node.kind === "goal_command") return renderUserMessageGoalChip(node.key);
         if (node.kind === "terminal_excerpt") {
           return (
             <AgentChatTerminalExcerptChip

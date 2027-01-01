@@ -69,6 +69,8 @@ const returnMessage = (
 
 type UseAgentChatComposerDraftStateResult = {
   draft: AgentChatComposerDraft;
+  /** Names the chat and the store of `draft`. It changes in the same render as the draft. */
+  draftKey: string;
   commitDraft: (draft: AgentChatComposerDraft) => void;
   setDisplayedDraft: (draft: AgentChatComposerDraft) => void;
   createSubmittedDraftSnapshot: (draft: AgentChatComposerDraft) => SubmittedDraftSnapshot;
@@ -191,9 +193,11 @@ export function useAgentChatComposerDraftState({
 
   // The text of a started session stays in the editor during the change, so the caret keeps its place.
   const isStateShown = state.key === nextKey || state.key === nextStartedFromKey;
+  const draftKey = JSON.stringify([state.key, state.persistence.targetKey]);
   return useMemo(
     () => ({
       draft: isStateShown ? state.draft : createEmptyComposerDraft(),
+      draftKey,
       commitDraft,
       setDisplayedDraft,
       createSubmittedDraftSnapshot,
@@ -204,6 +208,7 @@ export function useAgentChatComposerDraftState({
       clearSubmittedDraft,
       commitDraft,
       createSubmittedDraftSnapshot,
+      draftKey,
       isStateShown,
       restoreSubmittedDraft,
       setDisplayedDraft,

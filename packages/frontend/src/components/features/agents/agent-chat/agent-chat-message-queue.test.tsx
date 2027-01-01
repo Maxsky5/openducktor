@@ -31,11 +31,12 @@ import type {
 import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { buildModel } from "./agent-chat-composer-test-helpers";
+import { typeIntoComposer } from "./composer-editor/composer-editor.test-support";
 import {
   AgentChatMessageQueue,
-  type AgentChatMessageQueueComposerModel,
   AgentChatMessageQueuePauseNotice,
 } from "./agent-chat-message-queue";
+import { composerStateOf } from "./composer-state";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { mockVisible } from "@/test-utils/visible-element";
 
@@ -85,7 +86,7 @@ const itemAt = (items: HTMLElement[], index: number): HTMLElement => {
 };
 
 const renderQueue = (
-  queue: AgentMessageQueueSnapshot | null,
+  initialQueue: AgentMessageQueueSnapshot | null,
   steerBlockedReason: string | null = null,
 ) => {
   const onAction = mock(async (_action: AgentChatMessageQueueAction) => {});
@@ -95,23 +96,24 @@ const renderQueue = (
       _draft: AgentChatComposerDraft,
     ) => {},
   );
-  const model: AgentChatMessageQueueModel = { queue, onAction, onSaveEdit };
-  const composer: AgentChatMessageQueueComposerModel = {
-    ...buildModel(),
-    steerBlockedReason,
-    isSessionWorking: true,
-  };
-  const view = render(<AgentChatMessageQueue model={model} composer={composer} />);
+  const model: AgentChatMessageQueueModel = { queue: initialQueue, onAction, onSaveEdit };
+  const composer = buildModel({
+    activity: { isSessionWorking: true },
+    delivery: { steerBlockedReason },
+  });
+  const queue = (shown: AgentMessageQueueSnapshot | null, displayedSessionKey: string | null) => (
+    <AgentChatMessageQueue
+      model={{ ...model, queue: shown }}
+      displayedSessionKey={displayedSessionKey}
+      steerContext={composerStateOf(composer)}
+      catalog={composer.promptInput}
+    />
+  );
+  const view = render(queue(model.queue, composer.displayedSessionKey));
   const rerenderQueue = (
     nextQueue: AgentMessageQueueSnapshot | null,
     displayedSessionKey = composer.displayedSessionKey,
-  ) =>
-    view.rerender(
-      <AgentChatMessageQueue
-        model={{ ...model, queue: nextQueue }}
-        composer={{ ...composer, displayedSessionKey }}
-      />,
-    );
+  ) => view.rerender(queue(nextQueue, displayedSessionKey));
   return { onAction, onSaveEdit, rerenderQueue, unmount: view.unmount };
 };
 
@@ -641,11 +643,8 @@ describe("AgentChatMessageQueue", () => {
     const editing = queueOf([editingEntry("s-keep", "Original", "edit-keep")]);
     const { rerenderQueue, onAction } = renderQueue(editing);
     const composer = () => screen.getByRole("combobox", { name: "Message composer" });
-    const segment = composer().querySelector<HTMLElement>("[data-segment-id]");
-    if (!segment) throw new Error("Expected an editable segment.");
-    segment.textContent = "Unsaved change";
-    fireEvent.input(segment);
-    await waitFor(() => expect(composer().textContent).toContain("Unsaved change"));
+    typeIntoComposer(document.body, "Unsaved change");
+    expect(composer().textContent).toBe("Unsaved change");
 
     rerenderQueue(null, "session-2");
     rerenderQueue(editing, "session-1");

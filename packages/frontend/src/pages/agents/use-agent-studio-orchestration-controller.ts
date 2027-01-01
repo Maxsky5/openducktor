@@ -115,7 +115,7 @@ export function useAgentStudioOrchestrationController({
     favoriteState: agentModelFavoriteState,
     updateAgentSessionModel,
   });
-  const { runtimeReadiness } = chatComposer;
+  const { runtimeReadiness, promptInput, modelControls } = chatComposer;
   const selectedSession = useMemo(
     () =>
       view.selectedSession.identity === null &&
@@ -148,10 +148,10 @@ export function useAgentStudioOrchestrationController({
     launchActionId: view.launchActionId,
     selectedSession,
     runtimeDefinitions,
-    selectedModelDescriptor: chatComposer.selectedModelDescriptor,
+    selectedModelDescriptor: modelControls.selectedModelDescriptor ?? null,
     isSelectionCatalogLoading: chatComposer.isSelectionCatalogLoading,
     speedBlockedReason: chatComposer.speedBlockedReason,
-    supportsAttachments: chatComposer.supportsAttachments,
+    supportsAttachments: promptInput.support.supportsAttachments,
     sessionsForTask: view.sessionsForTask,
     selectedTask: view.selectedTask,
     agentStudioReady,
@@ -170,9 +170,13 @@ export function useAgentStudioOrchestrationController({
   });
 
   const handoffModelPicker = useHandoffModelPicker(
-    chatComposer.modelPicker,
+    modelControls.modelPicker,
     sessionActions.messageDelivery.handoff,
     workspaceCheckout,
+  );
+  const handoffModelControls = useMemo(
+    () => ({ ...modelControls, modelPicker: handoffModelPicker }),
+    [handoffModelPicker, modelControls],
   );
   const roleLabelByRole = useMemo(
     () => buildRoleLabelByRole(roleOptionsForTask(view.selectedTask)),
@@ -258,12 +262,10 @@ export function useAgentStudioOrchestrationController({
       stopAgentSession,
       loadAgentSessionHistory: actions.loadAgentSessionHistory,
     },
-    modelSelection: {
-      ...chatComposer,
-      modelPicker: handoffModelPicker,
-      agentOptions: chatComposer.agentProfileOptions,
-      onSelectAgent: chatComposer.handleSelectAgentProfile,
-      onSelectVariant: chatComposer.handleSelectVariant,
+    composerInput: {
+      promptInput,
+      modelControls: handoffModelControls,
+      contextUsage: chatComposer.selectedSessionContextUsage,
     },
     chatSettings,
     runtimeDefinitions,

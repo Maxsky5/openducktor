@@ -1,12 +1,22 @@
 import electron, { type BaseWindow } from "electron";
+import { runEditHistoryCommand } from "./edit-history-command";
 import { createApplicationMenuTemplate, type MainMenuInput } from "./main-menu-template";
 
-const { BrowserWindow, Menu } = electron;
+const { BrowserWindow, Menu, webContents } = electron;
 
-export const installApplicationMenu = (input: Omit<MainMenuInput, "onReloadWindow">): void => {
+export const installApplicationMenu = (
+  input: Omit<MainMenuInput, "onReloadWindow" | "onEditHistory">,
+): void => {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
-      createApplicationMenuTemplate({ ...input, onReloadWindow: reloadWindow }),
+      createApplicationMenuTemplate({
+        ...input,
+        onReloadWindow: reloadWindow,
+        onEditHistory: (window, command) => {
+          const page = window instanceof BrowserWindow ? window.webContents : null;
+          void runEditHistoryCommand(command, page, webContents.getFocusedWebContents());
+        },
+      }),
     ),
   );
 };

@@ -224,7 +224,7 @@ describe("task chat speed", () => {
     const args = createControllerArgs(base, runtime, selectedSession);
     const Composer = () => {
       const { agentChatModel } = useAgentStudioOrchestrationController(args);
-      if (label === null) expect(agentChatModel.composer!.speed).toBeNull();
+      if (label === null) expect(agentChatModel.composer!.modelControls.speed).toBeNull();
       return createElement(
         AgentChatSettingsProvider,
         { value: agentChatModel.chatSettings },
@@ -325,29 +325,33 @@ describe("task chat drafts", () => {
       expect(view.getByRole("button", { name: /^Select model/ }).hasAttribute("disabled")).toBe(
         false,
       );
-      await act(async () => current.agentChatModel.composer!.modelPicker.onOpenChange(true));
+      await act(async () =>
+        current.agentChatModel.composer!.modelControls.modelPicker.onOpenChange(true),
+      );
       await waitFor(() =>
         expect(
-          current.agentChatModel.composer!.modelPicker.runtimes.find(
+          current.agentChatModel.composer!.modelControls.modelPicker.runtimes.find(
             (runtime) => runtime.descriptor.kind === "codex",
           )?.resource.status,
         ).toBe("ready"),
       );
       await act(async () =>
-        current.agentChatModel.composer!.modelPicker.onValueChange({
+        current.agentChatModel.composer!.modelControls.modelPicker.onValueChange({
           runtimeKind: "codex",
           providerId: "openai",
           modelId: "chosen-model",
         }),
       );
-      await waitFor(() => expect(current.agentChatModel.composer!.isInteractionEnabled).toBe(true));
+      await waitFor(() =>
+        expect(current.agentChatModel.composer!.activity.isInteractionEnabled).toBe(true),
+      );
       expect(current.agentChatModel.thread.transcript).toEqual(
         expect.objectContaining({ kind: "empty", notice: null }),
       );
       expect(
         view.getByRole("combobox", { name: "Message composer" }).getAttribute("contenteditable"),
       ).toBe("true");
-      expect(current.agentChatModel.composer!.selectedModelSelection).toEqual({
+      expect(current.agentChatModel.composer!.modelControls.selectedModelSelection).toEqual({
         runtimeKind: "codex",
         providerId: "openai",
         modelId: "chosen-model",

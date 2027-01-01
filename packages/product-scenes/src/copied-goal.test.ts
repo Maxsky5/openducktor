@@ -8,7 +8,7 @@ import { DEFAULT_GOAL, GOAL_SESSION } from "./scenes/goal-mode/sample";
 import { GOAL_COMMAND } from "./sample/commands";
 import { TASK_ID } from "./sample/studio";
 import { TASKS } from "./sample/tasks";
-import { importProduct, readProduct } from "./test-support/product-source";
+import { importProduct, readProduct, readProductWords } from "./test-support/product-source";
 
 type SlashCommand = {
   id: string;
@@ -48,10 +48,6 @@ const goalRow = await importProduct<{
   ) => GoalRowOf;
   AGENT_SESSION_GOAL_ACTION_LABELS: Record<string, string>;
 }>("packages/frontend-core/src/sessions/goals/agent-session-goal-row.ts");
-// SAFETY: agent-chat-goal-chip-markup.ts exports the chip label.
-const { AGENT_CHAT_GOAL_CHIP_LABEL } = await importProduct<{ AGENT_CHAT_GOAL_CHIP_LABEL: string }>(
-  "packages/frontend/src/components/features/agents/agent-chat/agent-chat-goal-chip-markup.ts",
-);
 // SAFETY: definition.ts exports the built-in workflow.
 const { SPEC_PLAN_BUILD_DEFINITION } = await importProduct<{
   SPEC_PLAN_BUILD_DEFINITION: { steps: { launchActions?: LaunchAction[] }[] };
@@ -89,8 +85,11 @@ describe("the goal copied from the app", () => {
     expect(SLASH_COMMANDS.slice(0, 2)).toEqual([COMPACT_COMMAND, GOAL_COMMAND]);
   });
 
-  test("the goal chip has the label of the app", () => {
-    expect(GOAL_CHIP_LABEL).toBe(AGENT_CHAT_GOAL_CHIP_LABEL);
+  test("the goal chip has the label of the app", async () => {
+    const chip = await readProductWords([
+      "packages/frontend/src/components/features/agents/agent-chat/agent-chat-goal-chip.tsx",
+    ]);
+    expect(chip).toContain(`/> ${GOAL_CHIP_LABEL} </span>`);
   });
 
   test("each goal status has the label and the tone of the app", () => {

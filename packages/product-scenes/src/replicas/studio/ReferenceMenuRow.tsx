@@ -1,5 +1,5 @@
 // The rows of the reference menu, the @ menu of the composer, from
-// agent-chat-composer-reference-menu.tsx. A model shows the icon of its runtime, its name, the
+// composer-menu-rows.tsx. A model shows the icon of its runtime, its name, the
 // runtime and the profile, and the model id. A session of the task shows its role and the time
 // since its last activity, and a file shows its name and its path. The section headers show only
 // when sessions of the task lead the menu.

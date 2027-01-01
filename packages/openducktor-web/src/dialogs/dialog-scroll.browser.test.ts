@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import path from "node:path";
-import tailwindcss from "@tailwindcss/vite";
-import { createTestWebView, serveFixturePage } from "../browser-fixture-page.test-support";
-import { withViteTestServer } from "../vite-test-server";
+import {
+  buildAppStyles,
+  createTestWebView,
+  serveFixturePage,
+} from "../browser-fixture-page.test-support";
 
 type Rect = { top: number; bottom: number; left: number; right: number; width: number };
 type ScrollSnapshot = {
@@ -75,27 +76,9 @@ let app: Bun.Server<unknown>;
 let currentWidth = 0;
 let currentHeight = 0;
 
-async function compileFrontendStyles(): Promise<string> {
-  const stylesPath = path.resolve(import.meta.dir, "../../../frontend/src/styles.css");
-  let css = "";
-  await withViteTestServer(
-    {
-      logLevel: "silent",
-      plugins: [tailwindcss()],
-      server: { host: "127.0.0.1", port: 0, ws: false, preTransformRequests: false },
-    },
-    async (server) => {
-      const result = await server.transformRequest(`/@fs/${stylesPath.replace(/\\/g, "/")}?direct`);
-      if (!result?.code) throw new Error("Could not compile frontend styles for dialog test.");
-      css = result.code;
-    },
-  );
-  return css;
-}
-
 // Compile the real frontend CSS, start one browser concurrently, and load the fixture page once.
 beforeAll(async () => {
-  const stylesPromise = compileFrontendStyles();
+  const stylesPromise = buildAppStyles();
   view = createTestWebView();
   const css = await stylesPromise;
   app = await serveFixturePage(

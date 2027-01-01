@@ -315,7 +315,7 @@ describe("useAgentStudioChatComposer", () => {
       await harness.mount();
       await harness.waitFor((state) => state.isSelectionCatalogLoading === false);
 
-      expect(harness.getLatest().selectedModelSelection).toEqual({
+      expect(harness.getLatest().modelControls.selectedModelSelection).toEqual({
         runtimeKind: "opencode",
         providerId: "openai",
         modelId: "gpt-5",
@@ -388,7 +388,7 @@ describe("useAgentStudioChatComposer", () => {
       await harness.mount();
       await harness.waitFor((state) => state.isSelectionCatalogLoading === false);
 
-      expect(harness.getLatest().selectedModelSelection).toEqual({
+      expect(harness.getLatest().modelControls.selectedModelSelection).toEqual({
         runtimeKind: "opencode",
         providerId: "openai",
         modelId: "gpt-5",
@@ -411,7 +411,9 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      await harness.waitFor((state) => state.modelPicker.runtimes[0]?.resource.catalog !== null);
+      await harness.waitFor(
+        (state) => state.modelControls.modelPicker.runtimes[0]?.resource.catalog !== null,
+      );
       expect(loadCatalog).not.toHaveBeenCalledWith({
         runnerId: TEST_RUNNER_ID,
         workspaceId: "workspace-1",
@@ -420,15 +422,15 @@ describe("useAgentStudioChatComposer", () => {
       });
 
       await harness.run(() => {
-        harness.getLatest().modelPicker.onOpenChange(true);
+        harness.getLatest().modelControls.modelPicker.onOpenChange(true);
       });
       await harness.waitFor((state) =>
-        state.modelPicker.runtimes.some(
+        state.modelControls.modelPicker.runtimes.some(
           (runtime) => runtime.descriptor.kind === "codex" && runtime.resource.catalog !== null,
         ),
       );
       await harness.run(() => {
-        harness.getLatest().modelPicker.onValueChange({
+        harness.getLatest().modelControls.modelPicker.onValueChange({
           runtimeKind: "codex",
           providerId: "openai",
           modelId: "gpt-5",
@@ -470,16 +472,20 @@ describe("useAgentStudioChatComposer", () => {
     try {
       await harness.mount();
 
-      expect(harness.getLatest().modelPicker.selectionPolicy).toEqual({
+      expect(harness.getLatest().modelControls.modelPicker.selectionPolicy).toEqual({
         kind: "runtime_locked",
         runtimeKind: "opencode",
         reason: "An existing session cannot change runtime.",
       });
       expect(
-        harness.getLatest().modelPicker.runtimes.map((runtime) => runtime.descriptor.kind),
+        harness
+          .getLatest()
+          .modelControls.modelPicker.runtimes.map((runtime) => runtime.descriptor.kind),
       ).toEqual(["opencode", "codex"]);
       expect(
-        harness.getLatest().modelPicker.runtimes.map((runtime) => runtime.isEnabledForFavorites),
+        harness
+          .getLatest()
+          .modelControls.modelPicker.runtimes.map((runtime) => runtime.isEnabledForFavorites),
       ).toEqual([false, true]);
       expect(loadCatalog).not.toHaveBeenCalledWith(
         expect.objectContaining({ runtimeKind: "codex" }),
@@ -509,7 +515,9 @@ describe("useAgentStudioChatComposer", () => {
       await harness.mount();
       const selectedRuntime = harness
         .getLatest()
-        .modelPicker.runtimes.find((runtime) => runtime.descriptor.kind === "opencode");
+        .modelControls.modelPicker.runtimes.find(
+          (runtime) => runtime.descriptor.kind === "opencode",
+        );
 
       expect(selectedRuntime?.resource.catalog).toBe(CATALOG);
       expect(selectedRuntime?.resource.status).toBe("ready");
@@ -544,7 +552,9 @@ describe("useAgentStudioChatComposer", () => {
       );
       let selectedRuntime = harness
         .getLatest()
-        .modelPicker.runtimes.find((runtime) => runtime.descriptor.kind === "opencode");
+        .modelControls.modelPicker.runtimes.find(
+          (runtime) => runtime.descriptor.kind === "opencode",
+        );
       expect(harness.getLatest().isSelectionCatalogLoading).toBe(true);
       expect(selectedRuntime?.resource).toEqual(
         expect.objectContaining({ status: "loading", catalog: null }),
@@ -561,7 +571,9 @@ describe("useAgentStudioChatComposer", () => {
       );
       selectedRuntime = harness
         .getLatest()
-        .modelPicker.runtimes.find((runtime) => runtime.descriptor.kind === "opencode");
+        .modelControls.modelPicker.runtimes.find(
+          (runtime) => runtime.descriptor.kind === "opencode",
+        );
       expect(harness.getLatest().isSelectionCatalogLoading).toBe(false);
       expect(selectedRuntime?.resource).toEqual(
         expect.objectContaining({ status: "ready", catalog: ALTERNATE_CATALOG }),
@@ -579,7 +591,9 @@ describe("useAgentStudioChatComposer", () => {
       );
       selectedRuntime = harness
         .getLatest()
-        .modelPicker.runtimes.find((runtime) => runtime.descriptor.kind === "opencode");
+        .modelControls.modelPicker.runtimes.find(
+          (runtime) => runtime.descriptor.kind === "opencode",
+        );
       expect(selectedRuntime?.resource).toEqual(
         expect.objectContaining({
           status: "failed",
@@ -605,9 +619,11 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      await harness.waitFor((state) => state.modelPicker.runtimes[0]?.resource.status === "ready");
+      await harness.waitFor(
+        (state) => state.modelControls.modelPicker.runtimes[0]?.resource.status === "ready",
+      );
       await harness.run(() => {
-        harness.getLatest().modelPicker.onValueChange({
+        harness.getLatest().modelControls.modelPicker.onValueChange({
           runtimeKind: "opencode",
           providerId: "anthropic",
           modelId: "claude-sonnet",
@@ -636,9 +652,11 @@ describe("useAgentStudioChatComposer", () => {
           updateAgentSessionModel,
         }),
       );
-      await harness.waitFor((state) => state.modelPicker.runtimes[0]?.resource.status === "failed");
+      await harness.waitFor(
+        (state) => state.modelControls.modelPicker.runtimes[0]?.resource.status === "failed",
+      );
       await harness.run(() => {
-        harness.getLatest().modelPicker.onValueChange({
+        harness.getLatest().modelControls.modelPicker.onValueChange({
           runtimeKind: "opencode",
           providerId: "openai",
           modelId: "gpt-5",
@@ -679,15 +697,19 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      await harness.waitFor((state) => state.isSlashCommandsLoading === false);
+      await harness.waitFor(
+        (state) => state.promptInput.slashCommands.isSlashCommandsLoading === false,
+      );
 
       expect(
         harness
           .getLatest()
-          .modelPicker.runtimes.find((runtime) => runtime.descriptor.kind === "opencode")?.resource,
+          .modelControls.modelPicker.runtimes.find(
+            (runtime) => runtime.descriptor.kind === "opencode",
+          )?.resource,
       ).toEqual(expect.objectContaining({ status: "loading", catalog: null }));
       expect(harness.getLatest().isSelectionCatalogLoading).toBe(true);
-      expect(harness.getLatest().selectedModelSelection).toEqual({
+      expect(harness.getLatest().modelControls.selectedModelSelection).toEqual({
         runtimeKind: "opencode",
         providerId: "anthropic",
         modelId: "claude-sonnet",
@@ -737,9 +759,11 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "missing-model");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.modelId === "missing-model",
+      );
 
-      expect(harness.getLatest().selectedModelSelection).toEqual(staleSelection);
+      expect(harness.getLatest().modelControls.selectedModelSelection).toEqual(staleSelection);
       expect(updateAgentSessionModel).not.toHaveBeenCalled();
 
       await harness.update(
@@ -780,10 +804,10 @@ describe("useAgentStudioChatComposer", () => {
     try {
       await harness.mount();
 
-      expect(harness.getLatest().supportsSlashCommands).toBe(true);
-      expect(harness.getLatest().supportsFileSearch).toBe(true);
-      expect(harness.getLatest().supportsSkillReferences).toBe(true);
-      expect(harness.getLatest().supportsSubagentReferences).toBe(false);
+      expect(harness.getLatest().promptInput.slashCommands.supportsSlashCommands).toBe(true);
+      expect(harness.getLatest().promptInput.support.supportsFileSearch).toBe(true);
+      expect(harness.getLatest().promptInput.support.supportsSkillReferences).toBe(true);
+      expect(harness.getLatest().promptInput.support.supportsSubagentReferences).toBe(false);
     } finally {
       await harness.unmount();
     }
@@ -797,11 +821,11 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      expect(harness.getLatest().supportsFileSearch).toBe(true);
+      expect(harness.getLatest().promptInput.support.supportsFileSearch).toBe(true);
 
       let results: AgentFileSearchResult[] = [];
       await harness.run(async (state) => {
-        results = await state.searchFiles("src");
+        results = await state.promptInput.searchFiles("src");
       });
 
       expect(results).toEqual(FILE_SEARCH_RESULTS);
@@ -827,10 +851,12 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      await harness.waitFor((state) => state.subagents.length === 1);
+      await harness.waitFor((state) => state.promptInput.subagents.subagents.length === 1);
 
-      expect(harness.getLatest().supportsSubagentReferences).toBe(true);
-      expect(harness.getLatest().subagents).toEqual(SUBAGENT_CATALOG.subagents);
+      expect(harness.getLatest().promptInput.support.supportsSubagentReferences).toBe(true);
+      expect(harness.getLatest().promptInput.subagents.subagents).toEqual(
+        SUBAGENT_CATALOG.subagents,
+      );
       expect(loadCatalog).toHaveBeenCalledWith({
         runnerId: TEST_RUNNER_ID,
         workspaceId: "workspace-1",
@@ -855,9 +881,9 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      expect(harness.getLatest().supportsFileSearch).toBe(true);
+      expect(harness.getLatest().promptInput.support.supportsFileSearch).toBe(true);
 
-      await expect(harness.getLatest().searchFiles("src")).rejects.toThrow(
+      await expect(harness.getLatest().promptInput.searchFiles("src")).rejects.toThrow(
         "File search is unavailable until the runtime is ready.",
       );
       expect(loadFileSearch).not.toHaveBeenCalled();
@@ -887,11 +913,11 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      expect(harness.getLatest().supportsFileSearch).toBe(true);
+      expect(harness.getLatest().promptInput.support.supportsFileSearch).toBe(true);
 
       let results: AgentFileSearchResult[] = [];
       await harness.run(async (state) => {
-        results = await state.searchFiles("src");
+        results = await state.promptInput.searchFiles("src");
       });
 
       expect(results).toEqual(FILE_SEARCH_RESULTS);
@@ -932,7 +958,7 @@ describe("useAgentStudioChatComposer", () => {
 
       let results: AgentFileSearchResult[] = [];
       await harness.run(async (state) => {
-        results = await state.searchFiles("src");
+        results = await state.promptInput.searchFiles("src");
       });
 
       expect(results).toEqual(FILE_SEARCH_RESULTS);
@@ -975,12 +1001,12 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      expect(harness.getLatest().supportsSlashCommands).toBe(true);
-      expect(harness.getLatest().supportsFileSearch).toBe(true);
+      expect(harness.getLatest().promptInput.slashCommands.supportsSlashCommands).toBe(true);
+      expect(harness.getLatest().promptInput.support.supportsFileSearch).toBe(true);
 
       let results: AgentFileSearchResult[] = [];
       await harness.run(async (state) => {
-        results = await state.searchFiles("src");
+        results = await state.promptInput.searchFiles("src");
       });
 
       expect(results).toEqual(FILE_SEARCH_RESULTS);
@@ -1018,11 +1044,11 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      expect(harness.getLatest().supportsFileSearch).toBe(true);
+      expect(harness.getLatest().promptInput.support.supportsFileSearch).toBe(true);
 
       let results: AgentFileSearchResult[] = [];
       await harness.run(async (state) => {
-        results = await state.searchFiles("src");
+        results = await state.promptInput.searchFiles("src");
       });
 
       expect(results).toEqual(FILE_SEARCH_RESULTS);
@@ -1063,10 +1089,12 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      await harness.waitFor((state) => state.isSlashCommandsLoading === false);
+      await harness.waitFor(
+        (state) => state.promptInput.slashCommands.isSlashCommandsLoading === false,
+      );
 
       expect(loadCatalog).not.toHaveBeenCalled();
-      expect(harness.getLatest().slashCommandsError).toBe(
+      expect(harness.getLatest().promptInput.slashCommands.slashCommandsError).toBe(
         "A workspace is required to read selected session runtime data.",
       );
     } finally {
@@ -1107,14 +1135,17 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      await harness.waitFor((state) => state.isSlashCommandsLoading === false);
+      await harness.waitFor(
+        (state) => state.promptInput.slashCommands.isSlashCommandsLoading === false,
+      );
 
-      expect(harness.getLatest().supportsSlashCommands).toBe(true);
-      expect(harness.getLatest().slashCommands.map((command) => command.id)).toEqual([
-        "native-review",
-        "reusable-prompt:prompt-1",
-      ]);
-      expect(harness.getLatest().slashCommands.at(1)?.source).toBe("custom");
+      expect(harness.getLatest().promptInput.slashCommands.supportsSlashCommands).toBe(true);
+      expect(
+        harness.getLatest().promptInput.slashCommands.slashCommands.map((command) => command.id),
+      ).toEqual(["native-review", "reusable-prompt:prompt-1"]);
+      expect(harness.getLatest().promptInput.slashCommands.slashCommands.at(1)?.source).toBe(
+        "custom",
+      );
     } finally {
       await harness.unmount();
     }
@@ -1161,11 +1192,13 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      await harness.waitFor((state) => state.isSlashCommandsLoading === false);
+      await harness.waitFor(
+        (state) => state.promptInput.slashCommands.isSlashCommandsLoading === false,
+      );
 
-      expect(harness.getLatest().slashCommands.map((command) => command.id)).toEqual([
-        "reusable-prompt:prompt-1",
-      ]);
+      expect(
+        harness.getLatest().promptInput.slashCommands.slashCommands.map((command) => command.id),
+      ).toEqual(["reusable-prompt:prompt-1"]);
     } finally {
       await harness.unmount();
     }
@@ -1209,7 +1242,7 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      await expect(harness.getLatest().searchFiles("src")).rejects.toThrow(
+      await expect(harness.getLatest().promptInput.searchFiles("src")).rejects.toThrow(
         "file search unavailable",
       );
       expect(loadFileSearch).toHaveBeenCalledTimes(1);
@@ -1233,37 +1266,45 @@ describe("useAgentStudioChatComposer", () => {
     try {
       await harness.mount();
       await harness.waitFor((state) => state.isSelectionCatalogLoading === false);
-      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "gpt-5");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.modelId === "gpt-5",
+      );
 
       await harness.run(() => {
-        harness.getLatest().modelPicker.onValueChange({
+        harness.getLatest().modelControls.modelPicker.onValueChange({
           runtimeKind: "opencode",
           providerId: "anthropic",
           modelId: "claude-sonnet",
         });
       });
-      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "claude-sonnet");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.modelId === "claude-sonnet",
+      );
 
       await harness.run(() => {
-        harness.getLatest().modelPicker.onValueChange({
+        harness.getLatest().modelControls.modelPicker.onValueChange({
           runtimeKind: "opencode",
           providerId: "openai",
           modelId: "gpt-5",
         });
       });
-      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "gpt-5");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.modelId === "gpt-5",
+      );
 
       await harness.run(() => {
-        harness.getLatest().handleSelectVariant("high");
+        harness.getLatest().modelControls.onSelectVariant("high");
       });
-      await harness.waitFor((state) => state.selectedModelSelection?.variant === "high");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.variant === "high",
+      );
 
       await harness.run(() => {
-        harness.getLatest().handleSelectAgentProfile("build-agent");
+        harness.getLatest().modelControls.onSelectAgent("build-agent");
       });
 
       const state = harness.getLatest();
-      expect(state.selectedModelSelection).toEqual({
+      expect(state.modelControls.selectedModelSelection).toEqual({
         runtimeKind: "opencode",
         providerId: "openai",
         modelId: "gpt-5",
@@ -1302,7 +1343,7 @@ describe("useAgentStudioChatComposer", () => {
     try {
       await harness.mount();
       await harness.run(() => {
-        harness.getLatest().modelPicker.onValueChange({
+        harness.getLatest().modelControls.modelPicker.onValueChange({
           runtimeKind: "opencode",
           providerId: "anthropic",
           modelId: "claude-sonnet",
@@ -1341,12 +1382,14 @@ describe("useAgentStudioChatComposer", () => {
         });
       });
       await harness.waitFor((state) => state.selectionForNewSession?.modelId === "gpt-5");
-      await harness.run((state) => state.handleSelectVariant("high"));
+      await harness.run((state) => state.modelControls.onSelectVariant("high"));
       expect(chatStarts.shownModel(chatKey)).toMatchObject({ ...sent, variant: "high" });
-      expect(harness.getLatest().selectedModelSelection).toMatchObject({ variant: "high" });
+      expect(harness.getLatest().modelControls.selectedModelSelection).toMatchObject({
+        variant: "high",
+      });
 
       await harness.run(() => endStart());
-      await harness.run((state) => state.handleSelectVariant("default"));
+      await harness.run((state) => state.modelControls.onSelectVariant("default"));
       expect(chatStarts.shownModel(chatKey)).toBeNull();
     } finally {
       await harness.unmount();
@@ -1366,10 +1409,12 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "gpt-5");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.modelId === "gpt-5",
+      );
 
       await harness.run(() => {
-        harness.getLatest().handleSelectVariant("high");
+        harness.getLatest().modelControls.onSelectVariant("high");
       });
 
       expect(updateAgentSessionModel).toHaveBeenCalledWith(toAgentSessionIdentity(loadedSession), {
@@ -1408,9 +1453,11 @@ describe("useAgentStudioChatComposer", () => {
 
     try {
       await harness.mount();
-      await harness.waitFor((state) => state.selectedModelSelection?.variant === "missing");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.variant === "missing",
+      );
 
-      expect(harness.getLatest().selectedModelSelection).toEqual({
+      expect(harness.getLatest().modelControls.selectedModelSelection).toEqual({
         runtimeKind: "opencode",
         providerId: "openai",
         modelId: "gpt-5",
@@ -1443,10 +1490,12 @@ describe("useAgentStudioChatComposer", () => {
       expect(
         harness
           .getLatest()
-          .modelPicker.runtimes.find((runtime) => runtime.descriptor.kind === "opencode")?.resource,
+          .modelControls.modelPicker.runtimes.find(
+            (runtime) => runtime.descriptor.kind === "opencode",
+          )?.resource,
       ).toEqual(expect.objectContaining({ status: "loading", catalog: null }));
       expect(harness.getLatest().isSelectionCatalogLoading).toBe(true);
-      expect(harness.getLatest().selectedModelSelection).toEqual({
+      expect(harness.getLatest().modelControls.selectedModelSelection).toEqual({
         runtimeKind: "opencode",
         providerId: "openai",
         modelId: "gpt-5",
@@ -1516,7 +1565,7 @@ describe("useAgentStudioChatComposer", () => {
       });
 
       expect(harness.getLatest().isSelectionCatalogLoading).toBe(true);
-      expect(harness.getLatest().selectedModelSelection).toEqual({
+      expect(harness.getLatest().modelControls.selectedModelSelection).toEqual({
         runtimeKind: "opencode",
         providerId: "openai",
         modelId: "gpt-5",
@@ -1528,22 +1577,25 @@ describe("useAgentStudioChatComposer", () => {
       });
       await harness.waitFor(
         (state) =>
-          state.isSelectionCatalogLoading === false && state.selectedModelSelection === null,
+          state.isSelectionCatalogLoading === false &&
+          state.modelControls.selectedModelSelection === null,
       );
 
-      expect(harness.getLatest().selectedModelSelection).toBeNull();
+      expect(harness.getLatest().modelControls.selectedModelSelection).toBeNull();
       expect(harness.getLatest().selectionForNewSession).toBeNull();
 
       await harness.run(() => {
-        harness.getLatest().modelPicker.onValueChange({
+        harness.getLatest().modelControls.modelPicker.onValueChange({
           runtimeKind: "opencode",
           providerId: "anthropic",
           modelId: "claude-opus",
         });
       });
-      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "claude-opus");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.modelId === "claude-opus",
+      );
 
-      expect(harness.getLatest().selectedModelSelection).toEqual({
+      expect(harness.getLatest().modelControls.selectedModelSelection).toEqual({
         runtimeKind: "opencode",
         providerId: "anthropic",
         modelId: "claude-opus",
@@ -1591,18 +1643,20 @@ describe("useAgentStudioChatComposer", () => {
       await harness.waitFor(
         (state) =>
           state.isSelectionCatalogLoading === false &&
-          state.selectedModelSelection?.modelId === "gpt-5" &&
-          state.selectedModelSelection.variant === "high",
+          state.modelControls.selectedModelSelection?.modelId === "gpt-5" &&
+          state.modelControls.selectedModelSelection.variant === "high",
       );
 
       await harness.run(() => {
-        harness.getLatest().modelPicker.onValueChange({
+        harness.getLatest().modelControls.modelPicker.onValueChange({
           runtimeKind: "opencode",
           providerId: "anthropic",
           modelId: "claude-sonnet",
         });
       });
-      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "claude-sonnet");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.modelId === "claude-sonnet",
+      );
 
       await harness.update(
         createBaseProps({
@@ -1617,9 +1671,11 @@ describe("useAgentStudioChatComposer", () => {
         }),
       );
 
-      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "claude-opus");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.modelId === "claude-opus",
+      );
 
-      expect(harness.getLatest().selectedModelSelection).toEqual({
+      expect(harness.getLatest().modelControls.selectedModelSelection).toEqual({
         runtimeKind: "opencode",
         providerId: "anthropic",
         modelId: "claude-opus",
@@ -1662,7 +1718,7 @@ describe("useAgentStudioChatComposer", () => {
       await harness.waitFor(
         (state) =>
           state.isSelectionCatalogLoading === false &&
-          state.selectedModelSelection?.modelId === "gpt-5",
+          state.modelControls.selectedModelSelection?.modelId === "gpt-5",
       );
 
       await harness.update(
@@ -1675,7 +1731,7 @@ describe("useAgentStudioChatComposer", () => {
       await harness.waitFor(
         (state) =>
           state.isSelectionCatalogLoading === false &&
-          state.selectedModelSelection === null &&
+          state.modelControls.selectedModelSelection === null &&
           state.selectionForNewSession === null,
       );
 
@@ -1692,7 +1748,9 @@ describe("useAgentStudioChatComposer", () => {
         }),
       );
 
-      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "claude-opus");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.modelId === "claude-opus",
+      );
       expect(harness.getLatest().selectionForNewSession).toEqual({
         runtimeKind: "opencode",
         providerId: "anthropic",
@@ -1932,13 +1990,15 @@ describe("useAgentStudioChatComposer", () => {
       await harness.waitFor((state) => !state.isSelectionCatalogLoading);
 
       await harness.run(() => {
-        harness.getLatest().modelPicker.onValueChange({
+        harness.getLatest().modelControls.modelPicker.onValueChange({
           runtimeKind: "opencode",
           providerId: "anthropic",
           modelId: "claude-sonnet",
         });
       });
-      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "claude-sonnet");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.modelId === "claude-sonnet",
+      );
 
       const keepCheckout = {
         workspaceId: "workspace-1",
@@ -1949,20 +2009,26 @@ describe("useAgentStudioChatComposer", () => {
       await harness.update(
         createBaseProps({ activeWorkspaceId: "workspace-1", workspaceCheckout: null }),
       );
-      expect(harness.getLatest().selectedModelSelection?.modelId).toBe("claude-sonnet");
+      expect(harness.getLatest().modelControls.selectedModelSelection?.modelId).toBe(
+        "claude-sonnet",
+      );
 
       await harness.update(
         createBaseProps({ activeWorkspaceId: "workspace-1", workspaceCheckout: keepCheckout }),
       );
       expect(harness.getLatest().isSelectionCatalogLoading).toBe(true);
-      expect(harness.getLatest().selectedModelSelection?.modelId).toBe("claude-sonnet");
+      expect(harness.getLatest().modelControls.selectedModelSelection?.modelId).toBe(
+        "claude-sonnet",
+      );
 
       keepStatus = localStatus;
       await harness.update(
         createBaseProps({ activeWorkspaceId: "workspace-1", workspaceCheckout: keepCheckout }),
       );
       await harness.waitFor((state) => !state.isSelectionCatalogLoading);
-      expect(harness.getLatest().selectedModelSelection?.modelId).toBe("claude-sonnet");
+      expect(harness.getLatest().modelControls.selectedModelSelection?.modelId).toBe(
+        "claude-sonnet",
+      );
 
       await harness.update(
         createBaseProps({
@@ -1974,7 +2040,9 @@ describe("useAgentStudioChatComposer", () => {
           },
         }),
       );
-      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "gpt-5");
+      await harness.waitFor(
+        (state) => state.modelControls.selectedModelSelection?.modelId === "gpt-5",
+      );
     } finally {
       await harness.unmount();
     }

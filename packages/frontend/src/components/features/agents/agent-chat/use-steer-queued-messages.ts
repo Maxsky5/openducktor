@@ -2,11 +2,16 @@ import type { AgentQueuedMessage } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   hasForegroundTurn,
+  type QueuedMessageSteerContext,
   queuedMessageSteerBlockedReason,
 } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
 import { useCallback, useRef } from "react";
 import { toast } from "sonner";
 import type { AgentChatComposerModel } from "./agent-chat.types";
+
+type SteerableChat = QueuedMessageSteerContext &
+  Pick<AgentChatComposerModel, "displayedSessionKey"> &
+  Pick<AgentChatComposerModel["delivery"], "messageQueue">;
 
 const UNSTEERABLE_STATE_REASONS = {
   editing: "Save or cancel the edit of the queued message first.",
@@ -22,10 +27,10 @@ const UNSTEERABLE_STATE_REASONS = {
  * session state of its start, so a switch to another chat does not change it. Without a running
  * turn, each steer would start a new turn, so nothing happens.
  */
-export function useSteerQueuedMessages(): (model: AgentChatComposerModel) => void {
+export function useSteerQueuedMessages(): (model: SteerableChat) => void {
   const runningSessionKeys = useRef(new Set<string | null>());
 
-  return useCallback((model: AgentChatComposerModel): void => {
+  return useCallback((model: SteerableChat): void => {
     const { messageQueue, displayedSessionKey } = model;
     const entries = messageQueue?.queue?.entries ?? [];
     if (

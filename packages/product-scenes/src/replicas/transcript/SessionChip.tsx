@@ -1,6 +1,5 @@
 // A chip that mentions a session in a draft and in a sent message, from
-// agent-chat-session-chip-markup.ts and buildComposerSessionMentionChipMarkup of
-// agent-chat-composer-chip-markup.ts: an indigo chip with the runtime of the session and its title.
+// agent-chat-session-chip.tsx: an indigo chip with the runtime of the session and its title.
 import type { ComponentProps, ReactElement } from "react";
 import type { RuntimeKind } from "../../sample/models";
 import { RuntimeIcon } from "../ui/RuntimeIcon";

@@ -1016,7 +1016,7 @@ describe("SessionStartModal", () => {
 });
 
 describe("kickoff customization", () => {
-  test("Enter adds a line to the first message without starting a session", () => {
+  test("Enter adds a line to the first message without starting a session", async () => {
     const connection = createTestClientConnection({
       host: createTestHostConnection({
         hasCapability: (name) => name === REMOTE_SUBAGENTS_CAPABILITY,
@@ -1039,10 +1039,12 @@ describe("kickoff customization", () => {
     try {
       fireEvent.click(screen.getByRole("switch", { name: "Customize first message" }));
       const field = screen.getByRole("combobox", { name: "First message" });
-      field.focus();
-      const selection = window.getSelection()!;
-      selection.selectAllChildren(field);
-      selection.collapseToEnd();
+      await act(async () => {
+        field.focus();
+        const selection = window.getSelection()!;
+        selection.selectAllChildren(field);
+        selection.collapseToEnd();
+      });
       fireEvent.keyDown(field, { key: "Enter" });
       expect(onConfirm).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "Start session" }));

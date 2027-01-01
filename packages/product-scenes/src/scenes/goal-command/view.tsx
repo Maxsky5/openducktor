@@ -1,6 +1,6 @@
 // The chat column of a Builder session on OpenCode, where the visitor sets a goal with /goal and
 // later pauses it. The slash menu lists /goal with its hints, and a pick puts the blue goal chip in
-// the draft. Sources: agent-chat-composer-slash-menu.tsx, agent-chat-goal-chip.tsx, and
+// the draft. Sources: composer-editor/composer-menu-rows.tsx, agent-chat-goal-chip.tsx, and
 // agent-chat-goal-row.tsx in packages/frontend/src/components/features/agents/agent-chat. The
 // markup holds the last frame, with the slash menu that the scene opens.
 import { Terminal } from "lucide-react";

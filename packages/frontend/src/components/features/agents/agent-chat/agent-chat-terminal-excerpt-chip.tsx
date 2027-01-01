@@ -5,19 +5,12 @@ import {
   formatTerminalExcerptSource,
   type TerminalExcerpt,
 } from "@openducktor/frontend-core/terminals/terminal-excerpt";
-import { SquareTerminal } from "lucide-react";
+import { SquareTerminal, X } from "lucide-react";
 import { type ReactElement, useMemo } from "react";
-import { createPortal } from "react-dom";
-import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import {
-  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME,
-  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_ICON_CLASS_NAME,
-  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_NAME_CLASS_NAME,
-  AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME,
-  type ComposerTerminalExcerptTooltipState,
-} from "./agent-chat-terminal-excerpt-chip-markup";
+import { ChatChipContent } from "./agent-chat-chip";
+import { chatChipClassName } from "./agent-chat-chip-tone";
 import { TerminalSegment } from "./agent-chat-terminal-segment";
 
 /**
@@ -86,41 +79,55 @@ function TerminalExcerptLogPreview({ excerpt }: { excerpt: TerminalExcerpt }): R
 }
 
 /**
- * Inline terminal excerpt chip rendered inside sent user messages, with a terminal-styled log
- * preview on hover or focus.
+ * A terminal excerpt, with a terminal-styled log preview on hover or focus. With `onRemove`, the
+ * chip has a remove button.
  */
 export function AgentChatTerminalExcerptChip({
   excerpt,
   className,
+  onRemove,
 }: {
   excerpt: TerminalExcerpt;
   className?: string;
+  onRemove?: () => void;
 }): ReactElement {
-  const name = formatTerminalExcerptName(excerpt.terminalName);
-  const range = formatTerminalExcerptRowRange(excerpt.firstRow, excerpt.lastRow);
   const source = formatTerminalExcerptSource(excerpt);
 
   return (
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Badge
-            variant="secondary"
-            tabIndex={0}
+          <span
+            tabIndex={onRemove ? undefined : 0}
             aria-label={`Terminal output: ${source}`}
             data-testid="terminal-excerpt-chip"
-            className={cn(
-              AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME,
-              "outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
-              className,
+            className={chatChipClassName(
+              "terminal",
+              cn(
+                "max-w-72 outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+                className,
+              ),
             )}
           >
-            <span className={AGENT_CHAT_TERMINAL_EXCERPT_CHIP_ICON_CLASS_NAME}>
-              <SquareTerminal className="size-3.5" aria-hidden="true" />
+            <ChatChipContent
+              tone="terminal"
+              icon={<SquareTerminal className="size-3.5" aria-hidden="true" />}
+              label={formatTerminalExcerptName(excerpt.terminalName)}
+            />
+            <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums opacity-75">
+              {formatTerminalExcerptRowRange(excerpt.firstRow, excerpt.lastRow)}
             </span>
-            <span className={AGENT_CHAT_TERMINAL_EXCERPT_CHIP_NAME_CLASS_NAME}>{name}</span>
-            <span className={AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME}>{range}</span>
-          </Badge>
+            {onRemove ? (
+              <button
+                type="button"
+                aria-label={`Remove terminal excerpt from ${source}`}
+                className="-mr-1 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-65 transition-opacity hover:bg-emerald-500/20 hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500"
+                onClick={onRemove}
+              >
+                <X className="size-3" aria-hidden="true" />
+              </button>
+            ) : null}
+          </span>
         </TooltipTrigger>
         <TooltipContent
           side="top"
@@ -134,39 +141,5 @@ export function AgentChatTerminalExcerptChip({
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
-  );
-}
-
-/** Hoverable portal preview for inline terminal excerpt chips inside the contenteditable composer. */
-export function ComposerTerminalExcerptPortalTooltip({
-  tooltip,
-  previewRef,
-  onMouseEnter,
-  onMouseLeave,
-}: {
-  tooltip: ComposerTerminalExcerptTooltipState;
-  previewRef: React.RefObject<HTMLDivElement | null>;
-  onMouseEnter: () => void;
-  onMouseLeave: () => void;
-}): ReactElement {
-  return createPortal(
-    <div
-      ref={previewRef}
-      data-page-occluder=""
-      role="tooltip"
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      className={cn(
-        "fixed z-50 w-[min(34rem,calc(100vw-1.5rem))] overflow-hidden rounded-lg border border-[var(--terminal-border)] bg-[var(--terminal-panel)] text-[var(--terminal-foreground)] shadow-xl",
-        tooltip.side === "top" && "-translate-y-full",
-      )}
-      style={{
-        left: `${tooltip.left}px`,
-        top: `${tooltip.top}px`,
-      }}
-    >
-      <TerminalExcerptLogPreview excerpt={tooltip.excerpt} />
-    </div>,
-    document.body,
   );
 }

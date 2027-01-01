@@ -1,5 +1,6 @@
 import type { AgentSessionAssociation } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { insertTerminalExcerptInDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { toAgentChatDraftStorageKey } from "@openducktor/frontend-core/drafts/agent-chat-draft-storage";
 import { isAgentSessionBlockedOnInput } from "@openducktor/frontend-core/lib/agent-session-waiting-input";
 import { getClientConnectionId } from "@openducktor/frontend-core/lib/per-connection";
@@ -12,6 +13,7 @@ import {
   createTerminalChatBindingKey,
   useGuardedTerminalChatTarget,
 } from "@openducktor/frontend-core/terminals/terminal-chat-target";
+import type { TerminalExcerpt } from "@openducktor/frontend-core/terminals/terminal-excerpt";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useCallback, useMemo } from "react";
 import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
@@ -144,8 +146,12 @@ export function useTerminalChatBridge({
       destination
         ? {
             targetKey: toAgentChatDraftStorageKey(destination.identity),
-            updateDraft: (updater: Parameters<typeof drafts.chat.update>[2]) =>
-              drafts.chat.update(destination.identity, destination.taskId, updater),
+            insert: (excerpt: TerminalExcerpt) =>
+              drafts.chat.update(
+                destination.identity,
+                destination.taskId,
+                (draft) => insertTerminalExcerptInDraft(draft, excerpt)?.draft ?? null,
+              ),
           }
         : null,
     [destination, drafts.chat],

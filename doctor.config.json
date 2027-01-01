@@ -14,10 +14,6 @@
         "rules": ["react-doctor/no-layout-property-animation"]
       },
       {
-        "files": ["src/components/features/agents/agent-chat/agent-chat-composer-editor.tsx"],
-        "rules": ["react-doctor/prefer-tag-over-role", "jsx-a11y/prefer-tag-over-role"]
-      },
-      {
         "files": [
           "src/pages/agents/query-sync/use-navigation-url-sync.ts",
           "src/pages/agents/use-agent-studio-git-conflict-controller.ts"
