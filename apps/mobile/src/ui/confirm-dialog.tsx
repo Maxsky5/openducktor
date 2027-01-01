@@ -74,31 +74,50 @@ export function ConfirmDialogHost({
   return (
     <Context value={confirm}>
       {children}
-      <ModalWindow
-        visible={question !== null}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        navigationBarTranslucent
-        onRequestClose={() => answer(false)}
-      >
-        {question ? <ConfirmDialog question={question} onAnswer={answer} /> : null}
-      </ModalWindow>
+      <ConfirmModal question={question} onAnswer={answer} />
     </Context>
+  );
+}
+
+/** A confirmation that its owner keeps in state. Null closes it. */
+export function ConfirmModal({
+  question,
+  onAnswer,
+  children,
+}: PropsWithChildren<{
+  question: ConfirmOptions | null;
+  onAnswer: (confirmed: boolean) => void;
+}>): ReactElement {
+  return (
+    <ModalWindow
+      visible={question !== null}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={() => onAnswer(false)}
+    >
+      {question ? (
+        <ConfirmDialog question={question} onAnswer={onAnswer}>
+          {children}
+        </ConfirmDialog>
+      ) : null}
+    </ModalWindow>
   );
 }
 
 /**
  * The desktop dialog: a popover card with an outline and a shadow over a dim backdrop, the title,
- * the message, then Cancel and the action. A tap outside the card cancels.
+ * the message, an optional choice, then Cancel and the action. A tap outside the card cancels.
  */
 function ConfirmDialog({
   question,
   onAnswer,
-}: {
+  children,
+}: PropsWithChildren<{
   question: ConfirmOptions;
   onAnswer: (confirmed: boolean) => void;
-}): ReactElement {
+}>): ReactElement {
   return (
     <View style={styles.root}>
       <Pressable
@@ -112,6 +131,7 @@ function ConfirmDialog({
           {question.title}
         </Text>
         <Text style={styles.message}>{question.message}</Text>
+        {children}
         <View style={styles.footer}>
           <View style={styles.action}>
             <Button

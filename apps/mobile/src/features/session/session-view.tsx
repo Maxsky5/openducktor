@@ -42,6 +42,8 @@ import { Screen } from "@/ui/screen";
 import { useCompactHeight, useWideLayout } from "@/ui/window-metrics";
 import { SessionHeader } from "./header/session-header";
 import { SessionResumeNotice } from "./header/session-resume-notice";
+import { SessionWorktreeNotice } from "./session-worktree-notice";
+import { useWorktreeIssue } from "@openducktor/frontend-core/git/task/use-task-worktree-recovery";
 import { SessionSidePanel } from "./panels/session-side-panel";
 import { SessionTodosPanel } from "./panels/session-todos-panel";
 import { SessionPendingInput } from "./pending-input/session-pending-input";
@@ -402,13 +404,23 @@ function SessionInputArea({
   // A preloaded screen loads nothing before its push.
   const { isPreloaded } = useRoute();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const target = useSessionTarget();
+  const worktreeIssue = useWorktreeIssue(
+    target.workspace.workspaceId,
+    target.owner.kind === "task" ? target.owner.taskId : null,
+    target.worktreeUnavailable,
+  );
   return (
     <KeyboardInputScroll
       scrollRef={scrollRef}
       style={{ maxHeight: Math.round(height * MAX_INPUT_AREA_HEIGHT_SHARE) }}
     >
       <LayoutAnimationConfig skipEntering>
-        <SessionResumeNotice />
+        {worktreeIssue && !target.readOnly ? (
+          <SessionWorktreeNotice key={worktreeIssue.taskId} {...worktreeIssue} />
+        ) : (
+          <SessionResumeNotice />
+        )}
         <SessionPendingInput focus={focusPendingInput} scrollRef={scrollRef} />
         {archive || closing || isPreloaded ? null : <SessionLoaders />}
         <SessionRuntimeStatus />

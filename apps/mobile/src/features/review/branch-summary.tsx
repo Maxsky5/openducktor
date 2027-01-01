@@ -121,7 +121,7 @@ export function BranchSummary({
   chooseSendsCommand?: boolean | undefined;
 }): ReactElement {
   const branch = diffData.worktreeMissing
-    ? "No branch yet"
+    ? "No branch"
     : currentBranchLabel(currentBranch, diffData.branch, diffData.isLoading);
   const target = targetBranchLabel(diffData);
   const targetCounts = shownTargetCounts(diffData);

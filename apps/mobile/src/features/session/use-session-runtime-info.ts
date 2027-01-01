@@ -52,6 +52,7 @@ export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
     target.sessionAssociation,
   ]);
   return useSessionRuntimeData({
+    enabled: !target.worktreeUnavailable,
     workspaceId: target.workspace.workspaceId,
     selectedSession,
     sessionState: input.awaitingKickoff,

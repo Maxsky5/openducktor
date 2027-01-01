@@ -179,6 +179,7 @@ export function sideChatSessionTarget(parent: SessionTarget, row: SideChatRow): 
   return {
     workspace: parent.workspace,
     checkout: parent.checkout,
+    worktreeUnavailable: parent.worktreeUnavailable,
     identity,
     runtimeProfileId,
     sessionKey: agentSessionIdentityKey(identity),

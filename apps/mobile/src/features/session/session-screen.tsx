@@ -50,6 +50,8 @@ import {
 } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { findChatRecord } from "@/features/work-owner/work-owner-model";
+import { useTaskSessionWorktree } from "@openducktor/frontend-core/git/task/use-task-worktree-recovery";
+import { useScreenInView } from "@/navigation/use-screen-in-view";
 import { useRepoTask } from "@/features/work-owner/use-repo-task";
 import type { RawRouteParams } from "@/navigation/route-params";
 import { Screen } from "@/ui/screen";
@@ -345,6 +347,28 @@ const unloadedTaskChat = (
       }
     : null;
 
+function useOwnerTask(
+  workspace: WorkspaceRecord,
+  sessionDirectory: string,
+  owner: SessionOwner | null,
+  readOnly: boolean,
+  runnerReady: boolean,
+) {
+  const taskId = owner?.kind === "task" ? owner.taskId : null;
+  const { task, isPending } = useRepoTask(workspace, taskId);
+  const inView = useScreenInView();
+  const issue = useTaskSessionWorktree(
+    workspace.workspaceId,
+    readOnly ? null : task,
+    inView && runnerReady,
+    sessionDirectory,
+  );
+  return {
+    task,
+    worktreeUnavailable: taskId && !readOnly && isPending ? ("checking" as const) : issue,
+  };
+}
+
 function SessionTargetResolver({
   route,
   workspace,
@@ -355,7 +379,6 @@ function SessionTargetResolver({
   const identity = useStableAgentSessionIdentity(route.identity);
   if (!identity) throw new Error("The session route always names a session identity.");
   const { readOnly, transcriptScope } = route;
-  const chatRef = useMemo(() => ({ workspaceId: workspace.workspaceId }), [workspace]);
   const runner = useRunnerSelection(workspace, identity);
   const checkout = useSelectedCheckout(workspace, runner);
   const { resolution, retry } = useSessionOwnerResolution({
@@ -388,6 +411,14 @@ function SessionTargetResolver({
     Object.is,
   );
 
+  const sessionReadOnly = readOnly || isReadOnlyByHandoff;
+  const { task, worktreeUnavailable } = useOwnerTask(
+    workspace,
+    displayIdentity.workingDirectory,
+    owner,
+    sessionReadOnly,
+    runner.ready,
+  );
   const target = useMemo<SessionTarget | null>(() => {
     if (resolution.status !== "ready") return null;
     const ownerRecord =
@@ -408,10 +439,11 @@ function SessionTargetResolver({
     return {
       workspace,
       checkout,
+      worktreeUnavailable,
       identity: displayIdentity,
       runtimeProfileId,
       sessionKey: agentSessionIdentityKey(displayIdentity),
-      readOnly: readOnly || isReadOnlyByHandoff,
+      readOnly: sessionReadOnly,
       owner: ownerRecord,
       handoffSource: acceptedIdentities?.from,
       sessionAssociation: resolution.sessionAssociation,
@@ -424,16 +456,15 @@ function SessionTargetResolver({
     acceptedModel,
     checkout,
     displayIdentity,
-    isReadOnlyByHandoff,
-    readOnly,
+    sessionReadOnly,
     resolution,
     sessionProfileId,
     transcriptScope,
+    worktreeUnavailable,
     workOwner,
     workspace,
   ]);
 
-  const { task } = useRepoTask(chatRef, owner?.kind === "task" ? owner.taskId : null);
   if (!target) return <SessionResolutionState resolution={resolution} onRetry={retry} />;
   const parent = parentChat(workspace.workspaceId, owner, taskHandoff?.chat);
   if (runner.isPending)

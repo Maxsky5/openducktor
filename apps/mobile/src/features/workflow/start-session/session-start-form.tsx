@@ -3,6 +3,7 @@ import {
   transferLabel,
 } from "@openducktor/frontend-core/queries/runner-transfer";
 import { canSelectRunner, runnerNotice } from "@openducktor/frontend-core/queries/runners";
+import { WorktreeBranchQuestion } from "@/features/session/worktree-branch-question";
 import { RunnerField } from "@/features/runners/runner-field";
 import { RunnerProblem } from "@/features/runners/runner-problem";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
@@ -310,6 +311,7 @@ export function SessionStartForm({
           </>
         ) : null}
       </FormBody>
+      <WorktreeBranchQuestion choice={model.worktreeChoice ?? null} />
     </ActionForm>
   );
 }

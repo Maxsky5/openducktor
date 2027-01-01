@@ -213,6 +213,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
         ? owner.record.executionTarget.workingDirectory
         : identity.workingDirectory,
     identity,
+    enabled: !target.worktreeUnavailable,
     runtimeReadinessState: interaction.runtimeReadiness.state,
     reusablePrompts: settings.reusablePrompts,
   });
