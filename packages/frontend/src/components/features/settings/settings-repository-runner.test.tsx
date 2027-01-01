@@ -176,7 +176,7 @@ test("an offline runner shows its last values locked and names the cause once", 
   );
   try {
     expect(screen.getAllByText(/Offline/)).toHaveLength(1);
-    expect(screen.getByText("This computer · Offline")).toBeTruthy();
+    expect(screen.getByText("Offline").parentElement?.title).toBe("This computer");
     expect(screen.queryByText(/save immediately/)).toBeNull();
     expect(rowOf("Dev").getByRole("button", { name: "Delete Dev" })).toHaveProperty(
       "disabled",

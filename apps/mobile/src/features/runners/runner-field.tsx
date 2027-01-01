@@ -59,7 +59,7 @@ export function RunnerName({
   expanded = false,
   iconStyle,
 }: {
-  identity: RunnerIdentity;
+  identity: Omit<RunnerIdentity, "shortLabel">;
   expanded?: boolean;
   /** The icon column of a row, so the name lines up with the text above it. */
   iconStyle?: StyleProp<ViewStyle>;

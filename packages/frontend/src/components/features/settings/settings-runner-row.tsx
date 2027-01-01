@@ -17,8 +17,7 @@ import type { RunnerRepositorySettings } from "./settings-runner-repositories";
 import { toneBadgeClassName } from "@/lib/task-status-presentation";
 import { Badge } from "@/components/ui/badge";
 import { ReconnectRunner } from "@/components/features/runners/reconnect-runner";
-import { RunnerIcon } from "@/components/features/runners/runner-owner";
-import { RunnerAvailability } from "@/components/features/runners/runner-picker";
+import { RunnerIdentity } from "@/components/features/runners/runner-identity";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -121,26 +120,6 @@ function RunnerEditDialog({
 
 const runnerActionClassName = "@max-[25rem]:order-1 @max-[25rem]:h-11 @max-[25rem]:w-full";
 
-function RunnerIdentity({ runner }: { runner: DisplayRunner }) {
-  const { displayName } = runner;
-  return (
-    <>
-      <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-muted/50 text-muted-foreground">
-        <RunnerIcon status={runner.status} className="size-5" />
-      </span>
-      <span className="grid min-w-0 flex-1 gap-1">
-        <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="truncate text-sm font-medium" title={displayName}>
-            {displayName}
-          </span>
-          <RunnerAvailability runner={runner} />
-        </span>
-        <span className="text-xs text-muted-foreground">{runnerDetails(runner)}</span>
-      </span>
-    </>
-  );
-}
-
 export function SettingsRunnerRow({
   runner,
   change,
@@ -165,8 +144,19 @@ export function SettingsRunnerRow({
           <div className="grid min-w-0 gap-1 @max-[25rem]:flex @max-[25rem]:flex-1 @max-[25rem]:items-center @max-[25rem]:gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base font-semibold @max-[25rem]:sr-only">Connection</h3>
-              <Badge variant="outline" className={connectionBadge[status]}>
-                {runnerStatusLabel(runner)}
+              <Badge
+                variant="outline"
+                className={connectionBadge[status]}
+                title={runnerStatusLabel(runner)}
+              >
+                {status === "offline" ? (
+                  <>
+                    <Unplug className="my-0.5 size-3" aria-hidden />
+                    <span className="sr-only">{runnerStatusLabel(runner)}</span>
+                  </>
+                ) : (
+                  runnerStatusLabel(runner)
+                )}
               </Badge>
             </div>
             <span className="text-xs text-muted-foreground">{runnerDetails(runner)}</span>

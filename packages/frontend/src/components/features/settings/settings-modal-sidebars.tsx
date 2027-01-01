@@ -79,7 +79,14 @@ export function SettingsSidebar({
                 title={entry.id === "runners" ? availability?.label : undefined}
               >
                 {entry.id === "runners" ? (
-                  <RunnerIcon status={availability?.indicator} className="size-4" />
+                  // One lost runner is not a lost section, so the icon keeps its shape.
+                  <RunnerIcon
+                    status={
+                      availability?.indicator === "offline" ? "online" : availability?.indicator
+                    }
+                    attention={availability?.indicator === "offline" ? "warning" : undefined}
+                    className="size-4"
+                  />
                 ) : (
                   <Icon className="size-4" />
                 )}

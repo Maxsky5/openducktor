@@ -1,12 +1,14 @@
 import { runnerNotice } from "@openducktor/frontend-core/queries/runners";
 import { RunnerProblem } from "@/components/features/runners/runner-problem";
 import { SettingsMachine } from "./settings-machine";
+import { RUNTIMES_PANE_CLASS_NAME, SettingsRuntimesLayout } from "./settings-runtimes-layout";
 import { SettingsRunnersSection } from "./settings-runners-section";
 import { SettingsKeyboardShortcutsSection } from "./settings-keyboard-shortcuts-section";
 import { globalPromptLayersOf } from "@openducktor/workflows";
 import type { ReactElement } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { SettingsRemoteAccessSection } from "./settings-remote-access-section";
 import { AgentRuntimesSection } from "./settings-agent-runtimes-section";
 import { SettingsAppearanceSection } from "./settings-appearance-section";
@@ -136,8 +138,11 @@ export function SettingsModalContent({
 
   if (section === "runtimes") {
     return (
-      <div className="settings-split flex h-full min-w-0 flex-col">
-        <SettingsMachine controller={controller} />
+      <SettingsRuntimesLayout
+        runnerPicker={
+          controller.machine.showRunner ? <SettingsMachine controller={controller} /> : null
+        }
+      >
         {!controller.machine.ready ? (
           <RunnerProblem
             owner={controller.machine}
@@ -145,7 +150,7 @@ export function SettingsModalContent({
               title: "Runtimes unavailable",
               offline: "Reconnect the runner to change its runtimes.",
             })}
-            className="m-auto p-6"
+            className={cn(RUNTIMES_PANE_CLASS_NAME, "m-auto p-6")}
           />
         ) : (
           <AgentRuntimesSection
@@ -174,7 +179,7 @@ export function SettingsModalContent({
             onFocusRequestHandled={onContentFocusRequestHandled}
           />
         )}
-      </div>
+      </SettingsRuntimesLayout>
     );
   }
 

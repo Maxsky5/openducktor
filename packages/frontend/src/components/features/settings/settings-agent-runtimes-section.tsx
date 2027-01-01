@@ -10,12 +10,13 @@ import type { ReactElement } from "react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { sortRuntimeProfiles } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import type { RuntimeExecutableValidationState } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
 import { RuntimeKindSidebar, RuntimePolicyPanel } from "./settings-agent-runtimes-panel";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
-import { SETTINGS_SPLIT_CLASS_NAME } from "./settings-modal-constants";
+import { RUNTIMES_PANE_CLASS_NAME } from "./settings-runtimes-layout";
 import { RuntimeProfileEditor } from "./settings-runtime-profile-editor";
 import type { ProfileModelSelection } from "./settings-runtime-models";
 import { EMPTY_RUNTIME_PROFILE_VALIDATION } from "./settings-runtime-profiles-model";
@@ -262,7 +263,7 @@ function RuntimeProfiles({
 
   if (!selectedDefinition) {
     return (
-      <div className="grid gap-4 p-5">
+      <div className={cn(RUNTIMES_PANE_CLASS_NAME, "grid content-start gap-4 p-5")}>
         {errorBanner}
         <div className="rounded-md border border-border bg-card p-4 text-sm text-muted-foreground">
           No runtimes are available.
@@ -285,7 +286,7 @@ function RuntimeProfiles({
     isCheckingExecutables || executableValidation.checkingRuntimeKinds.includes(kind);
 
   return (
-    <div className={`settings-runtimes ${SETTINGS_SPLIT_CLASS_NAME}`}>
+    <>
       <RuntimeKindSidebar
         sortedRuntimeDefinitions={sortedRuntimeDefinitions}
         selectedKind={kind}
@@ -307,7 +308,7 @@ function RuntimeProfiles({
         id={`agent-runtime-panel-${kind}`}
         role="tabpanel"
         aria-labelledby={`agent-runtime-tab-${kind}`}
-        className="settings-pane flex min-h-0 min-w-0 flex-col overflow-clip"
+        className={cn(RUNTIMES_PANE_CLASS_NAME, "settings-pane flex flex-col overflow-clip")}
       >
         {selectedProfile ? (
           <RuntimeProfileEditor
@@ -353,6 +354,6 @@ function RuntimeProfiles({
           />
         ) : null}
       </div>
-    </div>
+    </>
   );
 }
