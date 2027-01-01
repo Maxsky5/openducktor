@@ -208,6 +208,13 @@ export const findInCauseChain = <Match>(
 
 const errorMessageSchema = z.looseObject({ message: z.string() });
 
+/** A text that another sentence can follow. */
+export const ensureSentence = (text: string): string => {
+  const trimmed = text.trim();
+  if (!trimmed) return "Unknown error.";
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+};
+
 /**
  * The message of an error and of each error in its `cause` chain, for host logs only. A
  * client-facing error keeps its own message, because a native cause can name internal details.

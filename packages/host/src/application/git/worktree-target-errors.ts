@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import {
+  ensureSentence,
   errorMessage,
   type HostError,
   HostOperationError,
@@ -38,12 +39,6 @@ const resolveRunnerLabel = (
       Effect.catch(() => Effect.succeed(resolvedId)),
     );
   });
-
-const ensureSentence = (text: string): string => {
-  const trimmed = text.trim();
-  if (!trimmed) return "Unknown error.";
-  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
-};
 
 const targetErrorDetails = (context: WorktreeTargetErrorContext) => ({
   repository: context.repository,

@@ -35,7 +35,7 @@ If you have more than one runner, select the computer that will hold the reposit
 
 <Steps>
   <Step>Select **Existing folder** to browse the runner or enter a path. The list hides names that start with a period. Select <Action>Show hidden files and folders</Action> beside the filter to see them. Open the Git repository and select <Action>Use this folder</Action>. To get a new copy, select **Clone**. Paste an HTTPS or SSH URL or search GitHub, GitLab or Azure DevOps Services. GitHub search uses the active `gh` account on the server. GitLab search uses an [account saved in OpenDucktor](/git-and-pull-requests/gitlab/#accounts) on any HTTPS instance. Azure DevOps search needs an organization and a connected account. You can [allow a saved connection](/git-and-pull-requests/azure-devops/#search) for this search and the new workspace. Check the destination and confirm the clone. Git uses the credentials on the selected runner.</Step>
-  <Step>Check the **Workspace name** and the **Default target branch**. To change the workspace ID, select **Advanced**. To use the workspace on a second computer, turn on **Link another runner after creation**.</Step>
+  <Step>Check the **Workspace name** and the **Default target branch**. To keep this branch current in the repository folder, turn on [**Update the default target branch automatically**](/settings-reference/#repository-configuration-branch-auto-update). To change the workspace ID, select **Advanced**. To use the workspace on a second computer, turn on **Link another runner after creation**.</Step>
   <Step>Check the detected Git provider or select **No provider** to connect later. Select <Action>Continue</Action>. See [Connect a Git provider](/git-and-pull-requests/#git-provider).</Step>
 </Steps>
 

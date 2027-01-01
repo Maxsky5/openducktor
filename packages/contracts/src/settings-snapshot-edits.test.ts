@@ -170,6 +170,7 @@ describe("settings snapshot edits", () => {
       namingModel: { ...model, variant: "low" },
       branchPrefix: "feature",
       defaultTargetBranch: { remote: "upstream", branch: "develop" },
+      branchAutoUpdate: { enabled: true, intervalMinutes: 30 },
       git: { provider: { id: "github", enabled: true, autoDetected: false } },
       hooks: { beforeWorktreeRemoval: ["bun test"] },
       actions: {

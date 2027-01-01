@@ -280,6 +280,17 @@ describe("workspace provider setup", () => {
     );
     expect(result.phase).toBe("complete");
     expect(h.config().workspaces.repo?.defaultTargetBranch).toEqual(chosen);
+    expect(h.config().workspaces.repo?.branchAutoUpdate).toEqual({
+      enabled: false,
+      intervalMinutes: 5,
+    });
+  });
+  test("saves the chosen automatic branch update with the workspace", async () => {
+    const h = createWorkspaceProviderSetupHarness();
+    const ref = await Effect.runPromise(h.service.begin(setupFolder));
+    const branchAutoUpdate = { enabled: true, intervalMinutes: 5 };
+    await Effect.runPromise(h.service.commit({ ...details(ref), branchAutoUpdate }));
+    expect(h.config().workspaces.repo?.branchAutoUpdate).toEqual(branchAutoUpdate);
   });
   test.each(["github", "azure_devops"] as const)(
     "creates an unchanged %s workspace with accepted readiness after the provider becomes unavailable",

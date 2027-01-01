@@ -4,6 +4,7 @@ import {
 } from "../../../adapters/runner-link/runner-side/server-reads";
 import { createGitService } from "../../../application/git/git-service";
 import type { RemoteFetchService } from "../../../application/git/remote-fetch-service";
+import type { TargetBranchUpdatePort } from "../../../ports/target-branch-update-port";
 import { createGitWorktreeCreationService } from "../../../application/git/workspace-worktree-creation";
 import {
   createGitCommandHandlers,
@@ -37,6 +38,7 @@ export const createGitRunnerServices = (
   checkoutReads: MachineCheckoutReadPort,
   runnerId: string,
   remoteFetch: RemoteFetchService,
+  targetBranchUpdates: TargetBranchUpdatePort,
 ) => {
   const service = createGitService({
     gitPort: machine.git,
@@ -66,6 +68,6 @@ export const createGitRunnerServices = (
         }),
       ),
     },
-    operations: createGitOperationHandlers(machine.git, remoteFetch),
+    operations: createGitOperationHandlers(machine.git, remoteFetch, targetBranchUpdates),
   };
 };

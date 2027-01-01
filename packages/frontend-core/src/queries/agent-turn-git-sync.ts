@@ -6,8 +6,7 @@ import type {
 } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { agentSessionIdentityKey } from "../lib/agent-session-identity";
-import { refreshExternalFilePreviews, refreshWorkspaceFileQueries } from "./filesystem";
-import { refreshGitWorkingDirectory } from "./git";
+import { refreshWorkingDirectoryViews } from "./working-directory-refresh";
 
 type ObservedSession = { ref: AgentSessionLiveRef; activity: AgentSessionActivity };
 
@@ -41,13 +40,7 @@ export const createAgentTurnGitSync = (queryClient: QueryClient): AgentTurnGitSy
   const refresh = (ref: AgentSessionLiveRef): void => {
     // This read covers the tool calls that wait to settle.
     stopSettling(directoryKey(ref));
-    const { runnerId, workspaceId, workingDirectory } = ref;
-    // Each view shows its own failed read.
-    void refreshGitWorkingDirectory(queryClient, { runnerId, workspaceId }, workingDirectory).catch(
-      () => {},
-    );
-    void refreshWorkspaceFileQueries(queryClient, runnerId, workingDirectory).catch(() => {});
-    void refreshExternalFilePreviews(queryClient, runnerId, workingDirectory);
+    refreshWorkingDirectoryViews(queryClient, ref, ref.workingDirectory);
   };
   const refreshAfterToolCalls = (ref: AgentSessionLiveRef): void => {
     const key = directoryKey(ref);

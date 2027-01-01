@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Database } from "bun:sqlite";
+import { Database, SQLiteError } from "bun:sqlite";
 import { join } from "node:path";
 import {
   type AgentSessionLiveSnapshot,
@@ -21,6 +21,21 @@ const liveFrame = (payload: HostEventEnvelope["payload"]) =>
     { type: "host_event" },
     JSON.stringify({ channel: "openducktor://agent-session-live-event", payload }),
   );
+
+/**
+ * Writes to the database of a live server. The server can read its settings at the same time, and
+ * it runs in this process, so a blocking wait would stop it too.
+ */
+const whenDatabaseIsFree = async (write: () => void) => {
+  for (;;) {
+    try {
+      return write();
+    } catch (cause) {
+      if (!(cause instanceof SQLiteError && cause.code === "SQLITE_BUSY")) throw cause;
+      await Bun.sleep(5);
+    }
+  }
+};
 
 // A real runner reconnects twice over a socket, after its backoff interval.
 test("clients get a notification for what an outage hid, and none for the state before it", async () => {
@@ -86,13 +101,11 @@ test("clients get a notification for what an outage hid, and none for the state 
     });
   try {
     for (const id of ["ends", "asks"])
-      db.query(`INSERT INTO workspace_sessions(workspace_id,id,runtime_kind,runtime_profile_id,runner_id,external_session_id,execution_kind,working_directory,created_at_ms,updated_at_ms)
-        VALUES(?,?,'codex','codex',?,?,'local_repo_root',?,1000,1000)`).run(
-        workspaceId,
-        id,
-        runnerId,
-        id,
-        workingDirectory,
+      await whenDatabaseIsFree(() =>
+        db
+          .query(`INSERT INTO workspace_sessions(workspace_id,id,runtime_kind,runtime_profile_id,runner_id,external_session_id,execution_kind,working_directory,created_at_ms,updated_at_ms)
+        VALUES(?,?,'codex','codex',?,?,'local_repo_root',?,1000,1000)`)
+          .run(workspaceId, id, runnerId, id, workingDirectory),
       );
     sessions = [session("ends"), asking("Known?")];
     const restarted = await restartServer();

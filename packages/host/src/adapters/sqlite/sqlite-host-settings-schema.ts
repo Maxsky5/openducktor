@@ -57,8 +57,15 @@ export const workspaces = sqliteTable(
     /** The local default action. It can name a local action or an action of the settings file. */
     defaultActionId: text("default_action_id"),
     closed: integer("closed", { mode: "boolean" }).notNull(),
+    branchAutoUpdate: integer("branch_auto_update", { mode: "boolean" }).notNull().default(false),
+    branchAutoUpdateIntervalMinutes: integer("branch_auto_update_interval_minutes")
+      .notNull()
+      .default(5),
   },
-  (table) => [check("chk_workspaces_closed", booleanCheck(table.closed))],
+  (table) => [
+    check("chk_workspaces_closed", booleanCheck(table.closed)),
+    check("chk_workspaces_branch_auto_update", booleanCheck(table.branchAutoUpdate)),
+  ],
 );
 
 export const workspaceRunners = sqliteTable(
@@ -110,9 +117,7 @@ export const workspaceNamingModels = sqliteTable("workspace_naming_models", {
 export const workspaceRoleDefaults = sqliteTable(
   "workspace_role_defaults",
   {
-    workspaceId: text("workspace_id")
-      .notNull()
-      .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
+    workspaceId: workspaceReference(),
     roleId: text("role_id").notNull(),
     runtimeKind: text("runtime_kind").$type<AgentModelDefault["runtimeKind"]>().notNull(),
     runtimeProfileId: text("runtime_profile_id").notNull(),

@@ -183,6 +183,7 @@ describe("HostClient", () => {
         abbreviation: "NR",
         tileColor: "#ef4444",
         defaultTargetBranch: { remote: "origin", branch: "develop" },
+        branchAutoUpdate: { enabled: true, intervalMinutes: 5 },
         defaultModel: model,
         agentDefaults: { build: model },
       };

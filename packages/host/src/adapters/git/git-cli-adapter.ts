@@ -42,6 +42,7 @@ import {
   switchBranch,
 } from "../../infrastructure/git/git-merge";
 import { createGitMergeDetectionMethods } from "../../infrastructure/git/git-merge-detection";
+import { createGitBranchUpdateMethods } from "../../infrastructure/git/git-branch-update";
 import { createGitCloneMethods } from "../../infrastructure/git/git-clone";
 import {
   createGitRemoteFetchMethods,
@@ -184,6 +185,12 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
   const statusOutput = captured(captureStatusOutput, (dir) =>
     readLocalChangesStatusPorcelain(runner, dir),
   );
+  const trackingBranch = (dir: string) =>
+    Effect.gen(function* () {
+      const branch = yield* getCurrentBranchUnchecked(runner, dir);
+      // A rebase detaches HEAD. The upstream of the branch that it rewrites still applies.
+      return branch.detached ? yield* readRebasingBranch(runner, dir) : branch.name;
+    });
   return {
     releaseReadCaptures: () =>
       Effect.sync(() => {
@@ -238,18 +245,14 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     ...checkouts.methods,
     getTrackedUpstreamReference(workingDir) {
       return Effect.gen(function* () {
-        const branch = yield* getCurrentBranchUnchecked(runner, workingDir);
-        // A rebase detaches HEAD. The upstream of the branch that it rewrites still applies.
-        const name = branch.detached ? yield* readRebasingBranch(runner, workingDir) : branch.name;
+        const name = yield* trackingBranch(workingDir);
         const reference = yield* resolveTrackedUpstreamReference(runner, workingDir, name);
         return reference ?? null;
       });
     },
     getTrackedUpstreamTarget(workingDir) {
       return Effect.gen(function* () {
-        const branch = yield* getCurrentBranchUnchecked(runner, workingDir);
-        // A rebase detaches HEAD. The upstream of the branch that it rewrites still applies.
-        const name = branch.detached ? yield* readRebasingBranch(runner, workingDir) : branch.name;
+        const name = yield* trackingBranch(workingDir);
         const [reference, config] = yield* Effect.all(
           [
             resolveTrackedUpstreamReference(runner, workingDir, name),
@@ -263,6 +266,9 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
           mergeRef: config?.mergeRef ?? null,
         };
       });
+    },
+    getTrackingBranch(workingDir) {
+      return trackingBranch(workingDir).pipe(Effect.map((name) => name ?? null));
     },
     referenceExists(workingDir, reference) {
       return referenceExists(runner, workingDir, reference);
@@ -435,6 +441,7 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
       return resolveFetchRemotes(runner, workingDirectory, targetBranch);
     },
     ...createGitRemoteFetchMethods(runner, readEnv),
+    ...createGitBranchUpdateMethods(runner, readEnv),
     ...createGitCloneMethods(runner, readEnv),
     ...createGitMergeDetectionMethods(runner),
     pullBranch(workingDirectory) {

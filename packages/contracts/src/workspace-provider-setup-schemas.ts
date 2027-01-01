@@ -1,6 +1,7 @@
 import { runnerWorkspaceRefSchema } from "./workspace-id-schemas";
 import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
+import { branchAutoUpdateSchema } from "./branch-auto-update-schemas";
 import {
   agentModelDefaultSchema,
   namingModelSchema,
@@ -190,6 +191,7 @@ export const workspaceProviderSetupCommitSchema = workspaceProviderSetupRefSchem
   abbreviation: z.string().optional(),
   tileColor: z.string().optional(),
   defaultTargetBranch: gitTargetBranchSchema,
+  branchAutoUpdate: branchAutoUpdateSchema.optional(),
   defaultModel: agentModelDefaultSchema.optional(),
   namingModel: namingModelSchema.optional(),
   agentDefaults: repoAgentDefaultsSchema,

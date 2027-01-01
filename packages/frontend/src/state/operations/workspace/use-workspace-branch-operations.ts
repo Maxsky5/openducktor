@@ -4,7 +4,6 @@ import { CancelledError, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useAsyncActivityTracker } from "@openducktor/frontend-core/lib/use-async-activity-tracker";
 import {
   filesystemQueryKeys,
   refreshWorkspaceFileQueries,
@@ -24,11 +23,17 @@ import {
   type WorkspaceCheckoutRef,
 } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { ActiveWorkspace } from "@/types/state-slices";
+import { branchSwitchesOf, useIsSwitchingBranch } from "./branch-switches";
 import { shouldSkipBranchSwitch } from "./workspace-operations-model";
-import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 
 type UseWorkspaceBranchOperationsArgs = {
   activeWorkspace: Pick<ActiveWorkspace, "workspaceId" | "workspaceName" | "checkouts"> | null;
+  /**
+   * The runner of a checkout that the workspace does not select. The app lifecycle reads only the
+   * branches of the selected checkout, so this hook reads those of another one.
+   */
+  runnerId?: string;
   updateBranchSyncDegradedForWorkspace: (workspaceId: string | null, value: boolean) => void;
 };
 
@@ -37,6 +42,7 @@ export type UseWorkspaceBranchOperationsResult = {
   activeBranch: GitCurrentBranch | null;
   isLoadingBranches: boolean;
   isSwitchingBranch: boolean;
+  isBranchReadFailed: boolean;
   refreshBranches: (force?: boolean) => Promise<void>;
   switchBranch: (branchName: string, onSwitched?: () => void) => Promise<void>;
   clearBranchData: (workspaceId?: string | null) => void;
@@ -44,23 +50,26 @@ export type UseWorkspaceBranchOperationsResult = {
 
 export function useWorkspaceBranchOperations({
   activeWorkspace,
+  runnerId,
   updateBranchSyncDegradedForWorkspace,
 }: UseWorkspaceBranchOperationsArgs): UseWorkspaceBranchOperationsResult {
   const queryClient = useQueryClient();
-  const hostClient = useHostClient();
+  const connection = useClientConnection();
+  const hostClient = connection.host.client;
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
-  const activeCheckout = useWorkspaceCheckout(activeWorkspace);
+  const activeCheckout = useWorkspaceCheckout(activeWorkspace, runnerId);
   const activeCheckoutKey = activeCheckout && runnerWorkspaceKey(activeCheckout);
-  // These observers never fetch; a workspace without a checkout reads no cached data.
+  // A workspace without a checkout reads no cached data.
+  const readsBranches = runnerId !== undefined;
   const branchesQuery = useQuery({
     ...repoBranchesQueryOptions(activeCheckout),
-    enabled: false,
+    enabled: readsBranches,
   });
   const currentBranchQuery = useQuery({
     ...currentBranchQueryOptions(activeCheckout),
-    enabled: false,
+    enabled: readsBranches,
   });
-  const { begin, hasInFlight, isActive } = useAsyncActivityTracker();
+  const { begin, hasInFlight } = branchSwitchesOf(connection);
   const branchRequestVersionRef = useRef(0);
   const currentWorkspaceIdRef = useRef(activeWorkspaceId);
   const currentCheckoutKeyRef = useRef(activeCheckoutKey);
@@ -150,7 +159,7 @@ export function useWorkspaceBranchOperations({
   const hasBranchData = branchesQuery.data !== undefined && currentBranchQuery.data !== undefined;
   const isLoadingBranches =
     !hasBranchData && (branchesQuery.isFetching || currentBranchQuery.isFetching);
-  const isSwitchingBranch = activeCheckoutKey !== null && isActive(activeCheckoutKey);
+  const isSwitchingBranch = useIsSwitchingBranch(activeCheckout);
 
   const switchBranch = useCallback(
     async (branchName: string, onSwitched?: () => void): Promise<void> => {
@@ -257,6 +266,7 @@ export function useWorkspaceBranchOperations({
     activeBranch,
     isLoadingBranches,
     isSwitchingBranch,
+    isBranchReadFailed: branchesQuery.isError || currentBranchQuery.isError,
     refreshBranches,
     switchBranch,
     clearBranchData,

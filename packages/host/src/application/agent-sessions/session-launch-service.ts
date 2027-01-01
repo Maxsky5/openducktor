@@ -7,7 +7,12 @@ import type {
 } from "@openducktor/contracts";
 import { agentSessionRefsEqual, sessionLaunchFailureMessage } from "@openducktor/core";
 import { Cause, Deferred, Effect, Exit, Fiber, Result } from "effect";
-import { errorMessage, type HostError, HostValidationError } from "../../effect/host-errors";
+import {
+  ensureSentence,
+  errorMessage,
+  type HostError,
+  HostValidationError,
+} from "../../effect/host-errors";
 import { createSerialGate } from "../../effect/serial-gate";
 import {
   AgentSessionMessageAcceptedError,
@@ -245,7 +250,7 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
           result.failure = {
             message:
               attempt.delivery?.kind === "uncertain"
-                ? `${sentence(message)} ${UNCERTAIN_SEND_GUIDANCE}`
+                ? `${ensureSentence(message)} ${UNCERTAIN_SEND_GUIDANCE}`
                 : message,
             cleanupErrors,
           };
@@ -406,9 +411,6 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
 const UNCERTAIN_SEND_GUIDANCE =
   "The runtime can have received the first instruction. Inspect the session before you send it again.";
 
-// Runtime messages, such as a Codex request timeout, can end without a period.
-const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
-
 const invalid = (message: string) => new HostValidationError({ field: "sessionLaunch", message });
 
 const launchFailureNotice = (
@@ -419,6 +421,6 @@ const launchFailureNotice = (
   if (result.acceptedMessage)
     return `The session received its first instruction, but its launch failed: ${cause}`;
   if (result.unsentInstruction)
-    return `The runtime did not accept the first instruction: ${sentence(cause)} Start the launch again or send a new message in this session.`;
+    return `The runtime did not accept the first instruction: ${ensureSentence(cause)} Start the launch again or send a new message in this session.`;
   return `The session launch failed: ${cause}`;
 };

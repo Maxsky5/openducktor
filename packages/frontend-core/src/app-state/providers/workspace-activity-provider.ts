@@ -11,6 +11,7 @@ import {
   type PropsWithChildren,
   type ReactElement,
   useEffect,
+  useEffectEvent,
   useMemo,
   useLayoutEffect,
   useRef,
@@ -18,6 +19,7 @@ import {
 import { createWorkspaceActivityObserver } from "../../workspace-activity/workspace-activity-observer";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { observeWorkspaceSessionRecords } from "../../queries/workspace-session-updates";
+import { observeBranchAutoUpdates } from "../../queries/branch-auto-update";
 import { observeTaskMergeStatusUpdates } from "../../queries/task-merge-status";
 import { observeWorkflowLibraryChanges } from "../../queries/workflow-library-changes";
 import { createAgentSessionListLiveSync } from "../../queries/agent-sessions";
@@ -121,6 +123,10 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
 
   // Merge detection events keep the merge status of each workspace current without polling.
   useEffect(() => observeTaskMergeStatusUpdates(queryClient), [queryClient]);
+
+  const openWorkspaces = useEffectEvent(() => workspaces);
+  // Branch update events keep the results and the views of an updated checkout current.
+  useEffect(() => observeBranchAutoUpdates(queryClient, () => openWorkspaces()), [queryClient]);
 
   // Library events keep workflows, boards, and Settings current without polling.
   useEffect(() => observeWorkflowLibraryChanges(queryClient), [queryClient]);

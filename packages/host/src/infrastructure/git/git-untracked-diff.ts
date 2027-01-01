@@ -146,7 +146,8 @@ const nestedRepositoryDiff = (file: string): GitFileDiff => ({
   diff: "",
 });
 
-const missingPath = (cause: unknown) => {
+/** The `catch` of a read that gives null for a path that does not exist. */
+export const missingPath = (cause: unknown) => {
   if (isPathNotFoundError(cause)) return null;
   throw cause;
 };

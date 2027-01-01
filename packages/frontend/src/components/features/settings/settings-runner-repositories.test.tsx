@@ -1,7 +1,15 @@
 import { expect, mock, test } from "bun:test";
-import { checkoutBinding, type RunnerSummary } from "@openducktor/contracts";
 import {
+  type BranchAutoUpdateSnapshot,
+  type BranchUpdateResult,
+  checkoutBinding,
+  type RunnerSummary,
+  type RunnerWorkspaceRef,
+} from "@openducktor/contracts";
+import {
+  TEST_RUNNER_ID,
   testRunnersList,
+  testTwoRunnerWorkspace,
   testWorkspaceRecordCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
@@ -229,6 +237,121 @@ test("keeps a variable draft offline and only resumes it for the original folder
     view.rerender(ui(runner, "/moved"));
     expect(screen.queryByLabelText("Variable name")).toBeNull();
     expect(screen.getByRole("alert").textContent).toContain("folder changed");
+  } finally {
+    view.unmount();
+    await connection.dispose();
+  }
+});
+
+test("shows the automatic branch update of each repository on the selected computer only", async () => {
+  const { list, remote, checkouts } = testTwoRunnerWorkspace();
+  const checkedAt = "2027-01-01T10:00:00.000Z";
+  const results = new Map<string, BranchAutoUpdateSnapshot["checkouts"]>([
+    [
+      "atlas",
+      [
+        {
+          runnerId: TEST_RUNNER_ID,
+          result: {
+            outcome: "failed",
+            branch: "main",
+            message: "Git could not fetch origin.",
+            details: "git fetch origin failed\nfatal: no access",
+            checkedAt,
+          },
+        },
+        { runnerId: remote.runnerId, result: { outcome: "up_to_date", branch: "main", checkedAt } },
+      ],
+    ],
+    ["journal", [{ runnerId: TEST_RUNNER_ID, result: null }]],
+    ["off", []],
+  ]);
+  const workspaces = [...results.keys()].map((workspaceId) =>
+    createWorkspaceRecordFixture({ workspaceId, workspaceName: workspaceId, checkouts }),
+  );
+  const connection = createTestClientConnection({
+    client: {
+      runnersList: async () => list,
+      runnerTokenList: async () => [],
+      workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
+      branchAutoUpdateStatusGet: async ({ workspaceId }) => ({
+        workspaceId,
+        checkouts: results.get(workspaceId)!,
+      }),
+    },
+  });
+  const view = render(
+    <QueryProvider connection={connection}>
+      <SettingsRunnersSection
+        repositories={{ workspaces, saving: false, onConfigureGit: mock() }}
+      />
+    </QueryProvider>,
+  );
+  try {
+    await screen.findByText("main could not be updated");
+    const rows = () =>
+      within(screen.getByRole("list"))
+        .getAllByRole("listitem")
+        .map((row) => row.textContent);
+    expect(rows()[0]).toContain("Git could not fetch origin.");
+    expect(rows()[0]).toContain("fatal: no access");
+    expect(rows()[1]).toContain("Checking for new commits…");
+    expect(rows()[2]).not.toMatch(/main|Checking/);
+
+    screen.getByRole("button", {
+      name: /Online, a branch update needs attention/,
+      current: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Studio Online$/ }));
+    expect(rows()[0]).toContain("main is up to date");
+    expect(rows()[0]).not.toContain("could not be updated");
+  } finally {
+    view.unmount();
+    await connection.dispose();
+  }
+});
+
+test("tries a failed branch update again and tells when the problem stays", async () => {
+  const { runners } = testRunnersList();
+  const problem = {
+    outcome: "not_updated" as const,
+    branch: "main",
+    message: "The repository folder has uncommitted changes.",
+    checkedAt: "2027-01-01T10:00:00.000Z",
+  };
+  const replies = [problem, { outcome: "up_to_date" as const, branch: "main", checkedAt: "later" }];
+  const snapshot = (result: BranchUpdateResult | null) => ({
+    workspaceId: "repo",
+    checkouts: [{ runnerId: TEST_RUNNER_ID, result }],
+  });
+  const run = mock(async (_checkout: RunnerWorkspaceRef) => snapshot(replies.shift() ?? null));
+  const connection = createTestClientConnection({
+    client: {
+      branchAutoUpdateStatusGet: async () => snapshot(problem),
+      branchAutoUpdateRun: run,
+    },
+  });
+  const workspace = createWorkspaceRecordFixture({
+    workspaceId: "repo",
+    workspaceName: "Atlas",
+    checkouts: [checkoutBinding(testWorkspaceRecordCheckout("/repo"))],
+  });
+  const view = render(
+    <QueryProvider connection={connection}>
+      <RunnerRepositories
+        runner={runners[0]!}
+        settings={{ workspaces: [workspace], saving: false, onConfigureGit: mock() }}
+      />
+    </QueryProvider>,
+  );
+  try {
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByText("Checked again. The problem is still there.");
+    expect(run).toHaveBeenCalledWith({ workspaceId: "repo", runnerId: TEST_RUNNER_ID });
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("main is up to date");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   } finally {
     view.unmount();
     await connection.dispose();

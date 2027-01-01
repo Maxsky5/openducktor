@@ -367,6 +367,43 @@ describe("workspace creation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
     expect(commit.mock.calls[0]?.[0].defaultTargetBranch).toEqual({ branch: "main" });
+    // An older host refuses the field, so the client sends it only for the option.
+    expect(commit.mock.calls[0]?.[0]).not.toHaveProperty("branchAutoUpdate");
+  });
+
+  test("turns on automatic branch updates for the new workspace", async () => {
+    const commit = mock(async (input) => outcome(workspaceProviderSetupCommitSchema.parse(input)));
+    renderHarness({ commit });
+    await chooseRepo();
+    const option = screen.getByRole("switch", {
+      name: "Update the default target branch automatically",
+    });
+    expect(option.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(option);
+    await continueToModels();
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
+    await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
+    expect(commit.mock.calls[0]?.[0].branchAutoUpdate).toEqual({
+      enabled: true,
+      intervalMinutes: 5,
+    });
+  });
+
+  test("turns the automatic branch update off again for another repository", async () => {
+    const harness = creationHarness({
+      commitWorkspaceProviderSetup: async (input) => outcome(input),
+    });
+    await harness.mount();
+    try {
+      await harness.run((state) => state.confirmRepo("/first"));
+      await harness.run((state) => state.setUpdatesBranch(true));
+      expect(harness.getLatest().updatesBranch).toBe(true);
+      await harness.run((state) => state.back());
+      await harness.run((state) => state.confirmRepo("/second"));
+      expect(harness.getLatest().updatesBranch).toBe(false);
+    } finally {
+      await harness.unmount();
+    }
   });
 
   test("shows why Git cannot tell the default branch and saves the branch that the user chooses", async () => {

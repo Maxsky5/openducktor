@@ -7,6 +7,7 @@ import {
   resolveRemoteFetchSourceRef,
 } from "../../domain/git/git-fetch-refspecs";
 import type { GitPortError, MachineGitPort } from "../../ports/git-port";
+import { MissingRemoteRefError } from "../../ports/missing-remote-ref-error";
 
 /** A fetch of the last 5 minutes is current enough for a fetch that nobody asked for. */
 const FRESH_FOR_MS = 5 * 60 * 1000;
@@ -149,8 +150,16 @@ export const createRemoteFetchService = (
         }
         if (remoteFetchRefspecsCoverMapping(refspecs, resolvedSourceRef, trackingRef)) {
           const remoteKey = remoteFlightKey(repoPath, remote);
-          const output = yield* flights.run(remoteKey, runFetch(remoteKey, repoPath, remote));
-          return { outcome: "fetched", output } as const;
+          return yield* flights.run(remoteKey, runFetch(remoteKey, repoPath, remote)).pipe(
+            Effect.map((output) => ({ outcome: "fetched", output }) as const),
+            // The fetch can also fail for another ref, which says nothing about this target.
+            Effect.catchIf(
+              (failure) =>
+                failure instanceof MissingRemoteRefError &&
+                failure.details?.missingRef === resolvedSourceRef,
+              () => Effect.succeed({ outcome: "missing" } as const),
+            ),
+          );
         }
         return yield* fetchOnlyRef({
           repoPath,

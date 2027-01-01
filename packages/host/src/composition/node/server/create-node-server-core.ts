@@ -4,9 +4,9 @@ import { placementGuardKey } from "../../../application/tasks/worktrees/task-pla
 import type { NodeServerCoreInput } from "./node-server-core-types";
 import { createQueueReleaseCheck } from "../../../application/agent-sessions/queue-release-check";
 import {
+  createRunOnRunner,
   CurrentRunner,
   selectedRunner,
-  withRunner,
   type RunnerConnection,
   type RunOnRunner,
 } from "../../../ports/runner-registry-port";
@@ -28,6 +28,7 @@ import {
   createAutopilotService,
   type AutopilotService,
 } from "../../../application/autopilot/autopilot-service";
+import { createNodeBranchAutoUpdates } from "./node-branch-auto-updates";
 import { createNamingService } from "../../../application/naming/naming-service";
 import { hasQueuedMessages } from "../../../application/agent-sessions/queued-messages";
 import type { SessionSnoozeService } from "../../../application/agent-sessions/session-snooze-service";
@@ -114,9 +115,10 @@ const buildNodeServerCore = (
     workspaceWorkflows
       .settingsOwners()
       .pipe(Effect.mapError((cause) => toHostOperationError(cause, "settings.workflow-owners")));
-  // Settings hooks reach autopilot and snoozes after task services start.
+  // Settings hooks reach autopilot, snoozes, and branch updates after task services start.
   let autopilot: AutopilotService | undefined;
   let sessionSnoozes: SessionSnoozeService | undefined;
+  let branchAutoUpdates: ReturnType<typeof createNodeBranchAutoUpdates> | undefined;
   const { settingsConfig, ...notificationComposition } = createNodeNotificationServices(
     withTaskWorkflowSettings(ports.settingsConfig, readWorkflowSettings),
     eventBus,
@@ -124,6 +126,7 @@ const buildNodeServerCore = (
       sessionSnoozes?.openWorkspacesChanged(
         openWorkspacesInEffectiveOrder(config).map(({ workspaceId }) => workspaceId),
       );
+      branchAutoUpdates?.settingsChanged();
       return autopilot ? autopilot.configCommitted(config) : Effect.void;
     },
   );
@@ -173,12 +176,7 @@ const buildNodeServerCore = (
   });
   const runtimeDefinitionsService = createRuntimeDefinitionsService();
   const runtimeRegistry = runnerPorts.runtimes.registry;
-  const onRunner: RunOnRunner = (runnerId, work) =>
-    Effect.gen(function* () {
-      const pinned = yield* CurrentRunner;
-      if (pinned?.authority.runnerId === runnerId) return yield* work;
-      return yield* withRunner(yield* ports.runners.registry.resolve({ runnerId }), work);
-    });
+  const onRunner = createRunOnRunner(ports.runners.registry);
   const agentSessionTurnStore = sessionFacts.withJournalTurnReads(assets.agentSessionTurnStore);
   const messageDelivery = createNodeSessionMessageQueues({
     checkRelease: createQueueReleaseCheck({
@@ -449,6 +447,7 @@ const buildNodeServerCore = (
     sessionSnoozes,
     autopilot,
   });
+  branchAutoUpdates = createNodeBranchAutoUpdates({ ...shared, workspaceSettingsService });
   const { change, reconcileStarts, recover } = createNodeRunnerRecovery({
     ...shared,
     runnerRemoval,
@@ -477,6 +476,7 @@ const buildNodeServerCore = (
       notificationService,
       sessionSnoozes,
       autopilot,
+      branchAutoUpdates,
       runtimeDefinitionsService,
       runtimeSettings,
       runnerRemoval,

@@ -8,6 +8,7 @@ import type {
   TaskSyncLoopHandle,
   TaskSyncService,
 } from "../../../application/tasks/sync/task-sync-service";
+import type { BranchAutoUpdateService } from "../../../application/git/branch-auto-update-service";
 import type { RunnerGitRefreshService } from "../../../application/git/runner-git-refresh-service";
 import type { TaskMergeDetectionService } from "../../../application/tasks/merge-detection/task-merge-detection-service";
 import {
@@ -55,6 +56,7 @@ export const createNodeHostRouterLifecycle = ({
   taskSyncService,
   mergeDetection,
   runnerGitRefresh,
+  branchAutoUpdates,
 }: {
   initializeMessageQueues: () => Effect.Effect<void, HostOperationErrorAggregate>;
   initializeAdmission: () => Effect.Effect<void, WorkspaceSettingsError>;
@@ -86,6 +88,7 @@ export const createNodeHostRouterLifecycle = ({
   taskSyncService: Pick<TaskSyncService, "startTaskSyncLoop">;
   mergeDetection: Pick<TaskMergeDetectionService, "shutdown">;
   runnerGitRefresh: Pick<RunnerGitRefreshService, "start" | "shutdown">;
+  branchAutoUpdates: Pick<BranchAutoUpdateService, "start" | "shutdown">;
 }): NodeHostRouterLifecycle => {
   let taskSyncLoop: TaskSyncLoopHandle | null = null;
   const stopTaskSyncLoop = () =>
@@ -113,6 +116,7 @@ export const createNodeHostRouterLifecycle = ({
         yield* sessionSnoozes.initialize();
         taskSyncLoop = yield* taskSyncService.startTaskSyncLoop();
         yield* runnerGitRefresh.start();
+        yield* branchAutoUpdates.start();
       }),
     dispose: () =>
       Effect.gen(function* () {
@@ -143,6 +147,7 @@ export const createNodeHostRouterLifecycle = ({
               { label: "queued message deliveries", run: shutdownMessageDeliveries },
               { label: "workspace session renames", run: shutdownWorkspaceSessionPersistence },
               { label: "task sync loop", run: stopTaskSyncLoop },
+              { label: "automatic branch updates", run: () => branchAutoUpdates.shutdown() },
               { label: "runner Git refresh", run: () => runnerGitRefresh.shutdown() },
               // Detection passes read the task store, so they stop before it closes.
               { label: "merge detection", run: () => mergeDetection.shutdown() },

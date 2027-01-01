@@ -91,7 +91,28 @@ When an agent of an open workspace ends a turn, the Git data of its working dire
 
 ## Remote fetch
 
-The runner of the checkout runs one fetch at a time for each remote of a repository, and the Git panel, merge detection, and worktree starts share it. Merge detection on the server fetches through the `git.fetchRemoteShared` runner operation. A fetch updates the configured branches of the remote and prunes deleted branches. A request during a fetch waits for it. A request without `force` skips a remote that a fetch of the last five minutes updated. Manual Refresh and Check again force the fetch. The fetch never asks for credentials and fails after 60 seconds. A direct merge fetches only its target branch into the tracking ref, because the configured refspecs can also overwrite local branches.
+The runner of the checkout runs one fetch at a time for each remote of a repository, and the Git panel, merge detection, worktree starts, and [automatic branch updates](#automatic-branch-updates) share it. Merge detection on the server fetches through the `git.fetchRemoteShared` runner operation. A fetch updates the configured branches of the remote and prunes deleted branches. A request during a fetch waits for it. A request without `force` skips a remote that a fetch of the last five minutes updated. Manual Refresh and Check again force the fetch. The fetch never asks for credentials and fails after 60 seconds. A direct merge fetches only its target branch into the tracking ref, because the configured refspecs can also overwrite local branches.
+
+## Automatic branch updates
+
+A workspace can keep its default target branch current in the checkout of each runner. The option `branchAutoUpdate` is off by default.
+
+`BranchAutoUpdateService` in `packages/host/src/application/git/branch-auto-update-service.ts` runs on the server. It keeps one loop for each open workspace with the option and each online runner with its checkout. A loop starts an update at once, then waits for the interval after each result. `branch_auto_update_run` ends this wait and replies after the update, for **Try again** in the clients. The server calculates the loops again at startup, after each settings save, and after each change of the runner list. Each update reads the option, the interval, and the target of that checkout again. So a change that another process saved applies at the next update.
+
+The runner does one update in the `git.updateTargetBranch` operation, in `packages/host/src/application/runner-steps/git/target-branch-update.ts`:
+
+1. It checks that the saved folder is the root of a repository, because Git also answers from a parent repository. Then it finds the local branch and its remote branch. A remote target moves the local branch of the same name. A local target follows its upstream. Without a remote branch, the update ends before the fetch.
+2. It fetches the remote branch through the [shared fetch](#remote-fetch), always with a new fetch. After a failed fetch, the branch does not move. When the remote branch is gone, the result asks for another target.
+3. It compares the local branch with the fetched commit. Without a commit to receive, the result is `up_to_date`, also with local work.
+4. It reads the cases that hold the update, in this order: a Git operation in progress, another branch, a detached HEAD, local commits, local changes, and an ignored file that the update would overwrite. These reads change no file and no index.
+5. It runs `git merge --ff-only --no-squash --no-autostash --no-overwrite-ignore` on the fetched commit. Repository hooks run. Submodules do not update. When the new commit changes the commit of a submodule, the submodule then counts as a local change and holds the next updates until `git submodule update` runs.
+6. It reads the branch again. When the branch does not contain the fetched commit, the result is `failed`, for example after a switch to another branch during the update.
+
+The runner updates a checkout one time at once. Processes that share a config directory use the same operation guard, and a second process gives `not_updated`. A cancel stops an update until the merge starts. The merge then always ends, because a stop could leave a partial checkout. At shutdown, the runner stops its fetches, then waits for a merge for at most 30 seconds.
+
+A `post-merge` hook that never ends stops the updates of its checkout until a restart. The old check time stays visible.
+
+Each result has the outcome `up_to_date`, `updated`, `not_updated`, or `failed`. The last two carry a `message` with the cause and the action, which a client shows without a change. A `failed` result can also carry the text of Git in `details`. The server keeps the last result of each online runner in memory, with `null` while the first update runs, and publishes all results of the workspace on `openducktor://branch-auto-update-updated`. A new `updated` result refreshes the Git data, the files, and the previews of that checkout in each client.
 
 ## Panel integration
 

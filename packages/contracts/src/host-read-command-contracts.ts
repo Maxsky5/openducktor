@@ -25,6 +25,7 @@ export const HOST_READ_COMMAND_NAMES = [
   "agent_sessions_list",
   "agent_sessions_list_for_tasks",
   "autopilot_state_read",
+  "branch_auto_update_status_get",
   "azure_area_paths_list",
   "azure_organization_connection_get",
   "browser_site_permissions_read",

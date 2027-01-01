@@ -196,6 +196,7 @@ export type WorkspaceAddInput = {
   abbreviation?: string | undefined;
   tileColor?: string | undefined;
   defaultTargetBranch: RepoConfig["defaultTargetBranch"];
+  branchAutoUpdate?: RepoConfig["branchAutoUpdate"] | undefined;
   git?: RepoConfig["git"];
   defaultModel?: RepoConfig["defaultModel"];
   namingModel?: RepoConfig["namingModel"];

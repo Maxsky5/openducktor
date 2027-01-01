@@ -218,6 +218,8 @@ export const createHostClient = (invokeWithSchema: InvokeFn): HostClient => {
     workspaceProviderSetupPat: workspaceClient.workspaceProviderSetupPat.bind(workspaceClient),
     workspaceProviderSetupDisconnect:
       workspaceClient.workspaceProviderSetupDisconnect.bind(workspaceClient),
+    branchAutoUpdateRun: workspaceClient.branchAutoUpdateRun.bind(workspaceClient),
+    branchAutoUpdateStatusGet: workspaceClient.branchAutoUpdateStatusGet.bind(workspaceClient),
     workspaceProviderSetupCommit:
       workspaceClient.workspaceProviderSetupCommit.bind(workspaceClient),
     workspaceProviderSetupProgress:

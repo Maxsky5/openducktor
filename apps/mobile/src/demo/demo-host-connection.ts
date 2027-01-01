@@ -128,6 +128,7 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
     subscribeRuntimeChanges: noEvents,
     subscribeRunnerChanges: noEvents,
     subscribeTaskMergeStatusUpdates: noEvents,
+    subscribeBranchAutoUpdates: noEvents,
     subscribeUsageProgress: noEvents,
     subscribeBrowserTabEvents: noEvents,
     subscribeRunEvents: noEvents,

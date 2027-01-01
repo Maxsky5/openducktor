@@ -7,7 +7,7 @@ import {
   createRunnerWorkspaceToolsTestDouble,
 } from "../../../test-support/runner-machine-test-ports";
 import { testRunnerLiveDeps } from "../../../test-support/runner-live-deps";
-import type { NodeRunnerLifecyclePorts, NodeRunnerMachinePorts } from "./create-node-runner-core";
+import type { NodeRunnerLifecyclePorts, NodeRunnerMachinePorts } from "./node-runner-machine-ports";
 import { createRemoteWorktreeStart } from "../../../adapters/runner-link/server-side/remote-worktree-start";
 import { makePty } from "../../../application/terminals/test-support/terminal-service-harness";
 import {
@@ -89,6 +89,7 @@ describe("runner stop phases", () => {
       "Stopping active agent runtimes...",
       "Stopping MCP host bridge...",
       "Stopping remote Git fetches...",
+      "Stopping branch updates...",
       "Stopping Git read captures...",
       "Stopping runner store...",
     ]);

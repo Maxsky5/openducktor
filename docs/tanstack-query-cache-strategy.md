@@ -158,6 +158,8 @@ When a runtime profile revision changes, refresh the settings snapshot and clear
 
 The `openducktor://task-merge-status-updated` event replaces the task merge status entry of its repository. A reconnect with missed events invalidates all entries. Do not poll it.
 
+The `openducktor://branch-auto-update-updated` event replaces the automatic branch update results of its workspace. A new `updated` result also refreshes the Git reads, the files, and the previews of that checkout. A reconnect with missed events invalidates all entries. Do not poll it. `branch-auto-update.ts` owns this read.
+
 The `openducktor://usage-index-progress` event stream is live state, not query data. The Usage page keeps the latest event in component state while its read runs, and drops it when the read ends. Do not poll it.
 
 The task worktree cleanup impact reads only while a confirmation or the detail sheet of a closed task is open, so each opening reads current Git state.

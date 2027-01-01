@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { createLocalAttachmentAdapter } from "../adapters/attachments/local-attachment-adapter";
 import type { McpHostBridgeServer } from "../adapters/mcp/mcp-host-bridge-server";
 import type { NodeRunnerBrowserPorts } from "../composition/node/runner/browser-runner-services";
-import type { NodeRunnerLifecyclePorts } from "../composition/node/runner/create-node-runner-core";
+import type { NodeRunnerLifecyclePorts } from "../composition/node/runner/node-runner-machine-ports";
 import type { NodeRunnerLocalTools } from "../composition/node/runner/local-tool-runner-commands";
 import type { NodeRunnerMcpBridgePorts } from "../composition/node/runner/mcp-bridge-runner-services";
 import type { NodeRunnerRuntimeSettingsTools } from "../composition/node/runner/runtime-settings-runner-services";

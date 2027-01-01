@@ -290,6 +290,7 @@ const workspaceRule = object({
   environment: object({}, optional()),
   sharedSettingOverrides: optional(),
   defaultTargetBranch: object({ remote: optional() }),
+  branchAutoUpdate: object(),
   git: object({
     provider: optional(
       object({

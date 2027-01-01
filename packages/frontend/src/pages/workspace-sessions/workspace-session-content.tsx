@@ -48,6 +48,7 @@ import {
 } from "@/features/file-tabs/session-file-tabs-context";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useAgentSessionReadModelState, useWorkspaceBranchState } from "@/state/app-state-provider";
+import { useIsSwitchingBranch } from "@/state/operations/workspace/branch-switches";
 import { windowReturnVisibility } from "@/lib/window-return-visibility";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import type { WorkspaceConflictChatActions } from "./use-workspace-conflict-chat-actions";
@@ -108,9 +109,6 @@ type WorkspaceSessionContentProps = {
   panels: SessionPanelsModel;
 };
 
-/** The branch control of the Git tab. A constant keeps the tab view from rendering again. */
-const REPOSITORY_BRANCH_CONTROL = <RepositoryBranchSwitcher layout="inline" />;
-
 /**
  * The checkout that the tools use. The server knows no folder on an offline runner. The tool folder
  * of the draft is then unavailable, so nothing reads the empty path.
@@ -153,7 +151,7 @@ export function WorkspaceSessionContent({
   const branchState = useWorkspaceBranchState();
   const isActiveCheckout = useRunnerSelection(workspace).runnerId === checkout.runnerId;
   const activeBranch = isActiveCheckout ? branchState.activeBranch : null;
-  const isSwitchingBranch = isActiveCheckout && branchState.isSwitchingBranch;
+  const isSwitchingBranch = useIsSwitchingBranch(checkout);
   const selectedKey = workspaceConflictChatKey(workspaceId, sessionId);
   const { onActionsReady, ...conflictHelp } = useConflictHelp(workspace, record, selectedKey);
   const sessionGit = useWorkspaceSessionGit({
@@ -237,6 +235,11 @@ export function WorkspaceSessionContent({
     ),
     [chat, draftMain],
   );
+  const sessionRunnerId = runner?.runnerId;
+  const repositoryBranchControl = useMemo(
+    () => <RepositoryBranchSwitcher layout="inline" runnerId={sessionRunnerId} />,
+    [sessionRunnerId],
+  );
   const {
     diffsContent,
     filesContent,
@@ -254,7 +257,7 @@ export function WorkspaceSessionContent({
     folder,
     allowUpstream: target.location === "local_repo_root",
     isTargetReadOnly: isDraftStarting,
-    repositoryBranchControl: REPOSITORY_BRANCH_CONTROL,
+    repositoryBranchControl,
     git: sessionGit,
     applyTarget: target.applyTarget,
     isFilesActive: isPanelOpen && rightPanel.activeKind === "files",

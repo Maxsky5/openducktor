@@ -4,6 +4,7 @@ import {
   setOrClearSchema,
   settingsFieldsPatchSchema,
 } from "./settings-patch-schema";
+import { branchAutoUpdateSchema, DEFAULT_BRANCH_AUTO_UPDATE } from "./branch-auto-update-schemas";
 import { claudePolicyFieldsSchema } from "./claude-policy-schemas";
 import { z } from "zod";
 import { nullableToOptional } from "./string-schemas";
@@ -779,6 +780,7 @@ export const repoConfigSchema = z.object({
   ...repoConfigFields,
   checkouts: checkoutBindingsSchema(repoCheckoutConfigSchema.omit({ runnerId: true })),
   environment: workspaceEnvironmentSchema.default({}),
+  branchAutoUpdate: branchAutoUpdateSchema.default(DEFAULT_BRANCH_AUTO_UPDATE),
 });
 export type RepoConfig = z.infer<typeof repoConfigSchema>;
 

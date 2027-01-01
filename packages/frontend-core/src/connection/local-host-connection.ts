@@ -32,6 +32,7 @@ const AGENT_SESSION_LIVE_EVENT_CHANNEL = "openducktor://agent-session-live-event
 const AZURE_DEVOPS_CONNECTION_EVENT_CHANNEL = "openducktor://azure-devops-connection-updated";
 const RUNTIME_CHANGED_EVENT_CHANNEL = "openducktor://runtime-changed";
 const TASK_MERGE_STATUS_EVENT_CHANNEL = "openducktor://task-merge-status-updated";
+const BRANCH_AUTO_UPDATE_EVENT_CHANNEL = "openducktor://branch-auto-update-updated";
 const WORKFLOW_LIBRARY_EVENT_CHANNEL = "openducktor://workflow-library-changed";
 const BROWSER_EVENT_CHANNEL = "openducktor://browser-event";
 const DEFAULT_EVENT_NAME = "message";
@@ -229,6 +230,11 @@ export const createLocalHostConnection = ({
       subscribeReady(TASK_MERGE_STATUS_EVENT_CHANNEL, (event) => {
         if (isConnectionControlEvent(event)) return listener(event);
         if (event.channel === TASK_MERGE_STATUS_EVENT_CHANNEL) return listener(event.payload);
+      }),
+    subscribeBranchAutoUpdates: (listener) =>
+      subscribeReady(BRANCH_AUTO_UPDATE_EVENT_CHANNEL, (event) => {
+        if (isConnectionControlEvent(event)) return listener(event);
+        if (event.channel === BRANCH_AUTO_UPDATE_EVENT_CHANNEL) return listener(event.payload);
       }),
     subscribeUsageProgress: (listener) =>
       subscribeReady(

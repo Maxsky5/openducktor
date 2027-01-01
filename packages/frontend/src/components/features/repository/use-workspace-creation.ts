@@ -4,15 +4,16 @@ import {
   uniquifyWorkspaceId,
 } from "@openducktor/frontend-core/workspaces/checkout-setup";
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
-import type {
-  GitTargetBranch,
-  WorkspacePathResolution,
-  WorkspaceRef,
-  WorkspaceRecord,
-  WorkspaceProviderSetupCommit,
-  WorkspaceProviderSetupProgress,
-  CloneProtocol,
-  CloneRepository,
+import {
+  DEFAULT_BRANCH_AUTO_UPDATE,
+  type GitTargetBranch,
+  type WorkspacePathResolution,
+  type WorkspaceRef,
+  type WorkspaceRecord,
+  type WorkspaceProviderSetupCommit,
+  type WorkspaceProviderSetupProgress,
+  type CloneProtocol,
+  type CloneRepository,
 } from "@openducktor/contracts";
 import { cloneProtocolOf } from "@openducktor/core";
 import { useReducer, useRef, useState } from "react";
@@ -202,6 +203,9 @@ export function useWorkspaceCreation({
           workspaceId: state.workspaceId.trim(),
           workspaceName: state.workspaceName.trim(),
           defaultTargetBranch: targetBranch,
+          ...(state.updatesBranch && {
+            branchAutoUpdate: { ...DEFAULT_BRANCH_AUTO_UPDATE, enabled: true },
+          }),
           ...prepareModelDefaultsForSave(modelDraftToSave),
         };
         if (namingModel) {
@@ -351,6 +355,8 @@ export function useWorkspaceCreation({
       }),
     updateDefaultTargetBranch: (targetBranch: GitTargetBranch) =>
       dispatch({ type: "defaultTargetBranch", targetBranch }),
+    updatesBranch: state.updatesBranch,
+    setUpdatesBranch: (value: boolean) => dispatch({ type: "updatesBranch", value }),
     updateModelDraft: (
       updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,
     ) => dispatch({ type: "models", updater }),
@@ -419,6 +425,8 @@ type State = {
    * repository default.
    */
   defaultTargetBranch: GitTargetBranch | null;
+  /** The new workspace keeps its default target branch current. */
+  updatesBranch: boolean;
   editedId: boolean;
   defaultModelTouched: boolean;
   modelDraft: WorkspaceModelDefaultsDraft;
@@ -438,6 +446,7 @@ type Action =
   | { type: "name"; workspaceName: string; workspaceId: string }
   | { type: "id"; workspaceId: string }
   | { type: "defaultTargetBranch"; targetBranch: GitTargetBranch }
+  | { type: "updatesBranch"; value: boolean }
   | {
       type: "models";
       updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft;
@@ -457,6 +466,7 @@ const initialState: State = {
   workspaceName: "",
   workspaceId: "",
   defaultTargetBranch: null,
+  updatesBranch: false,
   editedId: false,
   defaultModelTouched: false,
   modelDraft: emptyModelDraft(),
@@ -487,6 +497,7 @@ const reducer = (state: State, action: Action): State => {
         stage: "details",
         source: "folder",
         defaultTargetBranch: null,
+        updatesBranch: false,
         editedId: false,
         defaultModelTouched: false,
         modelDraft: emptyModelDraft(),
@@ -501,6 +512,8 @@ const reducer = (state: State, action: Action): State => {
       return { ...state, workspaceId: action.workspaceId, editedId: true };
     case "defaultTargetBranch":
       return { ...state, defaultTargetBranch: action.targetBranch };
+    case "updatesBranch":
+      return { ...state, updatesBranch: action.value };
     case "models": {
       const nextModelDraft = action.updater(state.modelDraft);
       return {

@@ -35,6 +35,8 @@ export {
 export const RUNNER_SIDE_CHATS_CAPABILITY = "live.side_chats.v1";
 /** The runner serves `git.isBranchIncluded`. */
 export const RUNNER_BRANCH_INCLUDED_CAPABILITY = "git.branch_included.v1";
+/** The runner serves `git.updateTargetBranch`. */
+export const RUNNER_BRANCH_UPDATE_CAPABILITY = "git.branch_update.v1";
 /** The runner fetches a remote target inside `worktreeStart.*` before reading its ref. */
 export const RUNNER_WORKTREE_FETCH_CAPABILITY = "worktree.fetch_target.v1";
 /**
@@ -61,6 +63,7 @@ export const RUNNER_CAPABILITIES = [
   REMOTE_BROWSER_CAPABILITY,
   RUNNER_SIDE_CHATS_CAPABILITY,
   RUNNER_BRANCH_INCLUDED_CAPABILITY,
+  RUNNER_BRANCH_UPDATE_CAPABILITY,
   RUNNER_WORKTREE_FETCH_CAPABILITY,
   RUNNER_MERGE_TARGET_CAPABILITY,
   RUNNER_SESSION_LEFTOVER_CAPABILITY,

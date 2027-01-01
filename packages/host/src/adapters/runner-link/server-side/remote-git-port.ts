@@ -3,15 +3,21 @@ import {
   RUNNER_MERGE_TARGET_CAPABILITY,
 } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
-import type { HostOperationError } from "../../../effect/host-errors";
+import { HOST_ERRORS, type HostOperationError } from "../../../effect/host-errors";
 import type { RemoteFetchService } from "../../../application/git/remote-fetch-service";
 import { GIT_PORT_ERRORS, type GitPort } from "../../../ports/git-port";
 import type { RunnerPort } from "../../../ports/runner-port";
+import type { TargetBranchUpdatePort } from "../../../ports/target-branch-update-port";
 import { runnerCaller } from "../link-caller";
 
 /** The shared fetch of the runner. Merge detection of the server fetches through it. */
 export const createRemoteFetch = (runner: RunnerPort): RemoteFetchService => ({
   fetch: (input) => runnerCaller(runner, GIT_PORT_ERRORS)("git.fetchRemoteShared", input),
+});
+
+/** The branch updates of the runner. The caller checks that the runner has the capability. */
+export const createRemoteTargetBranchUpdates = (runner: RunnerPort): TargetBranchUpdatePort => ({
+  update: (input) => runnerCaller(runner, HOST_ERRORS)("git.updateTargetBranch", input),
 });
 
 /**

@@ -107,6 +107,28 @@
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       gap: calc(12 * var(--u));
     }
+    /* BranchAutoUpdateCard: rounded-md border border-border bg-card, with a row of flex items-center
+       justify-between gap-4 p-4. */
+    .repo-cfg-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: calc(16 * var(--u));
+      padding: calc(16 * var(--u));
+      border: calc(1 * var(--u)) solid var(--border);
+      border-radius: calc(10 * var(--u));
+      background: var(--card);
+    }
+    .repo-cfg-card > div {
+      display: grid;
+      gap: calc(4 * var(--u));
+      min-width: 0;
+    }
+    .repo-cfg-card b {
+      font-size: calc(14 * var(--u));
+      font-weight: 500;
+      line-height: calc(20 * var(--u));
+    }
     /* COMBOBOX_TRIGGER_CLASS_NAME: h-9 justify-between rounded-md border border-field-border bg-card
        px-3, with the value and ChevronsUpDown. */
     .repo-cfg-select {

@@ -403,4 +403,6 @@ const workspaceValues = (config: ServerRepoConfig) => ({
   defaultTargetRemote: config.defaultTargetBranch.remote ?? null,
   defaultActionId: config.actions.defaultActionId,
   closed: config.closed ?? false,
+  branchAutoUpdate: config.branchAutoUpdate.enabled,
+  branchAutoUpdateIntervalMinutes: config.branchAutoUpdate.intervalMinutes,
 });

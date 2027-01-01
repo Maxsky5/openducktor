@@ -9,7 +9,11 @@ import {
   createRemoteRepositoryFilesPort,
   createRemoteWorktreeFilePort,
 } from "./remote-file-ports";
-import { createRemoteFetch, createRemoteGitPort } from "./remote-git-port";
+import {
+  createRemoteFetch,
+  createRemoteGitPort,
+  createRemoteTargetBranchUpdates,
+} from "./remote-git-port";
 import { createRemoteRolePolicies } from "./remote-role-policies";
 import { createRemoteRunnerLifecycle } from "./remote-runner-lifecycle";
 import {
@@ -56,6 +60,7 @@ export const createServerRunnerPorts = ({
     git: createRemoteGitPort(runner, capabilities),
     /** The shared fetch of the runner, which its Git panel also uses. */
     remoteFetch: createRemoteFetch(runner),
+    targetBranches: createRemoteTargetBranchUpdates(runner),
     worktreeFiles: createRemoteWorktreeFilePort(runner),
     repositoryFiles: createRemoteRepositoryFilesPort(runner),
     /** The runner store. The server reaches it only through runner operations. */

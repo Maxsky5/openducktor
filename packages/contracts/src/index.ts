@@ -178,6 +178,7 @@ export * from "./system-open-schemas";
 export * from "./workspace-process-schemas";
 export * from "./task-asset-schemas";
 export * from "./task-merge-status-schemas";
+export * from "./branch-auto-update-schemas";
 export * from "./issue-type-schemas";
 export * from "./task-schemas";
 export * from "./compact-task-list";

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import { createKeyedSharedFlight, createSharedFlight } from "./shared-flight";
 
 describe("createKeyedSharedFlight", () => {
@@ -81,4 +81,14 @@ describe("createKeyedSharedFlight", () => {
 
     expect(result._tag === "Failure" && result.failure).toBe("timed out");
   });
+});
+
+test("ends a run that starts after its scope closed", async () => {
+  const scope = Scope.makeUnsafe();
+  const flight = createKeyedSharedFlight<string, string, never>({ scope });
+  await Effect.runPromise(Scope.close(scope, Exit.void));
+
+  const exit = await Effect.runPromiseExit(flight.run("repo", Effect.succeed("fetched")));
+
+  expect(Exit.hasInterrupts(exit)).toBe(true);
 });

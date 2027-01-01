@@ -121,6 +121,7 @@ const createHost = (
     },
     mergeDetection: { shutdown: nothing },
     runnerGitRefresh: { start: nothing, shutdown: nothing },
+    branchAutoUpdates: { start: nothing, shutdown: nothing },
   });
 };
 

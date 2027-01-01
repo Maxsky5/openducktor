@@ -56,6 +56,8 @@ describe("the Settings dialog copied from the app", () => {
     const source = await readProductWords([
       `${SETTINGS}/settings-repository-configuration-section.tsx`,
       "packages/frontend/src/components/features/repository/repository-control.tsx",
+      "packages/frontend/src/components/features/repository/branch-auto-update-card.tsx",
+      `${SETTINGS}/settings-branch-auto-update.tsx`,
       `${SETTINGS}/settings-workspace-tile-fields.tsx`,
       `${SETTINGS}/settings-workspace-tile-color-picker.tsx`,
     ]);

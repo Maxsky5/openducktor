@@ -55,6 +55,11 @@ type TaskMergeStatusUpdateListener = (
   payload: HostEventPayload<"openducktor://task-merge-status-updated"> | ConnectionControlEvent,
 ) => void | Promise<void>;
 
+/** Automatic branch updates of a workspace. Control events report stream loss and reconnects. */
+type BranchAutoUpdateListener = (
+  payload: HostEventPayload<"openducktor://branch-auto-update-updated"> | ConnectionControlEvent,
+) => void | Promise<void>;
+
 /** Usage index progress. Control events report stream loss and reconnects. */
 export type UsageProgressListener = (
   payload: HostEventPayload<"openducktor://usage-index-progress"> | ConnectionControlEvent,
@@ -107,6 +112,7 @@ export type HostConnection = {
   subscribeRunnerChanges: (listener: RunnerChangeListener) => Promise<() => void>;
   subscribeRuntimeChanges: (listener: RuntimeChangeListener) => Promise<() => void>;
   subscribeTaskMergeStatusUpdates: (listener: TaskMergeStatusUpdateListener) => Promise<() => void>;
+  subscribeBranchAutoUpdates: (listener: BranchAutoUpdateListener) => Promise<() => void>;
   subscribeUsageProgress: (listener: UsageProgressListener) => Promise<() => void>;
   subscribeWorkflowLibraryChanges: (listener: WorkflowLibraryChangeListener) => Promise<() => void>;
   subscribeBrowserTabEvents: (listener: BrowserTabEventListener) => Promise<() => void>;

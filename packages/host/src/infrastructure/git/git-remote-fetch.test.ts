@@ -53,6 +53,7 @@ describe("remote fetch without prompts", () => {
       GIT_ASKPASS: "",
       GCM_INTERACTIVE: "never",
       GIT_SSH_COMMAND: "ssh -o BatchMode=yes",
+      LC_ALL: "C",
     });
   });
 

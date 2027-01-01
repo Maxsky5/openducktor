@@ -258,6 +258,29 @@ describe("shared host settings", () => {
     });
   });
 
+  test("stores the automatic branch update of each workspace", async () => {
+    await withDatabase(async ({ session }) => {
+      const config = createDefaultGlobalConfig();
+      for (const workspaceId of ["one", "two"])
+        config.workspaces[workspaceId] = repoConfigFixture({
+          workspaceId,
+          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: `/${workspaceId}` } }],
+        });
+      await importConfig(
+        session,
+        applyTaskWorkflowSettings(config, builtinWorkflowSettingsOwners, "read"),
+      );
+      await measureSettingsEdits(session, (current) => {
+        current.workspaces.one!.branchAutoUpdate = { enabled: true, intervalMinutes: 30 };
+        return current;
+      });
+
+      const { workspaces } = await Effect.runPromise(readHostSharedConfig(session));
+      expect(workspaces.one?.branchAutoUpdate).toEqual({ enabled: true, intervalMinutes: 30 });
+      expect(workspaces.two?.branchAutoUpdate).toEqual({ enabled: false, intervalMinutes: 5 });
+    });
+  });
+
   test("stores role and workflow prompt overrides by owner and reads back their keys", async () => {
     await withDatabase(async ({ session }) => {
       const config = createDefaultGlobalConfig();

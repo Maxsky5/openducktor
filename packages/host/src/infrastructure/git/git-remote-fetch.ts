@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import type { MachineGitPort } from "../../ports/git-port";
+import { MissingRemoteRefError } from "../../ports/missing-remote-ref-error";
 import {
   combineOptionalOutput,
   combineOutput,
@@ -21,6 +22,13 @@ export const createGitRemoteFetchMethods = (
   readRemoteFetchRefspecs: (repoPath, remote) => readRemoteFetchRefspecs(runner, repoPath, remote),
 });
 
+/** `readMissingRemoteRef` reads the English text of Git in every locale of the user. */
+const ENGLISH_OUTPUT = { LC_ALL: "C" } as const;
+
+/** The ref that a failed fetch did not find on the remote, or null for another failure. */
+const readMissingRemoteRef = (output: string): string | null =>
+  /couldn't find remote ref (\S+)/i.exec(output)?.[1] ?? null;
+
 /**
  * Fetches the configured refspecs of one remote and prunes the branches that the remote deleted.
  * Git and SSH never ask for input, so a fetch that needs credentials or a host key confirmation
@@ -37,14 +45,25 @@ export const fetchRemote = (
     const result = yield* runner(
       repoPath,
       ["fetch", "--prune", "--no-write-fetch-head", "--end-of-options", remote],
-      { allowFailure: true, env: yield* readNoPromptEnvironment(runner, env, repoPath) },
+      {
+        allowFailure: true,
+        env: { ...(yield* readNoPromptEnvironment(runner, env, repoPath)), ...ENGLISH_OUTPUT },
+      },
     );
     if (!result.ok) {
-      return yield* new HostOperationError({
+      const output = combineOutput(result.stdout, result.stderr);
+      const failure = {
         operation: "git.fetch",
-        message: `git fetch ${remote} failed: ${combineOutput(result.stdout, result.stderr)}`,
-        details: { repoPath, remote },
-      });
+        message: `git fetch ${remote} failed: ${output}`,
+      };
+      // A refspec without a wildcard fails the whole fetch when its ref is gone.
+      const missingRef = readMissingRemoteRef(output);
+      if (missingRef !== null)
+        return yield* new MissingRemoteRefError({
+          ...failure,
+          details: { repoPath, remote, missingRef },
+        });
+      return yield* new HostOperationError({ ...failure, details: { repoPath, remote } });
     }
     return combineOptionalOutput(result.stdout, result.stderr) || `Fetched ${remote}`;
   });
@@ -103,12 +122,11 @@ export const fetchRemoteTargetRef = (
         remote,
         `+${sourceRef}:${trackingRef}`,
       ],
-      // Force English diagnostics so missing remote ref detection is locale-independent.
-      { allowFailure: true, env: { ...noPromptEnv, LC_ALL: "C" } },
+      { allowFailure: true, env: { ...noPromptEnv, ...ENGLISH_OUTPUT } },
     );
     if (!result.ok) {
       const output = combineOutput(result.stdout, result.stderr);
-      if (/couldn't find remote ref\b/i.test(output)) {
+      if (readMissingRemoteRef(output) !== null) {
         return { outcome: "missing" as const };
       }
       return yield* new HostOperationError({

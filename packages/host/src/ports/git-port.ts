@@ -25,6 +25,7 @@ import type {
   GitUpstreamAheadBehind,
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
+import type { GitBranchUpdatePort } from "./git-branch-update-port";
 import {
   HostOperationError,
   HostPathAccessError,
@@ -199,7 +200,7 @@ type GitTrackedUpstreamTarget = {
  * The Git port of the machine of a checkout. The runner has all of it. The Git port of the server
  * (`GitPort`) has only the methods that server code calls.
  */
-export type MachineGitPort = {
+export type MachineGitPort = GitBranchUpdatePort & {
   /** Clones into a new folder. Git and SSH never ask for input, so a missing key or access fails. */
   clone(url: string, destination: string): Effect.Effect<string, GitPortError>;
   /**
@@ -399,7 +400,8 @@ export type MachineGitPort = {
   /**
    * Fetches the configured refspecs of one remote and prunes deleted branches. Git and SSH never
    * ask for input, so a fetch that needs credentials fails. FETCH_HEAD does not change. Returns
-   * the output.
+   * the output. A configured ref that is gone fails with
+   * `MissingRemoteRefError`.
    */
   fetchRemote(repoPath: string, remote: string): Effect.Effect<string, GitPortError>;
   /**
