@@ -194,6 +194,30 @@ test("moves the focus to a visible row when its subagent leaves the rendered row
   expect(document.activeElement).toBe(view.getByRole("treeitem", { name: /Task s2 / }));
 });
 
+test("moves the focus to the next row when a row that the arrow keys reached finishes", async () => {
+  const { view, finish, tabStops } = await renderRunning();
+  // The test DOM has no layout, so the list has no visible area of its own.
+  Object.defineProperty(view.getByRole("tree"), "clientHeight", { value: 400 });
+  act(() => view.getByRole("treeitem", { name: /Task s0/ }).focus());
+  for (let step = 0; step < 5; step += 1) {
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  }
+  expect(document.activeElement).toBe(view.getByRole("treeitem", { name: /Task s5 / }));
+  finish("s5");
+  expect(tabStops()).toEqual([view.getByRole("treeitem", { name: /Task s6 / })]);
+  expect(document.activeElement).toBe(tabStops()[0]!);
+});
+
+test("moves the focus from Retry to a row with a tree key, and not without one", async () => {
+  const { view, showLive } = renderTab({ root: historyOf("b"), a: new Error("Codex is offline.") });
+  const retry = await view.findByRole("button", { name: "Retry" });
+  act(() => retry.focus());
+  act(() => showLive(subagentMeta("a", "completed", 5_000)));
+  expect(document.activeElement).toBe(view.getByRole("button", { name: "Retry" }));
+  fireEvent.keyDown(document.activeElement!, { key: "End" });
+  expect(document.activeElement).toBe(view.getByRole("treeitem", { name: /Task b/ }));
+});
+
 test("keeps a Tab stop without taking the focus from another control", async () => {
   const { view, finish, tabStops } = await renderRunning();
   act(() => view.getByRole("treeitem", { name: /Task s0/ }).focus());

@@ -182,6 +182,27 @@ test.each([
   reads.follow([]);
 });
 
+test("keeps a read that still waited for its turn when the tree closed", async () => {
+  const { reads, calls, versions, finishOpen } = createReads();
+  const five = sessions.slice(0, 5);
+  reads.follow(five);
+  await settle();
+  for (let round = 0; round < 2; round += 1) await finishOpen();
+  reads.follow([]);
+  for (const { externalSessionId } of five) versions.set(externalSessionId, 1);
+  calls.length = 0;
+  // Four sessions read at a time, so the fifth still waits when the tree closes.
+  reads.follow(five);
+  await settle();
+  reads.follow([]);
+  await finishOpen();
+  reads.follow(five);
+  await settle();
+  await finishOpen();
+  expect(calls).toEqual(five.map((item) => item.externalSessionId));
+  reads.follow([]);
+});
+
 test("keeps a failed read until the user retries", async () => {
   const { queryClient, reads, calls, failOpen, finishOpen } = createReads();
   const [first] = sessions;

@@ -81,15 +81,17 @@ export const useSubagentTreeFocus = (rows: readonly SubagentTreeRow[]) => {
   const [entryKey] = useState(() => createStore<string | null>(() => null));
   const hasFocus = useRef(false);
   const focus = useMemo<SubagentTreeFocus>(() => ({ entryKey, hasFocus }), [entryKey]);
-  const lastIndex = useRef(0);
-  const entryIndex = () => rows.findIndex(({ key }) => key === entryKey.getState());
+  const lastRows = useRef(rows);
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const from = entryIndex();
+    const from = rows.findIndex(({ key }) => key === entryKey.getState());
     const index = keyTarget(rows, from, event.key);
     if (index === null) return;
     event.preventDefault();
     if (index === from) return;
+    // A row takes the focus from no other control, so Retry gives it up for a tree key.
+    const { target } = event;
+    if (target instanceof HTMLElement && target.role !== "treeitem") target.blur();
     hasFocus.current = true;
     entryKey.setState(rows[index]!.key, true);
     listRef.current?.scrollToRow({ index, align: "smart" });
@@ -97,22 +99,21 @@ export const useSubagentTreeFocus = (rows: readonly SubagentTreeRow[]) => {
 
   // The list calls this after each change of the rows, and after each scroll that changes its range.
   const onRowsRendered = (_visible: RowRange, rendered: RowRange) => {
-    const index = entryIndex();
-    let isRendered = index >= rendered.startIndex && index <= rendered.stopIndex;
+    const isEntry = ({ key }: SubagentTreeRow) => key === entryKey.getState();
+    const lastIndex = lastRows.current.findIndex(isEntry);
+    lastRows.current = rows;
+    const index = rows.findIndex(isEntry);
+    if (index >= rendered.startIndex && index <= rendered.stopIndex) return;
     const list = listRef.current?.element;
-    if (!isRendered && list) {
-      // The list reports its old range until it makes room for added rows, so read its position.
-      const first = Math.floor(list.scrollTop / ROW_HEIGHT);
-      const last = Math.floor((list.scrollTop + list.clientHeight) / ROW_HEIGHT);
-      // One row less than the list renders, because its height leaves out its padding.
-      const margin = OVERSCAN_ROWS - 1;
-      isRendered = index >= 0 && index >= first - margin && index <= last + margin;
-      if (!isRendered) {
-        const entry = nearestTreeItem(rows, lastIndex.current, first, last);
-        if (entry) entryKey.setState(entry.key, true);
-      }
-    }
-    if (isRendered) lastIndex.current = index;
+    if (!list) return;
+    // The list reports its old range until it makes room for added rows, so read its position.
+    const first = Math.floor(list.scrollTop / ROW_HEIGHT);
+    const last = Math.floor((list.scrollTop + list.clientHeight) / ROW_HEIGHT);
+    // One row less than the list renders, because its height leaves out its padding.
+    const margin = OVERSCAN_ROWS - 1;
+    if (index >= 0 && index >= first - margin && index <= last + margin) return;
+    const entry = nearestTreeItem(rows, lastIndex, first, last);
+    if (entry) entryKey.setState(entry.key, true);
   };
 
   const listProps = {

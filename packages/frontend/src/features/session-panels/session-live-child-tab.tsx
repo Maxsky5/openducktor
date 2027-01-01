@@ -71,7 +71,8 @@ const ChatStatesReader = memo(function ChatStatesReader(props: ReaderProps): Rea
   const tabs = useChildTabs();
   const owner = tabs?.sideChats.tree.byChild.get(props.chatKey);
   if (owner) return <NestedStatesReader {...props} owner={owner} />;
-  return tabs?.subagentRoot ? <PageStatesReader {...props} root={tabs.subagentRoot} /> : null;
+  if (tabs?.subagentRoot) return <PageStatesReader {...props} root={tabs.subagentRoot} />;
+  return <UnknownStates {...props} />;
 });
 
 /** Gives the states to the tabs before the browser paints, so no tab shows an old state. */
@@ -97,6 +98,14 @@ const isHistoryLoading = (session: AgentSessionState | null): boolean => {
 function PageStatesReader({ root, ...props }: ReaderProps & { root: SubagentTreeRoot }): null {
   const isLoading = useSessionSelector(root.parent, isHistoryLoading);
   usePublishedStates(props, useDirectSubagentRows(root), isLoading);
+  return null;
+}
+
+const NO_ROWS: readonly NativeRow[] = [];
+
+/** The page has no session yet, such as during a handoff, so its tabs show no old state. */
+function UnknownStates(props: ReaderProps): null {
+  usePublishedStates(props, NO_ROWS, true);
   return null;
 }
 

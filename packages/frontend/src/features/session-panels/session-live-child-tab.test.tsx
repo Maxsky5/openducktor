@@ -114,7 +114,7 @@ const createPage = (links: SubagentLink[], runs: [string, SubagentRun][]) => {
       .getQueryCache()
       .findAll({ queryKey: ["agent-session-subagents"] })
       .map((query) => query.getObserversCount());
-  return { Providers, panelTab, report, historyObservers };
+  return { Providers, panelTab, report, historyObservers, tabs };
 };
 
 /** Renders the tabs of these subagents, as the strip of a panel does. */
@@ -184,6 +184,29 @@ test.each([
     expect(view.getByText("Chat b, Running")).toBeTruthy();
   },
 );
+
+test("a tab shows no state while the page has no session, such as during a handoff", async () => {
+  const { Providers, panelTab, tabs } = createPage(
+    [linkOf("a", "root")],
+    [["root", runOf("a", "active")]],
+  );
+  const tab = panelTab("a");
+  const page = (subagentRoot: SessionChildTabs["subagentRoot"]) => (
+    <ChildTabsContext value={{ ...tabs, subagentRoot }}>
+      <ChildTabStates shownTabs={[tab]}>
+        <LiveChildTab tab={tab}>
+          {(live) => <p>{panelTabPresentation(live).ariaLabel}</p>}
+        </LiveChildTab>
+      </ChildTabStates>
+    </ChildTabsContext>
+  );
+  const view = render(page(tabs.subagentRoot), { wrapper: Providers });
+  await waitFor(() => expect(view.getByText("Chat a, Running")).toBeTruthy());
+  view.rerender(page(null));
+  expect(view.getByText("Chat a")).toBeTruthy();
+  view.rerender(page(tabs.subagentRoot));
+  expect(view.getByText("Chat a, Running")).toBeTruthy();
+});
 
 test("a closed bottom panel follows no subagent, and shows the current rows when it opens", async () => {
   const { Providers, panelTab, report, historyObservers } = createPage(

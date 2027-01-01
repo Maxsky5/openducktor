@@ -86,7 +86,8 @@ type Followed = { read: () => void; stop: () => void; isLive: boolean };
 
 /**
  * The transcript version of a session when a tree stopped to follow it, or null when the session was
- * live then. Another version at the next follow means that the session ran in the meantime.
+ * live or waited for another read then. Another version at the next follow means that the session ran
+ * in the meantime.
  */
 const leftVersions = new WeakMap<Query, number | null>();
 
@@ -172,8 +173,8 @@ export const createSubagentReads = (input: SubagentReadsInput): SubagentReads =>
       read: () => void observer.refetch(),
       stop: () => {
         const query = cache.get(hash);
-        const { isLive } = followed.get(hash) ?? {};
-        if (query) leftVersions.set(query, isLive ? null : input.transcriptVersion(session));
+        const missesEnd = followed.get(hash)?.isLive || readAgainHashes.has(hash);
+        if (query) leftVersions.set(query, missesEnd ? null : input.transcriptVersion(session));
         stop();
       },
       isLive: false,
