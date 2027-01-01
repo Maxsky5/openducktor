@@ -4,6 +4,7 @@ import { readRunnerFailure } from "../../../application/runners/runner-failure";
 import { runnerOperationError } from "../../../effect/host-errors";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createTestRunnerRegistry } from "../../../test-support/runner-registry";
+import { withRunner } from "../../../ports/runner-registry-port";
 import { createRoutedRunnerCalls } from "./routed-runner";
 
 const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" };
@@ -100,4 +101,15 @@ test("a runner without transfer support receives the original screenshot request
     command: "local_image_read",
     args: { runnerId: scope.runnerId, path },
   });
+});
+
+test("a runner without the merge target update refuses it before the merge", async () => {
+  const { registry } = createTestRunnerRegistry([scope]);
+  const connection = await Effect.runPromise(registry.resolve(scope));
+  const update = createRoutedRunnerCalls(registry).runner.invoke("taskGit.updateMergeTarget", {
+    repoPath: "/repo",
+    remote: "origin",
+    branch: "main",
+  });
+  expect(await kindOf(withRunner(connection, update))).toBe("function_unavailable");
 });

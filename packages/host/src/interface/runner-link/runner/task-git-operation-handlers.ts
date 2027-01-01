@@ -25,6 +25,7 @@ export const createTaskGitOperationHandlers = (
         },
       })),
     ),
+  "taskGit.updateMergeTarget": (input) => taskGit.updateMergeTarget(input).pipe(Effect.as(null)),
   "taskGit.completePublication": (
     { repoPath, publicationConsent, merge, appliedTargetOid, state: wire },
     _signal,

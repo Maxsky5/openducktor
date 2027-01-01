@@ -27,6 +27,7 @@ import {
   RUNNER_SIDE_CHAT_START_ID,
   RUNNER_USAGE_WINDOW,
   RUNNER_WORKTREE_FETCH_CAPABILITY,
+  RUNNER_MERGE_TARGET_CAPABILITY,
   RUNNER_TASK_RESTORE_CAPABILITY,
 } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
@@ -57,6 +58,8 @@ const requiredCapabilities = (command: string, args: HostCommandInputRecord): re
       return args.mediaPreview === true ? [MEDIA_PREVIEW_CAPABILITY] : [];
     case "git.listBranches":
       return args.remote !== undefined ? [RUNNER_TASK_RESTORE_CAPABILITY] : [];
+    case "taskGit.updateMergeTarget":
+      return [RUNNER_MERGE_TARGET_CAPABILITY];
     case "worktreeStart.inspectTask":
       return args.fetchRemote !== undefined ? [RUNNER_WORKTREE_FETCH_CAPABILITY] : [];
     case "worktreeStart.inspectWorkspaceRepository":

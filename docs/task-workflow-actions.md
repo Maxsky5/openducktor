@@ -90,6 +90,8 @@ Users and workflow agents can create, rename, replace, and delete free artifacts
 
 Stop all running sessions for the task before direct merge or its completion. The host checks linked roots and verified descendants before it changes Git. While either operation runs, the host rejects conflicting starts, resumes, forks, continuation, model actions, and message delivery.
 
+When the target branch has a remote, the host fetches it before the merge and fast-forwards the local target branch to it. A local branch that is only ahead keeps its commits. The merge does not start when the fetch fails, the remote has no such branch, or the local and remote branches diverged. The local target branch and the task worktree then stay unchanged, and the error tells the user what to do. The runner does this work in `taskGit.updateMergeTarget`. A target without a remote needs no fetch.
+
 A direct merge without a publish target closes the task. A direct merge with a publish target keeps the task state. The host waits for publication consent, then completes publication, cleanup, and closure in one operation. An unfinished merge requires manual Git review after a host restart because its original applied-commit evidence is no longer available.
 
 While a recorded local merge waits for its publication, the host rejects every workflow event, artifact submit event, session start event, Request Changes, and Reset Task. Publish the merge, close the task, or reset the implementation.

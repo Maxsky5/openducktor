@@ -23,6 +23,7 @@ export const createRemoteTaskGit = (runner: RunnerPort): TaskGitPort => {
           },
         })),
       ),
+    updateMergeTarget: (input) => call("taskGit.updateMergeTarget", input).pipe(Effect.asVoid),
     completePublication: ({ repoPath, intent, merge, appliedTargetOid, state }) =>
       call(
         "taskGit.completePublication",

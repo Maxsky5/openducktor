@@ -1,7 +1,7 @@
 import { Cause, Effect } from "effect";
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { closeSettings } from "../../workspaces/shared-setting-needs";
-import { canonicalTargetBranch, directMergeConflict } from "../../../domain/task";
+import { canonicalTargetBranch, checkoutBranch, directMergeConflict } from "../../../domain/task";
 import {
   HostOperationError,
   causeToHostBoundaryError,
@@ -42,6 +42,14 @@ export const createTaskDirectMergeUseCase = (
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           if (!state.merge) {
+            if (approval.publishTarget?.remote)
+              yield* restore(
+                services.taskGit.updateMergeTarget({
+                  repoPath: effectiveRepoPath,
+                  remote: approval.publishTarget.remote,
+                  branch: checkoutBranch(approval.publishTarget),
+                }),
+              );
             const request: GitMergeBranchRequest = {
               sourceBranch: approval.sourceBranch,
               targetBranch: canonicalTargetBranch(approval.targetBranch),

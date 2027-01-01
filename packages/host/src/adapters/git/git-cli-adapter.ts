@@ -36,6 +36,7 @@ import {
   isAncestor,
   isBranchIncluded,
   isMergeIncluded,
+  fastForward,
   mergeBranch,
   suggestedSquashCommitMessage,
   switchBranch,
@@ -420,6 +421,9 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     },
     switchBranch(workingDirectory, branch, create) {
       return switchBranch(runner, workingDirectory, branch, create);
+    },
+    fastForward(workingDirectory, reference) {
+      return fastForward(runner, workingDirectory, reference).pipe(Effect.asVoid);
     },
     restoreWorktreeToReference(workingDirectory, reference) {
       return restoreWorktreeToReference(runner, workingDirectory, reference);

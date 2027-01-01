@@ -176,6 +176,13 @@ describe("createTaskService direct merge", () => {
         sourceBranch: "odt/task-1",
         targetBranch: "origin/main",
       },
+      { type: "status", workingDir: "/repo" },
+      {
+        type: "isAncestor",
+        workingDir: "/repo",
+        ancestor: "refs/remotes/origin/main",
+        descendant: "refs/heads/main",
+      },
       {
         type: "mergeBranch",
         workingDir: "/repo",

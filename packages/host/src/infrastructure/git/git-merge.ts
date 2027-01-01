@@ -221,6 +221,25 @@ const mergeBranchWithSquash = (
       onApplied,
     );
   });
+/** Moves the checked-out branch to `reference`, and returns the Git output. */
+export const fastForward = (
+  runner: GitCommandRunner,
+  workingDirectory: string,
+  reference: string,
+) =>
+  Effect.gen(function* () {
+    const result = yield* runGitAllowFailure(runner, workingDirectory, [
+      "merge",
+      "--ff-only",
+      "--end-of-options",
+      reference,
+    ]);
+    const output = combineOptionalOutput(result.stdout, result.stderr);
+    if (!result.ok) {
+      return yield* gitOperationError(`git merge --ff-only failed: ${output}`, "git.merge.ff-only");
+    }
+    return output;
+  });
 const mergeBranchWithRebase = (
   runner: GitCommandRunner,
   workingDirectory: string,
@@ -246,21 +265,7 @@ const mergeBranchWithRebase = (
         rebaseOutput,
       );
     }
-    const fastForward = yield* runGitAllowFailure(runner, workingDirectory, [
-      "merge",
-      "--ff-only",
-      "--end-of-options",
-      sourceBranch,
-    ]);
-    const fastForwardOutput = combineOptionalOutput(fastForward.stdout, fastForward.stderr);
-    if (!fastForward.ok) {
-      return yield* Effect.fail(
-        gitOperationError(
-          `git merge --ff-only failed after rebase: ${fastForwardOutput}`,
-          "git.merge.ff-only",
-        ),
-      );
-    }
+    const fastForwardOutput = yield* fastForward(runner, workingDirectory, sourceBranch);
     const output = combineOptionalOutput(rebaseOutput, fastForwardOutput);
     return yield* finishMergeBranchResult(runner, workingDirectory, beforeHead, output, onApplied);
   });

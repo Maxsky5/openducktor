@@ -60,6 +60,18 @@ export const TASK_GIT_OPERATIONS = {
     access: "read",
   },
   /**
+   * Fetches the remote target of a direct merge and fast-forwards the local target branch to it.
+   * It fails without a change to the local branch when the two branches diverged.
+   */
+  "taskGit.updateMergeTarget": {
+    input: z.strictObject({
+      repoPath: z.string(),
+      remote: z.string(),
+      branch: z.string(),
+    }),
+    result: voidOperationResultSchema,
+  },
+  /**
    * Checks and publishes the recorded target branch of a direct merge. The runner sends the last
    * publication state as one event before the result, also when the operation fails.
    */

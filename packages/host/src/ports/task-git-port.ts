@@ -35,6 +35,17 @@ export type TaskGitPort = {
     targetRef: string | null;
   }): Effect.Effect<TaskApprovalBranch, GitPortError>;
   /**
+   * Brings the local target branch of a direct merge up to date with its remote, before the merge.
+   * It fetches the remote branch, then checks out and fast-forwards a local branch that is behind.
+   * It fails before it changes the checkout when the checkout has uncommitted changes, the fetch
+   * fails, the remote branch does not exist, or the two branches diverged.
+   */
+  updateMergeTarget(input: {
+    repoPath: string;
+    remote: string;
+    branch: string;
+  }): Effect.Effect<void, GitPortError>;
+  /**
    * Checks that the checkout at `repoPath` keeps the recorded merge, and publishes its target
    * branch with the consent of the intent. It changes `state` as the publication goes, also when
    * it fails, so a retry continues the recorded publication.
