@@ -182,7 +182,8 @@ export function useAgentChatScrollController({
       if (!pinnedRef.current && !scrollable && wasScrollableRef.current) {
         setPinned(true);
       }
-      if (pinnedRef.current && distanceFromBottom(container) > 1) {
+      // A step of one pixel counts too, so a smooth resize of the composer ends without a tick.
+      if (pinnedRef.current && distanceFromBottom(container) >= 1) {
         container.scrollTop = container.scrollHeight;
       }
     }

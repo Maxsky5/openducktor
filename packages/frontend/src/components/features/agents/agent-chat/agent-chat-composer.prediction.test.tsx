@@ -1,10 +1,11 @@
 import { createMemoryDraftPersistence } from "@openducktor/frontend-core/test-support/memory-draft-persistence";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import type { ReactElement } from "react";
 import { act, fireEvent, render as renderView, screen } from "@testing-library/react";
 import { createTextSegment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
 import type { AgentChatComposerModel } from "./agent-chat.types";
 import { AgentChatComposerEditor } from "./agent-chat-composer-editor";
 import {
@@ -115,6 +116,80 @@ describe("AgentChatComposer prediction", () => {
     await pressKey(editor, "Enter");
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(prediction.suppress).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("AgentChatComposer prediction height", () => {
+  const offer = (sessionKey: string, composerPrediction: ComposerPredictionModel | null) => (
+    <AgentChatComposer model={{ ...model, displayedSessionKey: sessionKey, composerPrediction }} />
+  );
+  const model: AgentChatComposerModel = {
+    ...buildModel(),
+    draftScope: { key: "session-1", persistence: createMemoryDraftPersistence() },
+  };
+
+  test("moves from the height on screen when a prediction comes or goes, and not for a session switch", () => {
+    // The browser lays out the height of the content, then tells it to the observer of the cell.
+    let contentHeight = 44;
+    let showFrame = () => {};
+    const originalResizeObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class implements ResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (target.querySelector(":scope > [data-composer-editor]") === null) return;
+        showFrame = () => {
+          const size = [{ blockSize: contentHeight, inlineSize: 600 }];
+          this.callback(
+            [
+              {
+                target,
+                contentRect: new DOMRect(0, 0, 600, contentHeight),
+                borderBoxSize: size,
+                contentBoxSize: size,
+                devicePixelContentBoxSize: size,
+              },
+            ],
+            this,
+          );
+        };
+      }
+      unobserve() {}
+      disconnect() {}
+    };
+    const animate = spyOn(HTMLElement.prototype, "animate");
+    const readStarts = () => {
+      const starts = animate.mock.calls.flatMap(([keyframes]) =>
+        Array.isArray(keyframes) && keyframes[1]?.height === "auto" ? [keyframes[0]?.height] : [],
+      );
+      animate.mockClear();
+      return starts;
+    };
+    const dispose = restoreAfterTestBody(() => {
+      animate.mockRestore();
+      globalThis.ResizeObserver = originalResizeObserver;
+    });
+    try {
+      const { rerender } = render(offer("session-1", null));
+      const show = (
+        height: number,
+        sessionKey: string,
+        prediction: ComposerPredictionModel | null,
+      ) => {
+        contentHeight = height;
+        rerender(offer(sessionKey, prediction));
+        showFrame();
+        return readStarts();
+      };
+      showFrame();
+      expect(show(92, "session-1", createPrediction())).toEqual(["44px"]);
+      expect(show(44, "session-1", null)).toEqual(["92px"]);
+      // The draft grows to more lines without motion. The prediction comes back when it is empty.
+      expect(show(140, "session-1", null)).toEqual([]);
+      expect(show(92, "session-1", createPrediction())).toEqual(["140px"]);
+      expect(show(44, "session-2", createPrediction())).toEqual([]);
+    } finally {
+      dispose();
+    }
   });
 });
 

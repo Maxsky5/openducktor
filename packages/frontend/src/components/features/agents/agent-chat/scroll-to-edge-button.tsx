@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
-import type { ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -14,7 +14,7 @@ type ScrollToEdgeButtonProps = {
   visible: boolean;
 };
 
-export function ScrollToEdgeButton({
+export const ScrollToEdgeButton = memo(function ScrollToEdgeButton({
   edge,
   onClick,
   visible,
@@ -45,4 +45,4 @@ export function ScrollToEdgeButton({
       </Button>
     </div>
   );
-}
+});

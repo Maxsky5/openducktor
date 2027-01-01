@@ -71,7 +71,7 @@ export const createTranscriptSlideController = (): TranscriptSlideController => 
   };
 
   const slideRows = (rows: readonly HTMLElement[], offsetPx: number): void => {
-    if (rows.length === 0 || offsetPx <= 0.5) return;
+    if (rows.length === 0 || Math.abs(offsetPx) <= 0.5) return;
     for (const row of rows) {
       const animation = row.animate(
         [{ transform: `translateY(${offsetPx}px)` }, { transform: "none" }],

@@ -46,6 +46,8 @@ import {
 /** The time between two steps of a scripted run. A run of eight steps ends within 15 seconds. */
 const DEMO_STEP_MS = 1300;
 const TOOL_RUN_MS = 700;
+/** A host predicts the next prompt with another model call, so the prediction follows the answer. */
+const PREDICTION_MS = 1500;
 const CONTEXT_WINDOW = 200_000;
 const QUEUE_STOPPED = "You stopped the agent.";
 
@@ -95,6 +97,8 @@ export type DemoSession = {
   interrupted?: { script: DemoRunScript; index: number; rejected: boolean };
   /** The predicted next prompt after the last completed run. The next run clears it. */
   composerPrediction?: AgentSessionComposerPrediction;
+  /** Stops the prediction of the last run before it shows. */
+  cancelPrediction?: () => void;
 };
 
 export const runtimeIdOf = (runtimeKind: RuntimeKind): string => `demo-${runtimeKind}-1`;
@@ -444,14 +448,22 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
     transcript(session, { type: "session_idle", turnOutcome: failure ? "failed" : "completed" });
     session.run = null;
     // As the host does, only a completed run of a root session without an active goal predicts.
+    const { nextPrompt } = run.script;
     if (
       !failure &&
       !run.rejected &&
-      run.script.nextPrompt &&
+      nextPrompt &&
       session.owner.kind !== "subagent" &&
       session.goal?.status !== "active"
-    )
-      session.composerPrediction = { turnId: run.messageId, text: run.script.nextPrompt };
+    ) {
+      const prediction = { turnId: run.messageId, text: nextPrompt };
+      if (session.quiet) session.composerPrediction = prediction;
+      else
+        session.cancelPrediction = clock.after(PREDICTION_MS, () => {
+          session.composerPrediction = prediction;
+          upsert(session);
+        });
+    }
     session.activity = "idle";
     // A rejected edit or a failed outcome leaves the goal unmet until the next message.
     if (session.goal?.status === "active")
@@ -491,6 +503,8 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
     session.run = run;
     session.activity = "running";
     delete session.interrupted;
+    session.cancelPrediction?.();
+    delete session.cancelPrediction;
     delete session.composerPrediction;
     if (session.goal?.status === "waiting_for_message") session.goal.status = "active";
     upsert(session);
@@ -833,6 +847,7 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
   /** Removes a session and its live state, as a task reset does. */
   const forget = (session: DemoSession) => {
     retire(session);
+    session.cancelPrediction?.();
     sessions.delete(keyOf(session.ref));
   };
 

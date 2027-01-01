@@ -24,6 +24,8 @@ import {
 import {
   type AccessibilityActionEvent,
   type AccessibilityActionInfo,
+  Animated,
+  Easing,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   findNodeHandle,
@@ -35,31 +37,24 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useScreenSettled } from "@/navigation/screen-settled";
+import { EASE_IN_OUT_POINTS } from "@/theme/tokens";
 import { KEYBOARD_DISMISS_ON_DRAG } from "@/ui/keyboard-dismiss";
-import Animated, {
-  Easing,
-  type LayoutAnimation,
-  type LayoutAnimationsValues,
-  useReducedMotion,
-  withTiming,
-} from "react-native-reanimated";
 import { StyleSheet as ThemedStyleSheet } from "react-native-unistyles";
 import {
   type CellIndex,
   CellIndexProvider,
-  cellStartOffset,
-  createFoldMotionController,
   FOLD_MOTION_MS,
-  type FoldMotion,
-  type FoldMotionList,
   FoldMotionListProvider,
-  FoldMotionProvider,
-  followPivot,
+  FoldMotionsProvider,
+  initialCellShift,
   isBelowPivot,
-  useFoldMotion,
+  shiftCell,
+  useFoldMotions,
 } from "./transcript-fold-motion";
 import { redrawOnScroll } from "../../../../modules/openducktor-scroll";
 import { BOTTOM_EDGE_HEIGHT } from "./transcript-follow";
+import { type GlideHandle, GlideView, useGlideStyle } from "./glide-view";
+import { useTranscriptMotion } from "./use-transcript-motion";
 import { messageParts } from "./transcript-message-parts";
 import {
   createTranscriptListBuilder,
@@ -135,17 +130,11 @@ function TranscriptCell({
   index: number;
   children?: ReactNode;
 }): ReactElement {
-  const fold = useFoldMotion();
-  const reducedMotion = useReducedMotion();
-  const motion = reducedMotion ? null : fold;
-  const offset = cellStartOffset(motion, index);
-  // The start offset mounts with the new layout as a plain style, so Fabric shows both in one
-  // frame. In the next phase, the offset goes back to zero and the layout animation glides the
-  // cell home.
-  const start = useMemo(
-    () => (motion?.phase === "start" && offset !== 0 ? { top: offset } : null),
-    [motion?.phase, offset],
-  );
+  const motions = useFoldMotions();
+  // A new motion renders with its start offset, so Fabric shows it with the new layout.
+  const [lastShift, setShift] = useState(() => initialCellShift(motions));
+  const shift = shiftCell(lastShift, motions, index);
+  if (shift !== lastShift) setShift(shift);
   const indexRef = useRef(index);
   useLayoutEffect(() => {
     indexRef.current = index;
@@ -153,13 +142,12 @@ function TranscriptCell({
   return (
     <View
       ref={ref}
-      style={motion?.pivot === index ? [style, PIVOT_LAYER] : style}
+      style={motions.some(({ pivot }) => pivot === index) ? [style, PIVOT_LAYER] : style}
       onLayout={onLayout}
     >
       <CellSurface
-        start={start}
-        glides={motion?.phase === "run" && offset !== 0}
-        opaque={motion !== null && isBelowPivot(motion, index)}
+        top={shift.top}
+        opaque={motions.some((motion) => isBelowPivot(motion, index))}
         cellIndex={indexRef}
       >
         {children}
@@ -171,9 +159,11 @@ function TranscriptCell({
 // The pivot lies under the cells around it, so they cover the part that opens or folds.
 const PIVOT_LAYER: ViewStyle = { zIndex: -1 };
 
+/** Starts and ends gently, so no frame moves the rows much more than its neighbors. */
+const FOLD_TIMING = { duration: FOLD_MOTION_MS, easing: Easing.bezier(...EASE_IN_OUT_POINTS) };
+
 type CellSurfaceProps = {
-  start: ViewStyle | null;
-  glides: boolean;
+  top: number | null;
   opaque: boolean;
   cellIndex: CellIndex;
   children?: ReactNode;
@@ -184,25 +174,15 @@ type CellSurfaceProps = {
  * elements, so the content renders again only when one of its elements or its motion changes.
  */
 const CellSurface = memo(
-  function CellSurface({
-    start,
-    glides,
-    opaque,
-    cellIndex,
-    children,
-  }: CellSurfaceProps): ReactElement {
+  function CellSurface({ top, opaque, cellIndex, children }: CellSurfaceProps): ReactElement {
     return (
-      <Animated.View
-        style={[opaque ? cellStyles.surface : null, start]}
-        {...(glides ? GLIDE_HOME : NO_GLIDE)}
-      >
+      <Animated.View style={[opaque ? cellStyles.surface : null, useGlideStyle(top, FOLD_TIMING)]}>
         <CellIndexProvider value={cellIndex}>{children}</CellIndexProvider>
       </Animated.View>
     );
   },
   (left, right) =>
-    left.start === right.start &&
-    left.glides === right.glides &&
+    left.top === right.top &&
     left.opaque === right.opaque &&
     left.cellIndex === right.cellIndex &&
     haveSameElements(left.children, right.children),
@@ -213,32 +193,6 @@ const haveSameElements = (left: ReactNode, right: ReactNode): boolean => {
   if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
   return left.every((child, index) => child === right[index]);
 };
-
-/** Starts and ends gently, so no frame moves the rows much more than its neighbors. */
-const GLIDE = { duration: FOLD_MOTION_MS, easing: Easing.bezier(0.4, 0, 0.2, 1) };
-
-/**
- * The layout animation of the content of a cell. Reanimated runs it in the mount that changes the
- * layout, so it starts where that mount puts the content. Content that comes back from a start
- * offset to its place glides there. Any other change, such as a start offset or a new height,
- * shows at once.
- */
-const glideHome = (values: LayoutAnimationsValues): LayoutAnimation => {
-  "worklet";
-  const home = values.targetOriginY === 0 && values.currentOriginY !== 0;
-  return {
-    initialValues: {
-      originX: values.targetOriginX,
-      originY: home ? values.currentOriginY : values.targetOriginY,
-      width: values.targetWidth,
-      height: values.targetHeight,
-    },
-    animations: home ? { originY: withTiming(0, GLIDE) } : {},
-  };
-};
-
-const GLIDE_HOME = { layout: glideHome };
-const NO_GLIDE = {};
 
 /**
  * One FlashList of the transcript, of one kind. The `latest` list is inverted: a streamed message
@@ -310,32 +264,17 @@ export const TranscriptChatList = memo(function TranscriptChatList({
     });
   }, [items, kind, listRef, shown]);
 
-  // The rows that open or fold move the cells of this list with a FLIP motion.
-  const [foldMotion, setFoldMotion] = useState<FoldMotion | null>(null);
-  const [foldMotions] = useState(() => createFoldMotionController(setFoldMotion));
-  // The cells mounted their start offsets in the commit before this effect, so the next frame
-  // runs the motion.
-  useEffect(() => {
-    if (foldMotion?.phase !== "start") return;
-    const { id } = foldMotion;
-    const frame = requestAnimationFrame(() => foldMotions.advance(id));
-    return () => cancelAnimationFrame(frame);
-  }, [foldMotion, foldMotions]);
-  // A row that comes during the motion moves the pivot to another index.
-  const cellMotion = useMemo(
-    () => (foldMotion ? followPivot(foldMotion, items) : null),
-    [foldMotion, items],
-  );
-  const foldList = useMemo<FoldMotionList>(
-    () => ({
-      motions: foldMotions,
-      inverted: kind === "latest",
-      keyAt: (index) => itemsRef.current?.items[index]?.key ?? null,
-      firstVisibleIndex: () => listRef.current?.computeVisibleIndices().startIndex ?? 0,
-      resizeRow: (index, delta) => listRef.current?.resizeItem(index, delta),
-    }),
-    [foldMotions, itemsRef, kind, listRef],
-  );
+  const glide = useRef<GlideHandle>(null);
+  const { motions, foldList, onCommitLayout } = useTranscriptMotion({
+    kind,
+    items,
+    listRef,
+    itemsRef,
+    glide,
+    // The list renders no row past this distance, so a longer glide would show empty space.
+    maxGlide: DRAW_DISTANCE,
+    moves: shown && settled,
+  });
 
   // Images and isolated pages load only in the rows near the screen of the list on screen.
   const [visibleRows] = useState(createVisibleRowsStore);
@@ -443,7 +382,7 @@ export const TranscriptChatList = memo(function TranscriptChatList({
 
   return (
     <View
-      style={[StyleSheet.absoluteFill, shown ? null : styles.hidden]}
+      style={[styles.frame, shown ? null : styles.hidden]}
       pointerEvents={shown ? "auto" : "none"}
       accessibilityElementsHidden={!shown}
       importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
@@ -451,38 +390,43 @@ export const TranscriptChatList = memo(function TranscriptChatList({
       <TranscriptShownContext value={shown}>
         <TranscriptRowsProvider value={context}>
           <FoldMotionListProvider value={foldList}>
-            <FoldMotionProvider value={cellMotion}>
-              <FlashList
-                ref={listRef}
-                data={items}
-                inverted={kind === "latest"}
-                // During the slide, the list renders only the rows on the screen.
-                drawDistance={settled ? DRAW_DISTANCE : 0}
-                renderItem={renderItem}
-                CellRendererComponent={TranscriptCell}
-                keyExtractor={keyExtractor}
-                getItemType={getItemType}
-                onLayout={onLayout}
-                onScroll={onScroll}
-                onContentSizeChange={onContentSizeChange}
-                onViewableItemsChanged={onViewableItemsChanged}
-                onScrollEndDrag={onRestShown}
-                onMomentumScrollEnd={onRestShown}
-                // As on desktop, no scroll bar: the list measures rows as they come near.
-                showsVerticalScrollIndicator={false}
-                // A drag closes the keyboard; a tap keeps it. The composer suggestions float over the
-                // transcript, and Android gives their taps to the list below them too.
-                keyboardDismissMode={KEYBOARD_DISMISS_ON_DRAG}
-                keyboardShouldPersistTaps="always"
-                // On Android, tapping a focusable element inside an embedded HTML preview WebView
-                // triggers ReactScrollView.requestChildFocus -> scrollToChild, jumping the transcript
-                // to align the entire tall WebView frame. Keep taps in place.
-                scrollsChildToFocus={false}
-                accessibilityLabel="Transcript"
-                accessibilityActions={accessibilityActions}
-                onAccessibilityAction={onAccessibilityAction}
-              />
-            </FoldMotionProvider>
+            <FoldMotionsProvider value={motions}>
+              <GlideView ref={glide} style={styles.fill}>
+                <FlashList
+                  ref={listRef}
+                  style={styles.overflows}
+                  overrideProps={OVERFLOWS}
+                  data={items}
+                  inverted={kind === "latest"}
+                  // During the slide, the list renders only the rows on the screen.
+                  drawDistance={settled ? DRAW_DISTANCE : 0}
+                  renderItem={renderItem}
+                  CellRendererComponent={TranscriptCell}
+                  keyExtractor={keyExtractor}
+                  getItemType={getItemType}
+                  onLayout={onLayout}
+                  onCommitLayoutEffect={onCommitLayout}
+                  onScroll={onScroll}
+                  onContentSizeChange={onContentSizeChange}
+                  onViewableItemsChanged={onViewableItemsChanged}
+                  onScrollEndDrag={onRestShown}
+                  onMomentumScrollEnd={onRestShown}
+                  // As on desktop, no scroll bar: the list measures rows as they come near.
+                  showsVerticalScrollIndicator={false}
+                  // A drag closes the keyboard; a tap keeps it. The composer suggestions float over the
+                  // transcript, and Android gives their taps to the list below them too.
+                  keyboardDismissMode={KEYBOARD_DISMISS_ON_DRAG}
+                  keyboardShouldPersistTaps="always"
+                  // On Android, tapping a focusable element inside an embedded HTML preview WebView
+                  // triggers ReactScrollView.requestChildFocus -> scrollToChild, jumping the transcript
+                  // to align the entire tall WebView frame. Keep taps in place.
+                  scrollsChildToFocus={false}
+                  accessibilityLabel="Transcript"
+                  accessibilityActions={accessibilityActions}
+                  onAccessibilityAction={onAccessibilityAction}
+                />
+              </GlideView>
+            </FoldMotionsProvider>
           </FoldMotionListProvider>
         </TranscriptRowsProvider>
       </TranscriptShownContext>
@@ -497,9 +441,15 @@ const cellStyles = ThemedStyleSheet.create((theme) => ({
 
 // The desktop transcript `pt-4 pb-4`.
 const styles = StyleSheet.create({
+  // The frame clips the list. The list itself does not, so the rows that leave at the top stay in
+  // view while they glide.
+  frame: { ...StyleSheet.absoluteFill, overflow: "hidden" },
+  fill: { flex: 1 },
+  overflows: { overflow: "visible" },
   hidden: { opacity: 0 },
   bottomSpace: { height: BOTTOM_EDGE_HEIGHT },
 });
+const OVERFLOWS = { style: styles.overflows };
 const BOTTOM_SPACE = <View style={styles.bottomSpace} />;
 /**
  * The distance in points past each edge of the screen that the list renders. Transcript rows vary

@@ -631,6 +631,28 @@ describe("agent chat transcript model", () => {
     expect(idleRowsState.activeStreamingAssistantMessageId).toBe("assistant-live");
   });
 
+  test.each([
+    ["a tool call", { role: "tool" as const }, null],
+    ["a message that the agent read", { role: "user" as const, state: "read" as const }, null],
+    ["a steer that waits", { role: "user" as const, state: "pending" as const }, "answer"],
+  ])("gives the streaming answer after %s", (_label, { role, ...user }, expected) => {
+    const later =
+      "state" in user
+        ? buildMessage(role, "Next", { id: "later", meta: { kind: "user", state: user.state } })
+        : buildMessage(role, "Next", { id: "later" });
+    const session = buildSession({
+      messages: [
+        buildMessage("assistant", "Working", {
+          id: "answer",
+          meta: { kind: "assistant", isFinal: false },
+        }),
+        later,
+      ],
+    });
+    const model = buildAgentChatTranscriptModel(session, { showThinkingMessages: true });
+    expect(model.activeStreamingAssistantMessageId).toBe(expected);
+  });
+
   test("lists one user message anchor per user row, after the system prompt moves", () => {
     const session = buildSession({
       messages: [

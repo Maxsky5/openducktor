@@ -116,6 +116,29 @@ describe("updateTranscriptModelAtOnce", () => {
     expect(model!.rows.map(({ key }) => key)).toContain(previous.rows.at(-1)!.key);
   });
 
+  test("keeps the row of a streamed answer when its finished part takes another ID", () => {
+    const streamed = buildMessage("assistant", "Run", {
+      id: "response",
+      meta: { kind: "assistant", isFinal: false },
+    });
+    const finished = buildMessage("assistant", "Run the tests.", {
+      id: "text:response:part",
+      meta: { kind: "assistant", isFinal: false, partId: "part", sourceMessageId: "response" },
+    });
+    const previous = cached(transcript([...base, streamed], 1), true);
+    for (const later of [[], [message("tool", "tool-3")]]) {
+      const next = transcript([...base, finished, ...later], 2);
+      const model = updateTranscriptModelAtOnce({
+        session: next,
+        showThinkingMessages: true,
+        previous,
+      });
+      expect(model).not.toBeNull();
+      expect(renderedRows(model!)).toEqual(renderedRows(fullModel(next, true)));
+      expect(model!.rows[previous.rows.length - 1]?.key).toBe(previous.rows.at(-1)!.key);
+    }
+  });
+
   test.each([
     ["a tool call at the end changes", replaceAt(base, 5)],
     [
@@ -253,6 +276,10 @@ describe("updateTranscriptModelAtOnce", () => {
       message("thinking", "earlier-thinking-1"),
       message("assistant", "earlier-assistant-1"),
       message("tool", "earlier-tool-1"),
+      buildMessage("assistant", "Earlier text", {
+        id: "earlier-assistant-2",
+        meta: { kind: "assistant", isFinal: false },
+      }),
     ];
     for (const showThinkingMessages of [true, false]) {
       const previous = cached(transcript(base, 1), showThinkingMessages);

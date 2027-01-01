@@ -1092,4 +1092,31 @@ describe("useAgentChatRowEntryMotion", () => {
       harness.dispose();
     }
   });
+
+  test("glides the answer down for a turn_duration separator in a transcript that fits its view", async () => {
+    const rows = [createMessageRow("r-0", "user"), createMessageRow("r-1")];
+    const harness = await mountMotionHarness({
+      initialProps: { sessionKey: "session-short", isGrouped: false, rows, mountedRows: rows },
+      clientHeight: 400,
+      initialScrollTop: 0,
+      rowHeightFor: (key) => (key === "r-1:duration" ? 56 : 40),
+    });
+
+    try {
+      await harness.rerender({
+        rows: [createMessageRow("r-0", "user"), createDurationRow("r-1:duration"), rows[1]!],
+      });
+
+      const slides = harness.recorded.map((entry) => [
+        entry.element.getAttribute("data-row-key"),
+        entry.keyframes,
+      ]);
+      expect(slides).toEqual([
+        ["r-1:duration", [{ opacity: 0 }, { opacity: 1 }]],
+        ["r-1", [{ transform: "translateY(-56px)" }, { transform: "none" }]],
+      ]);
+    } finally {
+      harness.dispose();
+    }
+  });
 });

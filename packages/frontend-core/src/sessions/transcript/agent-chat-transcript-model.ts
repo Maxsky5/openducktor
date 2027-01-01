@@ -9,6 +9,7 @@ import type { AgentChatMessage } from "../../types/agent-orchestrator";
 import { isSessionSystemPromptMessage } from "../agent-orchestrator/support/session-prompt";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 
+import { awaitsRuntime } from "../messages/user-message-state";
 import { isAssistantMessageStreaming } from "./agent-chat-streaming";
 
 export type AgentChatTranscriptRow =
@@ -75,7 +76,7 @@ export type AgentChatTranscriptModelPrefixMode = "append" | "replace-tail";
  * Prepends newly loaded earlier history messages ahead of an unchanged cached transcript tail,
  * preserving every existing tail row object reference so memoized rows do not re-render.
  * Caller must guarantee that `prependedCount` messages starting at `startMessageIndex` introduce
- * no duplicate message IDs colliding with the retained tail.
+ * no row name that the retained tail has. The running text is never in an earlier page.
  */
 export function prependAgentChatTranscriptModel({
   session,
@@ -92,38 +93,17 @@ export function prependAgentChatTranscriptModel({
 }): AgentChatTranscriptModel {
   const sessionKey = agentSessionIdentityKey(session);
   const prefixRows: AgentChatTranscriptRow[] = [];
-  const prefixMetadata: AgentChatTranscriptMetadata = {
-    activeStreamingAssistantMessageId: null,
-  };
   const occurrences = new Map<string, number>();
   const endMessageIndex = startMessageIndex + prependedCount;
   for (let index = startMessageIndex; index < endMessageIndex; index += 1) {
     const message = getSessionMessageAt(session, index);
     if (!message) continue;
-    updateAggregateMetadataForMessage({ message, metadata: prefixMetadata });
     const occurrence = occurrences.get(transcriptRowId(message)) ?? 0;
     occurrences.set(transcriptRowId(message), occurrence + 1);
     appendMessageRows(prefixRows, sessionKey, message, occurrence, showThinkingMessages);
   }
 
-  const metadata: AgentChatTranscriptMetadata = {
-    activeStreamingAssistantMessageId:
-      previousTranscriptModel.activeStreamingAssistantMessageId ??
-      prefixMetadata.activeStreamingAssistantMessageId,
-  };
-
-  if (prefixRows.length === 0) {
-    if (
-      metadata.activeStreamingAssistantMessageId ===
-      previousTranscriptModel.activeStreamingAssistantMessageId
-    ) {
-      return previousTranscriptModel;
-    }
-    return {
-      ...previousTranscriptModel,
-      ...metadata,
-    };
-  }
+  if (prefixRows.length === 0) return previousTranscriptModel;
 
   const visibleRows = placeInitialSystemPrompt([...prefixRows, ...previousTranscriptModel.rows]);
   return {
@@ -133,7 +113,7 @@ export function prependAgentChatTranscriptModel({
       visibleRows,
       previousTranscriptModel.userMessageAnchors,
     ),
-    ...metadata,
+    activeStreamingAssistantMessageId: previousTranscriptModel.activeStreamingAssistantMessageId,
   };
 }
 
@@ -144,12 +124,23 @@ export const isVisibleTranscriptMessage = (
 
 /**
  * What names the row of a message. The row of a send keeps its name when the host gives the message
- * its own ID, so the row stays in place and only the rows from there build again.
+ * its own ID. The parts of an answer take the name of their response, as its streamed text does.
+ * So the row stays mounted with its entry motion, and only the rows from there build again.
  */
-export const transcriptRowId = (message: AgentChatMessage): string => {
-  const submissionId = message.meta?.kind === "user" ? message.meta.submissionId : undefined;
-  return submissionId === undefined ? message.id : `submission:${submissionId}`;
+export const transcriptRowId = ({ id, meta }: AgentChatMessage): string => {
+  if (meta?.kind === "user" && meta.submissionId !== undefined) {
+    return `submission:${meta.submissionId}`;
+  }
+  return meta?.kind === "assistant" ? (meta.sourceMessageId ?? id) : id;
 };
+
+/**
+ * The agent finished the text before a tool call or a user message that it read. Such a text never
+ * turns final, so without this an answer of an earlier turn would stream again in the next turn. A
+ * message that waits for the agent comes while the text still grows.
+ */
+const endsEarlierText = ({ role, meta }: AgentChatMessage): boolean =>
+  role === "tool" || (role === "user" && !(meta?.kind === "user" && awaitsRuntime(meta.state)));
 
 const updateAggregateMetadataForMessage = ({
   message,
@@ -160,6 +151,8 @@ const updateAggregateMetadataForMessage = ({
 }): void => {
   if (isAssistantMessageStreaming(message)) {
     metadata.activeStreamingAssistantMessageId = message.id;
+  } else if (endsEarlierText(message)) {
+    metadata.activeStreamingAssistantMessageId = null;
   }
 };
 

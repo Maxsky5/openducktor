@@ -492,7 +492,7 @@ describe("agent-orchestrator/support/history-message-merge", () => {
   test.each([false, true])(
     "replaces a whole assistant row with separate history parts, live first part=%s",
     (hasLivePart) => {
-      const firstPart: AgentChatMessage = {
+      const firstPart = {
         id: "text:response-1:first",
         role: "assistant",
         content: "    First block\n\n\n",
@@ -503,7 +503,7 @@ describe("agent-orchestrator/support/history-message-merge", () => {
           sourceMessageId: "response-1",
           partId: "first",
         },
-      };
+      } satisfies AgentChatMessage;
       const tool: AgentChatMessage = {
         id: "tool:response-1:call-1",
         role: "tool",
@@ -552,7 +552,10 @@ describe("agent-orchestrator/support/history-message-merge", () => {
       ).toEqual([
         hasLivePart ? livePart : firstPart,
         tool,
-        { ...lastPart, meta: { ...lastPart.meta, generationTokensPerSecond: 42.14 } },
+        {
+          ...lastPart,
+          meta: { ...lastPart.meta, generationTokensPerSecond: 42.14 },
+        },
         otherMessage,
       ]);
     },

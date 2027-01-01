@@ -61,16 +61,14 @@ export function FoldReveal({
     (delta: number) => {
       if (!list || cellIndex === null) return;
       const index = cellIndex.current;
-      list.motions.start(
+      list.startMotion(
         foldMotion({
-          id: list.motions.nextId(),
           pivot: index,
           pivotKey: list.keyAt(index),
           inverted: list.inverted,
           latestRowInView: list.firstVisibleIndex() === 0,
           delta,
         }),
-        FOLD_MOTION_MS + 200,
       );
       list.resizeRow(index, delta);
     },

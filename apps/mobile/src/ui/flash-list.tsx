@@ -33,7 +33,9 @@ export function FlashList<T>({
     <ShopifyFlashList
       {...props}
       {...(onFirstLayout && { onCommitLayoutEffect: commitFirstLayout })}
-      overrideProps={FIRST_RENDER}
+      overrideProps={
+        props.overrideProps ? { ...FIRST_RENDER, ...props.overrideProps } : FIRST_RENDER
+      }
     />
   );
 }
