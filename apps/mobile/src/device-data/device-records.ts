@@ -1,4 +1,5 @@
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { DEFAULT_CHAT_SETTINGS, toolGroupVisibleCallsSchema } from "@openducktor/contracts";
 import { remoteEndpointSchema } from "@openducktor/contracts/remote-host";
 import { z } from "zod";
 import type { DeviceKeyValueStore } from "./device-store";
@@ -95,10 +96,13 @@ export type ThemePreference = z.infer<typeof themePreferenceSchema>;
 const devicePreferencesRecordSchema = z.object({
   theme: themePreferenceSchema,
   showReasoning: z.boolean(),
-  // Records from before these preferences group tool calls and fold finished groups, as a new
-  // record does.
+  // Records from before these preferences group tool calls, fold finished groups, and show the
+  // default count of calls, as a new record does.
   groupToolCalls: z.boolean().default(true),
   collapseFinishedToolCalls: z.boolean().default(true),
+  toolGroupVisibleCalls: toolGroupVisibleCallsSchema.default(
+    DEFAULT_CHAT_SETTINGS.toolGroupVisibleCalls,
+  ),
 });
 export type DevicePreferencesRecord = z.infer<typeof devicePreferencesRecordSchema>;
 
@@ -107,6 +111,7 @@ const DEFAULT_DEVICE_PREFERENCES: DevicePreferencesRecord = {
   showReasoning: false,
   groupToolCalls: true,
   collapseFinishedToolCalls: true,
+  toolGroupVisibleCalls: DEFAULT_CHAT_SETTINGS.toolGroupVisibleCalls,
 };
 
 const notJsonMessage = (name: string, cause: unknown): string =>

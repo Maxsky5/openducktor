@@ -12,6 +12,7 @@ import {
   buildToolRunWindowRows,
   buildTurnItems,
   foldUserMessageAnchors,
+  type ToolRunDisplay,
   type ToolRunFolds,
 } from "./agent-chat-tool-run-layout";
 
@@ -19,6 +20,11 @@ const classify = readToolRunClassifier(
   resolveAgentChatRuntimePresentation({ runtimeDefinitions: [], runtimeKind: null })
     .presentToolCall,
 );
+
+const DISPLAY: ToolRunDisplay = {
+  collapseFinishedToolCalls: false,
+  toolGroupVisibleCalls: 3,
+};
 
 const NO_FOLDS: ToolRunFolds = { choices: new Map(), keptHidden: new Map() };
 
@@ -54,10 +60,13 @@ const windowRowsOf = (rows: AgentChatTranscriptRow[]) =>
 const itemsOf = (
   rows: AgentChatTranscriptRow[],
   folds: ToolRunFolds = NO_FOLDS,
-  collapseFinishedRuns = false,
+  collapseFinishedToolCalls = false,
 ) => {
   const windowRows = windowRowsOf(rows);
-  return buildTurnItems(windowRows.rows, windowRows, folds, collapseFinishedRuns);
+  return buildTurnItems(windowRows.rows, windowRows, folds, {
+    ...DISPLAY,
+    collapseFinishedToolCalls,
+  });
 };
 
 const keys = (rows: readonly AgentChatTranscriptRow[]) => rows.map((row) => row.key);
@@ -170,27 +179,27 @@ describe("buildTurnItems", () => {
 
     expect(itemsOf(long)[0]).toMatchObject({
       callCount: 9,
-      earlierCallCount: 4,
+      earlierCallCount: 6,
       shownEarlierCount: 0,
       earlierFailedCount: 1,
     });
     const shownAll = { choices: new Map(), keptHidden: new Map([["row:call0", 0]]) };
-    expect(itemsOf(long, shownAll)[0]).toMatchObject({ earlierCallCount: 0, shownEarlierCount: 4 });
+    expect(itemsOf(long, shownAll)[0]).toMatchObject({ earlierCallCount: 0, shownEarlierCount: 6 });
 
     // New calls keep the shown calls shown.
     const paging = { choices: new Map(), keptHidden: new Map([["row:call0", 2]]) };
     const grown = [...long, shellRow("call9")];
-    expect(itemsOf(grown, paging)[0]).toMatchObject({ earlierCallCount: 2, shownEarlierCount: 3 });
+    expect(itemsOf(grown, paging)[0]).toMatchObject({ earlierCallCount: 2, shownEarlierCount: 5 });
   });
 
   test("keeps the item of a run while the run and its folds do not change", () => {
     const rows = [shellRow("one"), shellRow("two")];
     const windowRows = windowRowsOf(rows);
-    const [item] = buildTurnItems(windowRows.rows, windowRows, NO_FOLDS, false);
+    const [item] = buildTurnItems(windowRows.rows, windowRows, NO_FOLDS, DISPLAY);
 
-    expect(buildTurnItems(windowRows.rows, windowRows, NO_FOLDS, false)[0]).toBe(item);
+    expect(buildTurnItems(windowRows.rows, windowRows, NO_FOLDS, DISPLAY)[0]).toBe(item);
     const folded = { choices: new Map([["row:one", "folded" as const]]), keptHidden: new Map() };
-    expect(buildTurnItems(windowRows.rows, windowRows, folded, false)[0]).not.toBe(item);
+    expect(buildTurnItems(windowRows.rows, windowRows, folded, DISPLAY)[0]).not.toBe(item);
   });
 
   test("keeps the rows that no run holds as their own items", () => {

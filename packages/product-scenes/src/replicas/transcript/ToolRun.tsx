@@ -1,7 +1,7 @@
 // A tool run of agent-chat-tool-run.tsx: the consecutive tool calls of a turn under one header.
 // The header shows the kind of the run, the calls of each kind, and the chevron that folds it. The
 // calls show along a guide line, each with the icon of its tool, its name, its command or its
-// summary, and its timing. A long run shows its latest five calls under the bar of its earlier
+// summary, and its timing. A long run shows its latest three calls under the bar of its earlier
 // calls. A run folds when its calls all ended and another row follows it. runs.ts moves the runs.
 import {
   ChevronDown,

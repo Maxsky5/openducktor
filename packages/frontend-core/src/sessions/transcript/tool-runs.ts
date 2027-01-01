@@ -493,35 +493,31 @@ export const groupToolRuns = (
   return segments;
 };
 
-/** A long open run shows this many of its latest calls, under a control that shows the others. */
-export const TOOL_RUN_LATEST_CALL_COUNT = 5;
-
-// The control takes the place of one call, so a run shows six lines at most until the reader asks
-// for its earlier calls.
-const MAX_SHOWN_CALL_COUNT = TOOL_RUN_LATEST_CALL_COUNT + 1;
-
 // A run can hold hundreds of calls, so the control shows its earlier calls a page at a time.
 const EARLIER_CALL_PAGE_SIZE = 25;
+
+// A page that would leave this many calls or fewer shows them too.
+const MAX_JOINED_CALL_COUNT = 5;
 
 /** The earlier calls of an open run: the calls that it hides, and the calls that the reader showed. */
 export type EarlierCalls = { earlierCallCount: number; shownEarlierCount: number };
 
 /**
- * The earlier calls of an open run. A run of six calls or fewer shows them all. A longer run hides
- * all the calls before its latest ones, until the reader shows some of them. The calls that the
- * reader showed stay shown while new calls come, so `keptHidden` is the count of the calls that
- * stay hidden then.
+ * The earlier calls of an open run, which shows its `visibleCalls` latest calls under a control
+ * for the others. The control takes the place of one call, so a run with only one more call shows
+ * them all. A longer run hides all the calls before its latest ones, until the reader shows some
+ * of them. The calls that the reader showed stay shown while new calls come, so `keptHidden` is
+ * the count of the calls that stay hidden then.
  */
 export const readEarlierCalls = (
   callCount: number,
   keptHidden: number | undefined,
+  visibleCalls: number,
 ): EarlierCalls => {
-  if (callCount <= MAX_SHOWN_CALL_COUNT) return { earlierCallCount: 0, shownEarlierCount: 0 };
-  const hidden = keptHidden ?? callCount - TOOL_RUN_LATEST_CALL_COUNT;
-  return {
-    earlierCallCount: hidden,
-    shownEarlierCount: callCount - TOOL_RUN_LATEST_CALL_COUNT - hidden,
-  };
+  if (callCount <= visibleCalls + 1) return { earlierCallCount: 0, shownEarlierCount: 0 };
+  const earlierCount = callCount - visibleCalls;
+  const hidden = keptHidden ?? earlierCount;
+  return { earlierCallCount: hidden, shownEarlierCount: earlierCount - hidden };
 };
 
 /**
@@ -529,7 +525,7 @@ export const readEarlierCalls = (
  * would leave only a few.
  */
 export const readEarlierCallStep = (earlierCallCount: number): number =>
-  earlierCallCount <= EARLIER_CALL_PAGE_SIZE + TOOL_RUN_LATEST_CALL_COUNT
+  earlierCallCount <= EARLIER_CALL_PAGE_SIZE + MAX_JOINED_CALL_COUNT
     ? earlierCallCount
     : EARLIER_CALL_PAGE_SIZE;
 

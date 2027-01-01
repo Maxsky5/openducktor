@@ -1,3 +1,4 @@
+import { TOOL_GROUP_VISIBLE_CALLS_RANGE } from "@openducktor/contracts";
 import type { ReactElement } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -14,6 +15,7 @@ import {
 import { ConnectionBanner } from "@/host-session/connection-banner";
 import { Button } from "@/ui/button";
 import { SegmentedControl } from "@/ui/fields";
+import { NumberStepper } from "@/ui/number-stepper";
 import { useTabBarSpace } from "@/navigation/tab-bar/tab-bar-metrics";
 import { appVersionLabel } from "@/platform/app-version";
 import { Screen } from "@/ui/screen";
@@ -99,6 +101,19 @@ export default function SettingsScreen(): ReactElement {
                 value={preferences.collapseFinishedToolCalls}
                 disabled={!preferences.groupToolCalls}
                 onValueChange={(collapseFinishedToolCalls) => update({ collapseFinishedToolCalls })}
+              />
+              <SettingsRow
+                title="Visible Tool Calls in a Group"
+                description="How many of its latest calls an open group shows."
+                trailing={
+                  <NumberStepper
+                    label="Visible Tool Calls in a Group"
+                    value={preferences.toolGroupVisibleCalls}
+                    {...TOOL_GROUP_VISIBLE_CALLS_RANGE}
+                    disabled={!preferences.groupToolCalls}
+                    onValueChange={(toolGroupVisibleCalls) => update({ toolGroupVisibleCalls })}
+                  />
+                }
               />
             </DividedCard>
           </SettingsSection>

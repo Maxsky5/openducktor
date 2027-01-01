@@ -16,6 +16,7 @@ import {
   type ToolRunSegment,
   type ToolRunSummary,
 } from "@openducktor/frontend-core/sessions/transcript/tool-runs";
+import { type ChatSettings, DEFAULT_CHAT_SETTINGS } from "@openducktor/contracts";
 
 // The tool runs of the desktop transcript. Each run is one row of the row window: its first row,
 // which shows the whole run. A call, a fold, or a page of earlier calls then changes only the
@@ -34,6 +35,16 @@ export type ToolRunFolds = {
    */
   keptHidden: ReadonlyMap<string, number>;
 };
+
+/**
+ * The chat settings that show tool runs. With `collapseFinishedToolCalls`, a run whose calls all
+ * ended and that another row follows folds, unless the reader opened it. A long open run shows its
+ * `toolGroupVisibleCalls` latest calls.
+ */
+export type ToolRunDisplay = Pick<
+  ChatSettings,
+  "collapseFinishedToolCalls" | "toolGroupVisibleCalls"
+>;
 
 /** The rows of the row window, where each tool run gives only its first row. */
 export type ToolRunWindowRows = {
@@ -148,12 +159,13 @@ const readToolRunItem = (
   run: ToolRun,
   folds: ToolRunFolds,
   foldsByDefault: boolean,
+  visibleCalls: number,
 ): ToolRunItem => {
   const choice = folds.choices.get(run.runKey);
   const folded = choice === undefined ? foldsByDefault : choice === "folded";
   const earlier = folded
     ? NO_EARLIER_CALLS
-    : readEarlierCalls(run.rows.length, folds.keptHidden.get(run.runKey));
+    : readEarlierCalls(run.rows.length, folds.keptHidden.get(run.runKey), visibleCalls);
   const previous = knownItems.get(run);
   if (
     previous &&
@@ -201,21 +213,21 @@ const joinAgentExchanges = (items: AgentChatTurnItem[]): AgentChatTurnItem[] => 
 
 /**
  * The rows of a turn in the row window, with each tool run and each exchange between agents as
- * one item. With `collapseFinishedRuns`, a run whose calls all ended and that another row follows
- * folds, unless the reader opened it.
+ * one item.
  */
 export const buildTurnItems = (
   rows: readonly AgentChatTranscriptRow[],
   windowRows: ToolRunWindowRows,
   folds: ToolRunFolds,
-  collapseFinishedRuns: boolean,
+  display: ToolRunDisplay,
 ): AgentChatTurnItem[] =>
   joinAgentExchanges(
     rows.map((row) => {
       const run = windowRows.runs.get(row.key);
       if (!run) return { kind: "row", key: row.key, row };
-      const foldsByDefault = collapseFinishedRuns && windowRows.settledRunKeys.has(run.runKey);
-      return readToolRunItem(run, folds, foldsByDefault);
+      const foldsByDefault =
+        display.collapseFinishedToolCalls && windowRows.settledRunKeys.has(run.runKey);
+      return readToolRunItem(run, folds, foldsByDefault, display.toolGroupVisibleCalls);
     }),
   );
 
@@ -225,5 +237,8 @@ export const buildToolRunItems = (
   classify: ToolRunClassifier,
 ): AgentChatTurnItem[] => {
   const windowRows = buildToolRunWindowRows([...rows], groupToolRuns(rows, classify));
-  return buildTurnItems(windowRows.rows, windowRows, NO_FOLDS, false);
+  return buildTurnItems(windowRows.rows, windowRows, NO_FOLDS, {
+    ...DEFAULT_CHAT_SETTINGS,
+    collapseFinishedToolCalls: false,
+  });
 };

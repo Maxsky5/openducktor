@@ -77,11 +77,15 @@ export const HORIZONTAL_SCROLLBAR_VISIBILITY_VALUES = ["system", "show", "hide"]
 export const THEME_PREFERENCE_VALUES = ["system", "light", "dark", "midnight"] as const;
 export const APP_PLATFORM_VALUES = ["win32", "linux", "darwin"] as const;
 
+/** The fewest and the most latest calls that a long open tool group can show. */
+export const TOOL_GROUP_VISIBLE_CALLS_RANGE = { min: 1, max: 10 } as const;
+
 export const DEFAULT_CHAT_SETTINGS = {
   steerMessagesByDefault: false,
   showThinkingMessages: false,
   groupToolCalls: true,
   collapseFinishedToolCalls: true,
+  toolGroupVisibleCalls: 3,
   expandFileDiffsByDefault: true,
   diffStyle: "split",
   diffIndicators: "bars",
@@ -813,11 +817,21 @@ export const settingsRepoConfigSchema = repoConfigSchema.omit({
 });
 export type SettingsRepoConfig = z.infer<typeof settingsRepoConfigSchema>;
 
+export const toolGroupVisibleCallsSchema = z
+  .number()
+  .int()
+  .min(TOOL_GROUP_VISIBLE_CALLS_RANGE.min)
+  .max(TOOL_GROUP_VISIBLE_CALLS_RANGE.max);
+
 export const chatSettingsSchema = z.object({
   steerMessagesByDefault: z.boolean().default(DEFAULT_CHAT_SETTINGS.steerMessagesByDefault),
   showThinkingMessages: z.boolean().default(DEFAULT_CHAT_SETTINGS.showThinkingMessages),
   groupToolCalls: z.boolean().default(DEFAULT_CHAT_SETTINGS.groupToolCalls),
   collapseFinishedToolCalls: z.boolean().default(DEFAULT_CHAT_SETTINGS.collapseFinishedToolCalls),
+  /** A long open tool group shows this many of its latest calls, under a control for the others. */
+  toolGroupVisibleCalls: toolGroupVisibleCallsSchema.default(
+    DEFAULT_CHAT_SETTINGS.toolGroupVisibleCalls,
+  ),
   expandFileDiffsByDefault: z.boolean().default(DEFAULT_CHAT_SETTINGS.expandFileDiffsByDefault),
   diffStyle: z.enum(CHAT_DIFF_STYLE_VALUES).default(DEFAULT_CHAT_SETTINGS.diffStyle),
   diffIndicators: z.enum(CHAT_DIFF_INDICATOR_VALUES).default(DEFAULT_CHAT_SETTINGS.diffIndicators),

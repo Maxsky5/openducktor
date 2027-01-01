@@ -160,7 +160,8 @@ A floating window stays over the app while the user works on something else, suc
 - The `groupToolCalls` chat setting turns runs off. Each call then shows as its own tool row with the same details. The mobile app has the same switch in its device preferences.
 - The header of a run says when its calls fail or stop. It says that the run runs only while the run is folded, because an open run shows its running calls in their lines.
 - The header of a run counts the calls of each kind. The edits count the files that they change, so a patch of five files counts as five edits.
-- An open run of more than six calls shows its latest five calls under a bar. The bar shows the earlier calls 25 at a time, and it also hides them again. Calls that the reader showed stay shown while new calls come.
+- The `toolGroupVisibleCalls` chat setting gives the count of the latest calls that a long open run shows under a bar. The default is 3. The bar takes the place of one call, so a run with only one more call shows them all. The mobile app has the same choice in its device preferences.
+- The bar shows the earlier calls 25 at a time, and it also hides them again. Calls that the reader showed stay shown while new calls come.
 - In a run that shows only its latest calls, a new call comes in at the bottom, and the oldest shown call goes out at the top, under the bar. The run keeps its height.
 - The `collapseFinishedToolCalls` chat setting folds a run once all its calls ended and another row follows it. A run that the reader opened or folded keeps that choice. The mobile app has the same switch in its device preferences.
 - A run folds and opens like an accordion with `CssPresenceReveal` and its `tool-run-reveal` motion.
