@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { runAfterTransition } from "./after-transition";
+import { runAfterSheetClose, runAfterTransition } from "./after-transition";
 
 type Listener = (event: { data: { closing: boolean } }) => void;
 
@@ -51,5 +51,21 @@ describe("runAfterTransition", () => {
     jest.advanceTimersByTime(1000);
     expect(task).not.toHaveBeenCalled();
     expect(navigation.listeners.size).toBe(0);
+  });
+});
+
+describe("runAfterSheetClose", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test.each([
+    { reducedMotion: false, callsAtOnce: 0 },
+    { reducedMotion: true, callsAtOnce: 1 },
+  ])("waits only for a sheet that slides (%p)", ({ reducedMotion, callsAtOnce }) => {
+    const task = jest.fn();
+    runAfterSheetClose(reducedMotion, task);
+    expect(task).toHaveBeenCalledTimes(callsAtOnce);
+    jest.advanceTimersByTime(1000);
+    expect(task).toHaveBeenCalledTimes(1);
   });
 });
