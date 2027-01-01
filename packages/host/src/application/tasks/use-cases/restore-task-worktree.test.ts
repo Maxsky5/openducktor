@@ -28,6 +28,10 @@ const fixture = async (worktreeCopyPaths: string[] = []) => {
   const claims = new Set(["custom-name"]);
   const branchClaims = createTaskBranchClaimsTestDouble({
     readTask: () => Effect.succeed([...claims]),
+    claim: (input) =>
+      Effect.sync(() => {
+        for (const { branchName } of input.claims) claims.add(branchName);
+      }),
     release: ({ branchNames }) =>
       Effect.sync(() => {
         for (const name of branchNames) claims.delete(name);
@@ -117,6 +121,17 @@ test("reattaches a claimed branch after removal outside Git and keeps its tip on
   expect(runGit(worktreePath, ["branch", "--show-current"])).toBe(local.branch);
   expect(runGit(worktreePath, ["rev-parse", "HEAD"])).toBe(initialBeta);
   await expect(restore(local)).rejects.toThrow("already exists");
+});
+
+test("offers a renamed branch again after the setup of its restore fails", async () => {
+  const { cloneB, worktreePath, initialBeta, options, restore } = await fixture(["../outside"]);
+  runGit(cloneB, ["worktree", "add", "-b", "renamed-by-user", worktreePath, "origin/beta"]);
+  await rm(worktreePath, { recursive: true });
+  const local = { kind: "local", branch: "renamed-by-user", remote: null } as const;
+  expect(await options()).toEqual([local]);
+  await expect(restore(local)).rejects.toThrow();
+  expect(runGit(cloneB, ["rev-parse", local.branch])).toBe(initialBeta);
+  expect(await options()).toEqual([local]);
 });
 
 test("offers a task branch published after the clone and tracks its exact remote tip", async () => {

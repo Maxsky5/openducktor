@@ -9,7 +9,7 @@ import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/work
 import { startupStep, updateStartupSteps } from "../../agent-sessions/session-startup-progress";
 import { copyWorktreeConfiguredFiles } from "../../agent-sessions/worktree-setup-plan";
 import { requireRemoteUpstreamFetchMapping } from "../git/worktree-target-fetch";
-import { createTaskBranch } from "./task-branch-claims";
+import { claimTaskBranch, createTaskBranch } from "./task-branch-claims";
 import { failOperationAfterRollback } from "../../tasks/support/start-rollback-failure";
 import {
   rollbackFailedTaskWorktree,
@@ -141,6 +141,15 @@ export const prepareTaskWorktree = (
             message: `The folder ${worktreePath} already exists. Refresh the task before restoring.`,
           });
         }
+        // The registration can be the only link between the task and a branch that the user renamed.
+        if (reuseBranch)
+          yield* claimTaskBranch(
+            ports.branchClaims,
+            { workspaceId, repoPath, taskId },
+            branch,
+          ).pipe(
+            Effect.mapError((error) => toHostOperationError(error, "worktreeStart.claimBranch")),
+          );
         // Removing the folder outside Git can leave its registration behind.
         if (yield* ports.git.isRegisteredWorktree(repoPath, worktreePath)) {
           yield* ports.git.removeWorktree(repoPath, worktreePath, false);
