@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { appActivitySource } from "@/host-session/device-sources";
 import { type AppStateSource, visibilityOf } from "./app-visibility-source";
@@ -10,6 +11,14 @@ export const appStateVisibility = visibilityOf(
   appActivitySource,
   (activity) => activity === "background",
 );
+
+/** True while the app is in the background. */
+export const useAppHidden = (): boolean =>
+  useSyncExternalStore(
+    appStateVisibility.subscribe,
+    appStateVisibility.isHidden,
+    appStateVisibility.isHidden,
+  );
 
 const appStateSource: AppStateSource<string | null | undefined> = {
   current: () => AppState.currentState,

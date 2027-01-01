@@ -27,6 +27,7 @@ import { LoadingState } from "@/ui/states";
 import { RunnerRegistrationSheet } from "./runner-registration-sheet";
 import { RunnerDetails, RunnerList } from "./runner-management";
 import { RunnerRepositories, RunnerRepository } from "./runner-checkout";
+import { RunnerResources } from "./runner-resources";
 
 function RunnerPage({
   list,
@@ -111,6 +112,7 @@ export function RunnerScreen() {
         <>
           <Stack.Screen options={{ title: runner.displayName }} />
           <RunnerDetails machine={runner} manage={manage} busy={busy} />
+          <RunnerResources runner={runner} />
           <RunnerRepositories runner={runner} busy={busy || manage.change.isPending} />
           <RunnerRegistrationSheet manage={manage} />
         </>
