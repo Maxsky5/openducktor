@@ -216,6 +216,19 @@ describe("undo", () => {
     await expectText("typed");
   });
 
+  test("takes back a line break over the whole text, and text goes in after the break", async () => {
+    await open("see [a.ts] now");
+    await press("a", "Meta");
+    await press("Enter", "Shift");
+    await expectText("\n");
+    await undo();
+    await expectText("see [a.ts] now");
+    await redo();
+    await expectText("\n");
+    await view.type("next");
+    await expectText("\nnext");
+  });
+
   test("never brings a draft back in another chat", async () => {
     await open("", "chat-a");
     await view.type("secret of a");

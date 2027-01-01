@@ -26,6 +26,8 @@ import {
   AgentChatComposer,
   attachFile,
   buildModel,
+  composerText,
+  editorOf,
   getEditorRoot,
   typeIntoComposer,
   patchModel,
@@ -267,6 +269,44 @@ describe("AgentChatComposer attachments", () => {
       expect(onSend).toHaveBeenCalledTimes(1);
     });
   });
+
+  test.each(["a file", "review comments"])(
+    "undo brings deleted text back until a message with only %s is sent",
+    async (sent) => {
+      const onSend = mock(async () => true);
+      const pendingSendItems = [
+        { key: "review_comments" as const, count: 1, accessibleLabel: "1 pending review comment" },
+      ];
+      const { container } = render(
+        <AgentChatComposer
+          model={buildModel({
+            modelControls: { selectedModelDescriptor: pdfModelDescriptor({ image: false }) },
+            delivery: { onSend, ...(sent === "review comments" && { pendingSendItems }) },
+          })}
+        />,
+      );
+      const undo = () => act(() => void editorOf(container).commands.undo());
+      const deleteText = () => {
+        act(() => void editorOf(container).commands.selectAll());
+        fireEvent.keyDown(getEditorRoot(container), { key: "Backspace", keyCode: 8 });
+        expect(composerText(container)).toBe("");
+      };
+      typeIntoComposer(container, "discarded");
+      if (sent === "a file") {
+        attachFile(container, new File(["pdf"], "brief.pdf", { type: "application/pdf" }));
+        await screen.findByTitle("brief.pdf");
+      }
+      deleteText();
+      undo();
+      expect(composerText(container)).toBe("discarded");
+      deleteText();
+
+      fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+      undo();
+      expect(composerText(container)).toBe("");
+    },
+  );
 
   test("does not rehydrate a submitted slash command while its send is pending", async () => {
     const storage = createMemoryClientStorage();

@@ -3,7 +3,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { isApplePlatform } from "@/lib/device-platform";
 import { isSteerShortcut } from "@/lib/steer-shortcut";
 import type { AgentChatComposerPromptRecall } from "../agent-chat-prompt-recall";
-import { dispatchUndoStep } from "./composer-document";
+import { dispatchUndoStep, textToSlice } from "./composer-document";
 import { deleteToLineStart } from "./composer-line-delete";
 import type { ComposerMenuController } from "./use-composer-menu";
 
@@ -15,7 +15,6 @@ export type ComposerKeyActions = {
   /** Inserts a row of the open menu. */
   pickRow: (index: number) => void;
   onSubmit: ((key: ComposerSubmitKey) => void) | null;
-  insertLineBreak: () => void;
   /** Puts the offered prediction in the draft, or null when the composer offers none. */
   acceptPrediction: (() => void) | null;
   promptRecall: AgentChatComposerPromptRecall | undefined;
@@ -102,13 +101,13 @@ export const handleComposerKey = (
   )
     return true;
 
+  const { schema, selection, tr } = view.state;
   if (event.key === "Enter") {
     if (onSubmit && !event.shiftKey) onSubmit("primary");
-    else actions.insertLineBreak();
+    else dispatchUndoStep(view, tr.replaceSelection(textToSlice(schema, "\n")));
     return true;
   }
   const isBackspace = event.key === "Backspace";
-  const { selection, tr } = view.state;
   if ((isBackspace || event.key === "Delete") && !selection.empty) {
     dispatchUndoStep(view, tr.deleteSelection());
     return true;

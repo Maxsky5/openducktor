@@ -83,7 +83,7 @@ const renderEditor = ({
     searchFiles: async () => [MAIN_FILE],
     ...catalogOverrides,
   });
-  const shown = { draft: initialDraft };
+  const shown = { draft: initialDraft, change: (_draft: AgentChatComposerDraft): void => {} };
   const handle = createRef<ComposerEditorHandle>();
   const onSubmit = mock(() => {});
   const onAddFiles = mock((_files: File[]) => {});
@@ -91,6 +91,7 @@ const renderEditor = ({
     const [draft, setDraft] = useState(initialDraft);
     const current = next.draft ?? draft;
     shown.draft = current;
+    shown.change = setDraft;
     return (
       <ComposerEditor
         ref={handle}
@@ -130,6 +131,8 @@ const renderEditor = ({
     },
     text: () => draftText(shown.draft),
     draft: () => shown.draft,
+    /** Changes the draft from outside the editor, as a message that returns does. */
+    change: (draft: AgentChatComposerDraft) => act(() => shown.change(draft)),
     type: (text: string) => typeIntoComposer(view.container, text),
     // ProseMirror reads the code of Backspace.
     press: (key: string, init: KeyboardEventInit = {}) =>
@@ -140,6 +143,7 @@ const renderEditor = ({
       }),
     selectAll: () => act(() => void editorOf(view.container).commands.selectAll()),
     undo: () => act(() => void editorOf(view.container).commands.undo()),
+    redo: () => act(() => void editorOf(view.container).commands.redo()),
     rerender: (next: HarnessOptions) => view.rerender(element(next)),
     unmount: view.unmount,
   };
@@ -226,6 +230,49 @@ describe("ComposerEditor", () => {
     view.press("Enter");
     view.press("Enter");
     expect(view.text()).toBe("one\n\n");
+  });
+
+  test.each([
+    { where: "a message", props: {}, init: { shiftKey: true } },
+    { where: "a form field", props: { onSubmit: null }, init: {} },
+  ])("a line break in $where replaces a full selection as one undo step", ({ props, init }) => {
+    const view = renderEditor({
+      ...props,
+      draft: draftOf(createTextSegment("see "), createFileReferenceSegment(MAIN_FILE)),
+    });
+    view.selectAll();
+    view.press("Enter", init);
+    expect(view.text()).toBe("\n");
+    view.undo();
+    expect(view.text()).toBe("see [file_reference]");
+    view.redo();
+    expect(view.text()).toBe("\n");
+  });
+
+  test("a message that returns before an open menu keeps its row, and the pick replaces only its text", async () => {
+    const other = buildFileSearchResult({ id: "other", name: "other.ts", path: "src/other.ts" });
+    const view = renderEditor({ catalog: { searchFiles: async () => [MAIN_FILE, other] } });
+    view.type("@app");
+    await screen.findAllByRole("option");
+    view.press("ArrowDown");
+    view.change(createComposerDraft("failed\n\n@app"));
+    view.press("Enter");
+    expect(view.draft().segments).toContainEqual(
+      expect.objectContaining({ kind: "file_reference", file: other }),
+    );
+    expect(view.text()).toBe("failed\n\n[file_reference]");
+    view.undo();
+    expect(view.text()).toBe("failed\n\n@app");
+  });
+
+  test("a draft that changes outside the editor closes a menu without its text, and opens none", async () => {
+    const view = renderEditor();
+    view.type("@app");
+    await screen.findByRole("option");
+    view.change(createComposerDraft("other"));
+    expect(screen.queryByRole("listbox")).toBeNull();
+    view.change(createComposerDraft("other @app"));
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   test.each([

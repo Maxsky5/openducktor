@@ -416,8 +416,8 @@ export const useComposerMenu = (
         return;
       }
       dismissedRef.current = null;
-      // A caret that moves and comes back keeps the active row.
-      if (next && isSamePlace(trigger, next) && trigger?.query === next.query) setTrigger(next);
+      // The same text keeps the active row, also after a returned message moved it in the draft.
+      if (next && trigger?.kind === next.kind && trigger.query === next.query) setTrigger(next);
       else show(next);
     },
     move: (direction) => {

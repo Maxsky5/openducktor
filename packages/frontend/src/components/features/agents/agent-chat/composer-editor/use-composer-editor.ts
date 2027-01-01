@@ -146,7 +146,11 @@ export const useComposerEditor = ({
 
   const handleTransaction = useStableCallback((transaction: Transaction): void => {
     const { view } = editor;
-    if (transaction.getMeta(FROM_OUTSIDE)) return;
+    if (transaction.getMeta(FROM_OUTSIDE)) {
+      // An open menu follows its text, which can now be in another segment of the draft.
+      if (menus.menu) menus.sync(shownRef.current.draft, readCaret(view));
+      return;
+    }
     const shownDraft: AgentChatComposerDraft | undefined = transaction.getMeta(SHOWN_DRAFT);
     if (transaction.docChanged || shownDraft) {
       const { draft: previous, echoes } = shownRef.current;
@@ -232,7 +236,6 @@ export const useComposerEditor = ({
       menus,
       pickRow,
       onSubmit,
-      insertLineBreak: () => editor.commands.splitBlock(),
       acceptPrediction: prediction && acceptPrediction,
       promptRecall,
       draft: shownRef.current.draft,
@@ -359,8 +362,9 @@ export const useComposerEditor = ({
     shownRef.current = { draftKey, draft: next, echoes: new WeakSet([draft.segments]) };
     const document = segmentsToDocument(view.state.schema, next.segments);
     const isSameDocument = document.eq(view.state.doc);
-    if (isNewDraft || (isComposerDraftEmpty(next) && !isSameDocument)) {
-      // Another draft, and the empty draft after a send, start without an undo history.
+    if (isNewDraft || isComposerDraftEmpty(next)) {
+      // Another draft, and the empty draft after a send, start without an undo history. A message
+      // can have only files or review comments, so the text can be empty before the send.
       menus.close();
       view.updateState(
         EditorState.create({
