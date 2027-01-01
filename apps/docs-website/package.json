@@ -14,7 +14,7 @@
     "worker:check": "WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --config wrangler.json && WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --config wrangler.preview.json"
   },
   "dependencies": {
-    "@fontsource-variable/space-grotesk": "^5.3.1",
+    "@fontsource-variable/space-grotesk": "^6.0.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@openducktor/build-tools": "workspace:*",
     "@openducktor/product-scenes": "workspace:*",
