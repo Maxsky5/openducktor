@@ -11,6 +11,7 @@ const PRICE_COLUMNS = [
   "model_id",
   "tier_id",
   "min_prompt",
+  "variant",
   "input",
   "cache_read",
   "cache_write_5m",
@@ -26,7 +27,7 @@ const BATCH = 100;
  * and tier. Tier ID 0 is a request without a recorded tier.
  */
 export const createUsagePriceTable = (
-  { run, values }: IndexQueries,
+  { run }: Pick<IndexQueries, "run">,
   names: ReturnType<typeof createUsageNameCache>,
 ) => {
   let pricedWith: UsagePricer | null = null;
@@ -42,32 +43,29 @@ export const createUsagePriceTable = (
     update: (pricer: UsagePricer): Effect.Effect<string, HostOperationErrorAggregate> =>
       Effect.gen(function* () {
         if (pricer === pricedWith && names.lastId() === pricedThroughId) return digest;
-        // Antigravity records model IDs with variants, such as `claude-opus-5-5-high`. A name that
-        // it records takes the rates of its longest listed prefix, for every runtime.
-        const variants = new Set(
-          (yield* values(
-            "SELECT DISTINCT provider_id, model_id FROM unit WHERE runtime = 'antigravity'",
-          )).map(([provider, model]) => `${provider}:${model}`),
-        );
         const rows: number[] = [];
         const tiers: [number, string | null][] = [[0, null], ...names.entries("tier")];
         for (const [providerId, provider] of names.entries("provider"))
           for (const [modelId, model] of names.entries("model"))
-            for (const [tierId, tier] of tiers)
-              for (const { minPrompt, rates } of (variants.has(`${providerId}:${modelId}`)
-                ? pricer.stepsForVariant(provider, model, tier)
-                : pricer.stepsFor(provider, model, tier)) ?? [])
+            for (const [tierId, tier] of tiers) {
+              const exact = pricer.stepsFor(provider, model, tier);
+              // Antigravity records model IDs with variants, such as `claude-opus-5-5-high`. Only
+              // its requests take the rates of the longest listed prefix.
+              const steps = exact ?? pricer.stepsForVariant(provider, model, tier) ?? [];
+              for (const { minPrompt, rates } of steps)
                 rows.push(
                   providerId,
                   modelId,
                   tierId,
                   minPrompt,
+                  exact ? 0 : 1,
                   rates.input,
                   rates.cacheRead,
                   rates.cacheWrite5m,
                   rates.cacheWrite1h,
                   rates.output,
                 );
+            }
         yield* run("DELETE FROM price");
         for (let start = 0; start < rows.length; start += BATCH * COLUMNS) {
           const batch = rows.slice(start, start + BATCH * COLUMNS);

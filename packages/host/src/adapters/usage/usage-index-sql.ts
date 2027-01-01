@@ -105,6 +105,8 @@ CREATE TEMP TABLE IF NOT EXISTS merged (
 CREATE INDEX IF NOT EXISTS temp.merged_by_time ON merged (occurred_at_ms);
 CREATE TEMP TABLE IF NOT EXISTS price (
   provider_id INTEGER NOT NULL, model_id INTEGER NOT NULL, tier_id INTEGER NOT NULL, min_prompt INTEGER NOT NULL,
+  -- 1 for the rates of a listed prefix, which only Antigravity requests take.
+  variant INTEGER NOT NULL,
   input REAL NOT NULL, cache_read REAL NOT NULL, cache_write_5m REAL NOT NULL, cache_write_1h REAL NOT NULL, output REAL NOT NULL,
   PRIMARY KEY (provider_id, model_id, tier_id, min_prompt)
 ) WITHOUT ROWID;
@@ -179,6 +181,7 @@ counted AS (
   -- The rate step of the largest prompt size below the prompt of the request.
   LEFT JOIN price p ON c.copy = 1 AND c.measured
     AND p.provider_id = c.provider_id AND p.model_id = c.model_id AND p.tier_id = c.tier_id
+    AND (p.variant = 0 OR c.runtime = 'antigravity')
     AND p.min_prompt = (SELECT MAX(q.min_prompt) FROM price q
       WHERE q.provider_id = c.provider_id AND q.model_id = c.model_id AND q.tier_id = c.tier_id
         AND (q.min_prompt = 0 OR c.prompt > q.min_prompt))

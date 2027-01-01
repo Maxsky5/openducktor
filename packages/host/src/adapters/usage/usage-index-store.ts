@@ -207,7 +207,7 @@ const createConnection = (database: SqliteDatabase) => {
     );
   const exec = (sql: string) => execOn(database, sql);
   const names = createUsageNameCache({ values, run });
-  const prices = createUsagePriceTable({ run, values }, names);
+  const prices = createUsagePriceTable({ run }, names);
   const { applySource, dropUnits, sources } = createUsageSourceWriter({ values, run }, names);
 
   /** Merges the copies of the requests that `copiedSql` selects, for the rollups after it. */
