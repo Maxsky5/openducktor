@@ -1,7 +1,9 @@
+import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { totalmem } from "node:os";
 import { Effect } from "effect";
 import { z } from "zod";
 import type { UsageUnit } from "../../domain/usage/usage-unit";
-import type { HostOperationErrorAggregate } from "../../effect/host-errors";
+import { type HostOperationErrorAggregate, toHostOperationError } from "../../effect/host-errors";
 import {
   openSqliteDatabase,
   type SqliteDatabase,
@@ -213,6 +215,31 @@ const scalar = (database: SqliteDatabase, sql: string) =>
     Effect.map((rows) => count.parse(rows[0]?.[0]) ?? 0),
   );
 
+/** Bytes of one read of the file cache. */
+const CACHE_READ_BYTES = 8 << 20;
+/** A file above this share of the memory would push other files out of the cache. */
+const CACHE_MEMORY_SHARE = 4;
+
+/**
+ * Reads a database once from its first to its last byte, so the system caches it. A full scan
+ * follows the rows over the whole file in pages of 4 KB, which takes about 10 times as long as
+ * this pass on a file that is not cached yet.
+ */
+const cacheDatabaseFile = (path: string) =>
+  Effect.try({
+    try: () => {
+      if (statSync(path).size > totalmem() / CACHE_MEMORY_SHARE) return;
+      const file = openSync(path, "r");
+      try {
+        const buffer = Buffer.allocUnsafe(CACHE_READ_BYTES);
+        while (readSync(file, buffer, 0, buffer.length, null) > 0);
+      } finally {
+        closeSync(file);
+      }
+    },
+    catch: (cause) => toHostOperationError(cause, "usage.opencode.cache", { path }),
+  });
+
 const FULL_READ = { mark: 0, afterRowId: -1 };
 
 /** A message table with its query and what the last read saw of it. */
@@ -360,6 +387,7 @@ export const readOpenCodeUsage = (
     (database) =>
       Effect.gen(function* () {
         yield* database.exec("PRAGMA busy_timeout = 1000");
+        if (previous === null) yield* cacheDatabaseFile(path);
         // One read transaction: the table states and the rows come from the same snapshot.
         yield* database.exec("BEGIN");
         const v2 = yield* hasColumns(database, V2_COLUMNS);

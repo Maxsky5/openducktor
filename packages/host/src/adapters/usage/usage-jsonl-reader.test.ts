@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { appendFile, mkdtemp, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { zstdCompressSync } from "node:zlib";
@@ -50,6 +50,20 @@ describe("readJsonlLines", () => {
     const file = path.join(directory, "rollout.jsonl.zst");
     await writeFile(file, zstdCompressSync(Buffer.from('{"a":1}\n{"b":2}')));
     expect(await read(file, 0, true)).toEqual({ lines: ['{"a":1}', '{"b":2}'], resume: null });
+  });
+
+  test("joins lines that span several chunks, in both formats", async () => {
+    // The reader takes 1 MiB at a time. The first line covers three chunks.
+    const lines = ["a".repeat(2_500_000), "", "b", "c".repeat(1_048_576), "d"];
+    const plain = path.join(directory, "rollout.jsonl");
+    await writeFile(plain, `${lines.join("\n")}\n`);
+    const compressed = path.join(directory, "rollout.jsonl.zst");
+    await writeFile(compressed, zstdCompressSync(Buffer.from(lines.join("\n"))));
+    const expected = lines.filter((line) => line !== "");
+    const first = await read(plain);
+    expect(first.lines).toEqual(expected);
+    expect(first.resume?.offset).toBe((await stat(plain)).size);
+    expect((await read(compressed, 0, true)).lines).toEqual(expected);
   });
 
   test("passes only the lines that the filter accepts", async () => {

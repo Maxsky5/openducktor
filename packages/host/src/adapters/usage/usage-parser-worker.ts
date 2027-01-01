@@ -10,7 +10,7 @@ if (!port) throw new Error("The usage parser must run in a worker thread.");
  * Claims jobs of a run through the shared counter until none are left or the run is canceled.
  * The parsers claim jobs themselves, so they never wait for the index worker between jobs.
  */
-const work = async (indexPort: MessagePort, run: UsageParseRun) => {
+const claimJobs = async (indexPort: MessagePort, run: UsageParseRun) => {
   const shared = new Int32Array(run.claims);
   while (Atomics.load(shared, 1) === 0) {
     const index = Atomics.add(shared, 0, 1);
@@ -40,6 +40,13 @@ const work = async (indexPort: MessagePort, run: UsageParseRun) => {
       } satisfies UsageParseReply);
     }
   }
+};
+
+/** A compressed rollout decodes outside this thread, so the parser reads another source meanwhile. */
+const SOURCES_AT_ONCE = 2;
+
+const work = async (indexPort: MessagePort, run: UsageParseRun) => {
+  await Promise.all(Array.from({ length: SOURCES_AT_ONCE }, () => claimJobs(indexPort, run)));
   indexPort.postMessage({ kind: "idle", runId: run.runId } satisfies UsageParseReply);
 };
 

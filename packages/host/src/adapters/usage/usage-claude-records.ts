@@ -2,10 +2,25 @@ import { z } from "zod";
 import type { UsageTokens, UsageUnit } from "../../domain/usage/usage-unit";
 import type { UsageLineFilter } from "./usage-jsonl-reader";
 
-/** Lines without this text cannot hold an assistant record. */
 const ASSISTANT_TYPE = Buffer.from('"type":"assistant"');
+const USER_TYPE = Buffer.from('"type":"user"');
+const TYPE_KEY = Buffer.from('"type":"');
+/** A user record names its type in its first bytes, before its content. */
+const USER_TYPE_WITHIN = 400;
+
+/** True when the first type of a line is the one of a user record. */
+const isUserLine = (line: Buffer): boolean => {
+  const head = line.subarray(0, USER_TYPE_WITHIN);
+  const user = head.indexOf(USER_TYPE);
+  return user >= 0 && user === head.indexOf(TYPE_KEY);
+};
+
+/**
+ * A line without the assistant type cannot hold an assistant record. Half of the bytes of a
+ * history are tool results in user records, so their first bytes decide.
+ */
 export const CLAUDE_USAGE_LINE_FILTER: UsageLineFilter = (line) =>
-  line.indexOf(ASSISTANT_TYPE) >= 0;
+  !isUserLine(line) && line.includes(ASSISTANT_TYPE);
 
 const count = z.number().int().nonnegative().optional().catch(undefined);
 const label = z.string().min(1).optional().catch(undefined);
@@ -21,28 +36,30 @@ const usageFieldsSchema = z.object({
   speed: label,
 });
 
-const assistantRecordSchema = z.object({
-  type: z.literal("assistant"),
-  sessionId: z.string().min(1),
-  timestamp: z.iso.datetime({ offset: true }),
-  uuid: label,
-  cwd: label,
-  requestId: label,
-  isApiErrorMessage: z.boolean().optional().catch(undefined),
-  message: z.object({
-    id: label,
-    model: label,
-    // A response without usage is still model activity. It counts as unmeasured.
-    usage: usageFieldsSchema
-      .extend({
-        iterations: z
-          .array(usageFieldsSchema.extend({ type: label, model: label }))
-          .optional()
-          .catch(undefined),
-      })
-      .optional(),
+const assistantRecordSchema = z.compile(
+  z.object({
+    type: z.literal("assistant"),
+    sessionId: z.string().min(1),
+    timestamp: z.iso.datetime({ offset: true }),
+    uuid: label,
+    cwd: label,
+    requestId: label,
+    isApiErrorMessage: z.boolean().optional().catch(undefined),
+    message: z.object({
+      id: label,
+      model: label,
+      // A response without usage is still model activity. It counts as unmeasured.
+      usage: usageFieldsSchema
+        .extend({
+          iterations: z
+            .array(usageFieldsSchema.extend({ type: label, model: label }))
+            .optional()
+            .catch(undefined),
+        })
+        .optional(),
+    }),
   }),
-});
+);
 
 /** The record type decides whether a line is an assistant record at all. */
 const recordTypeSchema = z.object({ type: z.string() });

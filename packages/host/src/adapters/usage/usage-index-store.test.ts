@@ -157,6 +157,16 @@ describe("usage index store", () => {
     expect([row?.sessions, row?.input]).toEqual([2, 1_000_000]);
   });
 
+  test("moves the tokens of a request to the first path when a later read finds a copy there", async () => {
+    await write(source("/p/b.jsonl", [unit({ session: "b" })]));
+    const earlier = Date.parse("2026-11-02T10:00:00Z");
+    await write(source("/p/a.jsonl", [unit({ session: "a", occurredAtMs: earlier })]));
+    const firstDay = await report(utc, "2026-11-02", "2026-11-02");
+    const secondDay = await report(utc, "2026-11-04", "2026-11-04");
+    expect(firstDay.byRuntime[0]).toMatchObject({ input: 1_000_000, sessions: 1 });
+    expect(secondDay.byRuntime[0]).toMatchObject({ input: 0, sessions: 1 });
+  });
+
   test("counts fork copies in one database for each of their sessions", async () => {
     await write(source("/p/opencode.db", [unit(), unit({ session: "fork" })]));
     const [row] = (await report()).byRuntime;
