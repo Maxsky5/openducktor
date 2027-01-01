@@ -9,7 +9,8 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import type { AgentChatComposerPromptRecall } from "../agent-chat-prompt-recall";
 import { type ComposerCatalog, EMPTY_COMPOSER_CATALOG } from "./composer-catalog";
-import { ComposerEditor, type ComposerEditorHandle } from "./composer-editor";
+import { ComposerEditor } from "./composer-editor";
+import type { ComposerEditorHandle } from "./composer-editor.types";
 
 /** A draft as text, with `[name]` for a file chip. */
 const parseDraft = (text: string): AgentChatComposerDraft => ({

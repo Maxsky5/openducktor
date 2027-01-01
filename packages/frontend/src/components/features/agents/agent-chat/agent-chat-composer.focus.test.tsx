@@ -17,16 +17,14 @@ import { createWorkspaceSessionChatDraftPersistence } from "@openducktor/fronten
 import { describe, expect, onTestFinished, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { AgentChatComposer, buildModel, patchModel } from "./agent-chat-composer-test-helpers";
 import {
-  AgentChatComposer,
-  buildModel,
   typeIntoComposer,
-  patchModel,
   getEditorRoot,
   composerText,
   editorOf,
   textBeforeCaret,
-} from "./agent-chat-composer-test-helpers";
+} from "./composer-editor/composer-editor.test-support";
 
 test("focuses the selected session editor when it becomes interactive", () => {
   const model = buildModel();

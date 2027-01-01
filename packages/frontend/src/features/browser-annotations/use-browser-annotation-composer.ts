@@ -6,7 +6,7 @@ import {
   appendTextToDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
-import type { ComposerDelivery } from "@/components/features/agents/agent-chat/agent-chat.types";
+import type { AgentChatSend } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { sendWithPendingItems } from "@openducktor/frontend-core/sessions/composer/agent-chat-pending-send";
 import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/send/agent-chat-send-result";
@@ -33,7 +33,7 @@ export function useBrowserAnnotationComposer({
 }: {
   owner: InlineCommentOwner | null;
   workingDirectory: string | null;
-  onSend: ComposerDelivery["onSend"];
+  onSend: AgentChatSend["onSend"];
 }) {
   const annotationStore = useBrowserAnnotationStore();
   const { feedback } = useClientConnection();

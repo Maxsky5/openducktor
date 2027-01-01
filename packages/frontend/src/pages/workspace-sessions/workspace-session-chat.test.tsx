@@ -99,7 +99,7 @@ import {
   createSkillReferenceSegment,
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
-import { typeIntoComposer } from "@/components/features/agents/agent-chat/agent-chat-composer-test-helpers";
+import { typeIntoComposer } from "@/components/features/agents/agent-chat/composer-editor/composer-editor.test-support";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import { useWorkspaceSessionChatActions } from "./use-workspace-session-chat-actions";
 import { useAgentMessageSendPolicy } from "@openducktor/frontend-core/sessions/send/use-agent-message-send-policy";

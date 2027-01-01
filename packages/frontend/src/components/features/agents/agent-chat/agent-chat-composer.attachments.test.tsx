@@ -26,12 +26,14 @@ import {
   AgentChatComposer,
   attachFile,
   buildModel,
+  patchModel,
+} from "./agent-chat-composer-test-helpers";
+import {
   composerText,
   editorOf,
   getEditorRoot,
   typeIntoComposer,
-  patchModel,
-} from "./agent-chat-composer-test-helpers";
+} from "./composer-editor/composer-editor.test-support";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const render = (element: ReactNode, options?: RenderOptions) =>

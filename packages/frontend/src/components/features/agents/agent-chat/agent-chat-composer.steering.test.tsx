@@ -13,12 +13,11 @@ import {
   AgentChatComposer,
   attachFile,
   buildModel,
-  getEditorRoot,
   queueModel,
   steeredIds,
-  typeIntoComposer,
   patchModel,
 } from "./agent-chat-composer-test-helpers";
+import { getEditorRoot, typeIntoComposer } from "./composer-editor/composer-editor.test-support";
 import type { AgentChatMessageQueueAction } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 
 const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });
@@ -121,29 +120,6 @@ describe("AgentChatComposer steering", () => {
       }
     },
   );
-
-  test("scrolls the transcript to its end before the message goes out", () => {
-    const calls: string[] = [];
-    const { container } = render(
-      <AgentChatComposer
-        model={buildModel({
-          delivery: {
-            onSend: async () => {
-              calls.push("send");
-              return true;
-            },
-          },
-          conversation: {
-            readMessages: () => [],
-            scrollToBottomOnSend: () => void calls.push("scroll"),
-          },
-        })}
-      />,
-    );
-    typeIntoComposer(container, "message");
-    fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
-    expect(calls).toEqual(["scroll", "send"]);
-  });
 
   test.each([false, true])(
     "maps Enter, Send, and the alternate shortcut with default steering %s",

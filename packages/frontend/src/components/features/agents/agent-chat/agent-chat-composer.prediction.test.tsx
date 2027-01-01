@@ -12,9 +12,9 @@ import {
   AgentChatComposer,
   buildComposerCatalog,
   buildModel,
-  typeIntoComposer,
   patchModel,
 } from "./agent-chat-composer-test-helpers";
+import { typeIntoComposer } from "./composer-editor/composer-editor.test-support";
 
 const render = (element: ReactElement) => renderView(element, { wrapper: QueryProvider });
 

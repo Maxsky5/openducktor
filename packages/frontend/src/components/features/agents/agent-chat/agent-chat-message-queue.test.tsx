@@ -30,7 +30,8 @@ import type {
 } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
-import { buildModel, typeIntoComposer } from "./agent-chat-composer-test-helpers";
+import { buildModel } from "./agent-chat-composer-test-helpers";
+import { typeIntoComposer } from "./composer-editor/composer-editor.test-support";
 import {
   AgentChatMessageQueue,
   AgentChatMessageQueuePauseNotice,

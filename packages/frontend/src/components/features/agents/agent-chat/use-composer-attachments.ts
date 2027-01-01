@@ -1,10 +1,10 @@
 import {
-  type AgentChatComposerDraft,
   appendAttachmentsToDraft,
   removeAttachmentFromDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { type RefObject, useCallback, useRef } from "react";
 import { buildComposerAttachmentsFromFiles } from "./agent-chat-attachment-intake";
+import type { ComposerDraft } from "./use-composer-draft";
 
 export type ComposerAttachments = {
   inputRef: RefObject<HTMLInputElement | null>;
@@ -19,13 +19,11 @@ export type ComposerAttachments = {
 export function useComposerAttachments({
   accept,
   isInputDisabled,
-  draftRef,
-  onDraftChange,
+  draft: { latestRef, change },
 }: {
   accept: string;
   isInputDisabled: boolean;
-  draftRef: RefObject<AgentChatComposerDraft>;
-  onDraftChange: (draft: AgentChatComposerDraft) => void;
+  draft: ComposerDraft;
 }): ComposerAttachments {
   const inputRef = useRef<HTMLInputElement | null>(null);
   // A send clears the draft at once, so the user can write the next message while it runs.
@@ -34,15 +32,14 @@ export function useComposerAttachments({
     (files: File[]): void => {
       if (isDisabled) return;
       const attachments = buildComposerAttachmentsFromFiles(files);
-      if (attachments.length > 0)
-        onDraftChange(appendAttachmentsToDraft(draftRef.current, attachments));
+      if (attachments.length > 0) change(appendAttachmentsToDraft(latestRef.current, attachments));
     },
-    [draftRef, isDisabled, onDraftChange],
+    [change, isDisabled, latestRef],
   );
   const remove = useCallback(
     (attachmentId: string): void =>
-      onDraftChange(removeAttachmentFromDraft(draftRef.current, attachmentId)),
-    [draftRef, onDraftChange],
+      change(removeAttachmentFromDraft(latestRef.current, attachmentId)),
+    [change, latestRef],
   );
   const openPicker = useCallback((): void => {
     if (!isDisabled) inputRef.current?.click();

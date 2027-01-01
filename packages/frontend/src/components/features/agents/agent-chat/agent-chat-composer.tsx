@@ -52,9 +52,11 @@ import {
   resolveComposerAutofocus,
 } from "./agent-chat-composer-autofocus";
 import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
-import { ComposerEditor, type ComposerEditorHandle } from "./composer-editor/composer-editor";
+import { ComposerEditor } from "./composer-editor/composer-editor";
+import type { ComposerEditorHandle } from "./composer-editor/composer-editor.types";
 import { type ComposerState, composerStateOf } from "./composer-state";
 import { type ComposerAttachments, useComposerAttachments } from "./use-composer-attachments";
+import { useComposerDraft } from "./use-composer-draft";
 import { useComposerSend } from "./use-composer-send";
 import { AgentChatMessageQueue } from "./agent-chat-message-queue";
 import {
@@ -67,8 +69,6 @@ import {
   AgentChatComposerSendControl,
 } from "./agent-chat-composer-pending-items";
 import { AgentContextUsageIndicator } from "./agent-context-usage-indicator";
-import { useAgentChatComposerDraftState } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-draft-state";
-import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { useAgentChatSettings } from "./agent-chat-settings-context";
 import { useComposerPolicy } from "@openducktor/frontend-core/sessions/composer/agent-chat-composer-policy";
 import type { TerminalExcerpt } from "@openducktor/frontend-core/terminals/terminal-excerpt";
@@ -115,16 +115,11 @@ export function AgentChatComposer({
   const primaryMode: AgentMessageSubmitMode = chatSettings?.steerMessagesByDefault
     ? "steer"
     : "default";
-  const { activity, conversation, delivery, displayedSessionKey, draftScope, modelControls } =
-    model;
+  const { activity, delivery, displayedSessionKey, draftScope, modelControls } = model;
   const composerState = useMemo(() => composerStateOf(model), [model]);
 
-  const draftState = useAgentChatComposerDraftState({
-    scope: draftScope,
-    visibility: documentVisibility,
-  });
-  const { draft, draftKey, commitDraft } = draftState;
-  const draftRef = useRef<AgentChatComposerDraft>(draft);
+  const composerDraft = useComposerDraft(draftScope);
+  const { draft, draftKey } = composerDraft.state;
   const editorRef = useRef<ComposerEditorHandle | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const handoffSelection = delivery.handoff?.selection;
@@ -146,20 +141,11 @@ export function AgentChatComposer({
     pendingSendBlockedReason,
     prediction,
   } = policy;
-  const handleDraftChange = useCallback(
-    (nextDraft: AgentChatComposerDraft) => {
-      draftRef.current = nextDraft;
-      commitDraft(nextDraft);
-    },
-    [commitDraft],
-  );
-
   const attachmentAccept = composerFileInputAccept(policy, handoffSelection !== undefined);
   const attachments = useComposerAttachments({
     accept: attachmentAccept,
     isInputDisabled: isComposerInputDisabled,
-    draftRef,
-    onDraftChange: handleDraftChange,
+    draft: composerDraft,
   });
   const { addFiles } = attachments;
 
@@ -174,10 +160,6 @@ export function AgentChatComposer({
     }),
     [addFiles],
   );
-
-  useLayoutEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
 
   const scheduleComposerFocus = useAgentChatComposerFocus({
     editorRef,
@@ -196,13 +178,11 @@ export function AgentChatComposer({
   const promptRecall = useAgentChatComposerPromptRecall({
     sessionKey: displayedSessionKey,
     draft,
-    readConversationMessages: conversation?.readMessages,
+    readConversationMessages: model.readConversationMessages,
   });
   const { submit, submitFromEditor } = useComposerSend({
-    model,
     composerState,
-    draftState,
-    draftRef,
+    draft: composerDraft,
     primaryMode,
     settingsReady,
     policy,
@@ -282,7 +262,7 @@ export function AgentChatComposer({
             ref={editorRef}
             draftKey={draftKey}
             draft={draft}
-            onDraftChange={handleDraftChange}
+            onDraftChange={composerDraft.change}
             onSubmit={submitFromEditor}
             onAddFiles={addFiles}
             catalog={model.promptInput}

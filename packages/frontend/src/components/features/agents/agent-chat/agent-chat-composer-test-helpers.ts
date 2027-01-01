@@ -1,13 +1,10 @@
 import { createMemoryDraftPersistence } from "@openducktor/frontend-core/test-support/memory-draft-persistence";
-import { act, fireEvent } from "@testing-library/react";
-import type { Editor } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { fireEvent } from "@testing-library/react";
 import { createElement, type ComponentProps } from "react";
 import { type ChatSettings, DEFAULT_CHAT_SETTINGS } from "@openducktor/contracts";
 import { AgentChatComposer as Composer } from "./agent-chat-composer";
 import type { AgentChatComposerModel } from "./agent-chat.types";
 import { type ComposerCatalog, EMPTY_COMPOSER_CATALOG } from "./composer-editor/composer-catalog";
-import { CHIP_NODE, textToSlice } from "./composer-editor/composer-document";
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
 import { buildModelSelection } from "./agent-chat-test-fixtures";
 import type {
@@ -47,7 +44,7 @@ type PromptInputOverrides = Partial<Omit<ComposerCatalog, PromptInputGroup>> & {
 
 /** The fields of a composer model that a test sets, by group. */
 export type ComposerModelOverrides = Partial<
-  Pick<AgentChatComposerModel, "displayedSessionKey" | "draftScope" | "conversation">
+  Pick<AgentChatComposerModel, "displayedSessionKey" | "draftScope" | "readConversationMessages">
 > & {
   activity?: Partial<AgentChatComposerModel["activity"]>;
   delivery?: Partial<AgentChatComposerModel["delivery"]>;
@@ -131,50 +128,10 @@ export const buildModel = (overrides: ComposerModelOverrides = {}): AgentChatCom
     overrides,
   );
 
-export const getEditorRoot = (container: HTMLElement): HTMLElement => {
-  const editorRoot = container.querySelector("[data-composer-editor]");
-  if (!(editorRoot instanceof HTMLElement)) {
-    throw new Error("Expected the composer editor");
-  }
-  return editorRoot;
-};
-
 export const attachFile = (container: HTMLElement, file: File): void => {
   const input = container.querySelector('input[type="file"]');
   if (!(input instanceof HTMLInputElement)) throw new Error("Expected hidden attachment input");
   fireEvent.change(input, { target: { files: [file] } });
-};
-
-/** The editor behind a text field. Tiptap puts it on the element for tests. */
-export const editorOf = (container: HTMLElement): Editor => {
-  const root: HTMLElement & { editor?: Editor } = getEditorRoot(container);
-  if (!root.editor) throw new Error("Expected a composer editor");
-  return root.editor;
-};
-
-/** The text that the editor shows, with its line breaks, up to `end`. */
-export const composerText = (container: HTMLElement, end?: number): string => {
-  const { doc } = editorOf(container).state;
-  return doc.textBetween(0, end ?? doc.content.size, "\n");
-};
-
-export const textBeforeCaret = (container: HTMLElement): string =>
-  composerText(container, editorOf(container).state.selection.head);
-
-/** Types over the text after the last chip, as the browser reports typed text. */
-export const typeIntoComposer = (container: HTMLElement, value: string): void => {
-  const { view } = editorOf(container);
-  act(() => {
-    if (!view.hasFocus()) view.focus();
-    const { doc, schema, tr } = view.state;
-    let start = 1;
-    doc.descendants((node, position) => {
-      if (node.type.name === CHIP_NODE) start = position + node.nodeSize;
-    });
-    tr.setSelection(TextSelection.create(doc, start, doc.content.size - 1));
-    tr.replaceSelection(textToSlice(schema, value));
-    view.dispatch(tr);
-  });
 };
 
 export function AgentChatComposer({

@@ -19,7 +19,8 @@ import {
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
-import { buildModel, typeIntoComposer } from "./agent-chat-composer-test-helpers";
+import { buildModel } from "./agent-chat-composer-test-helpers";
+import { typeIntoComposer } from "./composer-editor/composer-editor.test-support";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createMemoryClientStorage } from "@openducktor/frontend-core/platform/client-storage";
 

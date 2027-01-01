@@ -142,12 +142,8 @@ export type AgentChatComposerModel = {
   modelControls: ComposerModelControls;
   activity: ComposerActivity;
   delivery: ComposerDelivery;
-  /** The transcript above the composer. The chat surface adds it. */
-  conversation?: {
-    /** Reads the messages that the chat shows now. */
-    readMessages: () => readonly AgentChatMessage[];
-    scrollToBottomOnSend: () => void;
-  };
+  /** Reads the messages that the chat shows now. The chat surface adds it. */
+  readConversationMessages?: () => readonly AgentChatMessage[];
 };
 
 export type AgentChatSurfaceModel = {

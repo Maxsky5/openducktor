@@ -45,7 +45,10 @@ export function useSessionPromptInput({
     typeof resolveChatComposerPromptInputRuntime
   >[0]["runtimeReadinessState"];
   reusablePrompts: ReusablePrompt[];
-  /** False for a chat whose first message cannot set a goal, so its menu has no `/goal`. */
+  /**
+   * False for a chat whose first message cannot set a goal. The menu then leaves out the `/goal` of
+   * OpenDucktor. A `goal` command of the runtime itself stays.
+   */
   offersGoal?: boolean;
   /** The side chats of the chat, for a caller above their provider. */
   sideChats?: SideChatScope | undefined;

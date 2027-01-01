@@ -1,4 +1,5 @@
 import type { BaseWindow, MenuItemConstructorOptions } from "electron";
+import type { EditHistoryCommand } from "./edit-history-command";
 
 export type MainMenuInput = {
   isDevelopment: boolean;
@@ -8,8 +9,6 @@ export type MainMenuInput = {
   onReloadWindow: (window: BaseWindow | undefined, ignoreCache: boolean) => void;
   onEditHistory: (window: BaseWindow | undefined, command: EditHistoryCommand) => void;
 };
-
-export type EditHistoryCommand = "undo" | "redo";
 
 const checkForUpdatesMenuItem = (onCheckForUpdates: () => void): MenuItemConstructorOptions => ({
   label: "Check for Updates...",

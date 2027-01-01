@@ -11,9 +11,8 @@ import {
   AgentChatComposer,
   buildModel,
   type ComposerModelOverrides,
-  editorOf,
-  typeIntoComposer,
 } from "./agent-chat-composer-test-helpers";
+import { editorOf, typeIntoComposer } from "./composer-editor/composer-editor.test-support";
 
 const render = (element: ReactElement) => renderView(element, { wrapper: QueryProvider });
 
@@ -34,13 +33,6 @@ const buildComposerModel = (overrides: ComposerModelOverrides = {}): AgentChatCo
     ...overrides,
     promptInput: { slashCommands: { slashCommands: [COMPACT_SLASH_COMMAND] } },
   });
-
-const conversationOf = (
-  readMessages: () => readonly AgentChatMessage[],
-): NonNullable<AgentChatComposerModel["conversation"]> => ({
-  readMessages,
-  scrollToBottomOnSend: () => {},
-});
 
 describe("AgentChatComposer prompt recall", () => {
   test("sends two prompts, recalls both in order, moves forward, edits one, and sends it without altering earlier messages", async () => {
@@ -63,7 +55,7 @@ describe("AgentChatComposer prompt recall", () => {
       <AgentChatComposer
         model={buildComposerModel({
           delivery: { onSend },
-          conversation: conversationOf(() => messages),
+          readConversationMessages: () => messages,
         })}
       />,
     );
@@ -162,17 +154,17 @@ describe("AgentChatComposer prompt recall", () => {
         timestamp: "2026-12-03T10:00:00.000Z",
       },
     ];
-    const conversation = conversationOf(() => sessionOneMessages);
+    const readConversationMessages = () => sessionOneMessages;
 
     const sessionOneModel = buildComposerModel({
       displayedSessionKey: "session-1",
       draftScope: { key: "session-1", persistence: createMemoryDraftPersistence() },
-      conversation,
+      readConversationMessages,
     });
     const sessionTwoModel = buildComposerModel({
       displayedSessionKey: "session-2",
       draftScope: { key: "session-2", persistence: createMemoryDraftPersistence() },
-      conversation,
+      readConversationMessages,
     });
 
     const view = render(<AgentChatComposer model={sessionOneModel} />);

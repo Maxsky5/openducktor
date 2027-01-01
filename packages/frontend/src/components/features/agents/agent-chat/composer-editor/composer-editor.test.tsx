@@ -35,16 +35,17 @@ import { Activity, type ComponentProps, createRef, type ReactNode, useState } fr
 import { MemoryRouter } from "react-router";
 import { SettingsModalContext } from "@/components/features/settings/settings-modal-context";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { buildComposerCatalog } from "../agent-chat-composer-test-helpers";
 import {
-  buildComposerCatalog,
   editorOf,
   getEditorRoot,
   textBeforeCaret,
   typeIntoComposer,
-} from "../agent-chat-composer-test-helpers";
+} from "./composer-editor.test-support";
 import { buildFileSearchResult, createComposerDraft } from "../agent-chat-test-fixtures";
 import { SessionChipCardHost } from "../session-chip-card-host";
-import { ComposerEditor, type ComposerEditorHandle } from "./composer-editor";
+import { ComposerEditor } from "./composer-editor";
+import type { ComposerEditorHandle } from "./composer-editor.types";
 
 const COMPACT = {
   id: "compact",

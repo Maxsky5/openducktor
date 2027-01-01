@@ -1,5 +1,6 @@
 import type { WebContents } from "electron";
-import type { EditHistoryCommand } from "./main-menu-template";
+
+export type EditHistoryCommand = "undo" | "redo";
 
 type HistoryTarget = Pick<WebContents, EditHistoryCommand>;
 type HistoryPage = HistoryTarget & Pick<WebContents, "executeJavaScript">;

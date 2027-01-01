@@ -2,6 +2,7 @@ import type { ComposerPolicyModel } from "@openducktor/frontend-core/sessions/co
 import type { AgentChatComposerModel } from "./agent-chat.types";
 
 export type ComposerState = ComposerPolicyModel &
+  Pick<AgentChatComposerModel, "displayedSessionKey" | "draftScope"> &
   Pick<AgentChatComposerModel["delivery"], "handoff" | "onSend">;
 
 /**
@@ -11,6 +12,8 @@ export type ComposerState = ComposerPolicyModel &
 export const composerStateOf = ({
   activity,
   delivery,
+  displayedSessionKey,
+  draftScope,
   modelControls,
   promptInput,
 }: AgentChatComposerModel): ComposerState => {
@@ -19,6 +22,8 @@ export const composerStateOf = ({
     ...activity,
     ...delivery,
     ...support,
+    displayedSessionKey,
+    draftScope,
     supportsSlashCommands: slashCommands.supportsSlashCommands,
     pullRequestSource,
     sessionMentionScope,

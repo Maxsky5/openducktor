@@ -11,7 +11,8 @@ import { AgentChatAttachmentChip } from "./agent-chat-attachment-chip";
 import { buildComposerAttachmentsFromFiles } from "./agent-chat-attachment-intake";
 import { CHAT_ATTACHMENT_ACCEPT } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
 import type { ComposerCatalog } from "./composer-editor/composer-catalog";
-import { ComposerEditor, type ComposerEditorHandle } from "./composer-editor/composer-editor";
+import { ComposerEditor } from "./composer-editor/composer-editor";
+import type { ComposerEditorHandle } from "./composer-editor/composer-editor.types";
 import {
   type AgentChatComposerDraft,
   appendAttachmentsToDraft,

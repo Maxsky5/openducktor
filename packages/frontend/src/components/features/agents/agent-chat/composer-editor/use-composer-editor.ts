@@ -11,7 +11,7 @@ import type { EditorProps, EditorView } from "@tiptap/pm/view";
 import { useImperativeHandle, useLayoutEffect, useMemo } from "react";
 import { useStableCallback } from "@/lib/use-stable-callback";
 import { cn } from "@/lib/utils";
-import type { ComposerEditorProps } from "./composer-editor";
+import type { ComposerEditorProps } from "./composer-editor.types";
 import { handleComposerKey } from "./composer-keymap";
 import { composerMenuOptionId } from "./composer-menu-list";
 import { insertOverLines } from "./composer-line-replace";

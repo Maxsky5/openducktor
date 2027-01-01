@@ -22,13 +22,21 @@ import { useAgentChatThreadModel } from "./use-agent-chat-thread-model";
 
 const EMPTY_CONVERSATION_MESSAGES: readonly AgentChatMessage[] = [];
 
-/** The transcript as the composer uses it. One object for the life of the surface. */
-const createConversation = (
+/** The composer reads the transcript above it, and a send scrolls the transcript to its end first. */
+const connectToTranscript = (
+  composer: AgentChatComposerModel,
   messagesRef: RefObject<readonly AgentChatMessage[]>,
   scrollToBottomOnSendRef: RefObject<(() => void) | null>,
-): NonNullable<AgentChatComposerModel["conversation"]> => ({
-  readMessages: () => messagesRef.current,
-  scrollToBottomOnSend: () => scrollToBottomOnSendRef.current?.(),
+): AgentChatComposerModel => ({
+  ...composer,
+  readConversationMessages: () => messagesRef.current,
+  delivery: {
+    ...composer.delivery,
+    onSend: (draft, mode) => {
+      scrollToBottomOnSendRef.current?.();
+      return composer.delivery.onSend(draft, mode);
+    },
+  },
 });
 
 type UseAgentChatSurfaceModelArgs = {
@@ -81,10 +89,9 @@ export function useAgentChatSurfaceModel({
   useLayoutEffect(() => {
     messagesRef.current = transcript.session?.messages.items ?? EMPTY_CONVERSATION_MESSAGES;
   }, [transcript]);
-  const conversation = useMemo(() => createConversation(messagesRef, scrollToBottomOnSendRef), []);
   const composerModel = useMemo(
-    () => composer && { ...composer, conversation },
-    [composer, conversation],
+    () => composer && connectToTranscript(composer, messagesRef, scrollToBottomOnSendRef),
+    [composer],
   );
   const threadModel = useAgentChatThreadModel({
     modelCatalog: modelCatalog ?? null,

@@ -1,51 +1,13 @@
 import { MODEL_UNAVAILABLE_GUIDANCE } from "@openducktor/frontend-core/sessions/composer/model-mentions";
-import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import { useSessionMentionSource } from "@openducktor/frontend-core/sessions/composer/session-mentions";
-import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
-import type { TerminalExcerpt } from "@openducktor/frontend-core/terminals/terminal-excerpt";
 import { ComposerChips } from "./composer-chip-view";
-import { type HTMLAttributes, type ReactElement, type Ref, useId } from "react";
-import type { AgentChatComposerPromptRecall } from "../agent-chat-prompt-recall";
+import { type ReactElement, useId } from "react";
 import { ModelMentionScopeContext } from "../agent-chat-model-mention-context";
-import type { ComposerCatalog } from "./composer-catalog";
-import type { ComposerSubmitKey } from "./composer-keymap";
+import type { ComposerEditorProps } from "./composer-editor.types";
 import { ComposerMenuView } from "./composer-menu-view";
 import { ComposerEditorCell, ComposerPlaceholder } from "./composer-placeholder";
 import { useComposerEditor } from "./use-composer-editor";
-
-export type ComposerEditorHandle = {
-  /** Gives the editor the focus, with the caret at its last place. Returns false when it cannot. */
-  focus: () => boolean;
-  /** Tells if the editor or a control in it has the focus. */
-  hasFocus: () => boolean;
-  /** Inserts a terminal excerpt at the caret, as one undo step. Returns false when it cannot. */
-  insert: (excerpt: TerminalExcerpt) => boolean;
-};
-
-export type ComposerEditorProps = {
-  ref?: Ref<ComposerEditorHandle> | undefined;
-  /** Names the draft. Another key starts a new undo history, so a draft never returns in another one. */
-  draftKey: string;
-  draft: AgentChatComposerDraft;
-  onDraftChange: (draft: AgentChatComposerDraft) => void;
-  /** A form field uses Enter for a line break and leaves the submission to the form. */
-  onSubmit: ((key: ComposerSubmitKey) => void) | null;
-  onAddFiles: (files: File[]) => void;
-  catalog: ComposerCatalog;
-  placeholder: string;
-  disabled: boolean;
-  promptRecall?: AgentChatComposerPromptRecall | undefined;
-  /** The predicted next prompt that shows in place of the placeholder. Only session composers have it. */
-  prediction?: ComposerPredictionModel | null | undefined;
-  /** How the editor shows as a field of the page around it. */
-  field?: ComposerEditorField | undefined;
-};
-
-type ComposerEditorField = Pick<
-  HTMLAttributes<HTMLElement>,
-  "id" | "title" | "className" | "aria-label" | "aria-invalid" | "aria-describedby"
->;
 
 /**
  * The text field of a message: text, chips, and the menus that insert them. The draft is the only

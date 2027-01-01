@@ -3,13 +3,11 @@ import type { EditorView } from "@tiptap/pm/view";
 import { isApplePlatform } from "@/lib/device-platform";
 import { isSteerShortcut } from "@/lib/steer-shortcut";
 import type { AgentChatComposerPromptRecall } from "../agent-chat-prompt-recall";
+import type { ComposerSubmitKey } from "./composer-editor.types";
 import { dispatchUndoStep, textToSlice } from "./composer-document";
 import { deleteToLineStart } from "./composer-line-delete";
 import { deleteLinesBeforeComposition } from "./composer-line-replace";
 import type { ComposerMenuController } from "./use-composer-menu";
-
-/** Enter is the primary key. Command+Enter, or Control+Enter off macOS, is the alternate key. */
-export type ComposerSubmitKey = "primary" | "alternate";
 
 export type ComposerKeyActions = {
   menus: ComposerMenuController;

@@ -499,6 +499,16 @@
             "patterns": [
               {
                 "group": [
+                  "**/composer-editor/*",
+                  "!**/composer-editor/composer-editor",
+                  "!**/composer-editor/composer-editor.types",
+                  "!**/composer-editor/composer-catalog",
+                  "!**/composer-editor/composer-editor.test-support"
+                ],
+                "message": "Use ComposerEditor, composer-editor.types, or composer-catalog. The other files of composer-editor are the implementation of the editor."
+              },
+              {
+                "group": [
                   "@openducktor/electron",
                   "@openducktor/electron/*",
                   "@openducktor/web",
