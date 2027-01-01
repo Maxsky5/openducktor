@@ -1,6 +1,5 @@
-// The chip of an excerpt of a terminal, from agent-chat-terminal-excerpt-chip.tsx and
-// agent-chat-composer-chip-markup.ts: the name of the terminal and the rows that the visitor
-// selected. The chip of the draft has a button that removes it, and the chip of a sent message has
+// The chip of an excerpt of a terminal, from agent-chat-terminal-excerpt-chip.tsx: the name of the
+// terminal and the rows that the visitor selected. The chip of the draft has a button that removes it, and the chip of a sent message has
 // none.
 import { SquareTerminal, X } from "lucide-react";
 import type { ComponentProps, ReactElement } from "react";

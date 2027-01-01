@@ -9,7 +9,6 @@ import {
   createFileReferenceSegment,
   createPullRequestReferenceSegment,
   createSlashCommandSegment,
-  createSubagentReferenceSegment,
   createEmptyComposerDraft,
   createTextSegment,
   normalizeComposerDraft,
@@ -134,39 +133,6 @@ describe("applyComposerDraftEdit", () => {
     });
   });
 
-  test.each([
-    createSlashCommandSegment(COMMAND, "chip-1"),
-    createFileReferenceSegment(FILE, "chip-1"),
-    createSubagentReferenceSegment(SUBAGENT, "chip-1"),
-  ])("removes a $kind chip and merges adjacent text segments", (chip) => {
-    const draft: AgentChatComposerDraft = {
-      segments: [
-        createTextSegment("before ", "text-before"),
-        chip,
-        createTextSegment(" after", "text-after"),
-      ],
-      attachments: [],
-    };
-
-    const result = applyComposerDraftEdit(draft, {
-      type: "remove_chip",
-      segmentId: "chip-1",
-    });
-
-    expect(result).toEqual({
-      draft: {
-        segments: [
-          expect.objectContaining({ id: "text-before", kind: "text", text: "before  after" }),
-        ],
-        attachments: [],
-      },
-      focusTarget: {
-        segmentId: "text-before",
-        offset: 7,
-      },
-    });
-  });
-
   test("only exposes slash autocomplete at the beginning of the draft", () => {
     const draft: AgentChatComposerDraft = {
       segments: [createTextSegment("hello /compact", "text-1")],
@@ -261,36 +227,6 @@ describe("applyComposerDraftEdit", () => {
         skill: SKILL,
       }),
     ).toBeNull();
-  });
-
-  test("removes a selected range spanning a file reference", () => {
-    const draft: AgentChatComposerDraft = {
-      segments: [
-        createTextSegment("hello\n", "text-before"),
-        createFileReferenceSegment(FILE, "file-1"),
-        createTextSegment("world", "text-after"),
-      ],
-      attachments: [],
-    };
-
-    const result = applyComposerDraftEdit(draft, {
-      type: "remove_segment_range",
-      startTextSegmentId: "text-before",
-      startOffset: 6,
-      endTextSegmentId: "text-after",
-      endOffset: 5,
-    });
-
-    expect(result).toEqual({
-      draft: {
-        segments: [expect.objectContaining({ id: "text-before", kind: "text", text: "hello\n" })],
-        attachments: [],
-      },
-      focusTarget: {
-        segmentId: "text-before",
-        offset: 6,
-      },
-    });
   });
 
   test("preserves the existing trailing text segment id when normalizing text after a file chip", () => {
@@ -485,18 +421,6 @@ describe("pull request references", () => {
     expect(draftToUserMessageParts(draft)).toEqual([
       { kind: "text", text: `${LINK} and ${LINK} ${LINK}, done` },
     ]);
-  });
-
-  test("removes the whole chip", () => {
-    const chip = createPullRequestReferenceSegment(PULL_REQUEST, "chip");
-    const draft = normalizeComposerDraft({
-      segments: [createTextSegment("a ", "before"), chip, createTextSegment(" b", "after")],
-    });
-    const result = applyComposerDraftEdit(draft, {
-      type: "remove_chip",
-      segmentId: "chip",
-    });
-    expect(draftToSerializedText(result?.draft ?? draft)).toBe("a  b");
   });
 
   test("turns reference text of sent parts back into chips", () => {

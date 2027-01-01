@@ -1,7 +1,6 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
-import { focusEditorEnd } from "@/components/features/agents/agent-chat/agent-chat-composer-selection";
+import type { AgentChatComposerHandle } from "@/components/features/agents/agent-chat/agent-chat-composer";
 import { prefersReducedMotion } from "@/components/ui/motion";
-import { moveAnimation } from "@/lib/move-animation";
 
 const GLIDE_MS = 240;
 const GLIDE_EASING = "cubic-bezier(0.23, 1, 0.32, 1)";
@@ -56,14 +55,13 @@ export function useComposerDockGlide(
  */
 export function useContinuedDraftComposer(
   sessionId: string,
-  composerRef: RefObject<HTMLElement | null> | undefined,
+  composerRef: RefObject<AgentChatComposerHandle | null>,
 ): void {
   useLayoutEffect(() => {
-    const node = composerRef?.current;
-    if (node && runningGlide?.sessionId === sessionId) moveAnimation(runningGlide.animation, node);
+    const composer = composerRef.current;
+    if (runningGlide?.sessionId === sessionId) composer?.continueMotion(runningGlide.animation);
     runningGlide = null;
-    const editor = node?.querySelector<HTMLElement>("[data-composer-editor]");
-    if (editor && focusedDraftId === sessionId) focusEditorEnd(editor);
+    if (focusedDraftId === sessionId) composer?.focus();
     focusedDraftId = null;
   }, [composerRef, sessionId]);
 }

@@ -1,25 +1,18 @@
 import { Target } from "lucide-react";
 import type { ReactElement } from "react";
 import { cn } from "@/lib/utils";
-import {
-  AGENT_CHAT_GOAL_CHIP_CLASS_NAME,
-  AGENT_CHAT_GOAL_CHIP_LABEL,
-} from "./agent-chat-goal-chip-markup";
-import {
-  referenceChipClassName,
-  type UserMessageReferenceChipSize,
-} from "./agent-chat-user-message-reference-chip";
 
-/** Shows the `/goal` command of a user message as a goal chip, at the size of the other chips. */
-export function AgentChatGoalChip({
-  size = "default",
-}: {
-  size?: UserMessageReferenceChipSize;
-}): ReactElement {
+/** Shows the `/goal` command as a goal chip, at the size of the other chips. */
+export function AgentChatGoalChip({ className }: { className: string }): ReactElement {
   return (
-    <span className={cn(AGENT_CHAT_GOAL_CHIP_CLASS_NAME, referenceChipClassName(size), "ml-0")}>
+    <span
+      className={cn(
+        "inline-flex h-6 items-center gap-1 rounded-full border border-info-border bg-info-surface px-2.5 text-xs font-medium text-info-surface-foreground",
+        className,
+      )}
+    >
       <Target className="size-3.5 shrink-0" aria-hidden="true" />
-      {AGENT_CHAT_GOAL_CHIP_LABEL}
+      Goal
     </span>
   );
 }

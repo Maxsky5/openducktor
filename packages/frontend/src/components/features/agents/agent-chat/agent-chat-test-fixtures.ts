@@ -1,5 +1,3 @@
-import { createMemoryDraftPersistence } from "@openducktor/frontend-core/test-support/memory-draft-persistence";
-import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { specPlanBuildWorkflow, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type {
@@ -12,7 +10,6 @@ import { roleIconForHint } from "@/lib/agent-role-presentation";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { AgentRoleOption } from "../agent-studio-header.types";
 import type { AgentChatThreadModel } from "./agent-chat.types";
-import type { AgentChatComposerConfig } from "./use-agent-chat-composer-model";
 import type {
   AgentChatTranscriptPresentation,
   AgentChatTranscriptSession,
@@ -188,73 +185,5 @@ export const buildTodoItem = (
   content: "Analyze current styling",
   status: "in_progress",
   priority: "medium",
-  ...overrides,
-});
-
-/** The composer config of a new chat without a session. */
-export const buildComposerConfig = (
-  overrides: Partial<AgentChatComposerConfig> = {},
-): AgentChatComposerConfig => ({
-  displayedSessionKey: null,
-  selectedSession: null,
-  isSessionWorking: false,
-  isWaitingInput: false,
-  waitingInputPlaceholder: null,
-  steerBlockedReason: null,
-  runningTurnModel: null,
-  messageQueue: null,
-  goalRow: null,
-  goalRowScope: null,
-  backgroundTasks: null,
-  canStopSession: false,
-  isResumingSession: false,
-  stopAgentSession: async () => {},
-  isReadOnly: false,
-  readOnlyReason: null,
-  draftScope: {
-    key: "task-1:build:new",
-    persistence: createMemoryDraftPersistence(),
-  },
-  typedGoalIsCommand: false,
-  onSend: async () => true,
-  isStarting: false,
-  contextUsage: null,
-  selectedModelSelection: buildModelSelection(),
-  speed: null,
-  supportsAttachments: false,
-  supportsSlashCommands: false,
-  supportsFileSearch: false,
-  supportsSkillReferences: false,
-  supportsSubagentReferences: false,
-  slashCommands: [],
-  slashCommandsError: null,
-  isSlashCommandsLoading: false,
-  isMcpPromptsLoading: false,
-  skills: [],
-  skillsError: null,
-  isSkillsLoading: false,
-  subagents: [],
-  subagentsError: null,
-  isSubagentsLoading: false,
-  retrySlashCommands: null,
-  retrySkills: null,
-  retrySubagents: null,
-  onCatalogMenuOpen: () => {},
-  searchFiles: async () => [],
-  pullRequestSource: null,
-  sessionMentionScope: null,
-  agentOptions: [],
-  modelPicker: {
-    runnerId: null,
-    runtimes: [],
-    value: { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" },
-    selectionPolicy: { kind: "editable" as const },
-    favoriteState: createFavoriteStateFixture(),
-    onValueChange: () => {},
-    onOpenChange: () => {},
-  },
-  variantOptions: [],
-  onSelectAgent: () => {},
-  onSelectVariant: () => {},
   ...overrides,
 });

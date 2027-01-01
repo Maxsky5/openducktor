@@ -16,19 +16,18 @@ import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { buildSessionNavigationHref } from "@/features/session-navigation/sessions-route";
 import { cn } from "@/lib/utils";
-import {
-  AGENT_CHAT_SESSION_CHIP_BUTTON_CLASS_NAME,
-  AGENT_CHAT_SESSION_CHIP_CLASS_NAME,
-  AGENT_CHAT_SESSION_CHIP_ICON_CLASS_NAME,
-  AGENT_CHAT_SESSION_CHIP_LABEL_CLASS_NAME,
-  AGENT_CHAT_SESSION_CHIP_UNAVAILABLE_CLASS_NAME,
-} from "./agent-chat-session-chip-markup";
+import { ChatChipContent, chatChipClassName } from "./agent-chat-chip";
 import { SessionIcon } from "./agent-chat-session-icon";
 import { reportSessionOpenFailure } from "./report-session-open-failure";
 import { sessionCardAttributes } from "./session-card-attributes";
 
+const SESSION_CHIP_LAYOUT_CLASS_NAME = "mx-0.5 max-w-72 align-middle";
+
+/** A chip on a tool line or above a bubble: no side margin, the line height, and it shrinks to its room. */
+export const SESSION_CHIP_COMPACT_CLASS_NAME = "mx-0 h-5 min-w-0 max-w-full";
+
 /** Opens the active session of a directory entry. */
-export const useOpenSessionEntry = (): ((entry: SessionDirectoryEntry) => void) => {
+const useOpenSessionEntry = (): ((entry: SessionDirectoryEntry) => void) => {
   const navigate = useNavigate();
   const dialogs = use(WorkspaceDialogsContext);
   const client = useQueryClient();
@@ -96,39 +95,32 @@ function SessionChipView({
     return (
       <span
         data-testid="session-chip"
-        className={cn(AGENT_CHAT_SESSION_CHIP_CLASS_NAME, "mx-0.5 align-middle", className)}
+        className={chatChipClassName("session", cn(SESSION_CHIP_LAYOUT_CLASS_NAME, className))}
       >
         <button
           type="button"
-          className={AGENT_CHAT_SESSION_CHIP_BUTTON_CLASS_NAME}
+          className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-full focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           aria-label={`Open session: ${chip.label}`}
           onClick={() => openEntry(entry)}
           {...sessionCardAttributes(entry.address)}
         >
-          <SessionIcon
-            address={entry.address}
-            entry={entry}
-            className={AGENT_CHAT_SESSION_CHIP_ICON_CLASS_NAME}
+          <ChatChipContent
+            tone="session"
+            icon={<SessionIcon address={entry.address} entry={entry} />}
+            label={chip.label}
           />
-          <span className={AGENT_CHAT_SESSION_CHIP_LABEL_CLASS_NAME}>{chip.label}</span>
         </button>
       </span>
     );
   }
+  const tone = chip.status === "loading" ? "session" : "unavailable";
   return (
     <span
       data-testid="session-chip"
-      className={cn(
-        chip.status === "loading"
-          ? AGENT_CHAT_SESSION_CHIP_CLASS_NAME
-          : AGENT_CHAT_SESSION_CHIP_UNAVAILABLE_CLASS_NAME,
-        "mx-0.5 align-middle",
-        className,
-      )}
+      className={chatChipClassName(tone, cn(SESSION_CHIP_LAYOUT_CLASS_NAME, className))}
       title={chip.error ?? undefined}
     >
-      <SessionIcon address={address} className={AGENT_CHAT_SESSION_CHIP_ICON_CLASS_NAME} />
-      <span className={AGENT_CHAT_SESSION_CHIP_LABEL_CLASS_NAME}>{chip.label}</span>
+      <ChatChipContent tone={tone} icon={<SessionIcon address={address} />} label={chip.label} />
     </span>
   );
 }

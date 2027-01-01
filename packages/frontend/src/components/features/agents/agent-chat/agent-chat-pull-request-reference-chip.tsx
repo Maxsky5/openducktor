@@ -5,42 +5,43 @@ import type { ReactElement } from "react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useOpenPullRequest } from "@/components/features/use-open-pull-request";
-import {
-  AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_BASE_CLASS_NAME,
-  AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_ICON_CLASS_NAME,
-  AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_LABEL_CLASS_NAME,
-} from "./agent-chat-pull-request-reference-chip-markup";
+import { ChatChipContent, chatChipClassName } from "./agent-chat-chip";
 
-/** A pull request of a sent message. A click opens its page in the browser. */
-export function AgentChatPullRequestReferenceChip({
+type PullRequestChipProps = { pullRequest: PullRequestReference; className?: string };
+
+/** A pull request with its title in a tooltip. With `onOpen`, the chip is a button. */
+export function PullRequestChip({
   pullRequest,
   className,
-}: {
-  pullRequest: PullRequestReference;
-  className?: string;
-}): ReactElement {
-  const openPullRequest = useOpenPullRequest();
+  onOpen,
+}: PullRequestChipProps & { onOpen?: () => void }): ReactElement {
   const label = pullRequestChipLabel(pullRequest);
-
+  const content = (
+    <ChatChipContent
+      tone="pull_request"
+      icon={<GitPullRequest className="size-3.5" aria-hidden="true" />}
+      label={label}
+    />
+  );
   return (
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>
-          <button
-            type="button"
-            aria-label={`Open pull request ${label}: ${pullRequest.title}`}
-            onClick={() => openPullRequest(pullRequest)}
-            className={cn(
-              AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_BASE_CLASS_NAME,
-              "max-w-full cursor-pointer hover:brightness-95 dark:hover:brightness-125",
-              className,
-            )}
-          >
-            <span className={AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_ICON_CLASS_NAME}>
-              <GitPullRequest className="size-3.5" aria-hidden="true" />
-            </span>
-            <span className={AGENT_CHAT_PULL_REQUEST_REFERENCE_CHIP_LABEL_CLASS_NAME}>{label}</span>
-          </button>
+          {onOpen ? (
+            <button
+              type="button"
+              aria-label={`Open pull request ${label}: ${pullRequest.title}`}
+              onClick={onOpen}
+              className={chatChipClassName(
+                "pull_request",
+                cn("cursor-pointer hover:brightness-95 dark:hover:brightness-125", className),
+              )}
+            >
+              {content}
+            </button>
+          ) : (
+            <span className={chatChipClassName("pull_request", className)}>{content}</span>
+          )}
         </TooltipTrigger>
         <TooltipContent side="top">
           <p>{pullRequest.title}</p>
@@ -48,4 +49,10 @@ export function AgentChatPullRequestReferenceChip({
       </Tooltip>
     </TooltipProvider>
   );
+}
+
+/** A pull request of a sent message. A click opens its page in the browser. */
+export function AgentChatPullRequestReferenceChip(props: PullRequestChipProps): ReactElement {
+  const openPullRequest = useOpenPullRequest();
+  return <PullRequestChip {...props} onOpen={() => openPullRequest(props.pullRequest)} />;
 }

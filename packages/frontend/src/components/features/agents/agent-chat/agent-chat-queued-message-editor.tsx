@@ -7,14 +7,11 @@ import { Check, LoaderCircle, Paperclip, Pencil, Trash2 } from "lucide-react";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { AgentChatComposerModel } from "./agent-chat.types";
 import { AgentChatAttachmentChip } from "./agent-chat-attachment-chip";
 import { buildComposerAttachmentsFromFiles } from "./agent-chat-attachment-intake";
 import { CHAT_ATTACHMENT_ACCEPT } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
-import {
-  AgentChatComposerEditor,
-  type AgentChatComposerEditorCatalog,
-} from "./agent-chat-composer-editor";
+import type { ComposerCatalog } from "./composer-editor/composer-catalog";
+import { ComposerEditor, type ComposerEditorHandle } from "./composer-editor/composer-editor";
 import {
   type AgentChatComposerDraft,
   appendAttachmentsToDraft,
@@ -24,16 +21,11 @@ import { readQueuedMessageEdit } from "@openducktor/frontend-core/citations/queu
 import { withQueuedMessageCitationsBeforeAnnotations } from "@/features/browser-annotations/browser-annotation-message";
 import { SentFeedbackRow } from "@/features/feedback/sent-feedback-row";
 import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
-import { focusEditorEnd } from "./agent-chat-composer-selection";
 import {
   ACTIVE_COMPOSER_CARD_CLASS_NAME,
   COMPOSER_QUIET_CONTROL_CLASS_NAME,
 } from "./agent-chat-composer-surface";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-
-/** The composer catalogs and attachment rule that an edit of a queued message reuses. */
-export type QueuedMessageEditorCatalog = AgentChatComposerEditorCatalog &
-  Pick<AgentChatComposerModel, "supportsAttachments">;
 
 export type EditingQueuedMessage = Extract<AgentQueuedMessage, { state: "editing" }>;
 
@@ -44,7 +36,7 @@ export type EditingQueuedMessage = Extract<AgentQueuedMessage, { state: "editing
 export function QueuedMessageEditor({
   target,
   entry,
-  composer,
+  catalog,
   isPending,
   isSaving,
   onSave,
@@ -53,7 +45,8 @@ export function QueuedMessageEditor({
 }: {
   target: AgentMessageTarget;
   entry: EditingQueuedMessage;
-  composer: QueuedMessageEditorCatalog;
+  /** What the editor can insert, as in the composer. */
+  catalog: ComposerCatalog;
   /** An action on this message runs, so the editor waits. */
   isPending: boolean;
   /** The running action is Save. */
@@ -63,6 +56,7 @@ export function QueuedMessageEditor({
   onRemove: () => void;
 }): ReactElement {
   const { editId } = entry;
+  const { supportsAttachments } = catalog.support;
   const editDrafts = useClientConnection().drafts.queuedMessageEdits;
   const [edit] = useState(() => readQueuedMessageEdit(entry.parts));
   const [draft, setDraft] = useState(
@@ -73,15 +67,15 @@ export function QueuedMessageEditor({
     setDraft(next);
     editDrafts.write(target, editId, next);
   };
-  const editorRef = useRef<HTMLDivElement | null>(null);
+  const editorRef = useRef<ComposerEditorHandle | null>(null);
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
   const attachments = draft.attachments ?? [];
   // Edit moves keyboard focus into the editor, so a keyboard user can change the text at once.
   useEffect(() => {
-    if (editorRef.current) focusEditorEnd(editorRef.current);
+    editorRef.current?.focus();
   }, []);
   const handleAddFiles = (files: File[]): void => {
-    if (!composer.supportsAttachments) return;
+    if (!supportsAttachments) return;
     const added = buildComposerAttachmentsFromFiles(files);
     if (added.length > 0) changeDraft(appendAttachmentsToDraft(draft, added));
   };
@@ -105,7 +99,7 @@ export function QueuedMessageEditor({
         }
       }}
     >
-      {composer.supportsAttachments ? (
+      {supportsAttachments ? (
         <input
           ref={attachmentInputRef}
           type="file"
@@ -132,24 +126,24 @@ export function QueuedMessageEditor({
           ))}
         </div>
       ) : null}
-      <AgentChatComposerEditor
+      <ComposerEditor
+        ref={editorRef}
+        draftKey={editId}
         draft={draft}
         onDraftChange={changeDraft}
         onAddFiles={handleAddFiles}
         placeholder="Edit the queued message"
         disabled={isPending}
-        editorRef={editorRef}
-        onEditorInput={() => {}}
-        onSend={(mode) => {
-          if (mode === "default") save();
+        onSubmit={(key) => {
+          if (key === "primary") save();
         }}
-        catalog={composer}
+        catalog={catalog}
       />
       {/* The cited passages stay as they are. The edit changes only the text. */}
       <SentFeedbackRow citations={edit.citations} className="px-3 pb-1" />
       <div className="flex flex-wrap items-center gap-2 px-2 pb-2 pt-1">
         <div className="flex min-w-0 flex-auto items-center gap-1">
-          {composer.supportsAttachments ? (
+          {supportsAttachments ? (
             <Button
               type="button"
               size="icon"

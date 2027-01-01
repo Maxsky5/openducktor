@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { cn } from "@/lib/utils";
 import type { PullRequestReference } from "@openducktor/contracts";
 import { AgentChatFileReferenceChip } from "./agent-chat-file-reference-chip";
+import { AgentChatGoalChip } from "./agent-chat-goal-chip";
 import { AgentChatPullRequestReferenceChip } from "./agent-chat-pull-request-reference-chip";
 import { AgentChatSkillReferenceChip } from "./agent-chat-skill-reference-chip";
 import { AgentChatSubagentReferenceChip } from "./agent-chat-subagent-reference-chip";
@@ -10,7 +11,7 @@ import { AgentChatSubagentReferenceChip } from "./agent-chat-subagent-reference-
 /** The transcript size, or a smaller one that fits a single line of the message queue. */
 export type UserMessageReferenceChipSize = "default" | "compact";
 
-export const referenceChipClassName = (size: UserMessageReferenceChipSize): string =>
+const referenceChipClassName = (size: UserMessageReferenceChipSize): string =>
   cn("mx-1 max-w-full align-middle", size === "compact" && "h-5 gap-1 px-2 text-[11px]");
 
 /** Shows a reference of a user message, in the transcript and in the message queue. */
@@ -44,4 +45,12 @@ export function renderUserMessagePullRequestChip(
       className={referenceChipClassName(size)}
     />
   );
+}
+
+/** Shows the `/goal` command of a user message, in the transcript and in the message queue. */
+export function renderUserMessageGoalChip(
+  key: string,
+  size: UserMessageReferenceChipSize = "default",
+): ReactElement {
+  return <AgentChatGoalChip key={key} className={cn(referenceChipClassName(size), "ml-0")} />;
 }

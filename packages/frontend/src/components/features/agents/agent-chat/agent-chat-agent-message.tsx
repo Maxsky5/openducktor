@@ -1,7 +1,6 @@
 import type { UserMessageOrigin } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import type { ReactElement } from "react";
-import { AgentChatSessionChip } from "./agent-chat-session-chip";
-import { AGENT_CHAT_SESSION_CHIP_COMPACT_CLASS_NAME } from "./agent-chat-session-chip-markup";
+import { AgentChatSessionChip, SESSION_CHIP_COMPACT_CLASS_NAME } from "./agent-chat-session-chip";
 
 /** The sender of a message between agents: the agent of a session, or the tools. */
 type AgentParty = Exclude<UserMessageOrigin, { kind: "automation" }>;
@@ -23,7 +22,7 @@ export function AgentMessageSender({ party }: { party: AgentParty }): ReactEleme
           <AgentChatSessionChip
             address={party.session}
             title={party.displayName}
-            className={AGENT_CHAT_SESSION_CHIP_COMPACT_CLASS_NAME}
+            className={SESSION_CHIP_COMPACT_CLASS_NAME}
           />
         </span>
       ) : (

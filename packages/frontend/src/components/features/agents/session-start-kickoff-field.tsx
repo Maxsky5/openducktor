@@ -1,11 +1,9 @@
-import { type JSX, useRef } from "react";
+import type { JSX } from "react";
 import { toast } from "sonner";
 import { FIELD_CHROME_CLASS_NAME } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import {
-  AgentChatComposerEditor,
-  type AgentChatComposerEditorCatalog,
-} from "./agent-chat/agent-chat-composer-editor";
+import type { ComposerCatalog } from "./agent-chat/composer-editor/composer-catalog";
+import { ComposerEditor } from "./agent-chat/composer-editor/composer-editor";
 import { Button } from "@/components/ui/button";
 import { CssPresenceReveal } from "@/components/ui/css-presence-reveal";
 import { Switch } from "@/components/ui/switch";
@@ -29,25 +27,31 @@ type SessionStartKickoffFieldProps = {
 const reveal = "css-presence-reveal has-[[aria-expanded=true]]:overflow-visible!";
 
 // A kickoff is plain text. Only model references have an exact target in that text.
-const modelCatalog: Omit<AgentChatComposerEditorCatalog, "sessionMentionScope"> = {
-  supportsSlashCommands: false,
-  supportsFileSearch: false,
-  supportsSkillReferences: false,
-  supportsSubagentReferences: false,
-  slashCommands: [],
-  slashCommandsError: null,
-  isSlashCommandsLoading: false,
-  isMcpPromptsLoading: false,
-  skills: [],
-  skillsError: null,
-  isSkillsLoading: false,
-  subagents: [],
-  subagentsError: null,
-  isSubagentsLoading: false,
-  retrySlashCommands: null,
-  retrySkills: null,
-  retrySubagents: null,
-  onCatalogMenuOpen: () => {},
+const modelCatalog: Omit<ComposerCatalog, "sessionMentionScope"> = {
+  support: {
+    supportsAttachments: false,
+    runtimeSupportsSlashCommands: false,
+    supportsFileSearch: false,
+    supportsSkillReferences: false,
+    supportsSubagentReferences: false,
+  },
+  goals: null,
+  slashCommands: {
+    supportsSlashCommands: false,
+    slashCommands: [],
+    slashCommandsError: null,
+    isSlashCommandsLoading: false,
+    isMcpPromptsLoading: false,
+    retrySlashCommands: null,
+  },
+  skills: { skills: [], skillsError: null, isSkillsLoading: false, retrySkills: null },
+  subagents: {
+    subagents: [],
+    subagentsError: null,
+    isSubagentsLoading: false,
+    retrySubagents: null,
+  },
+  refreshCatalogIfStale: () => {},
   searchFiles: async () => [],
   pullRequestSource: null,
 };
@@ -60,7 +64,6 @@ export function SessionStartKickoffField({
   onRetry,
   className,
 }: SessionStartKickoffFieldProps): JSX.Element {
-  const editorRef = useRef<HTMLDivElement>(null);
   const field = {
     id: "kickoff-prompt",
     "aria-label": "First message",
@@ -103,22 +106,16 @@ export function SessionStartKickoffField({
             First message
           </label>
           {draft.modelScope && draft.editor ? (
-            <div
-              className={cn(
-                FIELD_CHROME_CLASS_NAME,
-                "focus-within:border-ring [&_[data-composer-editor]]:min-h-32 [&_[data-composer-editor]]:text-sm",
-              )}
-            >
-              <AgentChatComposerEditor
-                field={field}
-                editorRef={editorRef}
+            <div className={cn(FIELD_CHROME_CLASS_NAME, "focus-within:border-ring")}>
+              <ComposerEditor
+                draftKey="kickoff"
+                field={{ ...field, className: "min-h-32 text-sm" }}
                 draft={draft.editor}
                 onDraftChange={draft.setEditor}
-                onEditorInput={() => {}}
                 onAddFiles={() =>
                   toast.error("The first message accepts only text and model mentions.")
                 }
-                onSend={null}
+                onSubmit={null}
                 placeholder="Type @ to mention a model"
                 disabled={disabled}
                 catalog={{ ...modelCatalog, sessionMentionScope: draft.modelScope }}

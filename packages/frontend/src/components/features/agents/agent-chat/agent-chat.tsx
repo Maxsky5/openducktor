@@ -1,10 +1,17 @@
 import { isChildChat, SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
 import { Button } from "@/components/ui/button";
 import { SubagentIcon } from "./subagent-message";
-import { ChevronRight, MessageSquare } from "lucide-react";
-import { useCommandPalettePageCommand } from "@/features/command-palette/command-palette-context";
-import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
-import { memo, use, type ReactElement, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import {
+  memo,
+  use,
+  type ReactElement,
+  type RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { AgentChatSurfaceModel } from "./agent-chat.types";
 import { AgentChatComposer, type AgentChatComposerHandle } from "./agent-chat-composer";
 import { ModelMentionScopeContext } from "./agent-chat-model-mention-context";
@@ -24,42 +31,16 @@ const MemoizedAgentChatComposer = memo(AgentChatComposer);
 const hasDraggedFiles = (dataTransfer: DataTransfer | null): boolean =>
   dataTransfer?.types.includes("Files") ?? false;
 
-function AgentChatFocusComposerCommand({
-  hasComposer,
-  child,
-  dropTargetRef,
-}: {
-  hasComposer: boolean;
-  child: boolean;
-  dropTargetRef: React.RefObject<HTMLDivElement | null>;
-}): null {
-  const shortcutActive = useSessionViewActive();
-  useCommandPalettePageCommand(
-    hasComposer && shortcutActive
-      ? {
-          id: "focus-composer" as const,
-          label: "Focus composer",
-          icon: MessageSquare,
-          keywords: ["message", "input"],
-          target: { kind: "session", key: child ? "side-chat" : "main" },
-          focusRoot: child
-            ? () => dropTargetRef.current?.closest<HTMLElement>("[data-panel-owner]") ?? null
-            : undefined,
-          run: () => {
-            dropTargetRef.current?.querySelector<HTMLElement>("[data-composer-editor]")?.focus();
-          },
-        }
-      : null,
-  );
-  return null;
-}
-
 export const AgentChatSurface = memo(function AgentChatSurface({
   model,
+  composerRef: outerComposerRef,
 }: {
   model: AgentChatSurfaceModel;
+  /** Lets the view around the chat use its composer. */
+  composerRef?: RefObject<AgentChatComposerHandle | null>;
 }): ReactElement {
-  const composerRef = useRef<AgentChatComposerHandle | null>(null);
+  const ownComposerRef = useRef<AgentChatComposerHandle | null>(null);
+  const composerRef = outerComposerRef ?? ownComposerRef;
   const dropTargetRef = useRef<HTMLDivElement | null>(null);
   const dragDepthRef = useRef(0);
   const isDraggingFilesRef = useRef(false);
@@ -68,12 +49,15 @@ export const AgentChatSurface = memo(function AgentChatSurface({
   const scope = use(SideChatContext);
   const composerModel = useMemo(
     () =>
-      scope?.canStopDelegation && model.composer && !model.composer.canStopSession
-        ? { ...model.composer, canStopSession: true }
+      scope?.canStopDelegation && model.composer && !model.composer.activity.canStopSession
+        ? {
+            ...model.composer,
+            activity: { ...model.composer.activity, canStopSession: true },
+          }
         : model.composer,
     [scope?.canStopDelegation, model.composer],
   );
-  const citationOwnerKey = composerModel?.citationOwnerKey ?? null;
+  const citationOwnerKey = composerModel?.delivery.citationOwnerKey ?? null;
   const citationNavigators = useChatCitationNavigatorSlot();
   const child = isChildChat(scope);
   useEffect(() => {
@@ -172,15 +156,10 @@ export const AgentChatSurface = memo(function AgentChatSurface({
       window.removeEventListener("drop", onWindowDrop);
       window.removeEventListener("dragend", clearDrag);
     };
-  }, [supportsComposer]);
+  }, [composerRef, supportsComposer]);
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <AgentChatFocusComposerCommand
-        hasComposer={composerModel !== undefined}
-        child={child}
-        dropTargetRef={dropTargetRef}
-      />
       {scope && scope.alerts.length > 0 && (
         <div
           role="status"
@@ -221,7 +200,7 @@ export const AgentChatSurface = memo(function AgentChatSurface({
               </div>
             </div>
           ) : null}
-          <ModelMentionScopeContext value={composerModel?.sessionMentionScope ?? null}>
+          <ModelMentionScopeContext value={composerModel?.promptInput.sessionMentionScope ?? null}>
             <AgentChatSettingsProvider value={model.chatSettings}>
               <ChatWorkflowContext.Provider value={model.thread.workflowTask ?? null}>
                 <ChatCitationOwnerContext value={citationOwnerKey}>

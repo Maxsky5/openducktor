@@ -4,7 +4,7 @@ import { formatMessageContextText, type ReusablePrompt } from "@openducktor/cont
 import { normalizeAgentUserMessageParts } from "@openducktor/core";
 import {
   type AgentChatComposerDraft,
-  applyComposerDraftEdit,
+  normalizeComposerDraft,
   createEmptyComposerDraft,
   createFileReferenceSegment,
   createSlashCommandSegment,
@@ -52,7 +52,10 @@ const excerptMessage = (excerpt: TerminalExcerpt, before = "", after = ""): stri
   });
 
 const removeExcerpt = (draft: AgentChatComposerDraft, segmentId: string): AgentChatComposerDraft =>
-  applyComposerDraftEdit(draft, { type: "remove_chip", segmentId })!.draft;
+  normalizeComposerDraft({
+    ...draft,
+    segments: draft.segments.filter(({ id }) => id !== segmentId),
+  });
 
 describe("terminal excerpt capture and formatting", () => {
   test("converts zero-based buffer rows for linear and rectangular selections through capture", () => {

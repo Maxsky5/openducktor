@@ -14,6 +14,7 @@ import { useChatComposerCatalogRefresh } from "./use-chat-composer-catalog-refre
 import { useChatComposerSkills } from "./use-chat-composer-skills";
 import { useChatComposerSlashCommands } from "./use-chat-composer-slash-commands";
 import { useChatComposerSubagents } from "./use-chat-composer-subagents";
+import type { SideChatScope } from "../../side-chats";
 import { useRuntimeGoalAvailability } from "../../goals/use-runtime-goal-availability";
 
 /**
@@ -29,6 +30,8 @@ export function useSessionPromptInput({
   identity,
   runtimeReadinessState,
   reusablePrompts,
+  offersGoal = true,
+  sideChats,
 }: {
   /** The checkout of the workspace, a stable object. Null without a workspace. */
   checkout: WorkspaceCheckoutRef | null;
@@ -42,6 +45,10 @@ export function useSessionPromptInput({
     typeof resolveChatComposerPromptInputRuntime
   >[0]["runtimeReadinessState"];
   reusablePrompts: ReusablePrompt[];
+  /** False for a chat whose first message cannot set a goal, so its menu has no `/goal`. */
+  offersGoal?: boolean;
+  /** The side chats of the chat, for a caller above their provider. */
+  sideChats?: SideChatScope | undefined;
 }) {
   const runtime = useRuntimeAvailabilityContext(identity?.runnerId ?? checkout?.runnerId);
   const queryClient = useQueryClient();
@@ -86,11 +93,12 @@ export function useSessionPromptInput({
     identity?.runnerId ?? checkout?.runnerId,
   );
   const slashCommands = useChatComposerSlashCommands({
+    sideChats,
     promptInputRuntime,
     runtimeSupportsSlashCommands: support.runtimeSupportsSlashCommands,
     reusablePrompts,
     loadRuntimeCatalog: runtime.loadRepoRuntimeCatalog,
-    goalsAvailable: goals?.available === true,
+    goalsAvailable: offersGoal && goals?.available === true,
   });
   const skills = useChatComposerSkills({
     promptInputRuntime,

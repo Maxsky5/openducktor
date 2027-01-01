@@ -17,6 +17,7 @@ import {
   queueModel,
   steeredIds,
   typeIntoComposer,
+  patchModel,
 } from "./agent-chat-composer-test-helpers";
 import type { AgentChatMessageQueueAction } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 
@@ -48,18 +49,18 @@ describe("AgentChatComposer steering", () => {
       const { container } = render(
         <AgentChatComposer
           settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault }}
-          model={{
-            ...buildModel(),
-            isSessionWorking: true,
-            selectedModelDescriptor: {
-              ...pdfModel,
-              id: "openai/gpt-text",
-              modelId: "gpt-text",
-              attachmentSupport: { image: false, audio: false, video: false, pdf: false },
+          model={buildModel({
+            activity: { isSessionWorking: true },
+            delivery: { runningTurnModel: pdfModel, onSend },
+            modelControls: {
+              selectedModelDescriptor: {
+                ...pdfModel,
+                id: "openai/gpt-text",
+                modelId: "gpt-text",
+                attachmentSupport: { image: false, audio: false, video: false, pdf: false },
+              },
             },
-            runningTurnModel: pdfModel,
-            onSend,
-          }}
+          })}
         />,
       );
       attachFile(container, new File(["pdf"], "brief.pdf", { type: "application/pdf" }));
@@ -93,18 +94,16 @@ describe("AgentChatComposer steering", () => {
     { ...blockedGoal, reason: RUNNING_COMMAND, steerMessagesByDefault: true },
   ])(
     "keeps the blocked steer draft $text with default steering $steerMessagesByDefault",
-    ({ text, reason, steerMessagesByDefault, ...overrides }) => {
+    ({ text, reason, steerMessagesByDefault, ...delivery }) => {
       const onSend = mock(async () => true);
       const failure = spyOn(toast, "error").mockImplementation(() => "failure");
       const { container, unmount } = render(
         <AgentChatComposer
           settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault }}
-          model={{
-            ...buildModel(),
-            isSessionWorking: true,
-            ...overrides,
-            onSend,
-          }}
+          model={buildModel({
+            activity: { isSessionWorking: true },
+            delivery: { ...delivery, onSend },
+          })}
         />,
       );
       try {
@@ -123,6 +122,29 @@ describe("AgentChatComposer steering", () => {
     },
   );
 
+  test("scrolls the transcript to its end before the message goes out", () => {
+    const calls: string[] = [];
+    const { container } = render(
+      <AgentChatComposer
+        model={buildModel({
+          delivery: {
+            onSend: async () => {
+              calls.push("send");
+              return true;
+            },
+          },
+          conversation: {
+            readMessages: () => [],
+            scrollToBottomOnSend: () => void calls.push("scroll"),
+          },
+        })}
+      />,
+    );
+    typeIntoComposer(container, "message");
+    fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+    expect(calls).toEqual(["scroll", "send"]);
+  });
+
   test.each([false, true])(
     "maps Enter, Send, and the alternate shortcut with default steering %s",
     async (steerMessagesByDefault) => {
@@ -132,7 +154,7 @@ describe("AgentChatComposer steering", () => {
       const { container } = render(
         <AgentChatComposer
           settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault }}
-          model={{ ...buildModel(), isSessionWorking: true, onSend }}
+          model={buildModel({ activity: { isSessionWorking: true }, delivery: { onSend } })}
         />,
       );
       for (const [index, action] of ["enter", "button", "alternate"].entries()) {
@@ -153,7 +175,7 @@ describe("AgentChatComposer steering", () => {
     const onSend = mock(
       async (_draft: AgentChatComposerDraft, _mode: AgentMessageSubmitMode) => true,
     );
-    const model = { ...buildModel(), isSessionWorking: true, onSend };
+    const model = buildModel({ activity: { isSessionWorking: true }, delivery: { onSend } });
     const { container, rerender } = render(<AgentChatComposer model={model} />);
     typeIntoComposer(container, "keep this draft");
     rerender(
@@ -176,13 +198,10 @@ describe("AgentChatComposer steering", () => {
     const { container } = render(
       <AgentChatComposer
         settings={null}
-        model={{
-          ...buildModel(),
-          isSessionWorking: true,
-          canStopSession: true,
-          onSend,
-          onStopSession,
-        }}
+        model={buildModel({
+          activity: { isSessionWorking: true, canStopSession: true, onStopSession },
+          delivery: { onSend },
+        })}
       />,
     );
     typeIntoComposer(container, "keep this draft");
@@ -212,16 +231,17 @@ describe("AgentChatComposer steering", () => {
     const { container, unmount } = render(
       <AgentChatComposer
         settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault: true }}
-        model={{
-          ...buildModel(),
-          isSessionWorking: true,
-          selectedModelDescriptor: selectedModel,
-          runningTurnModel: {
-            ...selectedModel,
-            attachmentSupport: { image: false, audio: false, video: false, pdf: false },
+        model={buildModel({
+          activity: { isSessionWorking: true },
+          delivery: {
+            runningTurnModel: {
+              ...selectedModel,
+              attachmentSupport: { image: false, audio: false, video: false, pdf: false },
+            },
+            onSend,
           },
-          onSend,
-        }}
+          modelControls: { selectedModelDescriptor: selectedModel },
+        })}
       />,
     );
     try {
@@ -255,7 +275,7 @@ describe("AgentChatComposer steering", () => {
       const { container } = render(
         <AgentChatComposer
           settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault }}
-          model={{ ...queueModel(["a", "b"], onAction), onSend }}
+          model={patchModel(queueModel(["a", "b"], onAction), { delivery: { onSend } })}
         />,
       );
       if (steerMessagesByDefault) fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
@@ -270,7 +290,10 @@ describe("AgentChatComposer steering", () => {
     const onSend = mock(async () => true);
     const onAction = mock(async () => {});
     const { container } = render(
-      <AgentChatComposer settings={null} model={{ ...queueModel(["a"], onAction), onSend }} />,
+      <AgentChatComposer
+        settings={null}
+        model={patchModel(queueModel(["a"], onAction), { delivery: { onSend } })}
+      />,
     );
     pressAlternateShortcut(container);
     expect(onAction).not.toHaveBeenCalled();
@@ -281,7 +304,9 @@ describe("AgentChatComposer steering", () => {
     const onSend = mock(async () => true);
     const onAction = mock(async () => {});
     const { container } = render(
-      <AgentChatComposer model={{ ...queueModel(["a"], onAction), onSend }} />,
+      <AgentChatComposer
+        model={patchModel(queueModel(["a"], onAction), { delivery: { onSend } })}
+      />,
     );
     fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
     expect(onAction).not.toHaveBeenCalled();
@@ -295,13 +320,14 @@ describe("AgentChatComposer steering", () => {
     const onAction = mock(async () => {});
     const { container } = render(
       <AgentChatComposer
-        model={{
-          ...queueModel(["a"], onAction),
-          onSend,
-          pendingSendItems: [
-            { key: "review_comments", count: 1, accessibleLabel: "1 pending review comment" },
-          ],
-        }}
+        model={patchModel(queueModel(["a"], onAction), {
+          delivery: {
+            onSend,
+            pendingSendItems: [
+              { key: "review_comments", count: 1, accessibleLabel: "1 pending review comment" },
+            ],
+          },
+        })}
       />,
     );
     pressAlternateShortcut(container);

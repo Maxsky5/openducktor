@@ -17,7 +17,7 @@ import type { AgentChatMessageMeta } from "@openducktor/frontend-core/types/agen
 import { AgentChatTranscriptCacheProvider } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-cache-provider";
 import { AgentChatSurface } from "./agent-chat";
 import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
-import { buildModel as buildComposer } from "./agent-chat-composer-test-helpers";
+import { buildModel as buildComposer, patchModel } from "./agent-chat-composer-test-helpers";
 import type { AgentChatSurfaceModel } from "./agent-chat.types";
 import {
   buildBaseModel,
@@ -65,7 +65,12 @@ test("the subagent editor leaves keyboard focus on its tab when it becomes ready
         Review
       </button>
       {isInteractionEnabled !== undefined && (
-        <AgentChatSurface model={{ ...session, composer: { ...composer, isInteractionEnabled } }} />
+        <AgentChatSurface
+          model={{
+            ...session,
+            composer: patchModel(composer, { activity: { isInteractionEnabled } }),
+          }}
+        />
       )}
     </SideChatContext>
   );

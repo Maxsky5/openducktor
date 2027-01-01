@@ -21,19 +21,27 @@ import {
   AgentChatComposer,
   buildModel,
   typeIntoComposer,
+  patchModel,
+  getEditorRoot,
+  composerText,
+  editorOf,
+  textBeforeCaret,
 } from "./agent-chat-composer-test-helpers";
 
 test("focuses the selected session editor when it becomes interactive", () => {
   const model = buildModel();
-  const view = render(<AgentChatComposer model={{ ...model, isInteractionEnabled: false }} />, {
-    wrapper: QueryProvider,
-  });
+  const view = render(
+    <AgentChatComposer model={patchModel(model, { activity: { isInteractionEnabled: false } })} />,
+    {
+      wrapper: QueryProvider,
+    },
+  );
 
-  expect(document.activeElement === model.composerEditorRef.current).toBe(false);
+  expect(document.activeElement === getEditorRoot(view.container)).toBe(false);
 
   view.rerender(<AgentChatComposer model={model} />);
 
-  expect(document.activeElement === model.composerEditorRef.current).toBe(true);
+  expect(document.activeElement === getEditorRoot(view.container)).toBe(true);
   view.unmount();
 });
 
@@ -58,7 +66,9 @@ test("does not clear selection in another visible pane when a hidden composer be
     <QueryProvider>
       <p>Visible session transcript</p>
       <SessionViewVisibilityBusContext value={bus}>
-        <AgentChatComposer model={{ ...model, isInteractionEnabled: false }} />
+        <AgentChatComposer
+          model={patchModel(model, { activity: { isInteractionEnabled: false } })}
+        />
       </SessionViewVisibilityBusContext>
     </QueryProvider>,
   );
@@ -87,14 +97,14 @@ test("does not clear selection in another visible pane when a hidden composer be
   );
 
   expect(document.getSelection()?.toString()).toBe("Visible session transcript");
-  expect(document.activeElement === model.composerEditorRef.current).toBe(false);
+  expect(document.activeElement === getEditorRoot(view.container)).toBe(false);
 
   act(() => {
     shown = true;
     for (const listener of showListeners) listener();
   });
 
-  expect(document.activeElement === model.composerEditorRef.current).toBe(true);
+  expect(document.activeElement === getEditorRoot(view.container)).toBe(true);
   document.getSelection()?.removeAllRanges();
   view.unmount();
 });
@@ -104,7 +114,7 @@ const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 /** Sends "first" and returns with the send still pending and the focus effects of the send done. */
 const startSend = async (submit: "enter" | "send button") => {
   const send = Promise.withResolvers<boolean>();
-  const model = { ...buildModel(), onSend: () => send.promise };
+  const model = buildModel({ delivery: { onSend: () => send.promise } });
   const view = render(
     <>
       <AgentChatComposer model={model} />
@@ -113,8 +123,7 @@ const startSend = async (submit: "enter" | "send button") => {
     { wrapper: QueryProvider },
   );
   onTestFinished(view.unmount);
-  const editor = model.composerEditorRef.current;
-  if (!editor) throw new Error("Expected the composer editor.");
+  const editor = getEditorRoot(view.container);
   typeIntoComposer(view.container, "first");
   if (submit === "enter") {
     fireEvent.keyDown(editor, { key: "Enter" });
@@ -136,10 +145,9 @@ const startSend = async (submit: "enter" | "send button") => {
   };
 };
 
-const placeCaret = (editor: HTMLElement, offset: number): void => {
-  const text = editor.querySelector("[data-text-segment-id]")?.firstChild;
-  if (!text) throw new Error("Expected composer text.");
-  getSelection()?.collapse(text, offset);
+/** Puts the caret after the first word of a one-line draft. */
+const placeCaretAfter = (word: string): void => {
+  act(() => void editorOf(document.body).commands.setTextSelection(1 + word.length));
 };
 
 describe("focus after a send", () => {
@@ -169,14 +177,14 @@ describe("focus after a send", () => {
     { outcome: "failed", accepted: false, returned: "first\n\n" },
   ])("a send that is $outcome keeps the caret in the next message", async (sent) => {
     const { accepted, returned } = sent;
-    const { editor, settle, typeNext } = await startSend("enter");
+    const { settle, typeNext } = await startSend("enter");
     typeNext();
-    placeCaret(editor, 6);
+    placeCaretAfter("second");
 
     await settle(accepted);
 
-    expect(editor.textContent).toContain(`${returned}second message`);
-    expect(getSelection()?.anchorOffset).toBe(returned.length + 6);
+    expect(composerText(document.body)).toBe(`${returned}second message`);
+    expect(textBeforeCaret(document.body)).toBe(`${returned}second`);
   });
 
   test("a failed send puts the caret at the end of the restored draft", async () => {
@@ -185,22 +193,20 @@ describe("focus after a send", () => {
     await settle(false);
 
     expect(editor.contains(document.activeElement)).toBe(true);
-    expect(getSelection()?.anchorNode?.textContent).toBe("first");
-    expect(getSelection()?.anchorOffset).toBe("first".length);
+    expect(textBeforeCaret(document.body)).toBe("first");
   });
 
   test("an unsent message of an earlier view keeps the caret in the next message", async () => {
     const drafts = createAgentChatDraftStore({ storage: createMemoryClientStorage() });
     const chat = () => createWorkspaceSessionChatDraftPersistence(drafts, "workspace-1", "chat-1");
     const persistence = chat();
-    const model = { ...buildModel(), draftScope: { key: "chat-1", persistence } };
+    const model = buildModel({ draftScope: { key: "chat-1", persistence } });
     const view = render(<AgentChatComposer model={model} />, { wrapper: QueryProvider });
     onTestFinished(view.unmount);
-    const editor = model.composerEditorRef.current;
-    if (!editor) throw new Error("Expected the composer editor.");
+    const editor = getEditorRoot(view.container);
     typeIntoComposer(view.container, "second message");
     editor.focus();
-    placeCaret(editor, 6);
+    placeCaretAfter("second");
 
     const unsent = { segments: [createTextSegment("first")], attachments: [] };
     const earlierView = chat();
@@ -209,8 +215,8 @@ describe("focus after a send", () => {
     });
     await act(nextFrame);
 
-    expect(editor.textContent).toContain("first\n\nsecond message");
-    expect(getSelection()?.anchorOffset).toBe("first\n\n".length + 6);
+    expect(composerText(document.body)).toBe("first\n\nsecond message");
+    expect(textBeforeCaret(document.body)).toBe("first\n\nsecond");
   });
 
   test("a first message that comes back late shows before the text of its open session", async () => {
@@ -219,11 +225,10 @@ describe("focus after a send", () => {
     const newChatDraft = drafts.openMemoryDraft("workspace-1", "planner");
     const newChat = createScopedChatDraftPersistence(drafts, newChatDraft, null);
     const send = Promise.withResolvers<AgentChatSendResult>();
-    const model = {
-      ...buildModel(),
-      onSend: () => send.promise,
+    const model = buildModel({
       draftScope: { key: "planner", persistence: newChat },
-    };
+      delivery: { onSend: () => send.promise },
+    });
     // The page moves the draft after the effects of the composer.
     const Page = ({ model: shown }: ComponentProps<typeof AgentChatComposer>) => {
       const isStarted = shown.draftScope.startedFromKey !== undefined;
@@ -235,11 +240,7 @@ describe("focus after a send", () => {
     };
     const view = render(<Page model={model} />, { wrapper: QueryProvider });
     onTestFinished(view.unmount);
-    const editor = () => {
-      const element = model.composerEditorRef.current;
-      if (!element) throw new Error("Expected the composer editor.");
-      return element;
-    };
+    const editor = () => getEditorRoot(view.container);
     typeIntoComposer(view.container, "First message");
     fireEvent.keyDown(editor(), { key: "Enter" });
     await waitFor(() => expect(editor().textContent).not.toContain("First message"));
@@ -248,20 +249,19 @@ describe("focus after a send", () => {
     // The page opens the saved session before the launch reports the refusal.
     view.rerender(
       <Page
-        model={{
-          ...model,
+        model={patchModel(model, {
           draftScope: { key: "chat-1", persistence: session, startedFromKey: "planner" },
-        }}
+        })}
       />,
     );
     editor().focus();
-    placeCaret(editor(), 6);
+    placeCaretAfter("Please");
     await act(async () => send.reject(new Error("The runtime refused it.")));
     await act(nextFrame);
 
     const returned = "First message\n\n";
-    expect(editor().textContent).toContain(`${returned}Please review`);
-    expect(getSelection()?.anchorOffset).toBe(returned.length + 6);
+    expect(composerText(document.body)).toBe(`${returned}Please review`);
+    expect(textBeforeCaret(document.body)).toBe(`${returned}Please`);
 
     typeIntoComposer(view.container, `${returned}Please review now`);
     expect(draftToSerializedText(session.hydrate())).toBe(`${returned}Please review now`);
@@ -269,26 +269,23 @@ describe("focus after a send", () => {
 
   test("a failed start puts the caret at the end of the first message of a new session", async () => {
     const send = Promise.withResolvers<boolean>();
-    const model = {
-      ...buildModel(),
+    const model = buildModel({
       displayedSessionKey: "workspace-draft:1",
-      onSend: () => send.promise,
-    };
+      delivery: { onSend: () => send.promise },
+    });
     // The composer writes the next message in another draft while the session starts.
-    const starting = {
-      ...model,
+    const starting = patchModel(model, {
       draftScope: { key: "next", persistence: createMemoryDraftPersistence() },
-    };
+    });
     const view = render(<AgentChatComposer model={model} />, { wrapper: QueryProvider });
     onTestFinished(view.unmount);
-    const editor = model.composerEditorRef.current;
-    if (!editor) throw new Error("Expected the composer editor.");
+    const editor = getEditorRoot(view.container);
     typeIntoComposer(view.container, "first");
     fireEvent.keyDown(editor, { key: "Enter" });
     view.rerender(<AgentChatComposer model={starting} />);
     typeIntoComposer(view.container, "follow-up");
     editor.focus();
-    placeCaret(editor, 3);
+    placeCaretAfter("fol");
 
     await act(async () => {
       send.resolve(false);
@@ -297,8 +294,6 @@ describe("focus after a send", () => {
     });
     await act(nextFrame);
 
-    expect(editor.textContent).toContain("first");
-    expect(getSelection()?.anchorNode?.textContent).toBe("first");
-    expect(getSelection()?.anchorOffset).toBe("first".length);
+    expect(textBeforeCaret(document.body)).toBe("first");
   });
 });

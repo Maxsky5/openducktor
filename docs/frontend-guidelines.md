@@ -112,7 +112,7 @@ The app uses shadcn semantic tokens with Tailwind CSS v4. Theme tokens are in `p
 
 ## Markdown views
 
-Read views show Markdown with `MarkdownRenderer` for a complete text and `MarkdownView` for a reply that streams. `MarkdownRenderer` also uses `MarkdownView` in `packages/frontend/src/components/ui/markdown-view.tsx`. The visual editor keeps TipTap.
+Read views show Markdown with `MarkdownRenderer` for a complete text and `MarkdownView` for a reply that streams. `MarkdownRenderer` also uses `MarkdownView` in `packages/frontend/src/components/ui/markdown-view.tsx`. The visual editor of task descriptions and the chat composer use TipTap. [The module map](agent-orchestrator-module-map.md#desktop-composer-model-and-editor) gives the rules of the composer.
 
 - `@pierre/words` parses and renders the text into its own DOM. It drops raw HTML and links with unsafe protocols.
 - Words gives HTML hooks, not React components. Pass `links` and `images` to change how links open and how images show. Do not add a React component for a Markdown element.

@@ -1,10 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { buildModel } from "./agent-chat-composer-test-helpers";
+import { describe, expect, mock, test } from "bun:test";
 import { renderHook } from "@testing-library/react";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 import type { AgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
 import {
-  buildComposerConfig,
   buildEmptyTranscript,
   buildSessionTranscript,
   presentRegularToolCall,
@@ -81,10 +81,7 @@ describe("useAgentChatSurfaceModel", () => {
 
   test("exposes a stable conversation message getter on composer without rebuilding the composer model on transcript updates", () => {
     const transcriptTarget = sessionIdentityFixture("standalone-session");
-    const composer = buildComposerConfig({
-      displayedSessionKey: "standalone-session",
-      selectedSession: transcriptTarget,
-    });
+    const composer = buildModel({ displayedSessionKey: "standalone-session" });
     const emptyTranscript = buildEmptyTranscript();
     const firstMessage = {
       id: "u-1",
@@ -153,7 +150,11 @@ describe("useAgentChatSurfaceModel", () => {
     );
 
     const initialComposer = rendered.result.current.composer;
-    const readMessages = initialComposer?.readConversationMessages;
+    const scrollToBottom = mock(() => {});
+    rendered.result.current.thread.scrollToBottomOnSendRef.current = scrollToBottom;
+    initialComposer?.conversation?.scrollToBottomOnSend();
+    expect(scrollToBottom).toHaveBeenCalledTimes(1);
+    const readMessages = initialComposer?.conversation?.readMessages;
     expect(readMessages).toBeFunction();
     expect(readMessages?.()).toEqual([]);
 

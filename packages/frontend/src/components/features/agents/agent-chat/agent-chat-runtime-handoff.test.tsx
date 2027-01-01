@@ -28,7 +28,7 @@ test("cancel returns focus to the composer without dropping the draft", () => {
           }
           sourceModel="GPT"
           currentRuntime="codex"
-          editorRef={editor}
+          onCancelled={() => editor.current?.focus()}
         />
         <div
           ref={editor}

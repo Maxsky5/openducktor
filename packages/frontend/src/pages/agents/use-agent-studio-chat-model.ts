@@ -18,7 +18,7 @@ import {
   type RuntimeDescriptor,
   type SessionMcpServerOverrides,
 } from "@openducktor/contracts";
-import type { AgentModelSelection, AgentRole } from "@openducktor/core";
+import type { AgentRole } from "@openducktor/core";
 import { useMemo } from "react";
 import { createScopedChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/scoped-chat-draft-persistence";
 import { useIsStartedSession } from "@openducktor/frontend-core/sessions/startup/use-chat-start";
@@ -26,7 +26,7 @@ import { useClientConnection } from "@openducktor/frontend-core/connection/clien
 import type { AgentChatInterruptedTurnResumeModel } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type {
   AgentChatSurfaceModel,
-  AgentChatModel,
+  ComposerModelControls,
 } from "@/components/features/agents/agent-chat/agent-chat.types";
 import type { AgentChatDraftScope } from "@openducktor/frontend-core/sessions/send/agent-chat-draft-scope";
 import { useFailedTranscriptAction } from "@openducktor/frontend-core/sessions/transcript/use-failed-transcript-action";
@@ -38,8 +38,8 @@ import { useAgentChatPresentation } from "@openducktor/frontend-core/sessions/tr
 import { resolveAgentSessionAccentColor } from "@/components/features/agents/agent-accent-color";
 import { useAgentChatSurfaceModel } from "@/components/features/agents/agent-chat/use-agent-chat-surface-model";
 import { useWorktreeIssue } from "@openducktor/frontend-core/git/task/use-task-worktree-recovery";
-import type { AgentChatComposerConfig } from "@/components/features/agents/agent-chat/use-agent-chat-composer-model";
-import type { ComboboxOption } from "@/components/ui/combobox";
+import { useSessionComposerModel } from "@/components/features/agents/agent-chat/use-session-composer-model";
+import type { SessionPromptInput } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-session-prompt-input";
 import type { AgentStudioContextUsage } from "@openducktor/frontend-core/sessions/composer/context-usage/context-usage-resolution";
 import {
   agentSessionIdentityKey,
@@ -95,36 +95,11 @@ export type AgentStudioChatSessionActionsContext = {
   loadAgentSessionHistory: AgentOperationsContextValue["loadAgentSessionHistory"];
 };
 
-export type AgentStudioChatModelSelectionContext = {
-  selectedModelSelection: AgentModelSelection | null;
-  speed: AgentChatModel["composer"]["speed"];
-  selectedModelDescriptor?: AgentChatModel["composer"]["selectedModelDescriptor"];
-  supportsAttachments: boolean;
-  supportsSlashCommands: boolean;
-  supportsFileSearch: boolean;
-  supportsSkillReferences: boolean;
-  supportsSubagentReferences: boolean;
-  slashCommands: AgentChatModel["composer"]["slashCommands"];
-  slashCommandsError: string | null;
-  isSlashCommandsLoading: boolean;
-  isMcpPromptsLoading: boolean;
-  skills: AgentChatModel["composer"]["skills"];
-  skillsError: string | null;
-  isSkillsLoading: boolean;
-  subagents: AgentChatModel["composer"]["subagents"];
-  subagentsError: string | null;
-  isSubagentsLoading: boolean;
-  retrySlashCommands: AgentChatModel["composer"]["retrySlashCommands"];
-  retrySkills: AgentChatModel["composer"]["retrySkills"];
-  retrySubagents: AgentChatModel["composer"]["retrySubagents"];
-  onCatalogMenuOpen: AgentChatModel["composer"]["onCatalogMenuOpen"];
-  searchFiles: AgentChatModel["composer"]["searchFiles"];
-  agentOptions: ComboboxOption[];
-  modelPicker: AgentChatModel["composer"]["modelPicker"];
-  variantOptions: ComboboxOption[];
-  onSelectAgent: (agent: string) => void;
-  onSelectVariant: (variant: string) => void;
-  selectedSessionContextUsage: AgentStudioContextUsage;
+/** What the next message of the chat can use, from the runtime of the chat. */
+export type AgentStudioChatComposerInput = {
+  promptInput: SessionPromptInput;
+  modelControls: ComposerModelControls;
+  contextUsage: AgentStudioContextUsage;
 };
 
 export type AgentStudioChatComposerContext = {
@@ -135,7 +110,7 @@ export type AgentStudioChatComposerContext = {
 type UseAgentStudioChatModelArgs = {
   selectedSession: AgentStudioSelectedSessionContext;
   sessionActions: AgentStudioChatSessionActionsContext;
-  modelSelection: AgentStudioChatModelSelectionContext;
+  composerInput: AgentStudioChatComposerInput;
   chatSettings: ChatSettings | null;
   runtimeDefinitions: RuntimeDescriptor[];
   composer: AgentStudioChatComposerContext;
@@ -204,24 +179,42 @@ const toCitationOwner = (
 ): ChatCitationOwner | null =>
   workspaceId && session ? { workspaceId, ...toAgentSessionIdentity(session) } : null;
 
-function resolveComposerReadOnlyState(input: {
+/** What the selected session does now, and why its composer is read-only. */
+function composerActivityOf({
+  selectedSession: { selectedSession, pendingInput },
+  sessionActions,
+  historicalRuntimeReason,
+  surfaceState,
+}: {
+  selectedSession: AgentStudioSelectedSessionContext;
+  sessionActions: AgentStudioChatSessionActionsContext;
   historicalRuntimeReason: string | null;
-  composerReadOnly: boolean;
-  composerReadOnlyReason: string | null;
-  preparationError: string | null;
-  statusUnavailableReason: string | null | undefined;
+  surfaceState: ReturnType<typeof deriveAgentStudioChatSurfaceState>;
 }) {
-  const isReadOnly =
-    input.historicalRuntimeReason !== null ||
-    input.composerReadOnly ||
-    input.preparationError !== null ||
-    Boolean(input.statusUnavailableReason);
-  const readOnlyReason =
-    input.statusUnavailableReason ??
-    input.historicalRuntimeReason ??
-    input.composerReadOnlyReason ??
-    input.preparationError;
-  return { isReadOnly, readOnlyReason };
+  const { identity, loadedSession, preparation } = selectedSession;
+  const { isStarting, messageDelivery } = sessionActions;
+  const unavailableReason = loadedSession?.statusUnavailableReason;
+  return {
+    isReadOnly:
+      historicalRuntimeReason !== null ||
+      surfaceState.composerReadOnly ||
+      preparation.error !== null ||
+      Boolean(unavailableReason),
+    readOnlyReason:
+      unavailableReason ??
+      historicalRuntimeReason ??
+      surfaceState.composerReadOnlyReason ??
+      preparation.error,
+    isStarting,
+    startsFirstMessage:
+      messageDelivery.pendingFirstMessage !== null && (isStarting || identity === null),
+    isSessionWorking: sessionActions.isSessionWorking,
+    foregroundTurnActive: loadedSession?.foregroundTurnActive,
+    isWaitingInput: sessionActions.isWaitingInput,
+    waitingInputPlaceholder: pendingInput.waitingInputPlaceholder,
+    isResumingSession: sessionActions.isResumingSession,
+    canStopSession: sessionActions.canStopSession,
+  };
 }
 
 function resolveTaskSessionForkScope(
@@ -273,7 +266,7 @@ function resolvePullRequestSource(
 export function useAgentStudioChatModel({
   selectedSession,
   sessionActions,
-  modelSelection,
+  composerInput,
   chatSettings,
   runtimeDefinitions,
   composer,
@@ -332,7 +325,7 @@ export function useAgentStudioChatModel({
     sessionIdentity: selectedSessionIdentity,
     pendingApprovals: pendingApprovalRequests,
     pendingQuestions: pendingQuestionRequests,
-    skills: modelSelection.skills,
+    skills: composerInput.promptInput.skills.skills,
     runtimeReadiness: selectedSessionState.runtimeReadiness,
   });
   const sessionAccentColor = resolveAgentSessionAccentColor({
@@ -523,7 +516,6 @@ export function useAgentStudioChatModel({
       transcriptSession?.messages,
     ],
   );
-  const pendingSendItems = pendingSendContext.pendingSendItems;
   const selectedTaskId = selectedSession.taskId;
   const owner = useRunnerSelection(activeWorkspace, selectedSession.selectedTask);
   const targetRunnerId = owner.ready || owner.isStarting ? owner.runnerId : null;
@@ -533,7 +525,6 @@ export function useAgentStudioChatModel({
   );
 
   const taskClosed = selectedSession.selectedTask?.status === TASK_CLOSED_STATE;
-  const { sessionMentionScope } = sessionActions;
 
   const composerPrediction = useSessionComposerPrediction(selectedSessionState.loadedSession);
   const worktreeIssue = useWorktreeIssue(
@@ -541,135 +532,33 @@ export function useAgentStudioChatModel({
     selectedTaskId,
     selectedSessionState.worktreeUnavailable,
   );
-  const composerConfig = useMemo<AgentChatComposerConfig>(() => {
-    const readOnlyState = resolveComposerReadOnlyState({
-      historicalRuntimeReason,
-      composerReadOnly: surfaceState.composerReadOnly,
-      composerReadOnlyReason: surfaceState.composerReadOnlyReason,
-      preparationError: selectedSessionState.preparation.error,
-      statusUnavailableReason: selectedSessionState.loadedSession?.statusUnavailableReason,
-    });
-    const config: AgentChatComposerConfig = {
-      ...messageDelivery,
-      messageQueue:
-        taskClosed || historicalRuntimeReason !== null ? null : messageDelivery.messageQueue,
+  const composerModel = useSessionComposerModel({
+    displayedSessionKey: selectedSessionKey,
+    draftScope: composerDraftScope,
+    identity: selectedSessionIdentity,
+    stopSession: sessionActions.stopAgentSession,
+    modelControls: composerInput.modelControls,
+    promptInput: composerInput.promptInput,
+    pullRequestSource,
+    sessionMentionScope: sessionActions.sessionMentionScope,
+    send: messageDelivery,
+    hidesQueue: taskClosed || historicalRuntimeReason !== null,
+    pendingSend: pendingSendContext,
+    composerPrediction,
+    activity: {
+      ...composerActivityOf({
+        selectedSession,
+        sessionActions,
+        historicalRuntimeReason,
+        surfaceState,
+      }),
+      isInteractionEnabled: chatReadiness.interactionEnabled,
       goalRow,
       goalRowScope,
       backgroundTasks,
-      displayedSessionKey: selectedSessionKey,
-      selectedSession: selectedSessionIdentity,
-      isSessionWorking: sessionActions.isSessionWorking,
-      foregroundTurnActive: selectedSessionState.loadedSession?.foregroundTurnActive,
-      isWaitingInput: sessionActions.isWaitingInput,
-      waitingInputPlaceholder: selectedSession.pendingInput.waitingInputPlaceholder,
-      canStopSession: sessionActions.canStopSession,
-      stopAgentSession: sessionActions.stopAgentSession,
-      isResumingSession: sessionActions.isResumingSession,
-      isReadOnly: readOnlyState.isReadOnly,
-      readOnlyReason: readOnlyState.readOnlyReason,
-      draftScope: composerDraftScope,
-      pendingSendItems,
-      citationOwnerKey: pendingSendContext.citationOwnerKey,
-      commentOwnerKey: pendingSendContext.commentOwnerKey,
-      onSend: pendingSendContext.onSend,
-      isStarting: sessionActions.isStarting,
-      startsFirstMessage:
-        pendingFirstMessage !== null &&
-        (sessionActions.isStarting || selectedSessionIdentity === null),
-      contextUsage: modelSelection.selectedSessionContextUsage,
-      selectedModelSelection: modelSelection.selectedModelSelection,
-      speed: modelSelection.speed,
-      selectedModelDescriptor: modelSelection.selectedModelDescriptor,
-      supportsAttachments: modelSelection.supportsAttachments,
-      supportsSlashCommands: modelSelection.supportsSlashCommands,
-      supportsFileSearch: modelSelection.supportsFileSearch,
-      supportsSkillReferences: modelSelection.supportsSkillReferences,
-      supportsSubagentReferences: modelSelection.supportsSubagentReferences,
-      slashCommands: modelSelection.slashCommands,
-      slashCommandsError: modelSelection.slashCommandsError,
-      isSlashCommandsLoading: modelSelection.isSlashCommandsLoading,
-      isMcpPromptsLoading: modelSelection.isMcpPromptsLoading,
-      skills: modelSelection.skills,
-      skillsError: modelSelection.skillsError,
-      isSkillsLoading: modelSelection.isSkillsLoading,
-      subagents: modelSelection.subagents,
-      subagentsError: modelSelection.subagentsError,
-      isSubagentsLoading: modelSelection.isSubagentsLoading,
-      retrySlashCommands: modelSelection.retrySlashCommands,
-      retrySkills: modelSelection.retrySkills,
-      retrySubagents: modelSelection.retrySubagents,
-      onCatalogMenuOpen: modelSelection.onCatalogMenuOpen,
-      searchFiles: modelSelection.searchFiles,
-      pullRequestSource,
-      sessionMentionScope,
-      agentOptions: modelSelection.agentOptions,
-      modelPicker: modelSelection.modelPicker,
-      variantOptions: modelSelection.variantOptions,
-      onSelectAgent: modelSelection.onSelectAgent,
-      onSelectVariant: modelSelection.onSelectVariant,
-      composerPrediction,
-    };
-    return config;
-  }, [
-    composerPrediction,
-    composerDraftScope,
-    historicalRuntimeReason,
-    taskClosed,
-    selectedSessionState.preparation.error,
-    selectedSessionState.loadedSession?.foregroundTurnActive,
-    selectedSessionState.loadedSession?.statusUnavailableReason,
-    modelSelection.agentOptions,
-    modelSelection.isSlashCommandsLoading,
-    modelSelection.isMcpPromptsLoading,
-    modelSelection.isSkillsLoading,
-    modelSelection.isSubagentsLoading,
-    modelSelection.modelPicker,
-    modelSelection.onCatalogMenuOpen,
-    modelSelection.onSelectAgent,
-    modelSelection.onSelectVariant,
-    modelSelection.retrySkills,
-    modelSelection.retrySlashCommands,
-    modelSelection.retrySubagents,
-    modelSelection.searchFiles,
-    pullRequestSource,
-    sessionMentionScope,
-    modelSelection.selectedModelDescriptor,
-    modelSelection.selectedModelSelection,
-    modelSelection.selectedSessionContextUsage,
-    modelSelection.speed,
-    modelSelection.slashCommands,
-    modelSelection.slashCommandsError,
-    modelSelection.skills,
-    modelSelection.skillsError,
-    modelSelection.subagents,
-    modelSelection.subagentsError,
-    modelSelection.supportsFileSearch,
-    modelSelection.supportsAttachments,
-    modelSelection.supportsSkillReferences,
-    modelSelection.supportsSlashCommands,
-    modelSelection.supportsSubagentReferences,
-    modelSelection.variantOptions,
-    pendingSendContext.onSend,
-    pendingSendContext.citationOwnerKey,
-    pendingSendContext.commentOwnerKey,
-    messageDelivery,
-    pendingSendItems,
-    selectedSession.pendingInput.waitingInputPlaceholder,
-    selectedSessionIdentity,
-    selectedSessionKey,
-    surfaceState.composerReadOnly,
-    surfaceState.composerReadOnlyReason,
-    sessionActions.canStopSession,
-    goalRow,
-    goalRowScope,
-    backgroundTasks,
-    sessionActions.isResumingSession,
-    sessionActions.isSessionWorking,
-    sessionActions.isStarting,
-    pendingFirstMessage,
-    sessionActions.isWaitingInput,
-    sessionActions.stopAgentSession,
-  ]);
+      contextUsage: composerInput.contextUsage,
+    },
+  });
 
   const forkScope = useMemo(
     () => resolveTaskSessionForkScope(workspaceId, selectedSession.taskId, selectedSession.role),
@@ -718,7 +607,7 @@ export function useAgentStudioChatModel({
     subagentPendingApprovalCountBySessionKey,
     subagentPendingQuestionCountBySessionKey,
   };
-  if (selectedSession.role) surfaceInput.composer = composerConfig;
+  if (selectedSession.role) surfaceInput.composer = composerModel;
   const surfaceModel = useAgentChatSurfaceModel(surfaceInput);
   const forkThread = useMemo(
     () => ({

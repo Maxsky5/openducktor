@@ -1,5 +1,5 @@
 import { PendingFeedbackRow } from "@/features/feedback/pending-feedback-row";
-import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
+import { isChildChat, SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
 import { buildModelPickerSelectionPolicy } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import {
   ShortcutScope,
@@ -23,7 +23,7 @@ import {
   useComposerTerminalTargetConnectionId,
   usePublishComposerTerminalTarget,
 } from "./agent-chat-terminal-target";
-import { Paperclip, Square } from "lucide-react";
+import { MessageSquare, Paperclip, Square } from "lucide-react";
 import {
   memo,
   type ReactElement,
@@ -37,47 +37,31 @@ import {
   useRef,
 } from "react";
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
-import { toast } from "sonner";
 import { modelEffortOptions } from "@openducktor/frontend-core/sessions/model-selection/model-selection-options";
 import type { HandoffSelection } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
 import { ModelPicker } from "@/components/features/agents/model-picker";
 import { BorderRay } from "@/components/ui/border-ray";
 import { cn } from "@/lib/utils";
-import type { AgentChatComposerModel } from "./agent-chat.types";
+import type { AgentChatComposerModel, ComposerModelControls } from "./agent-chat.types";
 import { AgentChatAttachmentChip } from "./agent-chat-attachment-chip";
 import { AgentChatGoalRow } from "./agent-chat-goal-row";
 import { AgentChatBackgroundTaskBar } from "./agent-chat-background-task-bar";
-import {
-  buildComposerAttachmentsFromFiles,
-  composerFileInputAccept,
-} from "./agent-chat-attachment-intake";
+import { composerFileInputAccept } from "./agent-chat-attachment-intake";
 import {
   createComposerAutofocusState,
-  didFocusStayOnWaitAnchor,
   resolveComposerAutofocus,
 } from "./agent-chat-composer-autofocus";
-import {
-  type AgentChatComposerDraft,
-  type AgentChatComposerFocusTarget,
-  appendAttachmentsToDraft,
-  caretInJoinedDraft,
-  removeAttachmentFromDraft,
-} from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
-import {
-  AgentChatComposerEditor,
-  type AgentChatComposerEditorCatalog,
-} from "./agent-chat-composer-editor";
+import { type AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { ComposerEditor, type ComposerEditorHandle } from "./composer-editor/composer-editor";
+import { type ComposerState, composerStateOf } from "./composer-state";
+import { type ComposerAttachments, useComposerAttachments } from "./use-composer-attachments";
+import { useComposerSend } from "./use-composer-send";
 import { AgentChatMessageQueue } from "./agent-chat-message-queue";
 import {
   ACTIVE_COMPOSER_CARD_CLASS_NAME,
   COMPOSER_CARD_CLASS_NAME,
   COMPOSER_QUIET_CONTROL_CLASS_NAME,
 } from "./agent-chat-composer-surface";
-import {
-  focusEditorEnd,
-  readEditorCaret,
-  setCaretOffsetWithinElement,
-} from "./agent-chat-composer-selection";
 import {
   AgentChatComposerPendingNotices,
   AgentChatComposerSendControl,
@@ -86,49 +70,35 @@ import { AgentContextUsageIndicator } from "./agent-context-usage-indicator";
 import { useAgentChatComposerDraftState } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-draft-state";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { useAgentChatSettings } from "./agent-chat-settings-context";
-import {
-  hasComposerSendContent,
-  useComposerPolicy,
-} from "@openducktor/frontend-core/sessions/composer/agent-chat-composer-policy";
-import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
-import { useAgentChatComposerSubmit } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-submit";
-import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
+import { useComposerPolicy } from "@openducktor/frontend-core/sessions/composer/agent-chat-composer-policy";
+import type { TerminalExcerpt } from "@openducktor/frontend-core/terminals/terminal-excerpt";
+import { moveAnimation } from "@/lib/move-animation";
 import { steerShortcutLabel } from "@/lib/steer-shortcut";
-import { useStableCallback } from "@/lib/use-stable-callback";
 import { RuntimeHandoffCue } from "./agent-chat-runtime-handoff";
-import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { useAgentChatComposerPromptRecall } from "./use-agent-chat-prompt-recall";
-import { useSteerQueuedMessages } from "./use-steer-queued-messages";
 
-const MemoizedAgentChatComposerEditor = memo(AgentChatComposerEditor);
+const MemoizedComposerEditor = memo(ComposerEditor);
 
 export type AgentChatComposerHandle = {
   addFiles: (files: File[]) => void;
+  focus: () => void;
+  /** Continues a motion of another composer that this one replaces. */
+  continueMotion: (animation: Animation) => void;
 };
 
 const resolveModelPickerReadOnlyReason = ({
-  isReadOnly,
-  readOnlyReason,
-  isPreparing,
-  isInteractionEnabled,
-  isRuntimeLocked,
-}: {
-  isReadOnly: boolean;
-  readOnlyReason: string | null | undefined;
-  isPreparing: boolean;
-  isInteractionEnabled: boolean;
-  isRuntimeLocked: boolean;
-}): string | null => {
-  if (isReadOnly) {
-    return readOnlyReason ?? "Model selection is unavailable right now.";
-  }
-  if (isPreparing) {
-    return "Wait for the session to start.";
-  }
-  if (!isInteractionEnabled && isRuntimeLocked) {
-    return "Model selection is unavailable right now.";
-  }
-  return null;
+  activity,
+  delivery,
+  modelControls,
+}: AgentChatComposerModel): string | null => {
+  if (delivery.handoff?.blocked) return "Resolve the pending handoff before changing the model.";
+  if (activity.isReadOnly)
+    return activity.readOnlyReason ?? "Model selection is unavailable right now.";
+  if (activity.isStarting && !activity.startsFirstMessage) return "Wait for the session to start.";
+  const isRuntimeLocked = modelControls.modelPicker.selectionPolicy.kind === "runtime_locked";
+  return !activity.isInteractionEnabled && isRuntimeLocked
+    ? "Model selection is unavailable right now."
+    : null;
 };
 
 export function AgentChatComposer({
@@ -145,32 +115,21 @@ export function AgentChatComposer({
   const primaryMode: AgentMessageSubmitMode = chatSettings?.steerMessagesByDefault
     ? "steer"
     : "default";
-  const {
-    displayedSessionKey,
-    isInteractionEnabled,
-    isReadOnly,
-    draftScope,
-    composerEditorRef,
-    onComposerEditorInput,
-  } = model;
+  const { activity, conversation, delivery, displayedSessionKey, draftScope, modelControls } =
+    model;
+  const composerState = useMemo(() => composerStateOf(model), [model]);
 
-  const {
-    draft,
-    commitDraft,
-    setDisplayedDraft,
-    createSubmittedDraftSnapshot,
-    clearSubmittedDraft,
-    restoreSubmittedDraft,
-  } = useAgentChatComposerDraftState({
+  const draftState = useAgentChatComposerDraftState({
     scope: draftScope,
     visibility: documentVisibility,
   });
+  const { draft, draftKey, commitDraft } = draftState;
   const draftRef = useRef<AgentChatComposerDraft>(draft);
-  const selectionMemoryRef = useRef<AgentChatComposerFocusTarget | null>(null);
-  const attachmentInputRef = useRef<HTMLInputElement | null>(null);
-  const handoffSelection = model.handoff?.selection;
+  const editorRef = useRef<ComposerEditorHandle | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const handoffSelection = delivery.handoff?.selection;
   const policy = useComposerPolicy({
-    model,
+    model: composerState,
     handoffSelection,
     draft,
     primaryMode,
@@ -182,17 +141,11 @@ export function AgentChatComposer({
     placeholder,
     attachmentErrors,
     hasSlashAttachmentConflict,
-    sendInputBlocked,
-    defaultSendDisabled,
     sendDisabled,
     sendBlockedReason,
     pendingSendBlockedReason,
     prediction,
   } = policy;
-  const attachmentAccept = composerFileInputAccept(policy, handoffSelection !== undefined);
-  // A send clears the draft at once, so the user can write the next message while it runs.
-  const attachmentIntakeDisabled = !attachmentAccept || isComposerInputDisabled;
-
   const handleDraftChange = useCallback(
     (nextDraft: AgentChatComposerDraft) => {
       draftRef.current = nextDraft;
@@ -201,244 +154,299 @@ export function AgentChatComposer({
     [commitDraft],
   );
 
-  const handleRemoveAttachment = useCallback(
-    (attachmentId: string): void => {
-      handleDraftChange(removeAttachmentFromDraft(draftRef.current, attachmentId));
-      onComposerEditorInput();
-    },
-    [handleDraftChange, onComposerEditorInput],
-  );
-
-  const handleAddFiles = useCallback(
-    (files: File[]): void => {
-      if (attachmentIntakeDisabled) {
-        return;
-      }
-
-      const attachments = buildComposerAttachmentsFromFiles(files);
-      if (attachments.length === 0) {
-        return;
-      }
-      handleDraftChange(appendAttachmentsToDraft(draftRef.current, attachments));
-      onComposerEditorInput();
-    },
-    [attachmentIntakeDisabled, handleDraftChange, onComposerEditorInput],
-  );
+  const attachments = useComposerAttachments({
+    accept: composerFileInputAccept(policy, handoffSelection !== undefined),
+    isInputDisabled: isComposerInputDisabled,
+    draftRef,
+    onDraftChange: handleDraftChange,
+  });
+  const { addFiles } = attachments;
 
   useImperativeHandle(
     ref,
     () => ({
-      addFiles: handleAddFiles,
+      addFiles,
+      focus: () => void editorRef.current?.focus(),
+      continueMotion: (animation) => {
+        if (formRef.current) moveAnimation(animation, formRef.current);
+      },
     }),
-    [handleAddFiles],
+    [addFiles],
   );
-
-  const openAttachmentPicker = useCallback((): void => {
-    if (attachmentIntakeDisabled) {
-      return;
-    }
-    attachmentInputRef.current?.click();
-  }, [attachmentIntakeDisabled]);
 
   useLayoutEffect(() => {
     draftRef.current = draft;
   }, [draft]);
 
-  const terminalTargetConnectionId = useComposerTerminalTargetConnectionId();
-  const sessionView = use(SessionViewContext);
   const scheduleComposerFocus = useAgentChatComposerFocus({
-    composerEditorRef,
+    editorRef,
     displayedSessionKey: autoFocus ? displayedSessionKey : null,
     isComposerInputDisabled,
   });
 
-  const terminalDraftWriter = useMemo(() => {
-    const persistence = draftScope.persistence;
-    const updateExternal = persistence?.updateExternal;
-    if (!persistence || !updateExternal) return null;
-    return { targetKey: persistence.targetKey, updateDraft: updateExternal };
-  }, [draftScope.persistence]);
-
-  const terminalBindingKey =
-    terminalTargetConnectionId !== null && terminalDraftWriter !== null
-      ? createTerminalChatBindingKey([
-          String(terminalTargetConnectionId),
-          sessionView?.id ?? "standalone",
-          terminalDraftWriter.targetKey,
-        ])
-      : null;
-
-  const getTerminalExcerptInsertionTarget = useCallback(() => selectionMemoryRef.current, []);
-
-  const handleTerminalExcerptAppended = useCallback(
-    (focusTarget: AgentChatComposerFocusTarget | null): void => {
-      if (focusTarget) {
-        selectionMemoryRef.current = focusTarget;
-      }
-      scheduleComposerFocus(() => focusTarget);
-    },
-    [scheduleComposerFocus],
-  );
-
-  const terminalChatTarget = useGuardedTerminalChatTarget({
-    bindingKey: terminalBindingKey,
-    draftWriter: terminalDraftWriter,
+  useTerminalTarget({
+    targetKey: draftScope.persistence.targetKey,
+    editorRef,
     enabled: !isComposerInputDisabled,
-    getInsertionTarget: getTerminalExcerptInsertionTarget,
-    onAppended: handleTerminalExcerptAppended,
+    onAppended: scheduleComposerFocus,
   });
-  usePublishComposerTerminalTarget(terminalChatTarget);
 
-  const hardModelPickerReadOnlyReason = model.handoff?.blocked
-    ? "Resolve the pending handoff before changing the model."
-    : resolveModelPickerReadOnlyReason({
-        isReadOnly,
-        readOnlyReason: model.readOnlyReason,
-        isPreparing: model.isStarting && !model.startsFirstMessage,
-        isInteractionEnabled,
-        isRuntimeLocked: model.modelPicker.selectionPolicy.kind === "runtime_locked",
-      });
-
-  const reportSendError = useCallback((failure: ComposerFailure): void => {
-    toast.error(failure.title, { description: failure.message });
-  }, []);
+  const hardModelPickerReadOnlyReason = resolveModelPickerReadOnlyReason(model);
   const promptRecall = useAgentChatComposerPromptRecall({
     sessionKey: displayedSessionKey,
     draft,
-    readConversationMessages: model.readConversationMessages,
+    readConversationMessages: conversation?.readMessages,
   });
-  const { focusAtSendRef, handleDraftReplaced } = useDraftReplacementFocus({
-    composerEditorRef,
-    draftRef,
-    persistence: draftScope.persistence,
-    scheduleComposerFocus,
-    onComposerEditorInput,
-  });
-  const submitDraft = useAgentChatComposerSubmit({
+  const { submit, submitFromEditor } = useComposerSend({
     model,
-    draftState: {
-      createSubmittedDraftSnapshot,
-      clearSubmittedDraft,
-      restoreSubmittedDraft,
-      setDisplayedDraft,
-    },
+    composerState,
+    draftState,
     draftRef,
+    primaryMode,
     settingsReady,
-    sendInputBlocked,
-    defaultSendDisabled,
-    reportError: reportSendError,
-    onDraftReplaced: handleDraftReplaced,
+    policy,
+    focusEditor: scheduleComposerFocus,
   });
-  const handleSubmit = useCallback(
-    (mode: AgentMessageSubmitMode): Promise<void> => {
-      focusAtSendRef.current = document.activeElement;
-      return submitDraft(mode);
-    },
-    [focusAtSendRef, submitDraft],
+  useComposerCommands({
+    model,
+    formRef,
+    editorRef,
+    sendBlockedReason: sendDisabled ? (sendBlockedReason ?? "Sending is unavailable.") : null,
+    submit,
+    attachments,
+  });
+  const focusComposerTitle = useShortcutTitle(
+    "focus-composer",
+    "Focus composer",
+    !isComposerInputDisabled,
   );
-  const steerQueuedMessages = useSteerQueuedMessages();
-  // A steer from the keyboard without content steers the queued messages instead.
-  const handleEditorSend = useStableCallback(
-    async (mode: AgentMessageSubmitMode): Promise<void> => {
-      if (mode === "steer" && !hasComposerSendContent(draftRef.current, model.pendingSendItems)) {
-        // Until settings load, the composer cannot tell which key steers.
-        if (settingsReady) steerQueuedMessages(model);
-        return;
-      }
-      await handleSubmit(mode);
-    },
+  const editorField = useMemo(() => ({ title: focusComposerTitle }), [focusComposerTitle]);
+  return (
+    <form
+      ref={formRef}
+      className="px-4 pb-4"
+      // A form action runs in a transition, so the sent message would show later than with Enter.
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <input
+        ref={attachments.inputRef}
+        type="file"
+        aria-label="Add attachments"
+        multiple
+        accept={attachments.accept}
+        disabled={attachments.isDisabled}
+        className="hidden"
+        onChange={(event) => {
+          addFiles(Array.from(event.target.files ?? []));
+          event.currentTarget.value = "";
+        }}
+      />
+      <ComposerSessionRows
+        model={model}
+        composerState={composerState}
+        onHandoffCancelled={() => editorRef.current?.focus()}
+      />
+      <div
+        className={composerCardClassName({
+          isWaitingInput: activity.isWaitingInput,
+          isInputMuted: isComposerInputDisabled,
+        })}
+      >
+        {activity.isSessionWorking && !activity.isWaitingInput ? (
+          <BorderRay
+            strokeWidth={2.6}
+            rayLengthRatio={0.12}
+            {...(activity.accentColor ? { color: activity.accentColor } : {})}
+          />
+        ) : null}
+        <div className="relative z-10">
+          <PendingFeedbackRow
+            citationOwnerKey={delivery.citationOwnerKey}
+            commentOwnerKey={delivery.commentOwnerKey}
+          />
+          <AgentChatComposerPendingNotices
+            pendingSendItems={delivery.pendingSendItems}
+            pendingSendBlockedReason={pendingSendBlockedReason}
+          />
+          <AgentChatComposerAttachments
+            draft={draft}
+            attachmentErrors={attachmentErrors}
+            hasSlashAttachmentConflict={hasSlashAttachmentConflict}
+            onRemoveAttachment={attachments.remove}
+          />
+          <MemoizedComposerEditor
+            ref={editorRef}
+            draftKey={draftKey}
+            draft={draft}
+            onDraftChange={handleDraftChange}
+            onSubmit={submitFromEditor}
+            onAddFiles={addFiles}
+            catalog={model.promptInput}
+            placeholder={placeholder}
+            disabled={isComposerInputDisabled}
+            promptRecall={promptRecall}
+            prediction={prediction}
+            field={editorField}
+          />
+
+          <SendNotice reason={sendBlockedReason} />
+          <AgentChatComposerControls
+            controls={modelControls}
+            handoffSelection={handoffSelection}
+            onPickAttachments={attachments.openPicker}
+            attachmentIntakeDisabled={attachments.isDisabled}
+            hardModelPickerReadOnlyReason={hardModelPickerReadOnlyReason}
+            contextUsage={activity.contextUsage}
+            canStopSession={activity.canStopSession}
+            onStopSession={activity.onStopSession}
+            sendDisabled={sendDisabled}
+            startsFirstMessage={activity.startsFirstMessage === true}
+          />
+        </div>
+      </div>
+    </form>
   );
-  const submitComposerAction = useCallback((): void => {
-    void handleSubmit(primaryMode);
-  }, [handleSubmit, primaryMode]);
+}
+
+/** What the session shows above the composer: its queue, its background work, and its goal. */
+function ComposerSessionRows({
+  model: { activity, delivery, displayedSessionKey, modelControls, promptInput },
+  composerState,
+  onHandoffCancelled,
+}: {
+  model: AgentChatComposerModel;
+  composerState: ComposerState;
+  onHandoffCancelled: () => void;
+}): ReactElement {
+  return (
+    <>
+      {/* Queue controls stay available while the runtime cannot receive messages. */}
+      {delivery.messageQueue ? (
+        <AgentChatMessageQueue
+          model={delivery.messageQueue}
+          displayedSessionKey={displayedSessionKey}
+          steerContext={composerState}
+          catalog={promptInput}
+        />
+      ) : null}
+      <AgentChatBackgroundTaskBar
+        model={activity.isReadOnly ? null : activity.backgroundTasks}
+        scope={displayedSessionKey}
+      />
+      <AgentChatGoalRow
+        model={activity.isReadOnly ? null : activity.goalRow}
+        scope={activity.goalRowScope}
+      />
+      <RuntimeHandoffCue
+        runnerId={modelControls.modelPicker.runnerId}
+        notice={delivery.handoff?.notice}
+        sourceModel={modelControls.selectedModelDescriptor?.modelName}
+        currentRuntime={delivery.handoff?.identity?.runtimeKind}
+        onCancelled={onHandoffCancelled}
+      />
+    </>
+  );
+}
+
+/** Lets the terminals of the page add their selected output to the draft, at its caret. */
+function useTerminalTarget({
+  targetKey,
+  editorRef,
+  enabled,
+  onAppended,
+}: {
+  targetKey: string;
+  editorRef: RefObject<ComposerEditorHandle | null>;
+  enabled: boolean;
+  onAppended: () => void;
+}): void {
+  const connectionId = useComposerTerminalTargetConnectionId();
+  const sessionView = use(SessionViewContext);
+  const draftWriter = useMemo(
+    () => ({
+      targetKey,
+      insert: (excerpt: TerminalExcerpt) => editorRef.current?.insert(excerpt) ?? false,
+    }),
+    [editorRef, targetKey],
+  );
+  const bindingKey =
+    connectionId === null
+      ? null
+      : createTerminalChatBindingKey([
+          String(connectionId),
+          sessionView?.id ?? "standalone",
+          targetKey,
+        ]);
+  usePublishComposerTerminalTarget(
+    useGuardedTerminalChatTarget({ bindingKey, draftWriter, enabled, onAppended }),
+  );
+}
+
+/** The commands of the composer in the command palette and for the keyboard shortcuts. */
+function useComposerCommands({
+  model: { activity, displayedSessionKey },
+  formRef,
+  editorRef,
+  sendBlockedReason,
+  submit,
+  attachments,
+}: {
+  model: AgentChatComposerModel;
+  formRef: RefObject<HTMLFormElement | null>;
+  editorRef: RefObject<ComposerEditorHandle | null>;
+  sendBlockedReason: string | null;
+  submit: () => void;
+  attachments: Pick<ComposerAttachments, "isDisabled" | "openPicker">;
+}): void {
   const shortcutActive = useSessionViewActive();
-  const isViewShown = useSessionViewShownReader();
+  const isVisible = useSessionViewShownReader();
+  const isChild = isChildChat(use(SideChatContext));
+  const target = { kind: "session", key: displayedSessionKey ?? "draft" } as const;
   useCommandPalettePageCommands(
     shortcutActive
       ? [
           {
+            id: "focus-composer" as const,
+            icon: MessageSquare,
+            isVisible,
+            keywords: ["message", "input"],
+            target: { kind: "session", key: isChild ? "side-chat" : "main" },
+            focusRoot: isChild
+              ? () => formRef.current?.closest<HTMLElement>("[data-panel-owner]") ?? null
+              : undefined,
+            run: () => editorRef.current?.focus(),
+          },
+          {
             id: "session-send" as const,
-            isVisible: isViewShown,
+            isVisible,
             keywords: ["submit", "send"],
-            target: { kind: "session", key: model.displayedSessionKey ?? "draft" },
-            disabledReason: () =>
-              sendDisabled ? (sendBlockedReason ?? "Sending is unavailable.") : null,
-            run: submitComposerAction,
+            target,
+            disabledReason: () => sendBlockedReason,
+            run: submit,
           },
           {
             id: "session-stop" as const,
-            isVisible: isViewShown,
+            isVisible,
             keywords: ["stop", "interrupt"],
-            target: { kind: "session", key: model.displayedSessionKey ?? "draft" },
-            disabledReason: () => (model.canStopSession ? null : "No run can be stopped."),
-            run: model.onStopSession,
+            target,
+            disabledReason: () => (activity.canStopSession ? null : "No run can be stopped."),
+            run: activity.onStopSession,
           },
           {
             id: "session-attach" as const,
-            isVisible: isViewShown,
+            isVisible,
             keywords: ["files", "attachment"],
-            target: { kind: "session", key: model.displayedSessionKey ?? "draft" },
-            disabledReason: () =>
-              attachmentIntakeDisabled ? "Attachments are unavailable." : null,
-            run: openAttachmentPicker,
+            target,
+            disabledReason: () => (attachments.isDisabled ? "Attachments are unavailable." : null),
+            run: attachments.openPicker,
           },
         ]
       : [],
   );
-  return (
-    <AgentChatComposerFormView
-      primaryMode={primaryMode}
-      sendBlockedReason={sendBlockedReason}
-      model={model}
-      draft={draft}
-      selectionMemoryRef={selectionMemoryRef}
-      attachmentInputRef={attachmentInputRef}
-      attachmentAccept={attachmentAccept}
-      attachmentErrors={attachmentErrors}
-      attachmentIntakeDisabled={attachmentIntakeDisabled}
-      composerPlaceholder={placeholder}
-      hasSlashAttachmentConflict={hasSlashAttachmentConflict}
-      isComposerInputDisabled={isComposerInputDisabled}
-      pendingSendBlockedReason={pendingSendBlockedReason}
-      hardModelPickerReadOnlyReason={hardModelPickerReadOnlyReason}
-      sendDisabled={sendDisabled}
-      onAddFiles={handleAddFiles}
-      onDraftChange={handleDraftChange}
-      onPickAttachments={openAttachmentPicker}
-      onRemoveAttachment={handleRemoveAttachment}
-      onSend={handleEditorSend}
-      promptRecall={promptRecall}
-      prediction={prediction}
-      submitAction={submitComposerAction}
-    />
-  );
 }
-
-type AgentChatComposerFormViewProps = {
-  primaryMode: AgentMessageSubmitMode;
-  sendBlockedReason: string | null;
-  model: AgentChatComposerModel;
-  draft: AgentChatComposerDraft;
-  selectionMemoryRef: RefObject<AgentChatComposerFocusTarget | null>;
-  attachmentInputRef: RefObject<HTMLInputElement | null>;
-  attachmentAccept: string;
-  attachmentErrors: Record<string, string>;
-  attachmentIntakeDisabled: boolean;
-  composerPlaceholder: string;
-  hasSlashAttachmentConflict: boolean;
-  isComposerInputDisabled: boolean;
-  pendingSendBlockedReason: string | null;
-  hardModelPickerReadOnlyReason: string | null;
-  sendDisabled: boolean;
-  onAddFiles: (files: File[]) => void;
-  onDraftChange: (draft: AgentChatComposerDraft) => void;
-  onPickAttachments: () => void;
-  onRemoveAttachment: (attachmentId: string) => void;
-  onSend: (mode: AgentMessageSubmitMode) => Promise<void>;
-  promptRecall: AgentChatComposerPromptRecall | undefined;
-  prediction: ComposerPredictionModel | null;
-  submitAction: () => void;
-};
 
 // The selectors shrink and truncate their labels in a narrow pane. They have no border, so focus
 // shows as a ring.
@@ -448,40 +456,37 @@ const COMPOSER_SELECTOR_TRIGGER_CLASS_NAME = cn(
 );
 
 const AgentChatComposerControls = memo(function AgentChatComposerControls({
-  speed,
+  controls,
   handoffSelection,
   onPickAttachments,
   attachmentIntakeDisabled,
-  selectedModelSelection,
-  agentOptions,
-  modelPicker,
-  variantOptions,
   hardModelPickerReadOnlyReason,
-  onSelectAgent,
-  onSelectVariant,
   contextUsage,
   canStopSession,
   onStopSession,
   sendDisabled,
   startsFirstMessage,
 }: {
-  speed: AgentChatComposerModel["speed"];
+  controls: ComposerModelControls;
   handoffSelection: HandoffSelection | undefined;
   onPickAttachments: () => void;
   attachmentIntakeDisabled: boolean;
-  selectedModelSelection: AgentChatComposerModel["selectedModelSelection"];
-  agentOptions: AgentChatComposerModel["agentOptions"];
-  modelPicker: AgentChatComposerModel["modelPicker"];
-  variantOptions: AgentChatComposerModel["variantOptions"];
   hardModelPickerReadOnlyReason: string | null;
-  onSelectAgent: AgentChatComposerModel["onSelectAgent"];
-  onSelectVariant: AgentChatComposerModel["onSelectVariant"];
-  contextUsage: AgentChatComposerModel["contextUsage"];
-  canStopSession: boolean;
-  onStopSession: AgentChatComposerModel["onStopSession"];
   sendDisabled: boolean;
   startsFirstMessage: boolean;
-}): ReactElement {
+} & Pick<
+  AgentChatComposerModel["activity"],
+  "contextUsage" | "canStopSession" | "onStopSession"
+>): ReactElement {
+  const {
+    speed,
+    selectedModelSelection,
+    agentOptions,
+    modelPicker,
+    variantOptions,
+    onSelectAgent,
+    onSelectVariant,
+  } = controls;
   const modelTrigger = useRef<HTMLButtonElement>(null);
   const delegated = use(SideChatContext)?.kind === "delegated";
   const shortcutOwner = useLocalShortcuts(
@@ -613,10 +618,12 @@ function AgentChatComposerAttachments({
   attachmentErrors,
   hasSlashAttachmentConflict,
   onRemoveAttachment,
-}: Pick<
-  AgentChatComposerFormViewProps,
-  "draft" | "attachmentErrors" | "hasSlashAttachmentConflict" | "onRemoveAttachment"
->): ReactElement | null {
+}: {
+  draft: AgentChatComposerDraft;
+  attachmentErrors: Record<string, string>;
+  hasSlashAttachmentConflict: boolean;
+  onRemoveAttachment: (attachmentId: string) => void;
+}): ReactElement | null {
   const attachments = draft.attachments ?? [];
   if (attachments.length === 0) return null;
   return (
@@ -656,240 +663,6 @@ const composerCardClassName = ({
   return ACTIVE_COMPOSER_CARD_CLASS_NAME;
 };
 
-function AgentChatComposerFormView({
-  primaryMode,
-  sendBlockedReason,
-  model,
-  draft,
-  selectionMemoryRef,
-  attachmentInputRef,
-  attachmentAccept,
-  attachmentErrors,
-  attachmentIntakeDisabled,
-  composerPlaceholder,
-  hasSlashAttachmentConflict,
-  isComposerInputDisabled,
-  pendingSendBlockedReason,
-  hardModelPickerReadOnlyReason,
-  sendDisabled,
-  onAddFiles,
-  onDraftChange,
-  onPickAttachments,
-  onRemoveAttachment,
-  onSend,
-  promptRecall,
-  prediction,
-  submitAction,
-}: AgentChatComposerFormViewProps): ReactElement {
-  const {
-    pendingSendItems,
-    isSessionWorking,
-    isWaitingInput,
-    selectedModelSelection,
-    supportsSlashCommands,
-    supportsFileSearch,
-    supportsSkillReferences,
-    supportsSubagentReferences,
-    slashCommands,
-    slashCommandsError,
-    isSlashCommandsLoading,
-    isMcpPromptsLoading,
-    skills,
-    skillsError,
-    isSkillsLoading,
-    subagents,
-    subagentsError,
-    isSubagentsLoading,
-    retrySlashCommands,
-    retrySkills,
-    retrySubagents,
-    onCatalogMenuOpen,
-    searchFiles,
-    pullRequestSource,
-    sessionMentionScope,
-    agentOptions,
-    modelPicker,
-    variantOptions,
-    onSelectAgent,
-    onSelectVariant,
-    contextUsage,
-    canStopSession,
-    onStopSession,
-    composerFormRef,
-    composerEditorRef,
-    onComposerEditorInput,
-  } = model;
-  const focusComposerTitle = useShortcutTitle(
-    "focus-composer",
-    "Focus composer",
-    !isComposerInputDisabled,
-  );
-  // One object while the catalogs stay the same, so other model changes skip the editor.
-  const editorCatalog = useMemo<AgentChatComposerEditorCatalog>(
-    () => ({
-      supportsSlashCommands,
-      supportsFileSearch,
-      supportsSkillReferences,
-      supportsSubagentReferences,
-      slashCommands,
-      slashCommandsError,
-      isSlashCommandsLoading,
-      isMcpPromptsLoading,
-      skills,
-      skillsError,
-      isSkillsLoading,
-      subagents,
-      subagentsError,
-      isSubagentsLoading,
-      retrySlashCommands,
-      retrySkills,
-      retrySubagents,
-      onCatalogMenuOpen,
-      searchFiles,
-      pullRequestSource,
-      sessionMentionScope,
-    }),
-    [
-      supportsSlashCommands,
-      supportsFileSearch,
-      supportsSkillReferences,
-      supportsSubagentReferences,
-      slashCommands,
-      slashCommandsError,
-      isSlashCommandsLoading,
-      isMcpPromptsLoading,
-      skills,
-      skillsError,
-      isSkillsLoading,
-      subagents,
-      subagentsError,
-      isSubagentsLoading,
-      retrySlashCommands,
-      retrySkills,
-      retrySubagents,
-      onCatalogMenuOpen,
-      searchFiles,
-      pullRequestSource,
-      sessionMentionScope,
-    ],
-  );
-
-  return (
-    <form
-      ref={composerFormRef}
-      className="px-4 pb-4"
-      // A form action runs in a transition, so the sent message would show later than with Enter.
-      onSubmit={(event) => {
-        event.preventDefault();
-        submitAction();
-      }}
-    >
-      <input
-        ref={attachmentInputRef}
-        type="file"
-        aria-label="Add attachments"
-        multiple
-        accept={attachmentAccept}
-        disabled={attachmentIntakeDisabled}
-        className="hidden"
-        onChange={(event) => {
-          const files = Array.from(event.target.files ?? []);
-          if (files.length > 0) {
-            onAddFiles(files);
-          }
-          event.currentTarget.value = "";
-        }}
-      />
-      {/* Queue controls stay available while the runtime cannot receive messages. */}
-      {model.messageQueue ? (
-        <AgentChatMessageQueue model={model.messageQueue} composer={model} />
-      ) : null}
-      <AgentChatBackgroundTaskBar
-        model={model.isReadOnly ? null : model.backgroundTasks}
-        scope={model.displayedSessionKey}
-      />
-      <AgentChatGoalRow
-        model={model.isReadOnly ? null : model.goalRow}
-        scope={model.goalRowScope}
-      />
-      <RuntimeHandoffCue
-        runnerId={modelPicker.runnerId}
-        notice={model.handoff?.notice}
-        sourceModel={model.selectedModelDescriptor?.modelName}
-        currentRuntime={model.handoff?.identity?.runtimeKind}
-        editorRef={composerEditorRef}
-      />
-      <div
-        className={composerCardClassName({
-          isWaitingInput,
-          isInputMuted: isComposerInputDisabled,
-        })}
-      >
-        {isSessionWorking && !isWaitingInput ? (
-          <BorderRay
-            strokeWidth={2.6}
-            rayLengthRatio={0.12}
-            {...(model.accentColor ? { color: model.accentColor } : {})}
-          />
-        ) : null}
-        <div className="relative z-10">
-          <PendingFeedbackRow
-            citationOwnerKey={model.citationOwnerKey}
-            commentOwnerKey={model.commentOwnerKey}
-          />
-          <AgentChatComposerPendingNotices
-            pendingSendItems={pendingSendItems}
-            pendingSendBlockedReason={pendingSendBlockedReason}
-          />
-          <AgentChatComposerAttachments
-            draft={draft}
-            attachmentErrors={attachmentErrors}
-            hasSlashAttachmentConflict={hasSlashAttachmentConflict}
-            onRemoveAttachment={onRemoveAttachment}
-          />
-          <MemoizedAgentChatComposerEditor
-            title={focusComposerTitle}
-            draft={draft}
-            onDraftChange={onDraftChange}
-            onAddFiles={onAddFiles}
-            placeholder={composerPlaceholder}
-            disabled={isComposerInputDisabled}
-            editorRef={composerEditorRef}
-            selectionMemoryRef={selectionMemoryRef}
-            onEditorInput={onComposerEditorInput}
-            onSend={onSend}
-            primaryMode={primaryMode}
-            catalog={editorCatalog}
-            promptRecall={promptRecall}
-            prediction={prediction}
-            sessionKey={model.displayedSessionKey}
-          />
-
-          <SendNotice reason={sendBlockedReason} />
-          <AgentChatComposerControls
-            speed={model.speed}
-            handoffSelection={model.handoff?.selection}
-            onPickAttachments={onPickAttachments}
-            attachmentIntakeDisabled={attachmentIntakeDisabled}
-            selectedModelSelection={selectedModelSelection}
-            agentOptions={agentOptions}
-            modelPicker={modelPicker}
-            variantOptions={variantOptions}
-            hardModelPickerReadOnlyReason={hardModelPickerReadOnlyReason}
-            onSelectAgent={onSelectAgent}
-            onSelectVariant={onSelectVariant}
-            contextUsage={contextUsage}
-            canStopSession={canStopSession}
-            onStopSession={onStopSession}
-            sendDisabled={sendDisabled}
-            startsFirstMessage={model.startsFirstMessage === true}
-          />
-        </div>
-      </div>
-    </form>
-  );
-}
-
 function SendNotice({ reason }: { reason: string | null }): ReactElement | null {
   if (!reason) return null;
   return (
@@ -899,87 +672,29 @@ function SendNotice({ reason }: { reason: string | null }): ReactElement | null 
   );
 }
 
-/** Keeps the focus and the caret of the user when a send changes the draft that the editor shows. */
-function useDraftReplacementFocus({
-  composerEditorRef,
-  draftRef,
-  persistence,
-  scheduleComposerFocus,
-  onComposerEditorInput,
-}: Pick<AgentChatComposerModel, "composerEditorRef" | "onComposerEditorInput"> & {
-  draftRef: RefObject<AgentChatComposerDraft>;
-  persistence: AgentChatComposerModel["draftScope"]["persistence"];
-  scheduleComposerFocus: ReturnType<typeof useAgentChatComposerFocus>;
-}) {
-  const focusAtSendRef = useRef<Element | null>(null);
-  /** A message that comes back goes before the text of the user, so the caret moves with the text. */
-  const focusSameText = useCallback((): void => {
-    const written = draftRef.current;
-    const caret = composerEditorRef.current && readEditorCaret(composerEditorRef.current);
-    scheduleComposerFocus(() => caret && caretInJoinedDraft(written, draftRef.current, caret));
-  }, [composerEditorRef, draftRef, scheduleComposerFocus]);
-  /** A send ends later, so the focus and the caret stay where the user moved them since. */
-  const handleDraftReplaced = useCallback((): void => {
-    onComposerEditorInput();
-    const activeElement = document.activeElement;
-    if (
-      didFocusStayOnWaitAnchor(focusAtSendRef.current, activeElement) ||
-      composerEditorRef.current?.contains(activeElement)
-    )
-      focusSameText();
-  }, [composerEditorRef, focusSameText, onComposerEditorInput]);
-  // An earlier view of this chat can put its unsent message in the draft that this composer shows.
-  const subscribeExternalChange = persistence.subscribeExternalChange;
-  useLayoutEffect(
-    () =>
-      subscribeExternalChange?.(() => {
-        if (composerEditorRef.current?.contains(document.activeElement)) focusSameText();
-      }),
-    [composerEditorRef, focusSameText, subscribeExternalChange],
-  );
-  return { focusAtSendRef, handleDraftReplaced };
-}
-
 const INITIAL_AUTOFOCUS_STATE = createComposerAutofocusState();
 
 function useAgentChatComposerFocus({
-  composerEditorRef,
+  editorRef,
   displayedSessionKey,
   isComposerInputDisabled,
 }: {
-  composerEditorRef: AgentChatComposerModel["composerEditorRef"];
+  editorRef: RefObject<ComposerEditorHandle | null>;
   displayedSessionKey: string | null;
   isComposerInputDisabled: boolean;
-}): (readTarget?: () => AgentChatComposerFocusTarget | null) => void {
+}): () => void {
   const composerAutofocusStateRef = useRef(INITIAL_AUTOFOCUS_STATE);
   const isViewShown = useSessionViewShownReader();
 
   const focusComposerEditor = useCallback(
-    (focusTarget?: AgentChatComposerFocusTarget | null): boolean => {
-      const editor = composerEditorRef.current;
-      if (!editor?.isConnected || !isViewShown()) return false;
-      if (focusTarget) {
-        const segment = editor.querySelector<HTMLElement>(
-          `[data-text-segment-id="${CSS.escape(focusTarget.segmentId)}"]`,
-        );
-        if (segment) {
-          setCaretOffsetWithinElement(segment, focusTarget.offset);
-          return editor.contains(editor.ownerDocument.activeElement);
-        }
-      }
-      focusEditorEnd(editor);
-      return editor.contains(editor.ownerDocument.activeElement);
-    },
-    [composerEditorRef, isViewShown],
+    (): boolean => isViewShown() && (editorRef.current?.focus() ?? false),
+    [editorRef, isViewShown],
   );
 
-  // The target is read in the frame, after the render that changes the draft.
-  const scheduleComposerFocus = useCallback(
-    (readTarget?: () => AgentChatComposerFocusTarget | null) => {
-      requestAnimationFrame(() => focusComposerEditor(readTarget?.()));
-    },
-    [focusComposerEditor],
-  );
+  // The focus moves in the next frame, after the render that changes the draft.
+  const scheduleComposerFocus = useCallback(() => {
+    requestAnimationFrame(() => focusComposerEditor());
+  }, [focusComposerEditor]);
 
   const runAutofocus = useCallback((): void => {
     const composerAutofocusState = composerAutofocusStateRef.current;
@@ -1002,7 +717,7 @@ function useAgentChatComposerFocus({
       displayedSessionKey,
       isComposerInteractive: !isComposerInputDisabled,
       activeElement,
-      focusInsideComposer: composerEditorRef.current?.contains(activeElement) ?? false,
+      focusInsideComposer: editorRef.current?.hasFocus() ?? false,
     });
     composerAutofocusStateRef.current =
       autofocusResult.shouldFocus && !focusComposerEditor()
@@ -1012,13 +727,7 @@ function useAgentChatComposerFocus({
             waitAnchor: activeElement,
           }
         : autofocusResult.nextState;
-  }, [
-    displayedSessionKey,
-    focusComposerEditor,
-    isComposerInputDisabled,
-    composerEditorRef,
-    isViewShown,
-  ]);
+  }, [displayedSessionKey, focusComposerEditor, isComposerInputDisabled, editorRef, isViewShown]);
 
   useLayoutEffect(() => {
     runAutofocus();

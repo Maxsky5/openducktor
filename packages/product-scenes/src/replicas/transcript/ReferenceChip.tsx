@@ -1,9 +1,9 @@
 // A chip of the composer draft and of a sent user message. A slash command is a yellow chip without
-// an icon, as agent-chat-composer-editor.tsx draws it. A file is sky blue with the icon of its type,
+// an icon, as agent-chat-slash-command-chip.tsx draws it. A file is sky blue with the icon of its type,
 // as the file tree shows it, or the icon of its kind for a type without an icon
-// (agent-chat-file-reference-chip-classnames.ts and agent-chat-file-reference-icon.tsx). A skill is
-// purple with ScrollText (agent-chat-skill-reference-chip-markup.ts). The /goal command is a blue
-// chip with Target and the label Goal (agent-chat-goal-chip-markup.ts), in the draft and in a sent
+// (agent-chat-file-reference-chip.tsx and agent-chat-file-reference-icon.tsx). A skill is
+// purple with ScrollText (agent-chat-skill-reference-chip.tsx). The /goal command is a blue
+// chip with Target and the label Goal (agent-chat-goal-chip.tsx), in the draft and in a sent
 // message. Only files, skills, and the goal show as chips in a sent message:
 // agent-chat-user-message-reference-chip.tsx and agent-chat-goal-chip.tsx.
 import { FileCodeCorner, FileText, ScrollText, Target } from "lucide-react";

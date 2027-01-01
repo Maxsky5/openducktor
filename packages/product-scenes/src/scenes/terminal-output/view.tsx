@@ -3,7 +3,7 @@
 // draft as a chip, the visitor adds a short message, and the agent fixes the test. The markup holds
 // the last frame: the message with its chip, the reply, and the output of the failed run. Sources:
 // terminal-viewport.tsx in packages/frontend/src/features/terminals, and
-// agent-chat-terminal-excerpt-chip.tsx and agent-chat-composer-chip-markup.ts in
+// agent-chat-terminal-excerpt-chip.tsx in
 // packages/frontend/src/components/features/agents/agent-chat.
 import { RotateCw, SquareTerminal } from "lucide-react";
 import type { ReactElement } from "react";

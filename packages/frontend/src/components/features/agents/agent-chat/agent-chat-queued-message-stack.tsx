@@ -4,7 +4,6 @@ import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import { type AgentQueuedMessage, isGoalSlashCommand } from "@openducktor/contracts";
 import { CardIconButton } from "./agent-chat-card-icon-button";
-import { AgentChatGoalChip } from "./agent-chat-goal-chip";
 import {
   AlertCircle,
   AlertTriangle,
@@ -43,6 +42,7 @@ import {
 } from "@openducktor/frontend-core/sessions/send/agent-chat-steering";
 import { MessageModelMention } from "./agent-chat-model-mention";
 import {
+  renderUserMessageGoalChip,
   renderUserMessagePullRequestChip,
   renderUserMessageReferenceChip,
 } from "./agent-chat-user-message-reference-chip";
@@ -377,7 +377,7 @@ const renderQueuedItem = (item: QueuedMessageItem): ReactElement => {
     return renderUserMessageReferenceChip(part, item.key, "compact");
   }
   if (isGoalSlashCommand(part.command)) {
-    return <AgentChatGoalChip key={item.key} size="compact" />;
+    return renderUserMessageGoalChip(item.key, "compact");
   }
   return <span key={item.key}>{`/${part.command.trigger}`}</span>;
 };

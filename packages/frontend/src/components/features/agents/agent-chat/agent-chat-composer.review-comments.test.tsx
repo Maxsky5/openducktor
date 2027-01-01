@@ -118,17 +118,17 @@ describe("AgentChatComposer review comments", () => {
                 "other-chat",
               );
         if (!selectedPersistence) throw new Error("Expected selected draft persistence");
-        const model: AgentChatComposerModel = {
-          ...buildModel(),
-          selectedModelDescriptor: catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
-            contextWindow: 200_000,
-            outputLimit: 8_192,
-            attachmentSupport: { image: false, audio: false, video: false, pdf: true },
-          }),
-          onSend: review.onSend,
+        const model: AgentChatComposerModel = buildModel({
           draftScope: { key: selectedPersistence.targetKey, persistence: selectedPersistence },
-        };
-        if (review.pendingSendItems.length > 0) model.pendingSendItems = review.pendingSendItems;
+          delivery: { onSend: review.onSend, pendingSendItems: review.pendingSendItems },
+          modelControls: {
+            selectedModelDescriptor: catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
+              contextWindow: 200_000,
+              outputLimit: 8_192,
+              attachmentSupport: { image: false, audio: false, video: false, pdf: true },
+            }),
+          },
+        });
         return <AgentChatComposer model={model} />;
       }
       const view = render(<CommentComposer selectedOwner={owner} />, connection);

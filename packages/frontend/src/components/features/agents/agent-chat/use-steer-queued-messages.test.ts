@@ -2,10 +2,16 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:
 import { renderHook, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import type { AgentChatMessageQueueAction } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
-import { queueModel, steeredIds } from "./agent-chat-composer-test-helpers";
+import { queueModel, steeredIds, patchModel } from "./agent-chat-composer-test-helpers";
+import type { AgentChatComposerModel } from "./agent-chat.types";
+import { composerStateOf } from "./composer-state";
 import { useSteerQueuedMessages } from "./use-steer-queued-messages";
 
-const renderSteer = () => renderHook(() => useSteerQueuedMessages()).result.current;
+const renderSteer = () => {
+  const steer = renderHook(() => useSteerQueuedMessages()).result.current;
+  return (model: AgentChatComposerModel): void =>
+    steer({ ...composerStateOf(model), displayedSessionKey: model.displayedSessionKey });
+};
 
 /** Steers at once, except the steer of `submissionId`, which waits for `release`. */
 const gatedOnAction = (submissionId: string) => {
@@ -58,7 +64,7 @@ describe("useSteerQueuedMessages", () => {
     const second = mock(async (_action: AgentChatMessageQueueAction) => {});
     const steer = renderSteer();
     steer(queueModel(["a"], first.onAction));
-    steer({ ...queueModel(["x"], second), displayedSessionKey: "session-2" });
+    steer(patchModel(queueModel(["x"], second), { displayedSessionKey: "session-2" }));
     await waitFor(() => expect(steeredIds(second)).toEqual(["submission-x"]));
     first.release();
   });
@@ -66,7 +72,8 @@ describe("useSteerQueuedMessages", () => {
   test("stops at a queued message that is not waiting, so the order stays", async () => {
     const onAction = mock(async (_action: AgentChatMessageQueueAction) => {});
     const model = queueModel(["a", "b", "c"], onAction);
-    const { queue } = model.messageQueue;
+    const queue = model.delivery.messageQueue?.queue;
+    if (!queue) throw new Error("Expected a message queue");
     queue.entries = queue.entries.map((entry) =>
       entry.submissionId === "submission-b" ? { ...entry, state: "acceptance_unknown" } : entry,
     );
@@ -82,10 +89,11 @@ describe("useSteerQueuedMessages", () => {
 
   test("reports why the session cannot steer", () => {
     const onAction = mock(async () => {});
-    renderSteer()({
-      ...queueModel(["a"], onAction),
-      steerBlockedReason: "OpenCode 1.0.0 cannot steer running work.",
-    });
+    renderSteer()(
+      patchModel(queueModel(["a"], onAction), {
+        delivery: { steerBlockedReason: "OpenCode 1.0.0 cannot steer running work." },
+      }),
+    );
     expect(failure).toHaveBeenCalledWith("Cannot steer this message", {
       description: "OpenCode 1.0.0 cannot steer running work.",
     });
@@ -99,11 +107,12 @@ describe("useSteerQueuedMessages", () => {
     steer(queueModel(["a", "b"], onAction));
     await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
     // The second chat cannot steer. Its state must not stop the run of the first chat.
-    steer({
-      ...queueModel(["x"], blockedOnAction),
-      displayedSessionKey: "session-2",
-      steerBlockedReason: "OpenCode 1.0.0 cannot steer running work.",
-    });
+    steer(
+      patchModel(queueModel(["x"], blockedOnAction), {
+        displayedSessionKey: "session-2",
+        delivery: { steerBlockedReason: "OpenCode 1.0.0 cannot steer running work." },
+      }),
+    );
     release();
     await waitFor(() => expect(steeredIds(onAction)).toEqual(["submission-a", "submission-b"]));
     expect(blockedOnAction).not.toHaveBeenCalled();
@@ -111,7 +120,9 @@ describe("useSteerQueuedMessages", () => {
 
   test("steers nothing without a running turn", () => {
     const onAction = mock(async () => {});
-    renderSteer()({ ...queueModel(["a", "b"], onAction), isSessionWorking: false });
+    renderSteer()(
+      patchModel(queueModel(["a", "b"], onAction), { activity: { isSessionWorking: false } }),
+    );
     expect(onAction).not.toHaveBeenCalled();
     expect(failure).not.toHaveBeenCalled();
   });

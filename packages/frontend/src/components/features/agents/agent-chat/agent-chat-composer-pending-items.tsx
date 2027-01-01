@@ -2,7 +2,7 @@ import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import { AlertTriangle, SendHorizontal } from "lucide-react";
 import { memo, type ReactElement } from "react";
 import type { AgentChatPendingSendGroup } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
-import type { AgentChatComposerModel } from "./agent-chat.types";
+import type { ComposerDelivery } from "./agent-chat.types";
 
 /** The Send button. The feedback row of the composer shows what the message carries. */
 export const AgentChatComposerSendControl = memo(function AgentChatComposerSendControl({
@@ -29,7 +29,7 @@ export function AgentChatComposerPendingNotices({
   pendingSendItems,
   pendingSendBlockedReason,
 }: {
-  pendingSendItems: AgentChatComposerModel["pendingSendItems"];
+  pendingSendItems: ComposerDelivery["pendingSendItems"];
   pendingSendBlockedReason: string | null;
 }): ReactElement | null {
   const warnings = visiblePendingSendGroups(pendingSendItems).flatMap((group) =>
@@ -64,5 +64,5 @@ export function AgentChatComposerPendingNotices({
 }
 
 const visiblePendingSendGroups = (
-  pendingSendItems: AgentChatComposerModel["pendingSendItems"],
+  pendingSendItems: ComposerDelivery["pendingSendItems"],
 ): AgentChatPendingSendGroup[] => (pendingSendItems ?? []).filter((group) => group.count > 0);

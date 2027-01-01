@@ -1,6 +1,6 @@
 import type { ChatSettings } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentSessionTodoItem } from "@openducktor/core";
-import { type MutableRefObject, useLayoutEffect, useMemo, useRef } from "react";
+import { type RefObject, useLayoutEffect, useMemo, useRef } from "react";
 import { isAgentSessionActivityWorking } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import type {
   AgentApprovalRequest,
@@ -16,22 +16,20 @@ import type {
   PendingApprovalActions,
   PendingQuestionActions,
 } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-interactions";
-import type { AgentChatSurfaceModel } from "./agent-chat.types";
+import type { AgentChatComposerModel, AgentChatSurfaceModel } from "./agent-chat.types";
 import type { AgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
-import {
-  type AgentChatComposerConfig,
-  useAgentChatComposerModel,
-} from "./use-agent-chat-composer-model";
-import { useAgentChatLayout } from "./use-agent-chat-layout";
 import { useAgentChatThreadModel } from "./use-agent-chat-thread-model";
 
 const EMPTY_CONVERSATION_MESSAGES: readonly AgentChatMessage[] = [];
 
-const createConversationMessagesReader = (
-  messagesRef: MutableRefObject<readonly AgentChatMessage[]>,
-): (() => readonly AgentChatMessage[]) => {
-  return () => messagesRef.current;
-};
+/** The transcript as the composer uses it. One object for the life of the surface. */
+const createConversation = (
+  messagesRef: RefObject<readonly AgentChatMessage[]>,
+  scrollToBottomOnSendRef: RefObject<(() => void) | null>,
+): NonNullable<AgentChatComposerModel["conversation"]> => ({
+  readMessages: () => messagesRef.current,
+  scrollToBottomOnSend: () => scrollToBottomOnSendRef.current?.(),
+});
 
 type UseAgentChatSurfaceModelArgs = {
   modelCatalog?: AgentModelCatalog | null;
@@ -48,7 +46,7 @@ type UseAgentChatSurfaceModelArgs = {
   pendingQuestions: PendingQuestionActions;
   approvals: PendingApprovalActions;
   interruptedTurnResume?: AgentChatInterruptedTurnResumeModel | undefined;
-  composer?: AgentChatComposerConfig;
+  composer?: AgentChatComposerModel;
   subagentPendingApprovalCountBySessionKey?: Record<string, number>;
   subagentPendingQuestionCountBySessionKey?: Record<string, number>;
   onLoadEarlierHistory?: (() => void) | null | undefined;
@@ -75,10 +73,7 @@ export function useAgentChatSurfaceModel({
   onLoadEarlierHistory,
 }: UseAgentChatSurfaceModelArgs): AgentChatSurfaceModel {
   const isSessionWorking = isAgentSessionActivityWorking(transcript.session?.activityState);
-  const { messagesContainerRef, composerFormRef, composerEditorRef, resizeComposerEditor } =
-    useAgentChatLayout({
-      displayedSessionKey: transcript.displayedSessionKey,
-    });
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollToBottomOnSendRef = useRef<(() => void) | null>(null);
   const messagesRef = useRef<readonly AgentChatMessage[]>(
     transcript.session?.messages.items ?? EMPTY_CONVERSATION_MESSAGES,
@@ -86,23 +81,18 @@ export function useAgentChatSurfaceModel({
   useLayoutEffect(() => {
     messagesRef.current = transcript.session?.messages.items ?? EMPTY_CONVERSATION_MESSAGES;
   }, [transcript]);
-  const readConversationMessages = useMemo(() => createConversationMessagesReader(messagesRef), []);
-  const composerModel = useAgentChatComposerModel({
-    composer,
-    interactionEnabled,
-    composerFormRef,
-    composerEditorRef,
-    resizeComposerEditor,
-    scrollToBottomOnSendRef,
-    readConversationMessages,
-  });
+  const conversation = useMemo(() => createConversation(messagesRef, scrollToBottomOnSendRef), []);
+  const composerModel = useMemo(
+    () => composer && { ...composer, conversation },
+    [composer, conversation],
+  );
   const threadModel = useAgentChatThreadModel({
     modelCatalog: modelCatalog ?? null,
     transcript,
     interactionEnabled,
     runtimePresentation,
     isSessionWorking,
-    isStarting: composer?.isStarting ?? false,
+    isStarting: composer?.activity.isStarting ?? false,
     sessionAuxiliaryError,
     emptyState,
     pendingApprovalRequests,

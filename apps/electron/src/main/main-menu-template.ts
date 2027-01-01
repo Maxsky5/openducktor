@@ -6,7 +6,10 @@ export type MainMenuInput = {
   onCheckForUpdates: () => void;
   /** Reloads the page of the focused window itself. */
   onReloadWindow: (window: BaseWindow | undefined, ignoreCache: boolean) => void;
+  onEditHistory: (window: BaseWindow | undefined, command: EditHistoryCommand) => void;
 };
+
+export type EditHistoryCommand = "undo" | "redo";
 
 const checkForUpdatesMenuItem = (onCheckForUpdates: () => void): MenuItemConstructorOptions => ({
   label: "Check for Updates...",
@@ -63,18 +66,32 @@ const createHelpMenu = (onCheckForUpdates: () => void): MenuItemConstructorOptio
   submenu: [checkForUpdatesMenuItem(onCheckForUpdates)],
 });
 
-const editMenu: MenuItemConstructorOptions = {
+/**
+ * The `undo` and `redo` roles run the history of Chromium, which does not know the changes that an
+ * editor with its own history made. These items ask the page first.
+ */
+const createEditMenu = (
+  onEditHistory: MainMenuInput["onEditHistory"],
+): MenuItemConstructorOptions => ({
   label: "Edit",
   submenu: [
-    { role: "undo" },
-    { role: "redo" },
+    {
+      label: "Undo",
+      accelerator: "CmdOrCtrl+Z",
+      click: (_item, window) => onEditHistory(window, "undo"),
+    },
+    {
+      label: "Redo",
+      accelerator: process.platform === "win32" ? "Control+Y" : "Shift+CmdOrCtrl+Z",
+      click: (_item, window) => onEditHistory(window, "redo"),
+    },
     { type: "separator" },
     { role: "cut" },
     { role: "copy" },
     { role: "paste" },
     { role: "selectAll" },
   ],
-};
+});
 
 export const createViewMenu = (isDevelopment: boolean): MenuItemConstructorOptions => ({
   label: "View",
@@ -93,10 +110,11 @@ export const createApplicationMenuTemplate = ({
   appName,
   onCheckForUpdates,
   onReloadWindow,
+  onEditHistory,
 }: MainMenuInput): MenuItemConstructorOptions[] => {
   return [
     mainMenu(appName, onCheckForUpdates, onReloadWindow),
-    editMenu,
+    createEditMenu(onEditHistory),
     createViewMenu(isDevelopment),
     { role: "windowMenu" },
     ...(process.platform === "darwin" ? [] : [createHelpMenu(onCheckForUpdates)]),
