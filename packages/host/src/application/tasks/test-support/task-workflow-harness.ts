@@ -21,6 +21,7 @@ import type {
   RepoConfig,
 } from "@openducktor/contracts";
 import {
+  DEFAULT_BRANCH_AUTO_UPDATE,
   globalConfigSchema,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeInstanceSummary,
@@ -260,6 +261,7 @@ const createBuildWorkspaceSettingsService = ({
     workspaceName: "Repo",
     branchPrefix: "odt",
     defaultTargetBranch: { remote: "origin", branch: "main" },
+    branchAutoUpdate: DEFAULT_BRANCH_AUTO_UPDATE,
     git: {},
     actions: { items: [], defaultActionId: null },
     worktreeCopyPaths: [],

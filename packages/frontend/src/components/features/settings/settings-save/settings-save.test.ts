@@ -32,6 +32,7 @@ const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): Settings
   },
   branchPrefix: "  ",
   defaultTargetBranch: { remote: "origin", branch: "main" },
+  branchAutoUpdate: { enabled: false, intervalMinutes: 5 },
   git: {},
   hooks: {
     beforeWorktreeRemoval: [" npm test ", ""],

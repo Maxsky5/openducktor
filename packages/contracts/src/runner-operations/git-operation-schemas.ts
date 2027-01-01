@@ -6,7 +6,9 @@ import {
   gitMergeMethodSchema,
   gitPushBranchResultSchema,
   gitReadContextSchema,
+  gitTargetBranchSchema,
 } from "../git-schemas";
+import { branchUpdateOutcomeSchema } from "../branch-auto-update-schemas";
 import type { RunnerLinkOperationSchema } from "./runner-operation-base";
 
 // The operations of `GitPort` of the host, and the coarse Git operations of the server. Each port
@@ -77,6 +79,16 @@ export const GIT_OPERATIONS = {
       z.object({ outcome: z.literal("fetched"), output: z.string() }),
       z.object({ outcome: z.literal("fresh") }),
     ]),
+    cancellable: true,
+  },
+  /**
+   * Fetches the remote of a target branch, then moves its local branch forward in the checkout.
+   * The branch moves only with a fast-forward, and only when no local work is in its way. A cancel
+   * never stops Git while it changes the files.
+   */
+  "git.updateTargetBranch": {
+    input: z.strictObject({ ...repoPath, targetBranch: gitTargetBranchSchema }),
+    result: branchUpdateOutcomeSchema,
     cancellable: true,
   },
   "git.readPublicationTarget": {

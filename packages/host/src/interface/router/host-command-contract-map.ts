@@ -51,6 +51,7 @@ import type { createSystemPlatformCommandHandlers } from "../commands/system-pla
 import type { createTaskStoreCheckCommandHandlers } from "../commands/task-store-check-command-handlers";
 import type { createTaskAssetCommandHandlers } from "../commands/task-asset-command-handlers";
 import type { createTaskCommandHandlers } from "../commands/task-command-handlers";
+import type { createBranchAutoUpdateCommandHandlers } from "../commands/branch-auto-update-command-handlers";
 import type { createTaskMergeStatusCommandHandlers } from "../commands/task-merge-status-command-handlers";
 import type { createRepoActionCommandHandlers } from "../commands/repo-action-command-handlers";
 import type { createTaskWorktreeCommandHandlers } from "../commands/task-worktree-command-handlers";
@@ -116,6 +117,7 @@ type AllHostCommandHandlers = {
   ReturnType<typeof createTaskAssetCommandHandlers> &
   ReturnType<typeof createTaskCommandHandlers> &
   ReturnType<typeof createTaskMergeStatusCommandHandlers> &
+  ReturnType<typeof createBranchAutoUpdateCommandHandlers> &
   ReturnType<typeof createTaskWorktreeCommandHandlers> &
   ReturnType<typeof createTerminalCommandHandlers> &
   ReturnType<typeof createRepoActionCommandHandlers> &

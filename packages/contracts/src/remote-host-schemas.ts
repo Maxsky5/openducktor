@@ -154,6 +154,12 @@ export const REMOTE_COMPOSER_PREDICTIONS_CAPABILITY = "session.composer_predicti
 export const REMOTE_TOOL_GROUP_VISIBLE_CALLS_CAPABILITY = "chat.tool_group_visible_calls.v1";
 /** The host serves `get_theme`, which reads the theme without a runner. */
 export const REMOTE_THEME_READ_CAPABILITY = "theme.read.v1";
+/**
+ * The host updates default target branches automatically. It reads `branchAutoUpdate` in workspace
+ * settings and in `workspace_provider_setup_commit`, and serves `branch_auto_update_status_get` and
+ * `branch_auto_update_run`.
+ */
+export const REMOTE_BRANCH_AUTO_UPDATE_CAPABILITY = "workspace.branch_auto_update.v1";
 export const REMOTE_CONNECTION_HEADER = "x-openducktor-connection-id";
 /** A remote host refuses a command reply that is larger than this limit. */
 export const REMOTE_MAX_REPLY_BYTES = 32 * 1024 * 1024;
@@ -517,6 +523,11 @@ export const runnerCommandCapability = (
       return GIT_FILE_PATCH_CAPABILITY;
     case "browser_tab_open":
       return args.page === "host" ? REMOTE_BROWSER_CAPABILITY : undefined;
+    case "branch_auto_update_run":
+    case "branch_auto_update_status_get":
+      return REMOTE_BRANCH_AUTO_UPDATE_CAPABILITY;
+    case "workspace_provider_setup_commit":
+      return args.branchAutoUpdate === undefined ? undefined : REMOTE_BRANCH_AUTO_UPDATE_CAPABILITY;
     case "get_theme":
       return REMOTE_THEME_READ_CAPABILITY;
     case "azure_organization_connection_discard":

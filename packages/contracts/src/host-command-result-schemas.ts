@@ -144,6 +144,7 @@ import {
 } from "./task-artifact-schemas";
 import { taskAssetStageResultSchema } from "./task-asset-schemas";
 import { taskMergeStatusSnapshotSchema } from "./task-merge-status-schemas";
+import { branchAutoUpdateSnapshotSchema } from "./branch-auto-update-schemas";
 import {
   taskCardSchema,
   taskDirectMergeResultSchema,
@@ -286,6 +287,8 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   agent_sessions_list_for_tasks: z.array(taskAgentSessionsSchema),
   autopilot_recovery_claim: autopilotRecoveryClaimResultSchema,
   autopilot_state_read: autopilotStateSchema,
+  branch_auto_update_run: branchAutoUpdateSnapshotSchema,
+  branch_auto_update_status_get: branchAutoUpdateSnapshotSchema,
   azure_area_paths_list: azureAreaPathsResultSchema,
   azure_organization_connection_discard: voidResultSchema,
   azure_organization_connection_get: azureOrganizationConnectionSchema,

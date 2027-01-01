@@ -343,6 +343,7 @@ The page does not parse chat text to create a pull request.
 | Task state | SQLite `tasks.status` | Host SQLite adapter |
 | Database identity | `<config-root>/database.sqlite` | Host SQLite infrastructure |
 | Artifacts and durable session records | SQLite task-store rows | Host task services |
+| Schedule and results of automatic branch updates | `packages/host/src/application/git/branch-auto-update-service.ts`, in memory | Host server, see [Automatic branch updates](git-comparison.md#automatic-branch-updates) |
 | Live session state and reply routing | `packages/host/src/application/agent-sessions/*`, `packages/host/src/adapters/agent-sessions/*` | Host runtime adapter |
 | Renderer session view | `packages/frontend-core/src/sessions/agent-orchestrator/session-read-model/*` | Client projection |
 | Transcript history | Selected runtime history adapter | Runtime adapter |

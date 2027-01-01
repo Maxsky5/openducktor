@@ -13,6 +13,7 @@ import { browserHostEventSchema } from "./browser-tab-schemas";
 import { azureDevOpsConnectionStateSchema } from "./azure-devops-schemas";
 import { hostRuntimeEventSchema } from "./host-runtime-schemas";
 import { taskMergeStatusSnapshotSchema } from "./task-merge-status-schemas";
+import { branchAutoUpdateSnapshotSchema } from "./branch-auto-update-schemas";
 import { usageIndexProgressSchema } from "./usage-schemas";
 import { workspaceSessionSchema } from "./workspace-session-schemas";
 
@@ -83,6 +84,11 @@ export const hostEventEnvelopeSchema = z.discriminatedUnion("channel", [
   z.strictObject({
     channel: z.literal("openducktor://task-merge-status-updated"),
     payload: taskMergeStatusSnapshotSchema,
+  }),
+  /** All results of a workspace, after each result and each removal of a result. */
+  z.strictObject({
+    channel: z.literal("openducktor://branch-auto-update-updated"),
+    payload: branchAutoUpdateSnapshotSchema,
   }),
   z.strictObject({
     channel: z.literal("openducktor://usage-index-progress"),

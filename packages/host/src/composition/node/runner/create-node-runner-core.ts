@@ -19,15 +19,10 @@ import {
 } from "../../../interface/runner-link/runner-link-operations";
 import { ownedRunnerCommandHandlers } from "../../../interface/runner-link/runner-command-owners";
 import { createRunnerCommandRunner } from "../../../interface/runner-link/runner/runner-command-runner";
-import type { FilesystemPort } from "../../../ports/filesystem-port";
-import type { MachineGitPort } from "../../../ports/git-port";
-import type { MachineRepositoryFilesPort } from "../../../ports/repository-files-port";
-import type { MachinePathsPort } from "../../../ports/machine-paths-port";
 import {
   createWorktreeBases,
   createWorktreeLocations,
 } from "../../../application/runner-steps/worktrees/worktree-locations";
-import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import {
   createFilesystemOperationHandlers,
   createRepositoryFileOperationHandlers,
@@ -40,19 +35,13 @@ import { createWorktreeActionRunner } from "../../../application/actions/worktre
 import { createTaskGitOperationHandlers } from "../../../interface/runner-link/runner/task-git-operation-handlers";
 import { createCheckoutReads } from "../../../application/runner-steps/git/checkout-reads";
 import { createWorktreeStart } from "../../../application/runner-steps/git/worktree-start";
+import { createTargetBranchUpdates } from "../../../application/runner-steps/git/target-branch-update";
 import { createLocalTaskMergeGit } from "../../../application/runner-steps/merge-detection/task-merge-git";
 import { createLocalTaskCleanup } from "../../../application/runner-steps/tasks/task-cleanup-machine";
 import { createLocalTaskGit } from "../../../application/runner-steps/tasks/task-git";
 import { createLocalSessionWorktreeRemoval } from "../../../application/runner-steps/workspaces/workspace-session-worktree-removal";
-import {
-  createLocalToolRunnerCommandHandlers,
-  type NodeRunnerLocalTools,
-} from "./local-tool-runner-commands";
-import {
-  type HostLifecycleLogger,
-  type HostShutdownStep,
-  reportShutdownSteps,
-} from "../../host-lifecycle";
+import { createLocalToolRunnerCommandHandlers } from "./local-tool-runner-commands";
+import { type HostShutdownStep, reportShutdownSteps } from "../../host-lifecycle";
 import {
   createLiveOperationHandlers,
   type NodeRunnerLiveDeps,
@@ -70,31 +59,20 @@ import { createSessionAutomationCommandHandlers } from "../../../interface/comma
 import { createWorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import { readModelPreferences } from "../../../application/runtimes/runtime-model-selection";
 import { createRuntimeQueryReads } from "../../../application/runner-steps/runtimes/runtime-query-reads";
-import {
-  createRunnerStoreOperationHandlers,
-  type NodeRunnerStorePorts,
-} from "../../../interface/runner-link/runner/runner-store-operation-handlers";
+import { createRunnerStoreOperationHandlers } from "../../../interface/runner-link/runner/runner-store-operation-handlers";
 import { createRunnerSettingsOperationHandlers } from "../../../interface/runner-link/runner/runner-settings-operation-handlers";
 import { createRunnerLiveInputs } from "../../../adapters/runner-link/runner-side/server-live-inputs";
 import { createNodeRunnerLive, type NodeRunnerLiveFactory } from "./runner-live-composition";
+import type { NodeRunnerMachinePorts } from "./node-runner-machine-ports";
 import { createNodeRunnerMachinePorts, type NodeRunnerInput } from "./node-runner-input";
 import {
   createRuntimeHostOperationHandlers,
   createRuntimeHostRunnerCommands,
 } from "../../../interface/runner-link/runner/runtime-host-operation-handlers";
-import {
-  createRuntimeSettingsRunnerServices,
-  type NodeRunnerRuntimeSettingsTools,
-} from "./runtime-settings-runner-services";
-import {
-  createWorkspaceToolRunnerServices,
-  type NodeRunnerWorkspaceToolPorts,
-} from "./workspace-tool-runner-services";
+import { createRuntimeSettingsRunnerServices } from "./runtime-settings-runner-services";
+import { createWorkspaceToolRunnerServices } from "./workspace-tool-runner-services";
 import type { BrowserService } from "../../../application/browser/browser-service-types";
-import {
-  createBrowserRunnerServices,
-  type NodeRunnerBrowserPorts,
-} from "./browser-runner-services";
+import { createBrowserRunnerServices } from "./browser-runner-services";
 import { createWorkspaceSessionDraftRelease } from "../../../application/workspaces/workspace-session-draft-release";
 import { createServerWorkspaceSessionReads } from "../../../adapters/runner-link/runner-side/server-reads";
 import { createWorkspaceSessionDraftCommandHandlers } from "../../../interface/commands/workspace-session-draft-command-handlers";
@@ -102,49 +80,12 @@ import { createWorkspaceFileRunnerServices } from "./workspace-file-runner-servi
 import { createRemoteFetchService } from "../../../application/git/remote-fetch-service";
 import { createGitRunnerServices } from "./git-runner-services";
 import { createSessionFactRunnerServices } from "./session-fact-runner-services";
-import {
-  createSessionToolRunnerServices,
-  type NodeRunnerSessionToolPorts,
-} from "./session-tool-runner-services";
-import {
-  createMcpBridgeRunnerServices,
-  type NodeRunnerMcpBridgePorts,
-} from "./mcp-bridge-runner-services";
+import { createSessionToolRunnerServices } from "./session-tool-runner-services";
+import { createMcpBridgeRunnerServices } from "./mcp-bridge-runner-services";
 import { lateBound } from "../shared/late-bound";
 import { createRunnerSessionRolePolicies } from "../../../application/agent-sessions/session-role-policies";
-import type { HostError, HostOperationErrorAggregate } from "../../../effect/host-errors";
+import type { HostOperationErrorAggregate } from "../../../effect/host-errors";
 import { withWorktreeDirectoryRelease } from "./worktree-directory-release";
-
-/** The machine ports that the runner owns. The server reaches them only through runner operations. */
-export type NodeRunnerMachinePorts = {
-  git: MachineGitPort;
-  worktreeFiles: MachineWorktreeFilePort;
-  repositoryFiles: MachineRepositoryFilesPort;
-  filesystem: FilesystemPort;
-  paths: MachinePathsPort;
-  localTools: NodeRunnerLocalTools;
-  /** The runner store adapters: checkouts, runner settings, and branch claims. */
-  store: NodeRunnerStorePorts;
-  /** The PTY of the terminals and the staged files of the local attachments. */
-  workspaceTools: NodeRunnerWorkspaceToolPorts;
-  /** The runtime profiles, the Usage index, and the runtime checks. */
-  runtimeSettings: NodeRunnerRuntimeSettingsTools;
-  /** The browser engine and the config root of the browser files and the HTML previews. */
-  browser: NodeRunnerBrowserPorts;
-  /** The discovery file and the logs of the MCP host bridge. */
-  mcpBridge: NodeRunnerMcpBridgePorts;
-  /** The files of the generated images and the native Claude metadata. */
-  sessionTools: NodeRunnerSessionToolPorts;
-  /** The lifecycle log, and the process resources that the runner stops in its stop phases. */
-  lifecycle: NodeRunnerLifecyclePorts;
-};
-
-/** The lifecycle log of the runner, and the resources that the process root opened for it. */
-export type NodeRunnerLifecyclePorts = {
-  logger: HostLifecycleLogger;
-  stopImageWorkers: () => Effect.Effect<void, HostError>;
-  closeStore: () => Effect.Effect<void, HostOperationErrorAggregate>;
-};
 
 /** The runner services and lifetime that the process owns. */
 export type NodeRunnerCore = {
@@ -249,6 +190,11 @@ export const createNodeRunnerCore = (
   };
   // Worktree starts, the Git panel, merge detection, and background refreshes share one fetch.
   const remoteFetch = createRemoteFetchService(machine.git);
+  const targetBranchUpdates = createTargetBranchUpdates({
+    git: machine.git,
+    remoteFetch,
+    tryGuard: machine.tryGuard,
+  });
   const worktreeStart = createWorktreeStart({
     git: releasingGit,
     remoteFetch,
@@ -272,6 +218,7 @@ export const createNodeRunnerCore = (
     checkoutReads,
     runnerId,
     remoteFetch,
+    targetBranchUpdates,
   );
   const runtimeQueryReads = createRuntimeQueryReads({
     readModelPreferences: readModelPreferences(runtimeSettings.runtimeInputs.runtimeProfiles),
@@ -364,6 +311,8 @@ export const createNodeRunnerCore = (
     },
     { label: "MCP host bridge", run: mcpBridge.shutdown },
     { label: "remote Git fetches", run: remoteFetch.stop },
+    // A stopped fetch cannot lead to a new change of the files.
+    { label: "branch updates", run: targetBranchUpdates.shutdown },
     { label: "Git read captures", run: () => machine.git.releaseReadCaptures() },
   ];
   const transfer = createRunnerTransfers({

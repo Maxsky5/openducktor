@@ -18,7 +18,10 @@ type RepoConfigUpdater = (current: SettingsRepoConfig) => SettingsRepoConfig;
 
 const renderSection = (overrides: Partial<SettingsRepoConfig> = {}) => {
   const updaters: RepoConfigUpdater[] = [];
-  render(sectionElement(overrides, (updater) => updaters.push(updater)));
+  render(
+    sectionElement(overrides, (updater) => updaters.push(updater)),
+    { wrapper: QueryProvider },
+  );
   return updaters;
 };
 
@@ -48,6 +51,7 @@ const repoConfig: SettingsRepoConfig = {
   checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
   branchPrefix: "odt",
   defaultTargetBranch: { remote: "origin", branch: "main" },
+  branchAutoUpdate: { enabled: false, intervalMinutes: 5 },
   git: {},
   hooks: { beforeWorktreeRemoval: ["bun run clean"] },
   actions: { items: [], defaultActionId: null },
@@ -140,7 +144,10 @@ describe("RepositoryConfigurationSection", () => {
   });
 
   test("tells the user that the repository image shows in place of the letters", () => {
-    render(sectionElement({}, () => {}, "data:image/png;base64,AAAA"));
+    render(
+      sectionElement({}, () => {}, "data:image/png;base64,AAAA"),
+      { wrapper: QueryProvider },
+    );
 
     expect(screen.getByText("The repository image shows in place of the letters.")).toBeTruthy();
   });
@@ -155,7 +162,9 @@ describe("RepositoryConfigurationSection", () => {
   });
 
   test("previews the tile with the typed letters and the picked color", () => {
-    render(sectionElement({ abbreviation: "iOS", tileColor: "#3b82f6" }));
+    render(sectionElement({ abbreviation: "iOS", tileColor: "#3b82f6" }), {
+      wrapper: QueryProvider,
+    });
 
     const preview = screen.getAllByText("iOS")[0]?.closest("span[style]");
     expect(preview?.getAttribute("style")).toContain("background-color: #3b82f6");
@@ -169,7 +178,7 @@ describe("RepositoryConfigurationSection", () => {
     };
 
     test("names the picked color on the field and to screen readers", () => {
-      const rendered = render(sectionElement({ tileColor: "#3b82f6" }));
+      const rendered = render(sectionElement({ tileColor: "#3b82f6" }), { wrapper: QueryProvider });
 
       expect(screen.getByRole("button", { name: "Tile color Blue" })).toBeTruthy();
       rendered.rerender(sectionElement({ tileColor: "#0f766e" }));
@@ -240,7 +249,10 @@ describe("RepositoryConfigurationSection", () => {
 
     test("applies the color of the system picker and shows it in the hex field", async () => {
       const updaters: RepoConfigUpdater[] = [];
-      const rendered = render(sectionElement({}, (updater) => updaters.push(updater)));
+      const rendered = render(
+        sectionElement({}, (updater) => updaters.push(updater)),
+        { wrapper: QueryProvider },
+      );
 
       await openColors();
       fireEvent.change(screen.getByLabelText("Pick a custom color"), {
@@ -257,7 +269,9 @@ describe("RepositoryConfigurationSection", () => {
     test("keeps a typed hex value that names a palette color", async () => {
       const updaters: RepoConfigUpdater[] = [];
       const onUpdate = (updater: RepoConfigUpdater) => updaters.push(updater);
-      const rendered = render(sectionElement({ tileColor: "#0f766e" }, onUpdate));
+      const rendered = render(sectionElement({ tileColor: "#0f766e" }, onUpdate), {
+        wrapper: QueryProvider,
+      });
 
       await openColors();
       const hexInput = screen.getByLabelText<HTMLInputElement>("Hex color");
@@ -269,7 +283,7 @@ describe("RepositoryConfigurationSection", () => {
     });
 
     test("closes when the user picks the color that is already checked", async () => {
-      render(sectionElement({ tileColor: "#3b82f6" }));
+      render(sectionElement({ tileColor: "#3b82f6" }), { wrapper: QueryProvider });
 
       fireEvent.click((await openColors()).getByRole("radio", { name: "Blue" }));
       await waitFor(() =>
@@ -279,7 +293,10 @@ describe("RepositoryConfigurationSection", () => {
 
     test("previews colors with the arrow keys and keeps the popover open", async () => {
       const updaters: RepoConfigUpdater[] = [];
-      render(sectionElement({ tileColor: "#ef4444" }, (updater) => updaters.push(updater)));
+      render(
+        sectionElement({ tileColor: "#ef4444" }, (updater) => updaters.push(updater)),
+        { wrapper: QueryProvider },
+      );
 
       const red = (await openColors()).getByRole("radio", { name: "Red" });
       act(() => red.focus());

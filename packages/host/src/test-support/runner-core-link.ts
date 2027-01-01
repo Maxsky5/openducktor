@@ -16,8 +16,8 @@ import { createWorktreeFileAdapter } from "../adapters/filesystem/worktree-file-
 import {
   createNodeRunnerCore,
   type NodeRunnerCore,
-  type NodeRunnerMachinePorts,
 } from "../composition/node/runner/create-node-runner-core";
+import type { NodeRunnerMachinePorts } from "../composition/node/runner/node-runner-machine-ports";
 import type { NodeRunnerLiveInputs } from "../adapters/runner-link/runner-side/server-live-inputs";
 import type { NodeRunnerLiveDeps } from "../interface/runner-link/runner/live-operation-handlers";
 import { RUNNER_CAPABILITIES, SERVER_REQUESTS } from "@openducktor/contracts/runner-link";
@@ -129,6 +129,7 @@ export const openRunnerCoreLink = async (
       sessionTools: createRunnerSessionToolsTestDouble(),
       mcpBridge: createRunnerMcpBridgeTestDouble(),
       lifecycle: createRunnerLifecycleTestDouble(),
+      tryGuard: () => Effect.succeed(true),
       ...machine,
     },
     ({ inputs }) => live(inputs),

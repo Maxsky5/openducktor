@@ -1,5 +1,6 @@
 import type { GIT_OPERATIONS } from "@openducktor/contracts/runner-link";
 import type { OperationHandlers } from "../runner-link-operations";
+import type { TargetBranchUpdatePort } from "../../../ports/target-branch-update-port";
 import type { RemoteFetchService } from "../../../application/git/remote-fetch-service";
 import type { GitMergeBranchRequest, MachineGitPort } from "../../../ports/git-port";
 
@@ -7,8 +8,10 @@ import type { GitMergeBranchRequest, MachineGitPort } from "../../../ports/git-p
 export const createGitOperationHandlers = (
   git: MachineGitPort,
   remoteFetch: RemoteFetchService,
+  targetBranchUpdates: TargetBranchUpdatePort,
 ): OperationHandlers<typeof GIT_OPERATIONS> => ({
   "git.fetchRemoteShared": (input) => remoteFetch.fetch(input),
+  "git.updateTargetBranch": (input) => targetBranchUpdates.update(input),
   "git.readPublicationTarget": (input) => git.readPublicationTarget(input),
   "git.isGitRepository": ({ path }) => git.isGitRepository(path),
   "git.readCheckout": ({ directory, readContext }) => git.readCheckout(directory, readContext),

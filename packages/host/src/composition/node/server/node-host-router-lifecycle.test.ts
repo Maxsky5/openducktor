@@ -131,6 +131,7 @@ const createLifecycle = async (
     },
     mergeDetection: { shutdown: () => Effect.void },
     runnerGitRefresh: { start: () => Effect.void, shutdown: () => Effect.void },
+    branchAutoUpdates: { start: () => Effect.void, shutdown: () => Effect.void },
   });
 };
 

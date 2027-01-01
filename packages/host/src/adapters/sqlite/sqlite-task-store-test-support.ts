@@ -80,7 +80,16 @@ export const toLegacyGlobalConfig = ({
   ...config,
   workspaces: Object.fromEntries(
     Object.entries(workspaces).map(
-      ([workspaceId, { checkouts, environment: _environment, removal, ...workspace }]) => {
+      ([
+        workspaceId,
+        {
+          checkouts,
+          environment: _environment,
+          branchAutoUpdate: _branchAutoUpdate,
+          removal,
+          ...workspace
+        },
+      ]) => {
         const checkout = checkouts[0]?.checkout;
         if (!checkout) throw new Error(`Test workspace ${workspaceId} needs a checkout.`);
         const legacy: LegacyGlobalConfig["workspaces"][string] = {

@@ -9,11 +9,12 @@ import {
 } from "../../../adapters/mcp/mcp-bridge-discovery-file";
 import type { createMcpHostBridgeServer } from "../../../adapters/mcp/mcp-host-bridge-server";
 import { createMachinePaths } from "../../../adapters/filesystem/machine-paths-adapter";
+import { createOperationGuard } from "../../../infrastructure/local-ipc/operation-guard";
 import type { HostOperationErrorAggregate } from "../../../effect/host-errors";
 import type { RuntimeStarterPort } from "../../../ports/runtime-registry-port";
 import type { HostLifecycleLogger } from "../../host-lifecycle";
 import type { NodeHostEnvironment } from "../shared/node-host-environment";
-import type { NodeRunnerMachinePorts } from "./create-node-runner-core";
+import type { NodeRunnerMachinePorts } from "./node-runner-machine-ports";
 import type { NodeMachinePorts } from "./node-machine-ports";
 import {
   createNodeRuntimeProfileService,
@@ -67,6 +68,7 @@ export const createNodeRunnerMachinePorts = ({
     filesystem: machine.filesystem,
     paths: createMachinePaths(configDir.root),
     store: store.ports,
+    tryGuard: createOperationGuard(configDir.root),
     runtimeSettings: {
       runtimeProfiles: createNodeRuntimeProfileService({
         ...(runtimeProfileSource ?? {

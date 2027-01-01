@@ -39,6 +39,7 @@ import {
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
+  REMOTE_BRANCH_AUTO_UPDATE_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
   FILE_DOWNLOAD_CAPABILITY,
   EXTERNAL_FILE_STREAMS_CAPABILITY,
@@ -140,6 +141,7 @@ const remoteClientHello = (version: string, clientKind: RemoteClientKind) => ({
     REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
     REMOTE_SESSION_SNOOZE_CAPABILITY,
     REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
+    REMOTE_BRANCH_AUTO_UPDATE_CAPABILITY,
     MEDIA_PREVIEW_CAPABILITY,
     FILE_DOWNLOAD_CAPABILITY,
     EXTERNAL_FILE_STREAMS_CAPABILITY,
@@ -418,6 +420,11 @@ export const createRemoteHostConnection = ({
     subscribeTaskMergeStatusUpdates: (listener) =>
       subscribe((event) => {
         if (event.channel === "openducktor://task-merge-status-updated")
+          logListenerFailure(listener(event.payload));
+      }, listener),
+    subscribeBranchAutoUpdates: (listener) =>
+      subscribe((event) => {
+        if (event.channel === "openducktor://branch-auto-update-updated")
           logListenerFailure(listener(event.payload));
       }, listener),
     subscribeUsageProgress: (listener) =>

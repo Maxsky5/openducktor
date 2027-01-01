@@ -15,6 +15,9 @@ import {
   localImageReadInputSchema,
   type WorkspaceProviderSetupRef,
   type WorkspaceProviderSetupSelection,
+  type BranchAutoUpdateSnapshot,
+  type WorkspaceRef,
+  type RunnerWorkspaceRef,
   type WorkspaceProviderSetupCommit,
   type SettingsSnapshotRuntimePreview,
   type SettingsSnapshotSaveResult,
@@ -149,6 +152,18 @@ export class HostWorkspaceClient {
       revision: input.revision,
     });
   }
+  /** Starts an automatic branch update of one checkout now, and returns the results after it. */
+  branchAutoUpdateRun({
+    workspaceId,
+    runnerId,
+  }: RunnerWorkspaceRef): Promise<BranchAutoUpdateSnapshot> {
+    return this.invokeFn("branch_auto_update_run", { workspaceId, targetRunnerId: runnerId });
+  }
+
+  branchAutoUpdateStatusGet({ workspaceId }: WorkspaceRef): Promise<BranchAutoUpdateSnapshot> {
+    return this.invokeFn("branch_auto_update_status_get", { workspaceId });
+  }
+
   workspaceProviderSetupCommit(input: WorkspaceProviderSetupCommit) {
     return this.invokeFn("workspace_provider_setup_commit", {
       setupId: input.setupId,
@@ -158,6 +173,7 @@ export class HostWorkspaceClient {
       abbreviation: input.abbreviation,
       tileColor: input.tileColor,
       defaultTargetBranch: input.defaultTargetBranch,
+      branchAutoUpdate: input.branchAutoUpdate,
       defaultModel: input.defaultModel,
       agentDefaults: input.agentDefaults,
     });

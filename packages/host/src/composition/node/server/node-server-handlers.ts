@@ -49,6 +49,8 @@ import { createRuntimeCommandHandlers } from "../../../interface/commands/runtim
 import { createRuntimeDefinitionsCommandHandlers } from "../../../interface/commands/runtime-definitions-command-handlers";
 import { createTaskAssetCommandHandlers } from "../../../interface/commands/task-asset-command-handlers";
 import { createTaskCommandHandlers } from "../../../interface/commands/task-command-handlers";
+import type { BranchAutoUpdateService } from "../../../application/git/branch-auto-update-service";
+import { createBranchAutoUpdateCommandHandlers } from "../../../interface/commands/branch-auto-update-command-handlers";
 import { createTaskMergeStatusCommandHandlers } from "../../../interface/commands/task-merge-status-command-handlers";
 import { createTaskStoreCheckCommandHandlers } from "../../../interface/commands/task-store-check-command-handlers";
 import { createTaskWorktreeCommandHandlers } from "../../../interface/commands/task-worktree-command-handlers";
@@ -110,6 +112,7 @@ export type NodeServerServices = {
   readonly notificationService: NotificationService;
   readonly sessionSnoozes: SessionSnoozeService;
   readonly autopilot: AutopilotService;
+  readonly branchAutoUpdates: BranchAutoUpdateService;
   readonly runtimeDefinitionsService: RuntimeDefinitionsService;
   readonly runtimeSettings: HostRuntimeSettingsService;
   readonly runnerRemoval: RunnerRemoval;
@@ -208,6 +211,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       ...createTaskAssetCommandHandlers(assets.taskAssetStagingService),
       ...createTaskCommandHandlers(taskService),
       ...createTaskMergeStatusCommandHandlers(taskSessions.mergeDetection),
+      ...createBranchAutoUpdateCommandHandlers(services.branchAutoUpdates),
       ...createTaskWorktreeCommandHandlers(services.taskWorktreeService),
       ...createNodeGitProviderCommandHandlers({
         resolver: gitProviders.resolver,

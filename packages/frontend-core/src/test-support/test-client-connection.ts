@@ -55,6 +55,7 @@ export const createTestHostConnection = (
     subscribeRunnerChanges: noSubscription,
     subscribeRuntimeChanges: noSubscription,
     subscribeTaskMergeStatusUpdates: noSubscription,
+    subscribeBranchAutoUpdates: noSubscription,
     subscribeUsageProgress: noSubscription,
     subscribeWorkflowLibraryChanges: noSubscription,
     subscribeBrowserTabEvents: noSubscription,

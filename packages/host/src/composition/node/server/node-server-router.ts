@@ -65,6 +65,7 @@ export function createNodeServerRouter(
     sessionSnoozes,
     eventBus,
     autopilot,
+    branchAutoUpdates,
   } = services;
   const { taskWorkflows, hostInstanceId, runner: runnerPorts } = ports;
   const { taskEventStream, agentSessionCommandService, taskSyncService } = taskSessions;
@@ -138,6 +139,7 @@ export function createNodeServerRouter(
     taskSyncService,
     mergeDetection: taskSessions.mergeDetection,
     runnerGitRefresh,
+    branchAutoUpdates,
   });
   const router = createEffectHostCommandRouter({
     admit: createRunnerCommandAdmission({

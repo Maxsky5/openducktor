@@ -58,6 +58,15 @@ export type RunOnRunner = <A>(
 
 export const withRunner = <A, E, R>(connection: RunnerConnection, work: Effect.Effect<A, E, R>) =>
   Effect.provideService(work, CurrentRunner, connection);
+/** Runs work on a runner. Work that already runs on it keeps its connection. */
+export const createRunOnRunner =
+  (registry: Pick<RunnerRegistryPort, "resolve">): RunOnRunner =>
+  (runnerId, work) =>
+    Effect.gen(function* () {
+      const pinned = yield* CurrentRunner;
+      if (pinned?.authority.runnerId === runnerId) return yield* work;
+      return yield* withRunner(yield* registry.resolve({ runnerId }), work);
+    });
 export const runnerRequired = (operation = "runners.select") =>
   new HostOperationError({
     operation,

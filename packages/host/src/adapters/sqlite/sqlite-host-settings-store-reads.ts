@@ -350,6 +350,10 @@ const mapWorkspace = ({
             branch: row.defaultTargetBranch,
             remote: row.defaultTargetRemote ?? undefined,
           },
+          branchAutoUpdate: {
+            enabled: row.branchAutoUpdate,
+            intervalMinutes: row.branchAutoUpdateIntervalMinutes,
+          },
           defaultModel: model ?? undefined,
           namingModel: namingModel ?? undefined,
           agentDefaults: collections.agentDefaults,

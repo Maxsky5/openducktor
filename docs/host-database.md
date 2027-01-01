@@ -69,6 +69,13 @@ An existing OS marker or encrypted record selects its store. Conflicting markers
 - `host_settings.session_pull_request_merge_action` stores the global merge action. It defaults to `keep`.
 - Migration `0019_session_pull_requests.sql` adds the three columns to existing databases.
 
+### Automatic branch updates
+
+- `workspaces.branch_auto_update` tells if each runner keeps the default target branch of the workspace current. It defaults to `0`.
+- `workspaces.branch_auto_update_interval_minutes` stores the minutes between two updates. It defaults to `5`. The contract accepts 1 to 1440.
+- Migration `0022_branch_auto_update.sql` adds both columns to existing databases.
+- The database stores no result. The server keeps the last result of each checkout in memory. See [Automatic branch updates](git-comparison.md#automatic-branch-updates).
+
 ### Session message queues
 
 The server saves the order, runner ID and pause state of each session queue. Each queued message keeps its own attachment copies in `<runner-root>/message-queue-attachments/<workspace ID>/<submission ID>`. The runner verifies these files during recovery. Cleanup checks the saved references under the same submission guard that protects file creation and queue commit.

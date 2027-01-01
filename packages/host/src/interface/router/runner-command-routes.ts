@@ -23,6 +23,8 @@ export const serverCommandRoutes = {
   agent_sessions_list_for_tasks: "server",
   autopilot_recovery_claim: "server",
   autopilot_state_read: "server",
+  branch_auto_update_run: "server",
+  branch_auto_update_status_get: "server",
   azure_area_paths_list: "optionalCheckout",
   azure_organization_connection_discard: "server",
   azure_organization_connection_get: "server",

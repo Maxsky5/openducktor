@@ -946,6 +946,9 @@ test.each(["current", "runner preview"])(
           // Recreate the preview that applied remote runners before the session pull request columns.
           const run = (query: ReturnType<typeof sql>) =>
             session.execute((db) => db.run(query), "test.restorePreview");
+          yield* run(sql`ALTER TABLE workspaces DROP COLUMN branch_auto_update`);
+          yield* run(sql`ALTER TABLE workspaces DROP COLUMN branch_auto_update_interval_minutes`);
+          yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at = 1798809716844`);
           yield* run(sql`DROP TABLE runner_transfers`);
           yield* run(sql`ALTER TABLE workspace_sessions DROP COLUMN worktree_origin`);
           yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at = 1798586718903`);
@@ -1272,4 +1275,31 @@ test("0020 refuses an old database with the runner store of a later upgrade", as
       ).toEqual([[20]]);
     }),
   );
+});
+
+test("existing workspaces get automatic branch updates off, with an interval of 5 minutes", async () => {
+  const { databasePath } = await createDatabaseFolder();
+
+  const rows = await withDatabase(databasePath, ({ session, run }) =>
+    Effect.gen(function* () {
+      yield* ensureHostSchema(session, databasePath);
+      // Undo the last migration, so the workspace exists before it.
+      yield* run("ALTER TABLE workspaces DROP COLUMN branch_auto_update");
+      yield* run("ALTER TABLE workspaces DROP COLUMN branch_auto_update_interval_minutes");
+      yield* run("DELETE FROM __drizzle_migrations WHERE created_at = 1798809716844");
+      yield* run(
+        "INSERT INTO workspaces (workspace_id, workspace_name, branch_prefix, default_target_branch, closed) VALUES ('repo', 'Repo', 'odt', 'main', 0)",
+      );
+      yield* ensureHostSchema(session, databasePath);
+      return yield* session.execute(
+        (db) =>
+          db.values(
+            sql`SELECT branch_auto_update, branch_auto_update_interval_minutes FROM workspaces`,
+          ),
+        "test.read",
+      );
+    }),
+  );
+
+  expect(rows).toEqual([[0, 5]]);
 });

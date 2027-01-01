@@ -1,7 +1,7 @@
 import { RUNNER_CAPABILITIES } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import { createServerRunnerPorts } from "../adapters/runner-link/server-side/remote-runner-ports";
-import type { NodeRunnerMachinePorts } from "../composition/node/runner/create-node-runner-core";
+import type { NodeRunnerMachinePorts } from "../composition/node/runner/node-runner-machine-ports";
 import { decodeRunnerLinkError } from "../interface/runner-link/runner-link-error-codec";
 import { openRunnerCoreLink, type RunnerCoreLink } from "./runner-core-link";
 import { createTestRunnerConnection, serviceOnTestRunner } from "./test-runner";

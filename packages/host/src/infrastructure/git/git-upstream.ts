@@ -146,12 +146,13 @@ export const commitsAgainstTargetOrDefault = (
   runner: GitCommandRunner,
   workingDirectory: string,
   targetBranch: string | undefined,
+  revision = "HEAD",
 ) =>
   Effect.gen(function* () {
     if (!targetBranch) {
       return { ahead: 0, behind: 0 };
     }
-    const range = `${targetBranch}...HEAD`;
+    const range = `${targetBranch}...${revision}`;
     const output = yield* runGit(runner, workingDirectory, [
       "rev-list",
       "--count",
