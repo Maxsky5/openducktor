@@ -97,6 +97,8 @@ OpenDucktor checks the task branches of each open workspace when it starts, then
 
 If OpenDucktor cannot fetch the target branch, or if your local branch and the remote branch have diverged, the merge does not start. Your branches stay unchanged. Follow the message, then select <Action>Merge locally</Action> again.
 
+If the remote branch gets new commits after the merge and before your push, OpenDucktor pushes nothing and undoes the local merge. Select <Action>Approve Task</Action> again to merge with the new commits.
+
 If the merge stops on conflicts, see [Resolve a conflict](#git-conflicts). To change the merge method that the dialog selects first, see [Default merge method](/settings-reference/#git-default-merge-method).
 
 ### Open a pull request [#pull-request]

@@ -1,11 +1,11 @@
 import { Effect } from "effect";
-import { targetBranchRef, TRACKING_REF_PREFIX } from "../../../domain/task";
+import { branchRef, TRACKING_REF_PREFIX } from "../../../domain/task";
 import { HostValidationError } from "../../../effect/host-errors";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { TaskGitPort } from "../../../ports/task-git-port";
 import type { RunnerRemoteFetchService } from "../../git/remote-fetch-service";
 import { completeTaskPublication } from "./complete-task-publication";
-import { updateMergeTarget } from "./update-merge-target";
+import { undoOutdatedMerge, updateMergeTarget } from "./merge-target";
 
 /**
  * The task Git steps over the Git port of the machine. The runner runs them for the server, and
@@ -41,11 +41,7 @@ export const createLocalTaskGit = (
         !(yield* git.referenceExists(repoPath, targetRef));
       const suggestedSquashCommitMessage = isPruned
         ? undefined
-        : yield* git.suggestedSquashCommitMessage(
-            repoPath,
-            targetBranchRef({ branch: sourceBranch }),
-            targetRef,
-          );
+        : yield* git.suggestedSquashCommitMessage(repoPath, branchRef(sourceBranch), targetRef);
       return {
         sourceBranch,
         target: {
@@ -55,6 +51,7 @@ export const createLocalTaskGit = (
       };
     }),
   updateMergeTarget: (input) => updateMergeTarget(git, remoteFetch, input),
+  undoOutdatedMerge: (input) => undoOutdatedMerge(git, remoteFetch, input),
   completePublication: ({ repoPath, intent, merge, appliedTargetOid, state }) =>
     completeTaskPublication(git, repoPath, intent, merge, appliedTargetOid, state),
 });

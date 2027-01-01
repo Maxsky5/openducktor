@@ -37,7 +37,10 @@ export const RUNNER_SIDE_CHATS_CAPABILITY = "live.side_chats.v1";
 export const RUNNER_BRANCH_INCLUDED_CAPABILITY = "git.branch_included.v1";
 /** The runner fetches a remote target inside `worktreeStart.*` before reading its ref. */
 export const RUNNER_WORKTREE_FETCH_CAPABILITY = "worktree.fetch_target.v1";
-/** The runner serves `taskGit.updateMergeTarget` and reads `localTargetBranch` of `git.mergeBranch`. */
+/**
+ * The runner serves `taskGit.updateMergeTarget` and `taskGit.undoOutdatedMerge`, and reads
+ * `localTargetBranch` of `git.mergeBranch`.
+ */
 export const RUNNER_MERGE_TARGET_CAPABILITY = "task_git.update_merge_target.v1";
 /** The runner serves `sessionWorktree.readLeftover`. */
 export const RUNNER_SESSION_LEFTOVER_CAPABILITY = "session.worktree_leftover.v1";

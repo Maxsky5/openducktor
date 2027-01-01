@@ -43,7 +43,7 @@ export const createTaskDirectMergeUseCase = (
         Effect.gen(function* () {
           if (!state.merge) {
             if (approval.publishTarget?.remote)
-              yield* restore(
+              state.previousTargetOid = yield* restore(
                 services.taskGit.updateMergeTarget({
                   repoPath: effectiveRepoPath,
                   remote: approval.publishTarget.remote,

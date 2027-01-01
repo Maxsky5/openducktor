@@ -161,6 +161,61 @@ describe("direct merge into a remote target (real Git)", () => {
     20_000,
   );
 
+  test.each(["merge_commit", "squash", "rebase"] as const)(
+    "%s is undone when the remote advances before the push, and can run again",
+    async (method) => {
+      const fixture = await createMergeFixture();
+      const worktree = await fixture.addTaskWorktree();
+      const beforeMerge = await fixture.pushMain("before-merge.txt");
+      const service = fixture.openService(worktree);
+      await service.merge(method);
+      const remoteMain = await fixture.pushMain("before-push.txt");
+
+      await expect(service.publish()).rejects.toThrow("OpenDucktor undid the local merge");
+      expect(runGit(fixture.repo, ["rev-parse", "HEAD"])).toBe(beforeMerge);
+      expect(runGit(fixture.repo, ["status", "--porcelain"])).toBe("");
+      expect(service.recorded()).toBeUndefined();
+
+      expect(await service.merge(method)).toMatchObject({ outcome: "completed" });
+      expect(await service.publish()).toMatchObject({ status: "closed" });
+      expect(runGit(fixture.bareRemote, ["diff", "--name-only", remoteMain, "main"])).toBe(
+        "task.txt",
+      );
+    },
+    // Two merges and two pushes run dozens of Git processes.
+    20_000,
+  );
+
+  test.each([
+    {
+      name: "uncommitted changes",
+      message: "Stash or discard the uncommitted changes",
+      change: (repo: string) => writeFile(path.join(repo, "task.txt"), "local edit\n"),
+    },
+    {
+      name: "a later commit",
+      message: "cannot confirm that the current target retains",
+      change: (repo: string) => commitFile(repo, "later.txt", "later\n", "Later work"),
+    },
+  ])(
+    "keeps $name of the checkout when the remote advances before the push",
+    async ({ change, message }) => {
+      const fixture = await createMergeFixture();
+      const worktree = await fixture.addTaskWorktree();
+      const service = fixture.openService(worktree);
+      await service.merge("squash");
+      await change(fixture.repo);
+      await fixture.pushMain("before-push.txt");
+      runGit(fixture.repo, ["fetch", "origin"]);
+      const before = fixture.snapshot(worktree);
+
+      await expect(service.publish()).rejects.toThrow(message);
+      expect(fixture.snapshot(worktree)).toEqual(before);
+      expect(service.recorded()).toBeDefined();
+    },
+    20_000,
+  );
+
   test("keeps the commits of a local target that is only ahead", async () => {
     const fixture = await createMergeFixture();
     const worktree = await fixture.addTaskWorktree();
@@ -259,6 +314,14 @@ describe("direct merge into a remote target (real Git)", () => {
       message: "origin has no branch main",
       arrange: async ({ bareRemote }: Awaited<ReturnType<typeof createMergeFixture>>) => {
         runGit(bareRemote, ["update-ref", "-d", "refs/heads/main"]);
+      },
+    },
+    {
+      name: "another worktree has the target checked out",
+      message: "could not check out and update the local branch main",
+      arrange: async ({ repo, pushMain }: Awaited<ReturnType<typeof createMergeFixture>>) => {
+        runGit(repo, ["worktree", "add", `${repo}-main`, "main"]);
+        await pushMain("remote.txt");
       },
     },
     {

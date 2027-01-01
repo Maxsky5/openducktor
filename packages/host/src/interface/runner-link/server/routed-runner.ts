@@ -59,6 +59,7 @@ const requiredCapabilities = (command: string, args: HostCommandInputRecord): re
     case "git.listBranches":
       return args.remote !== undefined ? [RUNNER_TASK_RESTORE_CAPABILITY] : [];
     case "taskGit.updateMergeTarget":
+    case "taskGit.undoOutdatedMerge":
       return [RUNNER_MERGE_TARGET_CAPABILITY];
     case "worktreeStart.inspectTask":
       return args.fetchRemote !== undefined ? [RUNNER_WORKTREE_FETCH_CAPABILITY] : [];

@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { branchRef } from "../../domain/task";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { GitMergeBranchRequest } from "../../ports/git-port";
 import {
@@ -29,11 +30,11 @@ export const isBranchIncluded = (
   commitOid: string,
 ) =>
   Effect.gen(function* () {
-    const branchRef = localBranchRef(branch);
-    if (!(yield* referenceExists(runner, repoPath, branchRef))) return true;
+    const localRef = branchRef(branch);
+    if (!(yield* referenceExists(runner, repoPath, localRef))) return true;
     // A provider can name a commit that this clone never fetched.
     if (!(yield* referenceExists(runner, repoPath, `${commitOid}^{commit}`))) return false;
-    return yield* isAncestor(runner, repoPath, branchRef, commitOid);
+    return yield* isAncestor(runner, repoPath, localRef, commitOid);
   });
 export const isAncestor = (
   runner: GitCommandRunner,
@@ -103,8 +104,6 @@ const checkoutBranchFromTargetRef = (targetRef: string): string => {
   const slash = targetRef.indexOf("/");
   return slash >= 0 ? targetRef.slice(slash + 1) : targetRef;
 };
-/** The full ref of a local branch. As a revision, a short name selects a tag of the same name. */
-const localBranchRef = (branch: string): string => `refs/heads/${branch}`;
 /** The local branch of a short target name, for a server that does not send the local branch. */
 const findLocalTargetBranch = (
   runner: GitCommandRunner,
@@ -165,7 +164,7 @@ const mergeBranchWithCommit = (
   onApplied: GitMergeBranchRequest["onApplied"],
 ) =>
   Effect.gen(function* () {
-    const sourceRef = localBranchRef(sourceBranch);
+    const sourceRef = branchRef(sourceBranch);
     const sourceOid = (yield* runGit(runner, workingDirectory, [
       "rev-parse",
       "--verify",
@@ -210,7 +209,7 @@ const mergeBranchWithSquash = (
       "merge",
       "--squash",
       "--end-of-options",
-      localBranchRef(sourceBranch),
+      branchRef(sourceBranch),
     ]);
     const output = combineOptionalOutput(result.stdout, result.stderr);
     if (!result.ok) {
@@ -284,7 +283,7 @@ const mergeBranchWithRebase = (
     const rebase = yield* runGitAllowFailure(runner, rebaseWorkingDirectory, [
       "rebase",
       "--end-of-options",
-      localBranchRef(targetBranch),
+      branchRef(targetBranch),
     ]);
     const rebaseOutput = combineOptionalOutput(rebase.stdout, rebase.stderr);
     if (!rebase.ok) {
@@ -295,11 +294,7 @@ const mergeBranchWithRebase = (
         rebaseOutput,
       );
     }
-    const fastForwardOutput = yield* fastForward(
-      runner,
-      workingDirectory,
-      localBranchRef(sourceBranch),
-    );
+    const fastForwardOutput = yield* fastForward(runner, workingDirectory, branchRef(sourceBranch));
     const output = combineOptionalOutput(rebaseOutput, fastForwardOutput);
     return yield* finishMergeBranchResult(runner, workingDirectory, beforeHead, output, onApplied);
   });
@@ -320,7 +315,7 @@ export const mergeBranch = (
           "rev-parse",
           "--verify",
           "--end-of-options",
-          `${localBranchRef(targetBranch)}^{commit}`,
+          `${branchRef(targetBranch)}^{commit}`,
         ]);
         request.onApplied(targetOid.trim());
       }

@@ -376,8 +376,16 @@ export type MachineGitPort = {
     branch: string,
     create: boolean,
   ): Effect.Effect<GitCurrentBranch, GitPortError>;
-  /** Moves the checked-out branch to `reference`. It fails when that needs a merge. */
-  fastForward(workingDir: string, reference: string): Effect.Effect<void, GitPortError>;
+  /**
+   * Moves the checked-out branch forward to `reference` and returns its commit. A branch that has
+   * `reference` stays as it is. It fails when the two diverged.
+   */
+  fastForward(workingDir: string, reference: string): Effect.Effect<string, GitPortError>;
+  /**
+   * Moves the checked-out branch back to `commitOid`. It fails without a change when that would
+   * overwrite an uncommitted change.
+   */
+  resetKeep(workingDir: string, commitOid: string): Effect.Effect<void, GitPortError>;
   restoreWorktreeToReference(
     workingDirectory: string,
     reference: string,
