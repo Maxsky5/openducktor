@@ -29,7 +29,8 @@ export const createGitOperationHandlers = (
     const merge: GitMergeBranchRequest = { ...request };
     if (emit && reportWorkIssued) merge.onWorkIssued = () => emit({ kind: "workIssued" });
     if (emit && reportApplied)
-      merge.onApplied = (targetOid) => emit({ kind: "applied", targetOid });
+      merge.onApplied = (targetOid, previousOid) =>
+        emit({ kind: "applied", targetOid, ...(previousOid && { previousOid }) });
     return git.mergeBranch(workingDir, merge);
   },
   "git.listRefTips": ({ repoPath, patterns }) => git.listRefTips(repoPath, patterns),

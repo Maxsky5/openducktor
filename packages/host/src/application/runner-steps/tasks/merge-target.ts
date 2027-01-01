@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { resolveRemoteFetchSourceRef } from "../../../domain/git/git-fetch-refspecs";
-import { branchRef, targetBranchRef } from "../../../domain/task";
+import { branchRef } from "../../../domain/git/branch-refs";
+import { targetBranchRef } from "../../../domain/task";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { TaskGitPort } from "../../../ports/task-git-port";
@@ -53,6 +54,12 @@ export const updateMergeTarget = (
     const remoteBranch = `${remote}/${branch}`;
     const localRef = branchRef(branch);
     const trackingRef = targetBranchRef({ remote, branch });
+    const refuse = (reason: string) =>
+      new HostValidationError({
+        field: "targetBranch",
+        message: `The merge did not start because ${reason}`,
+        details: { repoPath, remote, branch },
+      });
     if ((yield* git.getStatus(repoPath)).length > 0)
       return yield* new HostValidationError({
         field: "repoPath",
@@ -63,29 +70,23 @@ export const updateMergeTarget = (
       yield* git.readRemoteFetchRefspecs(repoPath, remote),
       trackingRef,
     );
-    if (mappedRef !== null && mappedRef !== branchRef(branch))
-      return yield* new HostValidationError({
-        field: "targetBranch",
-        message: `The merge did not start because remote.${remote}.fetch maps ${mappedRef} to ${trackingRef}, but the merge is pushed to ${branchRef(branch)}. Map ${branchRef(branch)} to ${trackingRef} in the Git config of ${repoPath} or select another target branch, then merge again.`,
-        details: { repoPath, remote, branch },
-      });
+    if (mappedRef !== null && mappedRef !== localRef)
+      return yield* refuse(
+        `remote.${remote}.fetch maps ${mappedRef} to ${trackingRef}, but the merge is pushed to ${localRef}. Map ${localRef} to ${trackingRef} in the Git config of ${repoPath} or select another target branch, then merge again.`,
+      );
     const fetched = yield* fetchTarget(remoteFetch, target, "merge");
     if (fetched.outcome === "missing")
-      return yield* new HostValidationError({
-        field: "targetBranch",
-        message: `The merge did not start because ${remote} has no branch ${branch}. Push the branch or select another target branch, then merge again.`,
-        details: { repoPath, remote, branch },
-      });
+      return yield* refuse(
+        `${remote} has no branch ${branch}. Push the branch or select another target branch, then merge again.`,
+      );
     if (
       (yield* git.referenceExists(repoPath, localRef)) &&
       !(yield* git.isAncestor(repoPath, trackingRef, localRef)) &&
       !(yield* git.isAncestor(repoPath, localRef, trackingRef))
     )
-      return yield* new HostValidationError({
-        field: "targetBranch",
-        message: `The merge did not start because the local branch ${branch} and ${remoteBranch} have diverged. Rebase ${branch} onto ${remoteBranch} or merge ${remoteBranch} into it in ${repoPath}, then merge again.`,
-        details: { repoPath, remote, branch },
-      });
+      return yield* refuse(
+        `the local branch ${branch} and ${remoteBranch} have diverged. Rebase ${branch} onto ${remoteBranch} or merge ${remoteBranch} into it in ${repoPath}, then merge again.`,
+      );
     // The switch creates a missing local branch from the remote branch.
     return yield* git.switchBranch(repoPath, branch, false).pipe(
       Effect.andThen(git.fastForward(repoPath, trackingRef)),

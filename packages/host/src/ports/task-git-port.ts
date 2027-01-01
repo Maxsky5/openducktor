@@ -41,13 +41,12 @@ export type TaskGitPort = {
    * It fails before it changes the checkout when the checkout has uncommitted changes, the fetch
    * fails, the remote branch does not exist, the configured fetch keeps another remote branch in
    * its tracking ref, or the two branches diverged. The fetch changes only the tracking ref.
-   * It returns the commit of the local target branch that the merge starts from.
    */
   updateMergeTarget(input: {
     repoPath: string;
     remote: string;
     branch: string;
-  }): Effect.Effect<string, GitPortError>;
+  }): Effect.Effect<void, GitPortError>;
   /**
    * Undoes a direct merge that nobody pushed when the remote target has commits that the merge does
    * not have, because its push would be refused. It moves the local target branch from

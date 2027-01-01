@@ -66,7 +66,7 @@ export const createRemoteGitPort = (
           onWorkIssued || onApplied
             ? (event) => {
                 if (event.kind === "workIssued") onWorkIssued?.();
-                else onApplied?.(event.targetOid);
+                else onApplied?.(event.targetOid, event.previousOid);
               }
             : undefined,
         ),

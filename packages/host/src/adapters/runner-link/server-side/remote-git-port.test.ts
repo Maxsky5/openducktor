@@ -94,7 +94,7 @@ describe("remote Git port", () => {
       mergeBranch: (_workingDir, request) =>
         Effect.sync(() => {
           request.onWorkIssued?.();
-          request.onApplied?.("abc123");
+          request.onApplied?.("abc123", "def456");
           return { outcome: "merged" as const, output: "Merged." };
         }),
     });
@@ -104,13 +104,13 @@ describe("remote Git port", () => {
         "/repo",
         mergeRequest({
           onWorkIssued: () => seen.push("work issued"),
-          onApplied: (oid) => seen.push(`applied ${oid}`),
+          onApplied: (oid, previousOid) => seen.push(`applied ${oid} on ${previousOid}`),
         }),
       ),
     );
     seen.push(`result ${result.outcome}`);
 
-    expect(seen).toEqual(["work issued", "applied abc123", "result merged"]);
+    expect(seen).toEqual(["work issued", "applied abc123 on def456", "result merged"]);
   });
 
   test("gives the runner only the merge callbacks that the caller gave", async () => {

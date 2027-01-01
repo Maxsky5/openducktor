@@ -137,7 +137,8 @@ export type GitPublicationProgress = {
 type RemoteBranchObservation = { destinationIdentity: string; oid: string | null };
 export type GitMergeBranchRequest = {
   onWorkIssued?: () => void;
-  onApplied?: (targetOid: string) => void;
+  /** `previousOid` is the target commit before the merge. An older runner does not send it. */
+  onApplied?: (targetOid: string, previousOid?: string) => void;
   sourceBranch: string;
   targetBranch: string;
   /** The local branch that gets the merge. Without it, Git finds it from `targetBranch`. */
@@ -377,10 +378,10 @@ export type MachineGitPort = {
     create: boolean,
   ): Effect.Effect<GitCurrentBranch, GitPortError>;
   /**
-   * Moves the checked-out branch forward to `reference` and returns its commit. A branch that has
-   * `reference` stays as it is. It fails when the two diverged.
+   * Moves the checked-out branch forward to `reference`. A branch that has `reference` stays as it
+   * is. It fails when the two diverged.
    */
-  fastForward(workingDir: string, reference: string): Effect.Effect<string, GitPortError>;
+  fastForward(workingDir: string, reference: string): Effect.Effect<void, GitPortError>;
   /**
    * Moves the checked-out branch back to `commitOid`. It fails without a change when that would
    * overwrite an uncommitted change.

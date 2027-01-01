@@ -423,10 +423,7 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
       return switchBranch(runner, workingDirectory, branch, create);
     },
     fastForward(workingDirectory, reference) {
-      return fastForward(runner, workingDirectory, reference).pipe(
-        Effect.andThen(runGit(runner, workingDirectory, ["rev-parse", "HEAD"])),
-        Effect.map((oid) => oid.trim()),
-      );
+      return fastForward(runner, workingDirectory, reference).pipe(Effect.asVoid);
     },
     resetKeep(workingDirectory, commitOid) {
       return runGit(runner, workingDirectory, ["reset", "--keep", commitOid]).pipe(Effect.asVoid);

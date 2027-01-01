@@ -6,7 +6,8 @@ import {
   type TaskWorktreeRestoreSource,
 } from "@openducktor/contracts";
 import { Effect, Result } from "effect";
-import { buildBranchName, targetBranchName, LOCAL_BRANCH_REF_PREFIX } from "../../../domain/task";
+import { LOCAL_BRANCH_REF_PREFIX } from "../../../domain/git/branch-refs";
+import { buildBranchName, targetBranchName } from "../../../domain/task";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import { selectedRunnerId } from "../../../ports/runner-registry-port";
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";

@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { branchRef, TRACKING_REF_PREFIX } from "../../../domain/task";
+import { branchRef, TRACKING_REF_PREFIX } from "../../../domain/git/branch-refs";
 import { HostValidationError } from "../../../effect/host-errors";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { TaskGitPort } from "../../../ports/task-git-port";

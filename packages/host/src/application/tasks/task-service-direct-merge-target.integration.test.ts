@@ -40,102 +40,94 @@ const createMergeFixture = async () => {
     runGit(cloneA, ["push", "origin", "main"]);
     return oid;
   };
+  const worktree = path.join(root, "task-1");
   const addTaskWorktree = async () => {
-    const worktree = path.join(root, "task-1");
     runGit(repo, ["fetch", "origin"]);
     runGit(repo, ["worktree", "add", "--no-track", "-b", sourceBranch, worktree, "origin/main"]);
     await commitFile(worktree, "task.txt", "task\n", "Task work");
-    return worktree;
   };
-  const openService = (worktree: string) => {
-    const git = createGitCliAdapter({
+  let directMerge: DirectMergeRecord | undefined;
+  let current = task({ status: "human_review", targetBranch });
+  const service = createTaskService({
+    gitPort: createGitCliAdapter({
       resolveCommand: () => Effect.succeed(gitFixtureCommand),
       readEnv: () => gitFixtureEnv,
-    });
-    let directMerge: DirectMergeRecord | undefined;
-    let current = task({ status: "human_review", targetBranch });
-    const service = createTaskService({
-      gitPort: git,
-      filesystem: createFilesystemAdapter(),
-      worktreeFiles: createWorktreeFileAdapter(),
-      worktreeOwners: noWorktreeOwners,
-      settingsConfig: createBuildSettingsConfig(repo),
-      taskWorktreeService: createDirectMergeTaskWorktreeService(worktree),
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: repo,
-        hooks: { beforeWorktreeRemoval: [] },
-      }),
-      taskStore: {
-        listTasks: () => Effect.sync(() => [current]),
-        getTaskMetadata: () =>
-          Effect.sync(() => ({
-            artifacts: {},
-            agentSessions: [],
-            ...(directMerge && { directMerge }),
-          })),
-        setDirectMerge: (input) =>
-          Effect.sync(() => {
-            directMerge = input.directMerge ?? undefined;
-            return true;
-          }),
-        transitionTask: ({ status }) =>
-          Effect.sync(() => {
-            current = { ...current, status };
-            return current;
-          }),
-      },
-    });
-    const merge = (mergeMethod: GitMergeMethod) =>
-      Effect.runPromise(
-        service.directMerge({
-          workspaceId: "repo",
-          taskId: "task-1",
-          input: {
-            mergeMethod,
-            removeWorktree: false,
-            squashCommitMessage: "Squash task",
-            expected: { taskStatus: "human_review", sourceBranch, targetBranch },
-          },
+    }),
+    filesystem: createFilesystemAdapter(),
+    worktreeFiles: createWorktreeFileAdapter(),
+    worktreeOwners: noWorktreeOwners,
+    settingsConfig: createBuildSettingsConfig(repo),
+    taskWorktreeService: createDirectMergeTaskWorktreeService(worktree),
+    workspaceSettingsService: createBuildWorkspaceSettingsService({
+      workspaceId: "repo",
+      repoPath: repo,
+      hooks: { beforeWorktreeRemoval: [] },
+    }),
+    taskStore: {
+      getTask: () => Effect.sync(() => current),
+      listTasks: () => Effect.sync(() => [current]),
+      getTaskMetadata: () =>
+        Effect.sync(() => ({
+          artifacts: {},
+          agentSessions: [],
+          ...(directMerge && { directMerge }),
+        })),
+      setDirectMerge: (input) =>
+        Effect.sync(() => {
+          directMerge = input.directMerge ?? undefined;
+          return true;
         }),
-      );
-    /** Publishes the merge with the consent that the approval dialog sends. */
-    const publish = async () => {
-      if (!directMerge) throw new Error("The merge was not recorded.");
-      const { sourceOid, remote, targetRef, endpoints } = await Effect.runPromise(
-        git.readPublicationTarget({
-          repoPath: repo,
-          sourceRef: "refs/heads/main",
-          remote: "origin",
-          targetRef: "refs/heads/main",
+      transitionTask: ({ status }) =>
+        Effect.sync(() => {
+          current = { ...current, status };
+          return current;
         }),
-      );
-      return Effect.runPromise(
-        service.completeDirectMerge({
-          workspaceId: "repo",
-          taskId: "task-1",
+    },
+  });
+  const scope = { workspaceId: "repo", taskId: "task-1" };
+  const merge = (mergeMethod: GitMergeMethod) =>
+    Effect.runPromise(
+      service.directMerge({
+        ...scope,
+        input: {
+          mergeMethod,
           removeWorktree: false,
-          publicationConsent: {
-            expectedMerge: directMerge,
-            expectedPublication: {
-              sourceOid,
-              remote,
-              targetRef,
-              destinations: endpoints.map(({ identity, label }) => ({ identity, label })),
-            },
-          },
-        }),
-      );
-    };
-    return { merge, publish, recorded: () => directMerge };
+          squashCommitMessage: "Squash task",
+          expected: { taskStatus: "human_review", sourceBranch, targetBranch },
+        },
+      }),
+    );
+  /** Publishes the merge with the consent that the approval dialog reads and sends. */
+  const publish = async () => {
+    const approval = await Effect.runPromise(service.getApprovalContext(scope));
+    if (approval.outcome !== "ready") throw new Error("Expected a ready approval context");
+    const { directMerge: expectedMerge, publicationPreview: expectedPublication } =
+      approval.approvalContext;
+    if (!expectedMerge || !expectedPublication) throw new Error("The merge was not recorded.");
+    return Effect.runPromise(
+      service.completeDirectMerge({
+        ...scope,
+        removeWorktree: false,
+        publicationConsent: { expectedMerge, expectedPublication },
+      }),
+    );
   };
-  const snapshot = (worktree: string) => ({
+  const snapshot = () => ({
     main: runGit(repo, ["rev-parse", "refs/heads/main"]),
     checkout: runGit(repo, ["status", "--porcelain", "--branch"]),
     task: runGit(worktree, ["rev-parse", "HEAD"]),
     worktree: runGit(worktree, ["status", "--porcelain", "--branch"]),
+    directMerge,
   });
-  return { bareRemote, repo, pushMain, addTaskWorktree, openService, snapshot };
+  return { bareRemote, repo, pushMain, addTaskWorktree, merge, publish, snapshot };
+};
+type MergeFixture = Awaited<ReturnType<typeof createMergeFixture>>;
+
+const divergeMain = async ({ repo, pushMain }: MergeFixture) => {
+  runGit(repo, ["switch", "main"]);
+  await commitFile(repo, "local.txt", "local\n", "Local work");
+  runGit(repo, ["switch", "develop"]);
+  await pushMain("remote.txt");
 };
 
 describe("direct merge into a remote target (real Git)", () => {
@@ -144,17 +136,16 @@ describe("direct merge into a remote target (real Git)", () => {
     async (method) => {
       const fixture = await createMergeFixture();
       await fixture.pushMain("before-task.txt");
-      const worktree = await fixture.addTaskWorktree();
+      await fixture.addTaskWorktree();
       const remoteMain = await fixture.pushMain("after-task.txt");
-      const service = fixture.openService(worktree);
 
-      expect(await service.merge(method)).toMatchObject({ outcome: "completed" });
+      expect(await fixture.merge(method)).toMatchObject({ outcome: "completed" });
       const merged = runGit(fixture.repo, ["rev-parse", "refs/heads/main"]);
       expect(runGit(fixture.repo, ["diff", "--name-only", remoteMain, merged])).toBe("task.txt");
       if (method !== "merge_commit")
         expect(runGit(fixture.repo, ["rev-parse", `${merged}^`])).toBe(remoteMain);
 
-      expect(await service.publish()).toMatchObject({ status: "closed" });
+      expect(await fixture.publish()).toMatchObject({ status: "closed" });
       expect(runGit(fixture.bareRemote, ["rev-parse", "main"])).toBe(merged);
     },
     // Clones, a worktree, a merge, and a push run dozens of Git processes.
@@ -165,19 +156,18 @@ describe("direct merge into a remote target (real Git)", () => {
     "%s is undone when the remote advances before the push, and can run again",
     async (method) => {
       const fixture = await createMergeFixture();
-      const worktree = await fixture.addTaskWorktree();
+      await fixture.addTaskWorktree();
       const beforeMerge = await fixture.pushMain("before-merge.txt");
-      const service = fixture.openService(worktree);
-      await service.merge(method);
+      await fixture.merge(method);
       const remoteMain = await fixture.pushMain("before-push.txt");
 
-      await expect(service.publish()).rejects.toThrow("OpenDucktor undid the local merge");
+      await expect(fixture.publish()).rejects.toThrow("OpenDucktor undid the local merge");
       expect(runGit(fixture.repo, ["rev-parse", "HEAD"])).toBe(beforeMerge);
       expect(runGit(fixture.repo, ["status", "--porcelain"])).toBe("");
-      expect(service.recorded()).toBeUndefined();
+      expect(fixture.snapshot().directMerge).toBeUndefined();
 
-      expect(await service.merge(method)).toMatchObject({ outcome: "completed" });
-      expect(await service.publish()).toMatchObject({ status: "closed" });
+      expect(await fixture.merge(method)).toMatchObject({ outcome: "completed" });
+      expect(await fixture.publish()).toMatchObject({ status: "closed" });
       expect(runGit(fixture.bareRemote, ["diff", "--name-only", remoteMain, "main"])).toBe(
         "task.txt",
       );
@@ -201,29 +191,26 @@ describe("direct merge into a remote target (real Git)", () => {
     "keeps $name of the checkout when the remote advances before the push",
     async ({ change, message }) => {
       const fixture = await createMergeFixture();
-      const worktree = await fixture.addTaskWorktree();
-      const service = fixture.openService(worktree);
-      await service.merge("squash");
+      await fixture.addTaskWorktree();
+      await fixture.merge("squash");
       await change(fixture.repo);
       await fixture.pushMain("before-push.txt");
       runGit(fixture.repo, ["fetch", "origin"]);
-      const before = fixture.snapshot(worktree);
+      const before = fixture.snapshot();
 
-      await expect(service.publish()).rejects.toThrow(message);
-      expect(fixture.snapshot(worktree)).toEqual(before);
-      expect(service.recorded()).toBeDefined();
+      await expect(fixture.publish()).rejects.toThrow(message);
+      expect(fixture.snapshot()).toEqual(before);
     },
     20_000,
   );
 
   test("keeps the commits of a local target that is only ahead", async () => {
     const fixture = await createMergeFixture();
-    const worktree = await fixture.addTaskWorktree();
+    await fixture.addTaskWorktree();
     runGit(fixture.repo, ["switch", "main"]);
     const localMain = await commitFile(fixture.repo, "local.txt", "local\n", "Local work");
-    const service = fixture.openService(worktree);
 
-    expect(await service.merge("squash")).toMatchObject({ outcome: "completed" });
+    expect(await fixture.merge("squash")).toMatchObject({ outcome: "completed" });
     expect(runGit(fixture.repo, ["rev-parse", "main^"])).toBe(localMain);
   }, 20_000);
 
@@ -232,16 +219,15 @@ describe("direct merge into a remote target (real Git)", () => {
     async (method) => {
       const fixture = await createMergeFixture();
       const { repo } = fixture;
-      const worktree = await fixture.addTaskWorktree();
+      await fixture.addTaskWorktree();
       const remoteMain = await fixture.pushMain("after-task.txt");
       runGit(repo, ["fetch", "origin"]);
       const unrelated = ["commit-tree", "-p", remoteMain, "-m", "Unrelated", "develop^{tree}"];
       runGit(repo, ["tag", "main", runGit(repo, unrelated)]);
       runGit(repo, ["tag", sourceBranch, "develop"]);
-      const service = fixture.openService(worktree);
 
-      expect(await service.merge(method)).toMatchObject({ outcome: "completed" });
-      expect(await service.publish()).toMatchObject({ status: "closed" });
+      expect(await fixture.merge(method)).toMatchObject({ outcome: "completed" });
+      expect(await fixture.publish()).toMatchObject({ status: "closed" });
       const published = runGit(fixture.bareRemote, ["rev-parse", "refs/heads/main"]);
       expect(runGit(repo, ["diff", "--name-only", remoteMain, published])).toBe("task.txt");
       expect(runGit(repo, ["log", "-1", "--format=%B", published])).toBe(
@@ -258,47 +244,40 @@ describe("direct merge into a remote target (real Git)", () => {
 
   test("merges into the target when a local branch has the name of its tracking branch", async () => {
     const fixture = await createMergeFixture();
-    const worktree = await fixture.addTaskWorktree();
+    await fixture.addTaskWorktree();
     runGit(fixture.repo, ["branch", "origin/main", "develop"]);
     const sameName = runGit(fixture.repo, ["rev-parse", "refs/heads/origin/main"]);
     const remoteMain = await fixture.pushMain("remote.txt");
-    const service = fixture.openService(worktree);
 
-    expect(await service.merge("squash")).toMatchObject({ outcome: "completed" });
+    expect(await fixture.merge("squash")).toMatchObject({ outcome: "completed" });
     expect(runGit(fixture.repo, ["rev-parse", "refs/heads/main^"])).toBe(remoteMain);
     expect(runGit(fixture.repo, ["rev-parse", "refs/heads/origin/main"])).toBe(sameName);
-    expect(await service.publish()).toMatchObject({ status: "closed" });
+    expect(await fixture.publish()).toMatchObject({ status: "closed" });
   }, 20_000);
 
   test("merges after the remote restores a deleted target that a fetch pruned", async () => {
     const fixture = await createMergeFixture();
-    const worktree = await fixture.addTaskWorktree();
-    const service = fixture.openService(worktree);
+    await fixture.addTaskWorktree();
     const remoteMain = runGit(fixture.bareRemote, ["rev-parse", "main"]);
     runGit(fixture.bareRemote, ["update-ref", "-d", "refs/heads/main"]);
     runGit(fixture.repo, ["fetch", "--prune", "origin"]);
-    await expect(service.merge("rebase")).rejects.toThrow("origin has no branch main");
+    await expect(fixture.merge("rebase")).rejects.toThrow("origin has no branch main");
 
     runGit(fixture.bareRemote, ["update-ref", "refs/heads/main", remoteMain]);
-    expect(await service.merge("rebase")).toMatchObject({ outcome: "completed" });
-    expect(await service.publish()).toMatchObject({ status: "closed" });
+    expect(await fixture.merge("rebase")).toMatchObject({ outcome: "completed" });
+    expect(await fixture.publish()).toMatchObject({ status: "closed" });
   }, 20_000);
 
   test.each([
     {
       name: "the local and remote targets diverged",
       message: "the local branch main and origin/main have diverged",
-      arrange: async ({ repo, pushMain }: Awaited<ReturnType<typeof createMergeFixture>>) => {
-        runGit(repo, ["switch", "main"]);
-        await commitFile(repo, "local.txt", "local\n", "Local work");
-        runGit(repo, ["switch", "develop"]);
-        await pushMain("remote.txt");
-      },
+      arrange: divergeMain,
     },
     {
       name: "the checkout has uncommitted changes",
       message: "has uncommitted changes",
-      arrange: async ({ repo, pushMain }: Awaited<ReturnType<typeof createMergeFixture>>) => {
+      arrange: async ({ repo, pushMain }: MergeFixture) => {
         await pushMain("remote.txt");
         await writeFile(path.join(repo, "develop.txt"), "unsaved\n");
       },
@@ -306,20 +285,19 @@ describe("direct merge into a remote target (real Git)", () => {
     {
       name: "the fetch fails",
       message: "could not fetch origin/main",
-      arrange: ({ bareRemote }: Awaited<ReturnType<typeof createMergeFixture>>) =>
-        rename(bareRemote, `${bareRemote}-offline`),
+      arrange: ({ bareRemote }: MergeFixture) => rename(bareRemote, `${bareRemote}-offline`),
     },
     {
       name: "the remote deleted the target",
       message: "origin has no branch main",
-      arrange: async ({ bareRemote }: Awaited<ReturnType<typeof createMergeFixture>>) => {
+      arrange: async ({ bareRemote }: MergeFixture) => {
         runGit(bareRemote, ["update-ref", "-d", "refs/heads/main"]);
       },
     },
     {
       name: "another worktree has the target checked out",
       message: "could not check out and update the local branch main",
-      arrange: async ({ repo, pushMain }: Awaited<ReturnType<typeof createMergeFixture>>) => {
+      arrange: async ({ repo, pushMain }: MergeFixture) => {
         runGit(repo, ["worktree", "add", `${repo}-main`, "main"]);
         await pushMain("remote.txt");
       },
@@ -327,23 +305,20 @@ describe("direct merge into a remote target (real Git)", () => {
     {
       name: "the fetch config would overwrite the local commits of a diverged target",
       message: "the local branch main and origin/main have diverged",
-      arrange: async ({ repo, pushMain }: Awaited<ReturnType<typeof createMergeFixture>>) => {
-        runGit(repo, [
+      arrange: (fixture: MergeFixture) => {
+        runGit(fixture.repo, [
           "config",
           "--add",
           "remote.origin.fetch",
           "+refs/heads/main:refs/heads/main",
         ]);
-        runGit(repo, ["switch", "main"]);
-        await commitFile(repo, "local.txt", "local\n", "Local work");
-        runGit(repo, ["switch", "develop"]);
-        await pushMain("remote.txt");
+        return divergeMain(fixture);
       },
     },
     {
       name: "the tracking ref holds another remote branch",
       message: "maps refs/heads/beta to refs/remotes/origin/main",
-      arrange: async ({ repo, pushMain }: Awaited<ReturnType<typeof createMergeFixture>>) => {
+      arrange: async ({ repo, pushMain }: MergeFixture) => {
         runGit(repo, [
           "config",
           "remote.origin.fetch",
@@ -356,14 +331,12 @@ describe("direct merge into a remote target (real Git)", () => {
     "changes nothing when $name",
     async ({ arrange, message }) => {
       const fixture = await createMergeFixture();
-      const worktree = await fixture.addTaskWorktree();
+      await fixture.addTaskWorktree();
       await arrange(fixture);
-      const before = fixture.snapshot(worktree);
-      const service = fixture.openService(worktree);
+      const before = fixture.snapshot();
 
-      await expect(service.merge("rebase")).rejects.toThrow(message);
-      expect(fixture.snapshot(worktree)).toEqual(before);
-      expect(service.recorded()).toBeUndefined();
+      await expect(fixture.merge("rebase")).rejects.toThrow(message);
+      expect(fixture.snapshot()).toEqual(before);
     },
     20_000,
   );

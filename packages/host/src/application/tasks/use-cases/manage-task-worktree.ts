@@ -3,7 +3,8 @@ import { TASK_CLOSED_STATE } from "@openducktor/contracts";
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { branchOwnershipSettings, cleanupSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
-import { hasCheckableTaskBranch, localBranchName, targetBranchName } from "../../../domain/task";
+import { localBranchName } from "../../../domain/git/branch-refs";
+import { hasCheckableTaskBranch, targetBranchName } from "../../../domain/task";
 import { HostValidationError } from "../../../effect/host-errors";
 import {
   findTaskBranch,

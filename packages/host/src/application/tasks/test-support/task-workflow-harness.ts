@@ -522,7 +522,7 @@ const createDirectMergeGitPort = ({
     },
     getStatus: () => Effect.succeed([]),
     switchBranch: (_workingDir, name) => Effect.succeed({ name, detached: false }),
-    fastForward: () => Effect.succeed("b".repeat(40)),
+    fastForward: () => Effect.void,
     fetchRemoteTargetRef: (_repoPath, remote) =>
       Effect.succeed({ outcome: "fetched", output: `Fetched ${remote}` }),
     removeWorktree(repoPath, worktreePath, force) {

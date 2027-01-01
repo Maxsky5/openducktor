@@ -103,18 +103,6 @@ export const createRemoteFetchService = (
       Effect.tap(() => Clock.currentTimeMillis.pipe(Effect.map((now) => fetchedAt.set(key, now)))),
     );
 
-  const runTargetRefFetch = (
-    repoPath: string,
-    remote: string,
-    sourceRef: string,
-    trackingRef: string,
-  ) =>
-    withFetchTimeout(
-      gitPort.fetchRemoteTargetRef(repoPath, remote, sourceRef, trackingRef),
-      remote,
-      { repoPath, remote, sourceRef, trackingRef },
-    );
-
   const fetchOnlyRef: RunnerRemoteFetchService["fetchOnlyRef"] = ({
     repoPath,
     remote,
@@ -123,7 +111,11 @@ export const createRemoteFetchService = (
   }) =>
     targetFlights.run(
       `${remoteFlightKey(repoPath, remote)}\u0000${sourceRef}\u0000${trackingRef}`,
-      runTargetRefFetch(repoPath, remote, sourceRef, trackingRef),
+      withFetchTimeout(
+        gitPort.fetchRemoteTargetRef(repoPath, remote, sourceRef, trackingRef),
+        remote,
+        { repoPath, remote, sourceRef, trackingRef },
+      ),
     );
 
   return {

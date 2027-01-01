@@ -42,25 +42,28 @@ export const createTaskDirectMergeUseCase = (
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           if (!state.merge) {
-            if (approval.publishTarget?.remote)
-              state.previousTargetOid = yield* restore(
+            const { targetBranch } = approval;
+            const localTargetBranch = checkoutBranch(targetBranch);
+            if (targetBranch.remote)
+              yield* restore(
                 services.taskGit.updateMergeTarget({
                   repoPath: effectiveRepoPath,
-                  remote: approval.publishTarget.remote,
-                  branch: checkoutBranch(approval.publishTarget),
+                  remote: targetBranch.remote,
+                  branch: localTargetBranch,
                 }),
               );
             const request: GitMergeBranchRequest = {
               sourceBranch: approval.sourceBranch,
-              targetBranch: canonicalTargetBranch(approval.targetBranch),
-              localTargetBranch: checkoutBranch(approval.targetBranch),
+              targetBranch: canonicalTargetBranch(targetBranch),
+              localTargetBranch,
               method: mergeInput.mergeMethod,
               sourceWorkingDirectory: approval.workingDirectory,
               onWorkIssued: () => {
                 state.mergeUncertain = true;
               },
-              onApplied: (oid) => {
+              onApplied: (oid, previousOid) => {
                 state.appliedTargetOid = oid;
+                if (previousOid) state.previousTargetOid = previousOid;
               },
             };
             if (mergeInput.squashCommitMessage !== undefined)

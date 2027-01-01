@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { branchRef } from "../../domain/task";
+import { branchRef } from "../../domain/git/branch-refs";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { GitMergeBranchRequest } from "../../ports/git-port";
 import {
@@ -124,7 +124,7 @@ const finishMergeBranchResult = (
 ) =>
   Effect.gen(function* () {
     const afterHead = yield* runGit(runner, workingDirectory, ["rev-parse", "HEAD"]);
-    onApplied?.(afterHead.trim());
+    onApplied?.(afterHead.trim(), beforeHead.trim());
     if (beforeHead === afterHead) {
       return {
         outcome: "up_to_date" as const,
@@ -221,7 +221,7 @@ const mergeBranchWithSquash = (
       "--quiet",
     ]);
     if (staged.ok) {
-      onApplied?.(beforeHead.trim());
+      onApplied?.(beforeHead.trim(), beforeHead.trim());
       return {
         outcome: "up_to_date" as const,
         output,
@@ -317,7 +317,7 @@ export const mergeBranch = (
           "--end-of-options",
           `${branchRef(targetBranch)}^{commit}`,
         ]);
-        request.onApplied(targetOid.trim());
+        request.onApplied(targetOid.trim(), targetOid.trim());
       }
       return {
         outcome: "up_to_date" as const,
