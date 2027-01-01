@@ -1,6 +1,10 @@
 import "../../test-support/dom-environment";
-import { expect, test } from "bun:test";
-import { REMOTE_HISTORY_SUBAGENTS_CAPABILITY, type SubagentLink } from "@openducktor/contracts";
+import { expect, mock, test } from "bun:test";
+import {
+  REMOTE_HISTORY_SUBAGENTS_CAPABILITY,
+  type SubagentLink,
+  type SubagentRun,
+} from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage, LoadAgentSessionHistoryInput } from "@openducktor/core";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -20,6 +24,8 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "../../test-support/test-client-connection";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
+import { subagentLive } from "../subagent-live";
 import { createAgentSessionsStore } from "../agent-sessions-store";
 import { AgentOperationsContext, AgentSessionsContext } from "../session-contexts";
 import { type SubagentTreeRoot, useSubagentTree } from "./use-subagent-tree";
@@ -88,15 +94,17 @@ const renderTree = ({
     </ClientConnectionProvider>
   );
   const statuses: string[] = [];
+  const rendered = mock(() => {});
   const view = renderHook(
     () => {
+      rendered();
       const tree = useSubagentTree(treeRoot);
       if (statuses.at(-1) !== tree.status.kind) statuses.push(tree.status.kind);
       return tree;
     },
     { wrapper },
   );
-  return { view, store, calls, statuses, historyLoads };
+  return { view, store, calls, statuses, historyLoads, connection, rendered };
 };
 
 test("runs at most four subagent reads at a time, upper levels first", async () => {
@@ -303,6 +311,65 @@ test("shows a failed read of the saved subagents with a retry", async () => {
       if (failure?.kind === "children_failed") failure.retry();
     });
     await waitFor(() => expect(kinds()).toEqual(["subagent"]));
+  } finally {
+    view.unmount();
+  }
+});
+
+test("only the runs of its own chats change the tree, at all levels", async () => {
+  const workspaceId = "workspace";
+  const chatOf = (sessionId: string) =>
+    ({ kind: "workspace_session", workspaceId, sessionId }) as const;
+  const linkOf = (subagentId: string, owner: string): SubagentLink => ({
+    kind: "workspace_session",
+    parent: chatOf(owner),
+    child: chatOf(subagentId),
+    subagentId,
+    title: `Review ${subagentId}`,
+    record: workspaceSessionRecord(subagentId),
+  });
+  const { view, connection, rendered } = renderTree({
+    treeRoot: { ...root, chat: chatOf("root") },
+    read: async () => [],
+    subagentsList: async () => [linkOf("a", "root"), linkOf("b", "a"), linkOf("z", "other")],
+  });
+  const report = (owner: string, subagentId: string, status: SubagentRun["status"]) =>
+    act(() =>
+      subagentLive(connection).observe({
+        type: "subagent_run_changed",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId,
+        parent: chatOf(owner),
+        run: {
+          title: `Review ${subagentId}`,
+          subagentId,
+          runId: `run-${subagentId}`,
+          status,
+          startedAt: "2026-03-01T10:00:00Z",
+          promptPreview: "Check the change",
+          model: {
+            runtimeKind: "codex",
+            runtimeProfileId: "codex",
+            providerId: "openai",
+            modelId: "gpt",
+          },
+          waitingFor: [],
+          pendingInput: [],
+        },
+      }),
+    );
+  try {
+    await waitFor(() => expect(view.result.current.counts.total).toBe(2));
+    report("root", "a", "active");
+    report("a", "b", "active");
+    expect(view.result.current.counts).toMatchObject({ running: 2, total: 2 });
+    await waitFor(() => expect(view.result.current.status.kind).toBe("ready"));
+    rendered.mockClear();
+    report("other", "z", "active");
+    report("other", "z", "succeeded");
+    expect(rendered).not.toHaveBeenCalled();
+    report("a", "b", "succeeded");
+    expect(view.result.current.counts).toMatchObject({ running: 1, done: 1 });
   } finally {
     view.unmount();
   }

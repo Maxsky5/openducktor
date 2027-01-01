@@ -147,6 +147,56 @@ test("keeps the keyboard focus on its subagent when the order changes", async ()
   expect(document.activeElement).toBe(row);
 });
 
+/** Shows 80 running subagents, `s0` first. `finish` ends one, so it moves below all others. */
+const renderRunning = async () => {
+  const { view, showLive } = renderTab({ root: [] });
+  const show = (finished?: string) =>
+    act(() =>
+      showLive(
+        ...Array.from({ length: 80 }, (_, index) => {
+          const id = `s${index}`;
+          return subagentMeta(id, id === finished ? "completed" : "running", 90_000 - index);
+        }),
+      ),
+    );
+  show();
+  await waitFor(() => expect(view.getByRole("treeitem", { name: /Task s0/ })).toBeTruthy());
+  const tabStops = () => view.getAllByRole("treeitem").filter((item) => item.tabIndex === 0);
+  return { view, finish: show, tabStops };
+};
+
+test("moves the focus to a visible row when its subagent leaves the rendered rows", async () => {
+  const { view, finish, tabStops } = await renderRunning();
+  act(() => view.getByRole("treeitem", { name: /Task s0/ }).focus());
+  finish("s0");
+  expect(view.queryByRole("treeitem", { name: /Task s0/ })).toBeNull();
+  expect(tabStops()).toEqual([view.getByRole("treeitem", { name: /Task s1 / })]);
+  expect(document.activeElement).toBe(tabStops()[0]!);
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(view.getByRole("treeitem", { name: /Task s2 / }));
+});
+
+test("keeps a Tab stop without taking the focus from another control", async () => {
+  const { view, finish, tabStops } = await renderRunning();
+  act(() => view.getByRole("treeitem", { name: /Task s0/ }).focus());
+  const other = document.createElement("button");
+  document.body.append(other);
+  act(() => other.focus());
+  finish("s0");
+  expect(tabStops()).toHaveLength(1);
+  expect(document.activeElement).toBe(other);
+});
+
+test("keeps the focus on the last row when a new subagent comes above it", async () => {
+  const { view, showLive } = renderTab({ root: [] });
+  await waitFor(() => expect(view.getAllByRole("treeitem")).toHaveLength(1));
+  act(() => view.getByRole("treeitem").focus());
+  act(() => showLive(subagentMeta("a", "running", 5_000), subagentMeta("e", "running", 9_000)));
+  const row = view.getByRole("treeitem", { name: /Task a/ });
+  expect(row.tabIndex).toBe(0);
+  expect(document.activeElement).toBe(row);
+});
+
 test("formats the counts of the tree, and breaks the line only between counts", () => {
   expect(
     formatSubagentCounts({

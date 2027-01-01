@@ -16,12 +16,12 @@ import {
 } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
-import { render, waitFor } from "@testing-library/react";
-import { expect, test } from "bun:test";
+import { act, render, waitFor } from "@testing-library/react";
+import { expect, mock, test } from "bun:test";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import { ChildTabsContext, type SessionChildTabs } from "./session-child-tabs";
-import { LiveChildTab } from "./session-live-child-tab";
+import { ChildTabStates, LiveChildTab } from "./session-live-child-tab";
 import { type ResolvedPanelTab, sideChatEntry } from "./session-panel-layout";
 import { panelTabPresentation } from "./session-panel-tab-presentation";
 
@@ -52,21 +52,26 @@ const runOf = (subagentId: string, status: SubagentRun["status"]): SubagentRun =
   pendingInput: [],
 });
 
-const renderTab = (subagentId: string, links: SubagentLink[], runs: [string, SubagentRun][]) => {
+/** Renders the tabs of these subagents, as the strip of a panel does. */
+const renderTabs = (
+  subagentIds: readonly string[],
+  links: SubagentLink[],
+  runs: [string, SubagentRun][],
+) => {
   const connection = createTestClientConnection({
     client: {
       subagentsList: async () => links,
       workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
     },
   });
-  for (const [parent, run] of runs) {
+  const report = (parent: string, run: SubagentRun) =>
     subagentLive(connection).observe({
       ...scope,
       type: "subagent_run_changed",
       parent: chatRef(parent),
       run,
     });
-  }
+  for (const [parent, run] of runs) report(parent, run);
   const chats = links.map(subagentChat);
   const root = {
     runnerId: scope.runnerId,
@@ -88,12 +93,20 @@ const renderTab = (subagentId: string, links: SubagentLink[], runs: [string, Sub
     sideChats: { tree: childTree(chats) } as SessionChildTabs["sideChats"],
   } as SessionChildTabs;
   // The session of an ended subagent is idle.
-  const row = sideChatRow(
-    chats.find((chat) => chat.id === subagentId)!,
-    undefined,
-  );
-  const tab: ResolvedPanelTab = { ...sideChatEntry(subagentId), row };
-  return render(
+  const panelTabs = subagentIds.map((id): ResolvedPanelTab => {
+    const row = sideChatRow(
+      chats.find((chat) => chat.id === id)!,
+      undefined,
+    );
+    return { ...sideChatEntry(id), row };
+  });
+  const tabRendered = mock((_label: string) => {});
+  const show = (live: ResolvedPanelTab) => {
+    const { ariaLabel } = panelTabPresentation(live);
+    tabRendered(ariaLabel);
+    return <p>{ariaLabel}</p>;
+  };
+  const view = render(
     <QueryProvider connection={connection}>
       <AgentOperationsContext
         value={createAgentOperationsFixture({ readSessionSubagentHistory: async () => [] })}
@@ -101,16 +114,24 @@ const renderTab = (subagentId: string, links: SubagentLink[], runs: [string, Sub
         <AgentSessionsContext value={store}>
           <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
             <ChildTabsContext value={tabs}>
-              <LiveChildTab tab={tab}>
-                {(live) => <p>{panelTabPresentation(live).ariaLabel}</p>}
-              </LiveChildTab>
+              <ChildTabStates tabs={panelTabs}>
+                {panelTabs.map((tab) => (
+                  <LiveChildTab key={tab.id} tab={tab}>
+                    {show}
+                  </LiveChildTab>
+                ))}
+              </ChildTabStates>
             </ChildTabsContext>
           </HostRuntimeStatusContext>
         </AgentSessionsContext>
       </AgentOperationsContext>
     </QueryProvider>,
   );
+  return { ...view, report, tabRendered };
 };
+
+const renderTab = (subagentId: string, links: SubagentLink[], runs: [string, SubagentRun][]) =>
+  renderTabs([subagentId], links, runs);
 
 test.each([
   ["succeeded", "Done"],
@@ -119,6 +140,25 @@ test.each([
 ] as const)("the tab of a %s OpenDucktor subagent shows %s, not Idle", async (status, label) => {
   const view = renderTab("a", [linkOf("a", "root")], [["root", runOf("a", status)]]);
   await waitFor(() => expect(view.getByText(`Chat a, ${label}`)).toBeTruthy());
+});
+
+test("a run renders only the tab of its own subagent", async () => {
+  const { report, tabRendered, ...view } = renderTabs(
+    ["a", "b"],
+    [linkOf("a", "root"), linkOf("b", "root"), linkOf("c", "root")],
+    [
+      ["root", runOf("a", "active")],
+      ["root", runOf("b", "active")],
+      ["root", runOf("c", "active")],
+    ],
+  );
+  await waitFor(() => expect(view.getByText("Chat b, Running")).toBeTruthy());
+  tabRendered.mockClear();
+  act(() => report("root", runOf("c", "succeeded")));
+  expect(tabRendered).not.toHaveBeenCalled();
+  act(() => report("root", runOf("a", "succeeded")));
+  expect(tabRendered.mock.calls).toEqual([["Chat a, Done"]]);
+  expect(view.getByText("Chat b, Running")).toBeTruthy();
 });
 
 test("the tab of a deeper OpenDucktor subagent takes its state from its own parent", async () => {

@@ -1,13 +1,6 @@
-import type {
-  AgentChatRef,
-  AgentSessionScope,
-  HandoffLink,
-  LiveSubagentRun,
-  SubagentLink,
-} from "@openducktor/contracts";
+import type { AgentSessionScope, HandoffLink, SubagentLink } from "@openducktor/contracts";
 import { agentSessionScopeForChat } from "@openducktor/core";
 import {
-  agentChatKey,
   handoffLinkIdentities,
   matchesAgentSessionIdentity,
 } from "../../lib/agent-session-identity";
@@ -50,27 +43,26 @@ export const handoffSessionsOf = (link: SubagentLink): AgentSessionTranscriptTar
   return segments;
 };
 
-/** The OpenDucktor runs and links of each chat, by chat key. */
-export const managedByChat = (
-  runs: readonly LiveSubagentRun[],
-  links: readonly SubagentLink[],
-): Map<string, ManagedSubagentSource> => {
-  const byChat = new Map<
-    string,
-    { runs: ManagedSubagentSource["runs"][number][]; links: SubagentLink[] }
-  >();
-  const entry = (chat: AgentChatRef) => {
-    const key = agentChatKey(chat);
-    let found = byChat.get(key);
-    if (!found) {
-      found = { runs: [], links: [] };
-      byChat.set(key, found);
-    }
-    return found;
+const NO_LINKS: readonly SubagentLink[] = [];
+
+/**
+ * Reads the OpenDucktor runs and links of one chat. A chat whose runs and links did not change
+ * keeps its source, so its level of the tree stays the same while other chats change.
+ */
+export const createManagedSubagentReader = () => {
+  const last = new Map<string, ManagedSubagentSource>();
+  return (
+    chatKey: string,
+    runs: ManagedSubagentSource["runs"],
+    links: ManagedSubagentSource["links"] = NO_LINKS,
+  ): ManagedSubagentSource | null => {
+    if (runs.length === 0 && links.length === 0) return null;
+    const previous = last.get(chatKey);
+    if (previous && previous.runs === runs && sameItems(previous.links, links)) return previous;
+    const source = { runs, links };
+    last.set(chatKey, source);
+    return source;
   };
-  for (const item of runs) entry(item.parent).runs.push(item.run);
-  for (const link of links) entry(link.parent).links.push(link);
-  return byChat;
 };
 
 /** The subagent messages of each version of a transcript. */

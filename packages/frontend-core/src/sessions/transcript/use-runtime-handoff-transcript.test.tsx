@@ -19,6 +19,7 @@ import {
 import { agentSessionHistoryQueryKeys } from "../../queries/agent-session-history";
 import { acceptedLink, chat, target } from "../../test-support/runtime-handoff-fixture";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
+import { subagentLive } from "../subagent-live";
 import { AgentOperationsContext, HostRuntimeStatusContext } from "../session-contexts";
 import type {
   AgentOperationsContextValue,
@@ -66,19 +67,25 @@ const renderTranscript = ({
       </HostRuntimeStatusContext>
     </ClientConnectionProvider>
   );
+  const rendered = mock(() => {});
   const hook = renderHook(
-    (session: AgentChatTranscriptSession) =>
-      useRuntimeHandoffTranscript({
+    (session: AgentChatTranscriptSession) => {
+      rendered();
+      return useRuntimeHandoffTranscript({
         session,
+        chat,
         workspaceId: chat.workspaceId,
         scope: { kind: "repository", workspaceId: chat.workspaceId },
         links: links.map((link) => ({ ...link })),
-      }),
+      });
+    },
     { wrapper, initialProps: initialSession },
   );
   return {
     ...hook,
     queryClient,
+    connection,
+    rendered,
     cleanup: () => {
       hook.unmount();
       queryClient.clear();
@@ -270,6 +277,58 @@ test("defers earlier handoff reads while active session still has unloaded pages
       contextNote: "Some earlier context was omitted.",
     });
     expect(result.current?.messages.items[2]?.content).toBe("Active reply");
+  } finally {
+    cleanup();
+  }
+});
+
+test("only the runs of its own chat change the transcript", async () => {
+  const session: AgentChatTranscriptSession = {
+    ...target,
+    activityState: null,
+    runtimeStatusMessage: null,
+    pendingQuestions: [],
+    messages: createSessionMessagesState(target.externalSessionId, []),
+  };
+  const { result, connection, rendered, cleanup } = renderTranscript({
+    initialSession: session,
+    links: [],
+    readSessionHistory: async () => [],
+  });
+  const report = (sessionId: string) =>
+    act(() =>
+      subagentLive(connection).observe({
+        type: "subagent_run_changed",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: chat.workspaceId,
+        parent: { kind: "workspace_session", workspaceId: chat.workspaceId, sessionId },
+        run: {
+          title: "Review",
+          subagentId: `child-of-${sessionId}`,
+          runId: `run-of-${sessionId}`,
+          status: "active",
+          startedAt: "2026-03-01T10:00:00Z",
+          promptPreview: "Check the change",
+          model: {
+            runtimeKind: "codex",
+            runtimeProfileId: "codex",
+            providerId: "openai",
+            modelId: "gpt",
+          },
+          waitingFor: [],
+          pendingInput: [],
+        },
+      }),
+    );
+  try {
+    await act(async () => {});
+    rendered.mockClear();
+    report("another-chat");
+    expect(rendered).not.toHaveBeenCalled();
+    report(chat.sessionId);
+    expect(result.current?.messages.items).toMatchObject([
+      { meta: { kind: "subagent", managed: { subagentId: `child-of-${chat.sessionId}` } } },
+    ]);
   } finally {
     cleanup();
   }

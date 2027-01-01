@@ -1,14 +1,16 @@
 import { REMOTE_HISTORY_SUBAGENTS_CAPABILITY } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useClientConnection } from "../../connection/client-connection-react";
 import { useHostCapability } from "../../connection/use-host-capability";
 import { agentChatKey, agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import { errorMessage } from "../../lib/errors";
+import { groupByKey } from "../../lib/group-by-key";
 import { sameItems } from "../../lib/same-items";
 import { refreshSubagentInventory, useSubagentInventory } from "../../queries/subagents";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import { useAgentOperationsContext, useAgentSessionsContext } from "../session-contexts";
-import { useSubagentRuns } from "../subagent-live";
+import { subagentLive } from "../subagent-live";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
 import { projectManagedSubagents } from "../transcript/managed-subagents";
 import { createSubagentReads } from "./subagent-reads";
@@ -20,9 +22,9 @@ import {
 } from "./subagent-tree";
 import {
   createLiveSubagentReader,
+  createManagedSubagentReader,
   handoffSegments,
   handoffSessionsOf,
-  managedByChat,
 } from "./subagent-tree-sources";
 import {
   LOADING_SUBAGENT_TREE,
@@ -66,10 +68,11 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
   const { links, error: inventoryError } = useSubagentInventory(
     root ? { workspaceId: root.workspaceId } : null,
   );
-  const { runs } = useSubagentRuns(
-    root ? { runnerId: root.parent.runnerId, workspaceId: root.workspaceId } : null,
+  const liveRuns = subagentLive(useClientConnection());
+  const linksByChat = useMemo(
+    () => groupByKey(links, (link) => agentChatKey(link.parent)),
+    [links],
   );
-  const managed = useMemo(() => managedByChat(runs, links), [runs, links]);
   const linksById = useMemo(
     () => new Map(links.map((link) => [link.subagentId, link] as const)),
     [links],
@@ -93,11 +96,12 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
     [inventoryError, queryClient, workspaceId],
   );
   // The memo keeps rows that retry through these reads, so both have the same lifetime.
-  const { reads, memo, readLive } = useMemo(
+  const { reads, memo, readLive, readManaged } = useMemo(
     () => ({
       reads: createSubagentReads({ queryClient, workspaceId, readSubagentHistory }),
       memo: createSubagentTreeMemo(),
       readLive: createLiveSubagentReader(),
+      readManaged: createManagedSubagentReader(),
     }),
     [queryClient, readSubagentHistory, workspaceId],
   );
@@ -106,6 +110,7 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
   const readTree = (): TreeSnapshot | null => {
     if (!root) return null;
     const live: AgentSessionTranscriptTarget[] = [];
+    const runsScope = { runnerId: root.parent.runnerId, workspaceId };
     const level = buildSubagentTree(
       {
         root: root.parent,
@@ -126,7 +131,14 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
           const pending = store.getVisiblePendingInputSnapshot(target);
           return pending.pendingApprovals.length + pending.pendingQuestions.length;
         },
-        managed: (chat) => managed.get(agentChatKey(chat)) ?? null,
+        managed: (chat) => {
+          const chatKey = agentChatKey(chat);
+          return readManaged(
+            chatKey,
+            liveRuns.readChat(runsScope, chatKey),
+            linksByChat.get(chatKey),
+          );
+        },
         projectManaged: (messages, source, parent) =>
           projectManagedSubagents(
             createSessionMessagesState(parent.externalSessionId, messages),
@@ -191,12 +203,14 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
     (listener: () => void) => {
       const stopStore = store.subscribe(listener);
       const stopReads = reads.subscribe(listener);
+      const stopRuns = liveRuns.subscribe(listener);
       return () => {
+        stopRuns();
         stopStore();
         stopReads();
       };
     },
-    [reads, store],
+    [liveRuns, reads, store],
   );
   const current = useSyncExternalStore(subscribe, readTree, readTree);
 

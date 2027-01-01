@@ -6,11 +6,66 @@ import {
   useSubagentTree,
 } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
 import type { SubagentRowState } from "@openducktor/frontend-core/sessions/session-view/subagent-list";
-import { useAgentSessionField } from "@openducktor/frontend-core/sessions/session-store-hooks";
-import { type ReactElement, useMemo } from "react";
-import { nativeRow, useLiveNativeRow } from "./session-child-rows";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
+import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
+import {
+  createContext,
+  type ReactElement,
+  type ReactNode,
+  use,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
+import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
+import { type NativeRow, nativeRow, useLiveNativeRow } from "./session-child-rows";
 import { sideChatSubagentRoot, useChildTabs, useDirectSubagentRows } from "./session-child-tabs";
 import type { ResolvedPanelTab } from "./session-panel-layout";
+
+type DirectRows = readonly NativeRow[];
+const NO_ROWS: DirectRows = [];
+const createRowsStore = () => createStore<DirectRows>(() => NO_ROWS);
+const DirectRowsContext = createContext(createRowsStore());
+
+/**
+ * Reads the direct subagents of the page once for all its tabs, and only while a tab shows an
+ * OpenDucktor subagent. Each tab then renders only when its own state changes.
+ */
+export function ChildTabStates({
+  tabs,
+  children,
+}: {
+  tabs: readonly ResolvedPanelTab[];
+  children: ReactNode;
+}): ReactElement {
+  const [store] = useState(createRowsStore);
+  const root = useChildTabs()?.subagentRoot;
+  const hasManagedTab = tabs.some(
+    (tab) =>
+      tab.kind === "side_chat" && tab.sideChatId !== null && isSubagentChat(tab.row.sideChat),
+  );
+  return (
+    <DirectRowsContext value={store}>
+      {children}
+      {root && hasManagedTab && <DirectRowsReader root={root} store={store} />}
+    </DirectRowsContext>
+  );
+}
+
+function DirectRowsReader({
+  root,
+  store,
+}: {
+  root: SubagentTreeRoot;
+  store: ReturnType<typeof createRowsStore>;
+}): null {
+  const rows = useDirectSubagentRows(root);
+  // The tabs show the state in the same frame as the rows.
+  useLayoutEffect(() => store.setState(rows, true), [rows, store]);
+  useLayoutEffect(() => () => store.setState(NO_ROWS, true), [store]);
+  return null;
+}
 
 type RenderTab = (tab: ResolvedPanelTab) => ReactElement;
 type NativeTab = Extract<ResolvedPanelTab, { kind: "subagent" }>;
@@ -62,18 +117,23 @@ function LiveManagedTab({ tab, chat, children }: ManagedTabProps): ReactElement 
   );
 }
 
+const isHistoryLoading = (session: AgentSessionState | null): boolean => {
+  const history = session?.historyLoadState;
+  return !history || history === "not_requested" || history === "loading";
+};
+
 function DirectManagedTab({
   tab,
   chat,
   root,
   children,
 }: ManagedTabProps & { root: SubagentTreeRoot | null }): ReactElement {
-  const history = useAgentSessionField(root?.parent ?? null, "historyLoadState");
-  const row = useDirectSubagentRows(root).find(
-    ({ target }) => target?.subagentId === chat.subagentId,
+  const isLoading = useSessionSelector(root?.parent ?? null, isHistoryLoading);
+  const state = useStore(
+    use(DirectRowsContext),
+    (rows) => rows.find(({ target }) => target?.subagentId === chat.subagentId)?.state,
   );
-  const isLoading = !history || history === "not_requested" || history === "loading";
-  return children({ ...tab, subagentState: knownState(row?.state, isLoading) });
+  return children({ ...tab, subagentState: knownState(state, isLoading) });
 }
 
 /** The page session does not hold the runs of a deeper subagent, so its own parent gives them. */
