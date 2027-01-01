@@ -128,37 +128,65 @@ describe("AgentChatComposer prediction height", () => {
     draftScope: { key: "session-1", persistence: createMemoryDraftPersistence() },
   };
 
-  test("moves for a prediction that comes or goes, and not for a session switch", () => {
-    const cellHeight = (cell: HTMLElement) =>
-      cell.querySelector("[data-composer-editor]") && cell.textContent?.includes(PREDICTION_TEXT)
-        ? 92
-        : 44;
-    const rects = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-      function (this: HTMLElement) {
-        return new DOMRect(0, 0, 600, cellHeight(this));
-      },
-    );
-    const starts: unknown[] = [];
+  test("moves from the height on screen when a prediction comes or goes, and not for a session switch", () => {
+    // The browser lays out the height of the content, then tells it to the observer of the cell.
+    let contentHeight = 44;
+    let showFrame = () => {};
+    const originalResizeObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class implements ResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (target.querySelector(":scope > [data-composer-editor]") === null) return;
+        showFrame = () => {
+          const size = [{ blockSize: contentHeight, inlineSize: 600 }];
+          this.callback(
+            [
+              {
+                target,
+                contentRect: new DOMRect(0, 0, 600, contentHeight),
+                borderBoxSize: size,
+                contentBoxSize: size,
+                devicePixelContentBoxSize: size,
+              },
+            ],
+            this,
+          );
+        };
+      }
+      unobserve() {}
+      disconnect() {}
+    };
     const animate = spyOn(HTMLElement.prototype, "animate");
     const readStarts = () => {
-      for (const [keyframes] of animate.mock.calls)
-        if (Array.isArray(keyframes) && keyframes[1]?.height === "auto")
-          starts.push(keyframes[0]?.height);
+      const starts = animate.mock.calls.flatMap(([keyframes]) =>
+        Array.isArray(keyframes) && keyframes[1]?.height === "auto" ? [keyframes[0]?.height] : [],
+      );
       animate.mockClear();
-      return starts.splice(0);
+      return starts;
     };
     const dispose = restoreAfterTestBody(() => {
-      rects.mockRestore();
       animate.mockRestore();
+      globalThis.ResizeObserver = originalResizeObserver;
     });
     try {
       const { rerender } = render(offer("session-1", null));
-      rerender(offer("session-1", createPrediction()));
-      expect(readStarts()).toEqual(["44px"]);
-      rerender(offer("session-1", null));
-      expect(readStarts()).toEqual(["92px"]);
-      rerender(offer("session-2", createPrediction()));
-      expect(readStarts()).toEqual([]);
+      const show = (
+        height: number,
+        sessionKey: string,
+        prediction: ComposerPredictionModel | null,
+      ) => {
+        contentHeight = height;
+        rerender(offer(sessionKey, prediction));
+        showFrame();
+        return readStarts();
+      };
+      showFrame();
+      expect(show(92, "session-1", createPrediction())).toEqual(["44px"]);
+      expect(show(44, "session-1", null)).toEqual(["92px"]);
+      // The draft grows to more lines without motion. The prediction comes back when it is empty.
+      expect(show(140, "session-1", null)).toEqual([]);
+      expect(show(92, "session-1", createPrediction())).toEqual(["140px"]);
+      expect(show(44, "session-2", createPrediction())).toEqual([]);
     } finally {
       dispose();
     }
