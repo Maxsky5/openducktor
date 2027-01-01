@@ -8,12 +8,13 @@ import { useSharedValue } from "@openducktor/frontend-core/lib/use-shared-value"
 import type { SessionMentionSource } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import { Selection } from "@tiptap/pm/state";
 import type { EditorProps, EditorView } from "@tiptap/pm/view";
-import { type RefObject, useImperativeHandle, useLayoutEffect, useMemo } from "react";
+import { useImperativeHandle, useLayoutEffect, useMemo } from "react";
 import { useStableCallback } from "@/lib/use-stable-callback";
 import { cn } from "@/lib/utils";
 import type { ComposerEditorProps } from "./composer-editor";
 import { handleComposerKey } from "./composer-keymap";
 import { composerMenuOptionId } from "./composer-menu-list";
+import { insertOverLines } from "./composer-line-replace";
 import { useComposerClipboard } from "./use-composer-clipboard";
 import { type ComposerEngine, ENGINE_CLASS_NAME, useComposerEngine } from "./use-composer-engine";
 import { type ComposerMenuController, useComposerMenu } from "./use-composer-menu";
@@ -21,14 +22,12 @@ import { useShownDraft } from "./use-shown-draft";
 
 type UseComposerEditorArgs = Omit<ComposerEditorProps, "placeholder"> & {
   mentions: SessionMentionSource;
-  /** The open menu. The focus can move between it and the editor. */
-  menuRef: RefObject<HTMLElement | null>;
   /** The DOM IDs of the rows of the open menu and of the offered prediction. */
   listboxId: string;
   predictionTextId: string;
 };
 
-type ComposerEditorController = ComposerEngine & {
+type ComposerEditorController = Pick<ComposerEngine, "hostRef" | "chips"> & {
   menus: ComposerMenuController;
   pickRow: (index: number) => void;
   focus: () => boolean;
@@ -54,7 +53,6 @@ export const useComposerEditor = ({
   prediction = null,
   field = {},
   mentions,
-  menuRef,
   listboxId,
   predictionTextId,
 }: UseComposerEditorArgs): ComposerEditorController => {
@@ -99,11 +97,6 @@ export const useComposerEditor = ({
     menus.sync(shown.read(), shown.readCaret());
     return false;
   });
-  const handleBlur = useStableCallback((_view: EditorView, event: FocusEvent): boolean => {
-    const target = event.relatedTarget;
-    if (!(target instanceof globalThis.Node && menuRef.current?.contains(target))) menus.close();
-    return false;
-  });
 
   const shownMenu = menus.menu?.status.isVisible ? menus.menu : null;
   const isEmpty = !draftHasMeaningfulContent(draft);
@@ -146,13 +139,13 @@ export const useComposerEditor = ({
       handleKeyDown,
       handleDOMEvents: {
         focus: handleFocus,
-        blur: handleBlur,
+        beforeinput: insertOverLines,
         // ProseMirror cancels each Escape, and it ignores one that a dialog already canceled. The
         // parts around the editor need both, so the component handles this key.
         keydown: (_view, event) => event.key === "Escape" && !event.isComposing,
       },
     }),
-    [attributes, clipboard, handleBlur, handleFocus, handleKeyDown],
+    [attributes, clipboard, handleFocus, handleKeyDown],
   );
   useLayoutEffect(() => {
     editor.setOptions({ editable: !disabled, editorProps });
@@ -180,7 +173,6 @@ export const useComposerEditor = ({
   }));
 
   return {
-    editor,
     hostRef,
     chips,
     menus,

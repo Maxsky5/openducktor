@@ -5,6 +5,7 @@ import { isSteerShortcut } from "@/lib/steer-shortcut";
 import type { AgentChatComposerPromptRecall } from "../agent-chat-prompt-recall";
 import { dispatchUndoStep, textToSlice } from "./composer-document";
 import { deleteToLineStart } from "./composer-line-delete";
+import { deleteLinesBeforeComposition } from "./composer-line-replace";
 import type { ComposerMenuController } from "./use-composer-menu";
 
 /** Enter is the primary key. Command+Enter, or Control+Enter off macOS, is the alternate key. */
@@ -85,6 +86,7 @@ export const handleComposerKey = (
   actions: ComposerKeyActions,
 ): boolean => {
   const { menus, onSubmit, acceptPrediction } = actions;
+  deleteLinesBeforeComposition(view, event);
   if (onSubmit && isSteerShortcut(event)) {
     if (!event.repeat) onSubmit("alternate");
     return true;

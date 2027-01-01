@@ -615,13 +615,13 @@ Files: `components/features/agents/agent-chat/agent-chat.types.ts`, `use-session
 
 - `AgentChatComposerModel` has four groups: `promptInput`, `modelControls`, `activity`, and `delivery`. `promptInput` is the whole `SessionPromptInput` of `useSessionPromptInput` with the sources of pull requests and session mentions. Pass a group as it is, and do not copy its fields.
 - `useSessionComposerModel` builds the model of task and workspace sessions. `useNewDraftComposerModel` builds the model of a chat without a session. `composerStateOf` gives the flat state that the shared composer policy reads.
-- `ComposerEditor` is the only way to the editor. Its draft goes in and out as `AgentChatComposerDraft`, and its handle has `focus`, `hasFocus`, and `insert`. Do not read its DOM from another module, and do not store its document.
+- `ComposerEditor` is the only way to the editor. Its draft goes in and out as `AgentChatComposerDraft`, and its handle has `focus`, `hasFocus`, and `insert`. Do not read its DOM from another module, and do not store its document. The `data-composer-editor` attribute is the one exception: it marks the focused or open editor for the card style and for Escape in the start dialog.
 - The engine is Tiptap with the nodes document, paragraph, text, and `chip`. Each line of a text is a paragraph. A `chip` holds its draft segment and shows the chip component of the transcript.
 - Make each change of the text a transaction, so undo can take it back. Use `dispatchUndoStep` for a change that undo takes back alone, such as a picked menu row or Command+Backspace.
 - A new `draftKey` and a cleared draft start a new undo history, so undo never brings back the text of another chat or a sent message. A hidden session view keeps its history.
 - `useComposerEditor` connects the parts of the editor. `useComposerEngine` creates and mounts the engine, `useShownDraft` keeps the document and the draft the same, and `useComposerClipboard` owns copy, paste, and drop.
 - `useComposerMenu` owns the one open menu: its kind, rows, active row, and status.
-- The Edit menu of the desktop app gives Undo and Redo to the focused editor first, because Chromium does not know the history of the editor. See `apps/electron/src/main/edit-history-command.ts`.
+- The Edit menu of the desktop app gives Undo and Redo to the contents that have the focus. In the app page, the focused editor gets them first, because Chromium does not know the history of the editor. See `apps/electron/src/main/edit-history-command.ts`.
 
 Build-tool worktree reads belong to `frontend-core/src/git/task/use-task-git-panel.ts`, which `features/agent-studio-build-tools/use-agent-studio-build-tools-worktree-snapshot.ts` uses. Their key is repository, task ID, and task version. Git refresh belongs to `use-agent-studio-build-worktree-refresh.ts`. Transcript display state does not control either read.
 

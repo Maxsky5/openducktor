@@ -402,7 +402,6 @@ export const useComposerMenu = (
   }, [readsCatalog, refreshCatalogIfStale]);
 
   const show = (next: ComposerMenuTrigger | null): void => {
-    if (!next && !storedTrigger) return;
     setTrigger(next);
     setActiveIndex(0);
   };

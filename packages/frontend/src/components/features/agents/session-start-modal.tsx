@@ -95,7 +95,7 @@ export function SessionStartModal({ model }: { model: SessionStartModalModel }):
         onEscapeKeyDown={(event) => {
           const inMenu =
             event.target instanceof Element &&
-            event.target.closest('[role="combobox"][aria-expanded="true"]');
+            event.target.closest('[data-composer-editor][aria-expanded="true"]');
           if (isStarting || inMenu) event.preventDefault();
         }}
         onPointerDownOutside={(event) => {

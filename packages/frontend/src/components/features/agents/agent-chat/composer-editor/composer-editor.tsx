@@ -5,7 +5,7 @@ import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/a
 import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import type { TerminalExcerpt } from "@openducktor/frontend-core/terminals/terminal-excerpt";
 import { ComposerChips } from "./composer-chip-view";
-import { type HTMLAttributes, type ReactElement, type Ref, useId, useRef } from "react";
+import { type HTMLAttributes, type ReactElement, type Ref, useId } from "react";
 import type { AgentChatComposerPromptRecall } from "../agent-chat-prompt-recall";
 import { ModelMentionScopeContext } from "../agent-chat-model-mention-context";
 import type { ComposerCatalog } from "./composer-catalog";
@@ -56,15 +56,12 @@ export function ComposerEditor(props: ComposerEditorProps): ReactElement {
   const mentions = useSessionMentionSource(catalog.sessionMentionScope, draft);
   const listboxId = useId();
   const predictionTextId = useId();
-  const menuRef = useRef<HTMLDivElement>(null);
-  const { editor, hostRef, chips, menus, pickRow, focus, focusEnd, acceptPrediction } =
-    useComposerEditor({
-      ...props,
-      mentions,
-      menuRef,
-      listboxId,
-      predictionTextId,
-    });
+  const { hostRef, chips, menus, pickRow, focus, focusEnd, acceptPrediction } = useComposerEditor({
+    ...props,
+    mentions,
+    listboxId,
+    predictionTextId,
+  });
   const { menu } = menus;
   const namesUnavailableModel = draft.segments.some(
     (segment) =>
@@ -85,29 +82,19 @@ export function ComposerEditor(props: ComposerEditorProps): ReactElement {
         else return;
         event.preventDefault();
       }}
+      // The menu stays open while the focus moves between it and the editor.
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) menus.close();
+      }}
     >
-      {/*
-       * The editor and its menu form one focus group. The menu stays open while the focus moves in
-       * the group. The wrapper adds no box of its own.
-       */}
-      <div
-        ref={menuRef}
-        className="contents"
-        onBlur={(event) => {
-          const target = event.relatedTarget;
-          if (event.currentTarget.contains(target) || editor.view.dom.contains(target)) return;
-          menus.close();
-        }}
-      >
-        {menu ? (
-          <ComposerMenuView
-            menu={menu}
-            listboxId={listboxId}
-            workspaceId={catalog.pullRequestSource?.workspace.workspaceId ?? null}
-            onSelect={pickRow}
-          />
-        ) : null}
-      </div>
+      {menu ? (
+        <ComposerMenuView
+          menu={menu}
+          listboxId={listboxId}
+          workspaceId={catalog.pullRequestSource?.workspace.workspaceId ?? null}
+          onSelect={pickRow}
+        />
+      ) : null}
       <ComposerEditorCell
         draftKey={draftKey}
         prediction={prediction}

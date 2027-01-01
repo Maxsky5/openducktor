@@ -1,20 +1,31 @@
 import { expect, mock, test } from "bun:test";
 import { runEditHistoryCommand } from "./edit-history-command";
 
-const runUndo = async (answer: string, hasPage = true) => {
-  const page = {
-    executeJavaScript: mock(async (_code: string) => answer),
-    undo: mock(() => {}),
-    redo: mock(() => {}),
-  };
-  const guest = { undo: mock(() => {}), redo: mock(() => {}) };
-  await runEditHistoryCommand("undo", hasPage ? page : null, () => guest);
-  return { page: page.undo.mock.calls.length, guest: guest.undo.mock.calls.length };
-};
+const createContents = (editorTakesCommand = false) => ({
+  executeJavaScript: mock(async (_code: string) => editorTakesCommand),
+  undo: mock(() => {}),
+  redo: mock(() => {}),
+});
 
-test("runs Undo of Chromium only where no editor of the page took the command", async () => {
-  expect(await runUndo("done")).toEqual({ page: 0, guest: 0 });
-  expect(await runUndo("page")).toEqual({ page: 1, guest: 0 });
-  expect(await runUndo("guest")).toEqual({ page: 0, guest: 1 });
-  expect(await runUndo("page", false)).toEqual({ page: 0, guest: 1 });
+test("an editor of the app page that takes the command replaces the one of Chromium", async () => {
+  const editorPage = createContents(true);
+  await runEditHistoryCommand("undo", editorPage, editorPage);
+  expect(editorPage.executeJavaScript.mock.calls[0]?.[0]).toContain("historyUndo");
+  expect(editorPage.undo).not.toHaveBeenCalled();
+
+  const page = createContents();
+  await runEditHistoryCommand("redo", page, page);
+  expect(page.redo).toHaveBeenCalledTimes(1);
+});
+
+test("a browser tab with the focus gets the command, and the app page does not", async () => {
+  const page = createContents(true);
+  const browserTab = createContents();
+  await runEditHistoryCommand("undo", page, browserTab);
+  expect(browserTab.undo).toHaveBeenCalledTimes(1);
+  expect(page.executeJavaScript).not.toHaveBeenCalled();
+
+  const developerTools = createContents();
+  await runEditHistoryCommand("undo", null, developerTools);
+  expect(developerTools.undo).toHaveBeenCalledTimes(1);
 });

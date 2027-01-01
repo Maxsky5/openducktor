@@ -14,7 +14,7 @@ export const installApplicationMenu = (
         onReloadWindow: reloadWindow,
         onEditHistory: (window, command) => {
           const page = window instanceof BrowserWindow ? window.webContents : null;
-          void runEditHistoryCommand(command, page, () => webContents.getFocusedWebContents());
+          void runEditHistoryCommand(command, page, webContents.getFocusedWebContents());
         },
       }),
     ),

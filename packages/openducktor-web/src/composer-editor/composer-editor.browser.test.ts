@@ -75,6 +75,11 @@ const chipBox = (): Promise<{ left: number; right: number; top: number }> =>
 const compose = async (draft: string, result: string): Promise<void> => {
   if (!isWebKit) {
     const caret = { selectionStart: draft.length, selectionEnd: draft.length };
+    await view.cdp("Input.dispatchKeyEvent", {
+      type: "rawKeyDown",
+      key: "Process",
+      windowsVirtualKeyCode: 229,
+    });
     await view.cdp("Input.imeSetComposition", { text: draft, ...caret });
     await view.cdp("Input.dispatchKeyEvent", {
       type: "rawKeyDown",
@@ -89,6 +94,7 @@ const compose = async (draft: string, result: string): Promise<void> => {
     const editor = document.querySelector('[role=combobox]');
     const send = (event) => editor.dispatchEvent(event);
     const options = { bubbles: true, cancelable: true };
+    send(new KeyboardEvent('keydown', { ...options, key: 'Process', keyCode: 229 }));
     const { anchorNode, anchorOffset } = getSelection();
     const text = document.createTextNode('');
     send(new CompositionEvent('compositionstart', { ...options, data: '' }));
@@ -105,6 +111,25 @@ const compose = async (draft: string, result: string): Promise<void> => {
     await new Promise((resolve) => setTimeout(resolve, 60));
   })()`);
 };
+/** Selects the whole draft. The browser reports its new selection in a later task. */
+const selectAll = async (): Promise<void> => {
+  await press("a", "Meta");
+  await waitForExpectation(async () =>
+    expect(await view.evaluate("getSelection().isCollapsed")).toBe(false),
+  );
+};
+/** Inserts text without a key press, as the emoji panel, dictation, and text expanders do. */
+const insertText = (text: string) =>
+  isWebKit
+    ? view.evaluate(`document.execCommand('insertText', false, ${JSON.stringify(text)})`)
+    : view.cdp("Input.insertText", { text });
+const pasteText = (text: string) =>
+  view.evaluate(`(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', ${JSON.stringify(text)});
+    document.querySelector('[role=combobox]').dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  })()`);
 /** Text that comes more than half a second later starts a new undo step. */
 const pauseTyping = () => view.evaluate("(clockShift += 1_000)");
 
@@ -176,12 +201,7 @@ describe("undo", () => {
 
   test("takes back a paste of several lines from the Edit menu", async () => {
     await open("before ");
-    await view.evaluate(`(() => {
-      const clipboardData = new DataTransfer();
-      clipboardData.setData('text/plain', 'one\\r\\n\\r\\ntwo');
-      document.querySelector('[role=combobox]').dispatchEvent(
-        new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-    })()`);
+    await pasteText("one\r\n\r\ntwo");
     await expectText("before one\n\ntwo");
     await chooseUndoInMenu();
     await expectText("before ");
@@ -273,6 +293,25 @@ describe("drag and drop", () => {
     await expectText("one [a.ts]");
   });
 
+  test("keeps the menu closed when the dropped text makes a trigger part of a longer word", async () => {
+    await open("@app end");
+    await view.evaluate(`(() => {
+      const editor = document.querySelector('[role=combobox]');
+      const text = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT).nextNode();
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, 4);
+      const { right, top } = range.getBoundingClientRect();
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData('text/plain', ' and more');
+      editor.dispatchEvent(new DragEvent('drop', {
+        dataTransfer, clientX: right, clientY: top + 8, bubbles: true, cancelable: true }));
+    })()`);
+    await expectText("@app and more end");
+    await press("Enter");
+    expect(await view.evaluate("composer.sent")).toEqual(["@app and more end"]);
+  });
+
   test("puts text from another page in as plain text", async () => {
     await open("end");
     await dropAtStart(`
@@ -316,6 +355,31 @@ describe("typing", () => {
     await press("ArrowUp");
     await press("ArrowUp");
     await expectText("older");
+  });
+
+  // ProseMirror ignores keys for half a second after a composition in Safari, so the tests that
+  // select with a key run before the other compositions.
+  test.each(["one two\nthree", "see [a.ts]\nnow", "one line"])(
+    "an emoji from the system panel replaces all of %j, and one undo brings it back",
+    async (before) => {
+      await open(before);
+      await selectAll();
+      await insertText("😀");
+      await expectText("😀");
+      await chooseUndoInMenu();
+      await expectText(before);
+    },
+  );
+
+  test("a composition replaces several lines, and paste and undo work after it", async () => {
+    await open("one two\nthree");
+    await selectAll();
+    await compose("^", "ê");
+    await expectText("ê");
+    await pasteText(" pasted");
+    await expectText("ê pasted");
+    await chooseUndoInMenu();
+    await expectText("ê");
   });
 
   test.each(["", "[a.ts]"])(

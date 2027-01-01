@@ -129,7 +129,7 @@ const startSend = async (submit: "enter" | "send button") => {
     fireEvent.keyDown(editor, { key: "Enter" });
   } else {
     const button = view.getByRole("button", { name: "Send message" });
-    button.focus();
+    act(() => button.focus());
     fireEvent.click(button);
   }
   await waitFor(() => expect(editor.textContent).not.toContain("first"));
@@ -165,7 +165,7 @@ describe("focus after a send", () => {
     { outcome: "failed", accepted: false },
   ])("a send that is $outcome leaves the focus in another field", async ({ accepted }) => {
     const { otherField, settle } = await startSend("enter");
-    otherField.focus();
+    act(() => otherField.focus());
 
     await settle(accepted);
 
