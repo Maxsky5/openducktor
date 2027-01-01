@@ -1,5 +1,6 @@
 import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import { liveSessionRootKey } from "@openducktor/core";
+import { sameEntries } from "../lib/same-entries";
 import { pendingInputIdentity } from "../lib/pending-input-identity";
 import {
   getAgentSessionActivityState,
@@ -176,20 +177,6 @@ export const runnerSessionLiveState = (
   states
     ? (states.get(runnerId) ?? UNLINKED_RUNNER_LIVE_STATE)
     : UNKNOWN_WORKSPACE_SESSION_LIVE_STATE;
-
-const sameEntries = <Value>(
-  left: ReadonlyMap<string, Value>,
-  right: ReadonlyMap<string, Value>,
-  same: (left: Value, right: Value) => boolean,
-): boolean => {
-  if (left === right) return true;
-  if (left.size !== right.size) return false;
-  for (const [key, value] of left) {
-    const other = right.get(key);
-    if (other === undefined || !same(value, other)) return false;
-  }
-  return true;
-};
 
 const sameLiveFacts = (
   left: WorkspaceSessionLiveFacts,

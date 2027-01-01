@@ -5,6 +5,7 @@ import {
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   type AgentChatRef,
   type HandoffNativeSession,
+  type LiveSubagentRun,
   type SideChat,
 } from "@openducktor/contracts";
 import { createContext, use, useMemo, useSyncExternalStore, useCallback } from "react";
@@ -18,14 +19,14 @@ import { AgentMessageQueuesContext } from "./session-contexts";
 import { WorkspaceActivityContext } from "../workspace-activity/workspace-activity-context";
 import {
   childRef,
-  delegationStopTargets,
-  delegationAlerts,
+  createDelegationReader,
+  type SubagentAlert,
   childTree,
   sideChatIdentity,
   sideChatRow,
   type SideChatRow,
 } from "./side-chat-model";
-import { useSubagentRuns } from "./subagent-live";
+import { subagentLive } from "./subagent-live";
 import { agentChatKey } from "../lib/agent-session-identity";
 import { sideChatStarts, startSideChat } from "./side-chat-start";
 
@@ -48,9 +49,8 @@ type SideChatOptions = {
 };
 
 const noSubscription = () => () => {};
-const EMPTY_DELEGATION_ALERTS: ReturnType<typeof delegationAlerts> extends Map<string, infer T>
-  ? T
-  : never = [];
+const EMPTY_DELEGATION_ALERTS: SubagentAlert[] = [];
+const NO_RUNS: readonly LiveSubagentRun[] = [];
 
 function sideChatBlockedReason(
   { parent, identity, hasMessages, readOnly }: SideChatOptions,
@@ -116,11 +116,22 @@ export function useSideChats(options: SideChatOptions) {
   }, [activity, key, tree, workspaceId]);
   const all = useSyncExternalStore(activity?.subscribe ?? noSubscription, readAll, readAll);
 
-  const { runs } = useSubagentRuns(
-    parent && identity ? { workspaceId: parent.workspaceId, runnerId: identity.runnerId } : null,
+  const liveRuns = subagentLive(connection);
+  const runsRunnerId = identity?.runnerId ?? null;
+  const readDelegation = useMemo(() => {
+    const readRuns = createDelegationReader(tree, onOpen);
+    return () =>
+      readRuns(
+        workspaceId !== null && runsRunnerId !== null
+          ? liveRuns.read({ workspaceId, runnerId: runsRunnerId }).runs
+          : NO_RUNS,
+      );
+  }, [liveRuns, onOpen, runsRunnerId, tree, workspaceId]);
+  const { stopTargets, alertsByParent } = useSyncExternalStore(
+    liveRuns.subscribe,
+    readDelegation,
+    readDelegation,
   );
-  const stopTargets = useMemo(() => delegationStopTargets(runs, tree), [runs, tree]);
-  const alertsByParent = useMemo(() => delegationAlerts(runs, tree, onOpen), [runs, tree, onOpen]);
 
   // A queued first question is still recoverable even though the child is not used yet.
   const readOutstanding = useMemo(() => {

@@ -1,7 +1,7 @@
 import { canResendSubagentResult } from "@openducktor/core";
 import { managedDetail, runOutcome, runStatus } from "./subagent-run-details";
 import type { SubagentMeta } from "../messages/agent-chat-message-card-model.types";
-import type { AgentChatMessage } from "../../types/agent-orchestrator";
+import type { AgentChatMessage, SessionMessagesState } from "../../types/agent-orchestrator";
 import { areDifferentSubagentCalls } from "../agent-orchestrator/support/subagent-messages";
 
 /** The status labels of a Subagent. Both clients show the same words. */
@@ -118,4 +118,19 @@ export const listSessionSubagents = (messages: readonly AgentChatMessage[]): Ses
     if (meta.externalSessionId) lastOfSession.set(meta.externalSessionId, subagent);
   }
   return Array.from(byKey.values());
+};
+
+const subagentMessages = new WeakMap<SessionMessagesState, readonly AgentChatMessage[]>();
+
+/**
+ * The subagent messages of a transcript. A transcript never changes in place, so all readers of one
+ * version share one scan.
+ */
+export const subagentMessagesOf = (messages: SessionMessagesState): readonly AgentChatMessage[] => {
+  let found = subagentMessages.get(messages);
+  if (!found) {
+    found = messages.items.filter((message) => message.meta?.kind === "subagent");
+    subagentMessages.set(messages, found);
+  }
+  return found;
 };

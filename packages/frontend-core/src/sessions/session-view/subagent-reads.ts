@@ -1,6 +1,7 @@
 import { resolveRuntimeProfileId } from "@openducktor/contracts";
 import {
   hashKey,
+  type Query,
   type QueryClient,
   QueryObserver,
   type QueryState,
@@ -26,6 +27,8 @@ type SubagentReadsInput = {
   /** The workspace of the sessions that have no scope. */
   workspaceId: string;
   readSubagentHistory: AgentOperationsContextValue["readSessionSubagentHistory"];
+  /** The version of the transcript of a session in the store. */
+  transcriptVersion: (session: AgentSessionTranscriptTarget) => number;
 };
 
 /** Names the session of a read in its subagent messages, so that each subagent resolves in it. */
@@ -41,8 +44,8 @@ const withSourceSession = (
 
 /**
  * Reads only the subagent messages of one session. The read never goes stale by time: the tree
- * reads it again when its session leaves the live store, when the connection comes back, or when
- * the user retries.
+ * reads it again when its session leaves the live store, when its session ran while no tree
+ * followed it, when the connection comes back, or when the user retries.
  */
 const subagentReadOptions = (
   { queryClient, workspaceId: treeWorkspaceId, readSubagentHistory }: SubagentReadsInput,
@@ -74,21 +77,34 @@ const subagentReadOptions = (
       return withSourceSession(messages, { ...session, sessionScope });
     },
     staleTime: Number.POSITIVE_INFINITY,
+    // A list that is not on screen has no observer. It shows the same rows when it returns.
+    gcTime: Number.POSITIVE_INFINITY,
   });
 };
 
-type Followed = { read: () => void; stop: () => void };
+type Followed = { read: () => void; stop: () => void; isLive: boolean };
+
+/**
+ * The transcript version of a session when a tree stopped to follow it, or null when the session was
+ * live or waited for another read then. Another version at the next follow means that the session ran
+ * in the meantime.
+ */
+const leftVersions = new WeakMap<Query, number | null>();
 
 type SubagentReads = {
   /** The state of the read of a session, or undefined before its first read. */
   state: (session: AgentSessionTranscriptTarget) => SubagentReadState | undefined;
   /** Calls the listener when the messages or the error of a followed session change. */
   subscribe: (listener: () => void) => () => void;
-  /** Reads each of these sessions once, in this order, and keeps their results in the cache. */
-  follow: (sessions: readonly AgentSessionTranscriptTarget[]) => void;
-  /** Reads followed sessions again. The last messages stay until the new ones arrive. */
-  readAgain: (sessions: readonly AgentSessionTranscriptTarget[]) => void;
-  /** An action that reads one session again. */
+  /**
+   * Reads each of these sessions once, in this order, and keeps their results in the cache. Reads a
+   * session again when it is no longer in `live`, as it then keeps no live state.
+   */
+  follow: (
+    sessions: readonly AgentSessionTranscriptTarget[],
+    live?: readonly AgentSessionTranscriptTarget[],
+  ) => void;
+  /** An action that reads one session again. The last messages stay until the new ones arrive. */
   retry: (session: AgentSessionTranscriptTarget) => () => void;
 };
 
@@ -153,7 +169,16 @@ export const createSubagentReads = (input: SubagentReadsInput): SubagentReads =>
       if (state?.fetchStatus === "idle") startReads();
       if (changed) for (const listener of listeners) listener();
     });
-    return { read: () => void observer.refetch(), stop };
+    return {
+      read: () => void observer.refetch(),
+      stop: () => {
+        const query = cache.get(hash);
+        const missesEnd = followed.get(hash)?.isLive || readAgainHashes.has(hash);
+        if (query) leftVersions.set(query, missesEnd ? null : input.transcriptVersion(session));
+        stop();
+      },
+      isLive: false,
+    };
   };
 
   // The observers are disabled, so the client does not read an invalidated query itself.
@@ -163,12 +188,10 @@ export const createSubagentReads = (input: SubagentReadsInput): SubagentReads =>
       if (followed.has(event.query.queryHash)) startReads();
     });
 
-  const readAgain = (sessions: readonly AgentSessionTranscriptTarget[]) => {
-    for (const session of sessions) {
-      const hash = hashOf(session);
-      if (followed.has(hash)) readAgainHashes.add(hash);
-    }
-    startReads();
+  const ranSinceLeft = (hash: string, session: AgentSessionTranscriptTarget): boolean => {
+    const query = cache.get(hash);
+    const left = query && leftVersions.get(query);
+    return left !== undefined && left !== input.transcriptVersion(session);
   };
 
   return {
@@ -177,11 +200,19 @@ export const createSubagentReads = (input: SubagentReadsInput): SubagentReads =>
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    follow: (sessions) => {
+    follow: (sessions, live = []) => {
+      const liveHashes = new Set(live.map(hashOf));
       const next = new Map<string, Followed>();
       for (const session of sessions) {
         const hash = hashOf(session);
-        if (!next.has(hash)) next.set(hash, followed.get(hash) ?? observe(session));
+        if (next.has(hash)) continue;
+        const current = followed.get(hash);
+        const entry = current ?? observe(session);
+        const isLive = liveHashes.has(hash);
+        const missedEnd = current ? current.isLive : ranSinceLeft(hash, session);
+        if (!isLive && missedEnd) readAgainHashes.add(hash);
+        entry.isLive = isLive;
+        next.set(hash, entry);
       }
       for (const [hash, { stop }] of followed) {
         if (next.has(hash)) continue;
@@ -197,7 +228,10 @@ export const createSubagentReads = (input: SubagentReadsInput): SubagentReads =>
       }
       startReads();
     },
-    readAgain,
-    retry: (session) => () => readAgain([session]),
+    retry: (session) => () => {
+      const hash = hashOf(session);
+      if (followed.has(hash)) readAgainHashes.add(hash);
+      startReads();
+    },
   };
 };

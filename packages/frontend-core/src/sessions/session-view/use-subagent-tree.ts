@@ -1,14 +1,16 @@
 import { REMOTE_HISTORY_SUBAGENTS_CAPABILITY } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useClientConnection } from "../../connection/client-connection-react";
 import { useHostCapability } from "../../connection/use-host-capability";
-import { agentChatKey, agentSessionIdentityKey } from "../../lib/agent-session-identity";
+import { agentChatKey } from "../../lib/agent-session-identity";
 import { errorMessage } from "../../lib/errors";
+import { groupByKey } from "../../lib/group-by-key";
 import { sameItems } from "../../lib/same-items";
 import { refreshSubagentInventory, useSubagentInventory } from "../../queries/subagents";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import { useAgentOperationsContext, useAgentSessionsContext } from "../session-contexts";
-import { useSubagentRuns } from "../subagent-live";
+import { subagentLive } from "../subagent-live";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
 import { projectManagedSubagents } from "../transcript/managed-subagents";
 import { createSubagentReads } from "./subagent-reads";
@@ -22,7 +24,6 @@ import {
   createLiveSubagentReader,
   handoffSegments,
   handoffSessionsOf,
-  managedByChat,
 } from "./subagent-tree-sources";
 import {
   LOADING_SUBAGENT_TREE,
@@ -53,11 +54,14 @@ type TreeSnapshot = {
 };
 
 /**
- * The subagents of a session and their subagents, at all depths. Rows show as soon as their data
+ * The subagents of a session and their subagents, at all depths, or only its direct subagents. Rows show as soon as their data
  * is known: the live store, the OpenDucktor runs of the host, and one subagent read for each
  * session, with at most four reads in flight. A change rebuilds only the levels whose data changed.
  */
-export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
+export function useSubagentTree(
+  root: SubagentTreeRoot | null,
+  { directOnly = false }: { directOnly?: boolean } = {},
+): SubagentTree {
   const queryClient = useQueryClient();
   const store = useAgentSessionsContext();
   const { loadAgentSessionHistory, readSessionSubagentHistory: readSubagentHistory } =
@@ -66,10 +70,11 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
   const { links, error: inventoryError } = useSubagentInventory(
     root ? { workspaceId: root.workspaceId } : null,
   );
-  const { runs } = useSubagentRuns(
-    root ? { runnerId: root.parent.runnerId, workspaceId: root.workspaceId } : null,
+  const liveRuns = subagentLive(useClientConnection());
+  const linksByChat = useMemo(
+    () => groupByKey(links, (link) => agentChatKey(link.parent)),
+    [links],
   );
-  const managed = useMemo(() => managedByChat(runs, links), [runs, links]);
   const linksById = useMemo(
     () => new Map(links.map((link) => [link.subagentId, link] as const)),
     [links],
@@ -95,23 +100,30 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
   // The memo keeps rows that retry through these reads, so both have the same lifetime.
   const { reads, memo, readLive } = useMemo(
     () => ({
-      reads: createSubagentReads({ queryClient, workspaceId, readSubagentHistory }),
+      reads: createSubagentReads({
+        queryClient,
+        workspaceId,
+        readSubagentHistory,
+        transcriptVersion: (session) => store.getSessionSnapshot(session)?.messages.version ?? 0,
+      }),
       memo: createSubagentTreeMemo(),
       readLive: createLiveSubagentReader(),
     }),
-    [queryClient, readSubagentHistory, workspaceId],
+    [queryClient, readSubagentHistory, store, workspaceId],
   );
   const last = useRef<TreeSnapshot | null>(null);
 
   const readTree = (): TreeSnapshot | null => {
     if (!root) return null;
     const live: AgentSessionTranscriptTarget[] = [];
+    const runsScope = { runnerId: root.parent.runnerId, workspaceId };
     const level = buildSubagentTree(
       {
         root: root.parent,
         rootChat: root.chat,
         rootSegments,
         readsEnabled,
+        directOnly,
         read: (session) => {
           const state = reads.state(session);
           return { messages: state?.data, error: state?.error ?? null };
@@ -126,7 +138,14 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
           const pending = store.getVisiblePendingInputSnapshot(target);
           return pending.pendingApprovals.length + pending.pendingQuestions.length;
         },
-        managed: (chat) => managed.get(agentChatKey(chat)) ?? null,
+        managed: (chat) => {
+          const chatKey = agentChatKey(chat);
+          const chatRuns = liveRuns.readChat(runsScope, chatKey);
+          const chatLinks = linksByChat.get(chatKey) ?? [];
+          return chatRuns.length + chatLinks.length > 0
+            ? { runs: chatRuns, links: chatLinks }
+            : null;
+        },
         projectManaged: (messages, source, parent) =>
           projectManagedSubagents(
             createSessionMessagesState(parent.externalSessionId, messages),
@@ -191,30 +210,21 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
     (listener: () => void) => {
       const stopStore = store.subscribe(listener);
       const stopReads = reads.subscribe(listener);
+      const stopRuns = liveRuns.subscribe(listener);
       return () => {
+        stopRuns();
         stopStore();
         stopReads();
       };
     },
-    [reads, store],
+    [liveRuns, reads, store],
   );
   const current = useSyncExternalStore(subscribe, readTree, readTree);
 
   const sessions = current?.sessions ?? NO_SESSIONS;
-  useEffect(() => reads.follow(sessions), [reads, sessions]);
-  useEffect(() => () => reads.follow(NO_SESSIONS), [reads]);
-
-  // A session that leaves the live store keeps no live state, so its read must catch up.
-  const wasLive = useRef(NO_SESSIONS);
   const live = current?.live ?? NO_SESSIONS;
-  useEffect(() => {
-    const stillLive = new Set(live.map(agentSessionIdentityKey));
-    const left = wasLive.current.filter(
-      (session) => !stillLive.has(agentSessionIdentityKey(session)),
-    );
-    wasLive.current = live;
-    if (left.length > 0) reads.readAgain(left);
-  }, [live, reads]);
+  useEffect(() => reads.follow(sessions, live), [live, reads, sessions]);
+  useEffect(() => () => reads.follow(NO_SESSIONS), [reads]);
 
   return current?.tree ?? LOADING_SUBAGENT_TREE;
 }

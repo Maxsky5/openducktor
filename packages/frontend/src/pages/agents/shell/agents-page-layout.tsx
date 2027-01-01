@@ -3,7 +3,6 @@ import type { AgentChatDraftIdentity } from "@openducktor/frontend-core/drafts/a
 import { TransferButton } from "@/components/features/runners/runner-transfer-dialog";
 import { RunnerHistoryUnavailable } from "@/components/features/runners/runner-history-unavailable";
 import { isChildPanelKind } from "@/features/session-panels/panel-tab-kinds";
-import { nativeRows } from "@/features/session-panels/session-child-rows";
 import type { SessionNavigationRecovery } from "@openducktor/frontend-core/sessions/navigation/use-session-navigation-recovery";
 import { ChatFileLinkProvider } from "@/components/features/agents/agent-chat/agent-chat-file-link-provider";
 import type { ChatFileLinkOwner } from "@/components/features/agents/agent-chat/agent-chat-file-link-context";
@@ -263,8 +262,6 @@ type AgentsPageLayoutProps = {
   model: AgentsPageLayoutModel;
 };
 
-const EMPTY_PENDING_COUNTS: Record<string, number> = {};
-
 /** The chat with the startup card of its task above its messages. */
 function useChatModelWithStartup(
   chatModel: AgentsPageLayoutModel["chatModel"],
@@ -384,20 +381,6 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
     () => summarizeDiffData(buildToolsSnapshot?.diffData),
     [buildToolsSnapshot?.diffData],
   );
-  const transcriptMessages = chatModel.thread.transcript.session?.messages.items;
-  const transcriptTarget = chatModel.thread.transcript.target;
-  const subagentPendingApprovals =
-    chatModel.thread.subagentPendingApprovalCountBySessionKey ?? EMPTY_PENDING_COUNTS;
-  const subagentPendingQuestions =
-    chatModel.thread.subagentPendingQuestionCountBySessionKey ?? EMPTY_PENDING_COUNTS;
-  const subagents = useMemo(
-    () =>
-      nativeRows(transcriptMessages, transcriptTarget, {
-        approvals: subagentPendingApprovals,
-        questions: subagentPendingQuestions,
-      }),
-    [transcriptMessages, transcriptTarget, subagentPendingApprovals, subagentPendingQuestions],
-  );
   const contextUsage = chatModel.composer?.activity.contextUsage ?? null;
   const sessionDetails = useMemo(
     () => ({
@@ -405,7 +388,6 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
       isWorktree: openInContextMode === "worktree",
       gitSummary,
       onOpenDiffs: handleOpenDiffs,
-      subagents,
       externalSessionId:
         sessionMcpControl?.mode === "readonly" ? sessionMcpControl.session.externalSessionId : null,
       contextUsage,
@@ -418,7 +400,6 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
       openInContextMode,
       openInTargetPath,
       sessionMcpControl,
-      subagents,
     ],
   );
   const { runnerId } = chatFileLinkOwner;

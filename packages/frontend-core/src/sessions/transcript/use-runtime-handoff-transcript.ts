@@ -29,7 +29,7 @@ import {
   useHostRuntimeStatusContext,
 } from "../session-contexts";
 import { useSubagentInventory } from "../../queries/subagents";
-import { useSubagentRuns } from "../subagent-live";
+import { useChatSubagentRuns } from "../subagent-live";
 import { projectManagedSubagents } from "./managed-subagents";
 import { createReadonlyTranscriptSession } from "../readonly-transcript/readonly-transcript-session";
 import { buildSessionErrorNoticeMessage } from "../agent-orchestrator/support/session-notice-messages";
@@ -376,22 +376,22 @@ export const useRuntimeHandoffTranscript = <Session extends HandoffTranscriptSou
       earlierSegments.version + activeMessages.version,
     );
   }, [activeMessages, earlierSegments]);
-  const parentKey = chat && agentChatKey(chat);
+  const parentKey = chat ? agentChatKey(chat) : null;
   const runnerId = session?.runnerId;
   const { links: childLinks } = useSubagentInventory(chat ?? null);
-  const { runs } = useSubagentRuns(
+  const runs = useChatSubagentRuns(
     chat && session ? { runnerId: session.runnerId, workspaceId: chat.workspaceId } : null,
+    parentKey,
+  );
+  const chatLinks = useMemo(
+    () => childLinks.filter((item) => agentChatKey(item.parent) === parentKey),
+    [childLinks, parentKey],
   );
   const base = messages ?? activeMessages;
   const projected = useMemo(() => {
     if (!parentKey || !base || !runnerId || !workspaceId) return base;
-    return projectManagedSubagents(
-      base,
-      runs.filter((item) => agentChatKey(item.parent) === parentKey).map((item) => item.run),
-      childLinks.filter((item) => agentChatKey(item.parent) === parentKey),
-      { runnerId, workspaceId },
-    );
-  }, [base, childLinks, parentKey, runs, runnerId, workspaceId]);
+    return projectManagedSubagents(base, runs, chatLinks, { runnerId, workspaceId });
+  }, [base, chatLinks, parentKey, runs, runnerId, workspaceId]);
   return useMemo<(Session & { hasEarlierHandoffSegments?: true }) | null>(() => {
     if (!session) return null;
     const nextMessages = projected && projected !== session.messages ? projected : null;

@@ -3,7 +3,7 @@ import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import { SessionChildRows } from "@/features/session-panels/session-child-list";
 import { SessionSubagentDetails } from "@/features/session-panels/session-subagent-details";
 import type { NativeRow, SessionChildRow } from "@/features/session-panels/session-child-rows";
-import { useChildTabs } from "@/features/session-panels/session-child-tabs";
+import { useChildTabs, useDirectSubagentRows } from "@/features/session-panels/session-child-tabs";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import type { SessionRef } from "@openducktor/core";
 import { plural } from "@openducktor/frontend-core/lib/plural";
@@ -17,6 +17,7 @@ import {
   type ContextUsageSeverity,
 } from "@openducktor/frontend-core/sessions/composer/context-usage/context-usage-presentation";
 import { readableCheckout } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { SubagentTreeRoot } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -31,7 +32,15 @@ import {
   GitBranch,
   Hash,
 } from "lucide-react";
-import { Fragment, type ReactElement, type ReactNode, useCallback, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  Fragment,
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { PopoverContent } from "@/components/ui/popover-content";
 import { Popover } from "@/components/ui/popover-root";
@@ -61,7 +70,10 @@ export type SessionDetailsOverlayProps = {
   readonly gitSummary?: SessionDetailsGitSummary | null | undefined;
   readonly onOpenDiffs?: (() => void) | undefined;
   readonly child?: boolean;
+  /** The subagent rows of a read-only transcript, which the session store does not hold. */
   readonly subagents?: readonly NativeRow[] | undefined;
+  /** The session whose subagents show. The default is the session of the page. */
+  readonly subagentRoot?: SubagentTreeRoot | undefined;
   readonly externalSessionId?: string | null | undefined;
   readonly contextUsage?: SessionDetailsContextUsage | null | undefined;
   readonly mcp?: SessionMcpControlProps | null | undefined;
@@ -576,7 +588,30 @@ function SessionDetailsInspectorIcon({ className }: { className?: string }): Rea
   );
 }
 
-const NO_SUBAGENTS: readonly NativeRow[] = [];
+type OverlaySubagentsProps = Omit<ComponentProps<typeof SessionSubagentDetails>, "rows">;
+
+/** The subagents of a session. The overlay mounts it only while it is open. */
+function RootSubagents({
+  root,
+  ...props
+}: OverlaySubagentsProps & { root: SubagentTreeRoot }): ReactElement {
+  return <SessionSubagentDetails rows={useDirectSubagentRows(root)} {...props} />;
+}
+
+/** The given rows, else the subagents of the given session or of the session of the page. */
+function OverlaySubagents({
+  rows,
+  root,
+  ...props
+}: OverlaySubagentsProps & {
+  rows: readonly NativeRow[] | undefined;
+  root: SubagentTreeRoot | undefined;
+}): ReactElement | null {
+  const pageRoot = useChildTabs()?.subagentRoot;
+  if (rows) return <SessionSubagentDetails rows={rows} {...props} />;
+  const shownRoot = root ?? pageRoot;
+  return shownRoot ? <RootSubagents root={shownRoot} {...props} /> : null;
+}
 
 /**
  * Floating session details overlay anchored in the top-right header of a created session,
@@ -594,6 +629,7 @@ export function SessionDetailsOverlay({
   onOpenDiffs,
   child,
   subagents,
+  subagentRoot,
   externalSessionId,
   contextUsage,
   mcp,
@@ -680,8 +716,9 @@ export function SessionDetailsOverlay({
             onOpenDiffs={handleOpenDiffs}
           />
 
-          <SessionSubagentDetails
-            rows={subagents ?? tabs?.nativeRows ?? NO_SUBAGENTS}
+          <OverlaySubagents
+            rows={subagents}
+            root={subagentRoot}
             onOpen={onOpen}
             onOpenTab={tabs ? () => leaveForTab(tabs.openSubagentsTab) : undefined}
           />

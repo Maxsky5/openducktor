@@ -3,6 +3,7 @@ import { isChildPanelKind } from "./panel-tab-kinds";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { SessionChildView } from "./session-child-view";
+import type { PanelPresence } from "./panel-presence";
 import { SessionSubagentsTab } from "./session-subagents-tab";
 import { ShortcutScope, ShortcutButton } from "../shortcuts/shortcut-controls";
 import { hasOpenDialog, subscribeOpenDialogs } from "@/components/ui/open-dialogs";
@@ -20,6 +21,7 @@ import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dn
 import { CSS } from "@dnd-kit/utilities";
 import { Loader2, type LucideIcon, Plus, X } from "lucide-react";
 import {
+  Activity,
   Fragment,
   memo,
   use,
@@ -259,7 +261,10 @@ export const SessionPanel = memo(function SessionPanel({
           data-testid={`session-panel-${model.panel}`}
           className="flex h-full min-h-0 flex-col gap-0 overflow-hidden bg-panel"
         >
-          {isShown ? <SessionPanelTabStrip model={model} toolTabs={toolTabs} /> : null}
+          {/* The closed bottom panel stays mounted for its terminals, but its tabs do no work. */}
+          {isShown && model.presence !== "closed" ? (
+            <SessionPanelTabStrip model={model} toolTabs={toolTabs} />
+          ) : null}
           {showsTerminalStatus ? <TerminalStatusMessages terminals={model.terminals} /> : null}
           <SessionPanelBody model={model} toolTabs={toolTabs} isShown={isShown} />
         </Tabs>
@@ -354,7 +359,11 @@ const panelTabContent = (
     case "subagent":
       return <SessionChildView tab={tab} />;
     case "subagents":
-      return <SessionSubagentsTab panel={model.panel} />;
+      return (
+        <PanelShownActivity presence={model.presence}>
+          <SessionSubagentsTab panel={model.panel} />
+        </PanelShownActivity>
+      );
     case "browser":
       return (
         <SessionViewShownActivity>
@@ -370,6 +379,21 @@ const panelTabContent = (
       return toolTabs?.[tab.kind]?.content;
   }
 };
+
+/**
+ * Stops the effects of its content while the panel is closed or its session is not on screen. The
+ * content keeps its DOM, so a list keeps its scroll position.
+ */
+function PanelShownActivity({
+  presence,
+  children,
+}: {
+  presence: PanelPresence;
+  children: ReactNode;
+}): ReactElement {
+  const isShown = useSessionViewShown() && presence !== "closed";
+  return <Activity mode={isShown ? "visible" : "hidden"}>{children}</Activity>;
+}
 
 /**
  * The launcher of the panel. Its file search reads files only while the launcher shows. The search

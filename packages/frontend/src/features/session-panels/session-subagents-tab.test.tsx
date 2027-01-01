@@ -1,9 +1,10 @@
-import { expect, mock, test } from "bun:test";
+import { expect, jest, mock, test } from "bun:test";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import {
   AgentOperationsContext,
   AgentSessionsContext,
+  HostRuntimeStatusContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
@@ -11,11 +12,15 @@ import {
   subagentHistoryOf as historyOf,
   subagentParent as parent,
 } from "@openducktor/frontend-core/test-support/subagent-tree-fixture";
-import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import {
+  createHostRuntimeStatusContextValue,
+  createSettingsSnapshotFixture,
+} from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { fireEvent, render, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { Activity, type ReactElement } from "react";
+import { upsertSessionMessage } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { SubagentTreeRoot } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
@@ -59,25 +64,38 @@ const renderTab = (reads: Record<string, AgentSessionHistoryMessage[] | Error>) 
     links: undefined,
   };
   const store = createAgentSessionsStore("workspace");
-  store.replaceSession(
-    createAgentSessionFixture({
-      ...parent,
-      messages: [buildMessage("system", "", { meta: subagentMeta("a", "running", 5_000) })],
-    }),
-  );
-  const Tree = (): ReactElement => (
+  const showLive = (...metas: ReturnType<typeof subagentMeta>[]) =>
+    store.replaceSession(
+      createAgentSessionFixture({
+        ...parent,
+        messages: metas.map((meta) => buildMessage("system", "", { id: meta.partId, meta })),
+      }),
+    );
+  showLive(subagentMeta("a", "running", 5_000));
+  const runtimeStatus = createHostRuntimeStatusContextValue();
+  // Each render of a row reads the profiles of its runner once.
+  const forRunner = mock(() => runtimeStatus);
+  const Tree = ({ isShown }: { isShown: boolean }): ReactElement => (
     <AgentOperationsContext value={createAgentOperationsFixture({ readSessionSubagentHistory })}>
       <AgentSessionsContext value={store}>
-        <SubagentTreeView root={root} onOpen={open} />
+        <HostRuntimeStatusContext value={{ ...runtimeStatus, forRunner }}>
+          <Activity mode={isShown ? "visible" : "hidden"}>
+            <SubagentTreeView root={root} onOpen={open} />
+          </Activity>
+        </HostRuntimeStatusContext>
       </AgentSessionsContext>
     </AgentOperationsContext>
   );
-  const view = render(
+  const page = (isShown: boolean) => (
     <QueryProvider connection={connection}>
-      <Tree />
-    </QueryProvider>,
+      <Tree isShown={isShown} />
+    </QueryProvider>
   );
-  return { view, open, readSessionSubagentHistory };
+  const view = render(page(true));
+  const setShown = (isShown: boolean) => view.rerender(page(isShown));
+  const historyReads = () =>
+    readSessionSubagentHistory.mock.calls.map(([{ externalSessionId }]) => externalSessionId);
+  return { view, open, store, showLive, setShown, historyReads, rowRenders: forRunner.mock };
 };
 
 test("shows the subagents of subagents and opens a row", async () => {
@@ -111,6 +129,140 @@ test("moves the focus between rows with the arrow keys", async () => {
   expect(second?.tabIndex).toBe(-1);
   fireEvent.keyDown(first!, { key: "ArrowDown" });
   await waitFor(() => expect(document.activeElement).toBe(second!));
+});
+
+test("renders only the row of a subagent that changed", async () => {
+  const { view, showLive, rowRenders } = renderTab({ root: historyOf("b", "c", "d") });
+  await waitFor(() => expect(view.getAllByRole("treeitem")).toHaveLength(4));
+  const before = rowRenders.calls.length;
+  act(() => showLive(subagentMeta("a", "completed", 5_000)));
+  expect(view.getByText("4 done · 4 subagents")).toBeTruthy();
+  expect(rowRenders.calls.length - before).toBe(1);
+});
+
+test("an arrow key renders only the two rows that it moves the focus between", async () => {
+  const { view, rowRenders } = renderTab({ root: historyOf("b", "c", "d") });
+  await waitFor(() => expect(view.getAllByRole("treeitem")).toHaveLength(4));
+  const [first, second] = view.getAllByRole("treeitem");
+  act(() => first!.focus());
+  const before = rowRenders.calls.length;
+  fireEvent.keyDown(first!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(second!);
+  expect(rowRenders.calls.length - before).toBe(2);
+});
+
+test("keeps the keyboard focus on its subagent when the order changes", async () => {
+  const { view, showLive } = renderTab({ root: [] });
+  const show = (status: "running" | "completed") =>
+    act(() => showLive(subagentMeta("a", "running", 5_000), subagentMeta("e", status, 9_000)));
+  await waitFor(() => expect(view.getAllByRole("treeitem")).toHaveLength(1));
+  show("running");
+  const row = view.getAllByRole("treeitem")[1]!;
+  act(() => row.focus());
+  show("completed");
+  expect(view.getAllByRole("treeitem")[0]).toBe(row);
+  expect(view.getAllByRole("treeitem").map((item) => item.tabIndex)).toEqual([0, -1]);
+  expect(document.activeElement).toBe(row);
+});
+
+/** Shows 80 running subagents, `s0` first. `finish` ends one, so it moves below all others. */
+const renderRunning = async () => {
+  const { view, showLive } = renderTab({ root: [] });
+  const show = (finished?: string) =>
+    act(() =>
+      showLive(
+        ...Array.from({ length: 80 }, (_, index) => {
+          const id = `s${index}`;
+          return subagentMeta(id, id === finished ? "completed" : "running", 90_000 - index);
+        }),
+      ),
+    );
+  show();
+  await waitFor(() => expect(view.getByRole("treeitem", { name: /Task s0/ })).toBeTruthy());
+  const tabStops = () => view.getAllByRole("treeitem").filter((item) => item.tabIndex === 0);
+  return { view, finish: show, tabStops };
+};
+
+test("moves the focus to a visible row when its subagent leaves the rendered rows", async () => {
+  const { view, finish, tabStops } = await renderRunning();
+  act(() => view.getByRole("treeitem", { name: /Task s0/ }).focus());
+  finish("s0");
+  expect(view.queryByRole("treeitem", { name: /Task s0/ })).toBeNull();
+  expect(tabStops()).toEqual([view.getByRole("treeitem", { name: /Task s1 / })]);
+  expect(document.activeElement).toBe(tabStops()[0]!);
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(view.getByRole("treeitem", { name: /Task s2 / }));
+});
+
+test("moves the focus to the next row when a row that the arrow keys reached finishes", async () => {
+  const { view, finish, tabStops } = await renderRunning();
+  // The test DOM has no layout, so the list has no visible area of its own.
+  Object.defineProperty(view.getByRole("tree"), "clientHeight", { value: 400 });
+  act(() => view.getByRole("treeitem", { name: /Task s0/ }).focus());
+  for (let step = 0; step < 5; step += 1) {
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  }
+  expect(document.activeElement).toBe(view.getByRole("treeitem", { name: /Task s5 / }));
+  finish("s5");
+  expect(tabStops()).toEqual([view.getByRole("treeitem", { name: /Task s6 / })]);
+  expect(document.activeElement).toBe(tabStops()[0]!);
+});
+
+test("moves the focus from Retry to a row with a tree key, and not without one", async () => {
+  const { view, showLive } = renderTab({ root: historyOf("b"), a: new Error("Codex is offline.") });
+  const retry = await view.findByRole("button", { name: "Retry" });
+  act(() => retry.focus());
+  act(() => showLive(subagentMeta("a", "completed", 5_000)));
+  expect(document.activeElement).toBe(view.getByRole("button", { name: "Retry" }));
+  fireEvent.keyDown(document.activeElement!, { key: "End" });
+  expect(document.activeElement).toBe(view.getByRole("treeitem", { name: /Task b/ }));
+});
+
+test("keeps a Tab stop without taking the focus from another control", async () => {
+  const { view, finish, tabStops } = await renderRunning();
+  act(() => view.getByRole("treeitem", { name: /Task s0/ }).focus());
+  const other = document.createElement("button");
+  document.body.append(other);
+  act(() => other.focus());
+  finish("s0");
+  expect(tabStops()).toHaveLength(1);
+  expect(document.activeElement).toBe(other);
+});
+
+test("keeps the focus on the last row when a new subagent comes above it", async () => {
+  const { view, showLive } = renderTab({ root: [] });
+  await waitFor(() => expect(view.getAllByRole("treeitem")).toHaveLength(1));
+  act(() => view.getByRole("treeitem").focus());
+  act(() => showLive(subagentMeta("a", "running", 5_000), subagentMeta("e", "running", 9_000)));
+  const row = view.getByRole("treeitem", { name: /Task a/ });
+  expect(row.tabIndex).toBe(0);
+  expect(document.activeElement).toBe(row);
+});
+
+test("a list that was hidden for long returns with its rows, and reads only what ran", async () => {
+  const reads = { root: historyOf("b"), a: historyOf("a1"), b: historyOf("b1") };
+  const { view, store, setShown, historyReads } = renderTab(reads);
+  const titles = () =>
+    view.getAllByRole("treeitem").map((item) => item.querySelector("[title^=Task]")?.textContent);
+  await waitFor(() => expect(titles()).toEqual(["Task a", "Task a1", "Task b", "Task b1"]));
+  const firstReads = historyReads().length;
+  setShown(false);
+  // The query cache drops a read without an observer after 10 minutes.
+  await act(async () => void jest.advanceTimersByTime(11 * 60_000));
+  const ran = { ...parent, externalSessionId: "b" };
+  act(() => {
+    store.replaceSession(createAgentSessionFixture({ ...ran, livePresence: "present" }));
+    store.updateSession(ran, (session) => ({
+      ...session,
+      livePresence: "absent",
+      messages: upsertSessionMessage(session, buildMessage("assistant", "Done", { id: "done" })),
+    }));
+  });
+  reads.b = historyOf("b1", "b2");
+  setShown(true);
+  expect(titles()).toEqual(["Task a", "Task a1", "Task b", "Task b1"]);
+  await waitFor(() => expect(titles()).toContain("Task b2"));
+  expect(historyReads().slice(firstReads)).toEqual(["b", "b2"]);
 });
 
 test("formats the counts of the tree, and breaks the line only between counts", () => {

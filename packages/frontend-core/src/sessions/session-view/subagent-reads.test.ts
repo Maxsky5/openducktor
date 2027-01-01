@@ -28,9 +28,11 @@ const createReads = () => {
   });
   const calls: string[] = [];
   const open = new Map<string, PromiseWithResolvers<AgentSessionHistoryMessage[]>>();
+  const versions = new Map<string, number>();
   const reads = createSubagentReads({
     queryClient,
     workspaceId: "workspace",
+    transcriptVersion: ({ externalSessionId }) => versions.get(externalSessionId) ?? 0,
     readSubagentHistory: ({ externalSessionId }) => {
       calls.push(externalSessionId);
       const answer = Promise.withResolvers<AgentSessionHistoryMessage[]>();
@@ -48,7 +50,7 @@ const createReads = () => {
   };
   const finishOpen = () => settleOpen((answer) => answer.resolve([]));
   const failOpen = () => settleOpen((answer) => answer.reject(new Error("Codex is offline.")));
-  return { queryClient, reads, calls, finishOpen, failOpen };
+  return { queryClient, reads, calls, versions, finishOpen, failOpen };
 };
 
 afterEach(() => onlineManager.setOnline(true));
@@ -71,7 +73,7 @@ test("keeps the limit when many sessions read again, and keeps their messages", 
   await settle();
   for (let round = 0; round < 3; round += 1) await finishOpen();
   calls.length = 0;
-  reads.readAgain(sessions);
+  for (const item of sessions) reads.retry(item)();
   await settle();
   expect(calls).toHaveLength(4);
   expect(sessions.every((item) => reads.state(item)?.data !== undefined)).toBe(true);
@@ -85,7 +87,7 @@ test("reads a session once more when it asks again during its read", async () =>
   const [first] = sessions;
   reads.follow([first!]);
   await settle();
-  reads.readAgain([first!]);
+  reads.retry(first!)();
   await settle();
   expect(calls).toHaveLength(1);
   await finishOpen();
@@ -157,13 +159,57 @@ test("reads again when a tree opens after a reconnect, and not without one", asy
   expect(calls).toHaveLength(2);
 });
 
+test.each([
+  { name: "a session that stayed idle", wasLive: false, version: 0, reads: 0 },
+  { name: "a session that ran and ended meanwhile", wasLive: false, version: 1, reads: 1 },
+  { name: "a session that was live and ended meanwhile", wasLive: true, version: 0, reads: 1 },
+])("reads $name $reads times when a tree follows it again", async (item) => {
+  const { reads, calls, versions, finishOpen } = createReads();
+  const [first] = sessions;
+  reads.follow([first!], item.wasLive ? [first!] : []);
+  await settle();
+  await finishOpen();
+  reads.follow([]);
+  versions.set(first!.externalSessionId, item.version);
+  calls.length = 0;
+  reads.follow([first!]);
+  await settle();
+  await finishOpen();
+  // The next report of the same state starts no other read.
+  reads.follow([first!]);
+  await settle();
+  expect(calls).toHaveLength(item.reads);
+  reads.follow([]);
+});
+
+test("keeps a read that still waited for its turn when the tree closed", async () => {
+  const { reads, calls, versions, finishOpen } = createReads();
+  const five = sessions.slice(0, 5);
+  reads.follow(five);
+  await settle();
+  for (let round = 0; round < 2; round += 1) await finishOpen();
+  reads.follow([]);
+  for (const { externalSessionId } of five) versions.set(externalSessionId, 1);
+  calls.length = 0;
+  // Four sessions read at a time, so the fifth still waits when the tree closes.
+  reads.follow(five);
+  await settle();
+  reads.follow([]);
+  await finishOpen();
+  reads.follow(five);
+  await settle();
+  await finishOpen();
+  expect(calls).toEqual(five.map((item) => item.externalSessionId));
+  reads.follow([]);
+});
+
 test("keeps a failed read until the user retries", async () => {
   const { queryClient, reads, calls, failOpen, finishOpen } = createReads();
   const [first] = sessions;
   reads.follow([first!]);
   await settle();
   await finishOpen();
-  reads.readAgain([first!]);
+  reads.retry(first!)();
   await settle();
   await failOpen();
   await queryClient.invalidateQueries({ refetchType: "none" });

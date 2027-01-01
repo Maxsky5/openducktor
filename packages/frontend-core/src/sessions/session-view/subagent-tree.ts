@@ -59,11 +59,16 @@ export type SubagentTreeSources = {
   rootSegments: readonly AgentSessionTranscriptTarget[];
   /** False when the host cannot read the subagents of a session. The tree shows live rows only. */
   readsEnabled: boolean;
+  /** True for the first level only. The build then reads no session below the root. */
+  directOnly?: boolean;
   read: (session: AgentSessionTranscriptTarget) => SubagentSessionRead;
   /** The subagent messages of the session in the live store, or null. */
   live: (session: AgentSessionTranscriptTarget) => readonly AgentChatMessage[] | null;
   pendingCount: (target: AgentSessionTranscriptTarget) => number;
-  /** The OpenDucktor subagents of a chat, or null when the host knows none. */
+  /**
+   * The OpenDucktor subagents of a chat, or null when the host knows none. Only its `runs` keep their
+   * list while they stay the same.
+   */
   managed: (chat: AgentChatRef) => ManagedSubagentSource | null;
   /** Adds the OpenDucktor subagents of a chat to its messages. */
   projectManaged: (
@@ -145,6 +150,16 @@ const sameReadRows = (left: readonly LevelRead[], right: readonly LevelRead[]): 
   left.every(
     (read, index) => read.session === right[index]!.session && read.error === right[index]!.error,
   );
+
+const sameManaged = (
+  left: ManagedSubagentSource | null,
+  right: ManagedSubagentSource | null,
+): boolean =>
+  left === right ||
+  (left !== null &&
+    right !== null &&
+    left.runs === right.runs &&
+    sameItems(left.links, right.links));
 
 const sameReadMessages = (left: readonly LevelRead[], right: readonly LevelRead[]): boolean =>
   left.every((read, index) => read.messages === right[index]!.messages);
@@ -242,14 +257,15 @@ export function buildSubagentTree(
             toSubagentTranscriptTarget({ ...meta, parentSession: parent }),
           );
     const pendingCount = subagentPendingCount(meta, target ? sources.pendingCount(target) : 0);
-    const child = target
-      ? level(
-          target,
-          meta.managed?.child ?? null,
-          meta.managed ? sources.handoffSessions(meta) : [],
-          depth + 1,
-        )
-      : null;
+    const child =
+      target && !sources.directOnly
+        ? level(
+            target,
+            meta.managed?.child ?? null,
+            meta.managed ? sources.handoffSessions(meta) : [],
+            depth + 1,
+          )
+        : null;
     if (
       previous &&
       previous.meta === meta &&
@@ -309,7 +325,7 @@ export function buildSubagentTree(
     const sameInputs =
       samePlace &&
       previous.live === live &&
-      previous.managed === managed &&
+      sameManaged(previous.managed, managed) &&
       sameReadMessages(previous.reads, reads);
     let listed: readonly SessionSubagent[];
     if (sameInputs) {

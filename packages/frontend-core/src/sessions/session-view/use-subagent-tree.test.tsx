@@ -1,6 +1,10 @@
 import "../../test-support/dom-environment";
-import { expect, test } from "bun:test";
-import { REMOTE_HISTORY_SUBAGENTS_CAPABILITY, type SubagentLink } from "@openducktor/contracts";
+import { expect, mock, test } from "bun:test";
+import {
+  REMOTE_HISTORY_SUBAGENTS_CAPABILITY,
+  type SubagentLink,
+  type SubagentRun,
+} from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage, LoadAgentSessionHistoryInput } from "@openducktor/core";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -10,6 +14,9 @@ import { buildMessage } from "../../test-support/agent-chat-transcript-fixtures"
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import {
   subagentHistoryOf as historyOf,
+  subagentLinkOf as linkOf,
+  subagentRunOf,
+  workspaceChatOf,
   subagentParent as parent,
 } from "../../test-support/subagent-tree-fixture";
 import {
@@ -20,6 +27,7 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "../../test-support/test-client-connection";
+import { subagentLive } from "../subagent-live";
 import { createAgentSessionsStore } from "../agent-sessions-store";
 import { AgentOperationsContext, AgentSessionsContext } from "../session-contexts";
 import { type SubagentTreeRoot, useSubagentTree } from "./use-subagent-tree";
@@ -50,11 +58,13 @@ const renderTree = ({
   readsSupported = true,
   treeRoot = root,
   subagentsList = async () => [],
+  directOnly = false,
 }: {
   read: (input: LoadAgentSessionHistoryInput) => Promise<AgentSessionHistoryMessage[]>;
   readsSupported?: boolean;
   treeRoot?: SubagentTreeRoot;
   subagentsList?: () => Promise<SubagentLink[]>;
+  directOnly?: boolean;
 }) => {
   const client = {
     subagentsList,
@@ -88,15 +98,17 @@ const renderTree = ({
     </ClientConnectionProvider>
   );
   const statuses: string[] = [];
+  const rendered = mock(() => {});
   const view = renderHook(
     () => {
-      const tree = useSubagentTree(treeRoot);
+      rendered();
+      const tree = useSubagentTree(treeRoot, { directOnly });
       if (statuses.at(-1) !== tree.status.kind) statuses.push(tree.status.kind);
       return tree;
     },
     { wrapper },
   );
-  return { view, store, calls, statuses, historyLoads };
+  return { view, store, calls, statuses, historyLoads, connection, rendered };
 };
 
 test("runs at most four subagent reads at a time, upper levels first", async () => {
@@ -117,6 +129,22 @@ test("runs at most four subagent reads at a time, upper levels first", async () 
     await act(async () => pending.get(calls[1]!)!.resolve([]));
     await waitFor(() => expect(calls).toHaveLength(6));
     expect(new Set(calls).size).toBe(6);
+  } finally {
+    view.unmount();
+  }
+});
+
+test("reads only the root for its direct subagents", async () => {
+  const { view, calls } = renderTree({
+    directOnly: true,
+    read: async ({ externalSessionId }) =>
+      externalSessionId === "root" ? historyOf("a", "b") : historyOf("deeper"),
+  });
+  try {
+    await waitFor(() => expect(view.result.current.counts.total).toBe(2));
+    await act(async () => {});
+    expect(calls).toEqual(["root"]);
+    expect(view.result.current.counts.total).toBe(2);
   } finally {
     view.unmount();
   }
@@ -303,6 +331,40 @@ test("shows a failed read of the saved subagents with a retry", async () => {
       if (failure?.kind === "children_failed") failure.retry();
     });
     await waitFor(() => expect(kinds()).toEqual(["subagent"]));
+  } finally {
+    view.unmount();
+  }
+});
+
+test("only the runs of its own chats change the tree, at all levels", async () => {
+  const workspaceId = "workspace";
+  const { view, connection, rendered } = renderTree({
+    treeRoot: { ...root, chat: workspaceChatOf("root") },
+    read: async () => [],
+    subagentsList: async () => [linkOf("a", "root"), linkOf("b", "a"), linkOf("z", "other")],
+  });
+  const report = (owner: string, subagentId: string, status: SubagentRun["status"]) =>
+    act(() =>
+      subagentLive(connection).observe({
+        type: "subagent_run_changed",
+        runnerId: TEST_RUNNER_ID,
+        workspaceId,
+        parent: workspaceChatOf(owner),
+        run: subagentRunOf(subagentId, { status }),
+      }),
+    );
+  try {
+    await waitFor(() => expect(view.result.current.counts.total).toBe(2));
+    report("root", "a", "active");
+    report("a", "b", "active");
+    expect(view.result.current.counts).toMatchObject({ running: 2, total: 2 });
+    await waitFor(() => expect(view.result.current.status.kind).toBe("ready"));
+    rendered.mockClear();
+    report("other", "z", "active");
+    report("other", "z", "succeeded");
+    expect(rendered).not.toHaveBeenCalled();
+    report("a", "b", "succeeded");
+    expect(view.result.current.counts).toMatchObject({ running: 1, done: 1 });
   } finally {
     view.unmount();
   }

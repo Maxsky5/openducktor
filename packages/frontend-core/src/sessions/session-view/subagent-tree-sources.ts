@@ -1,21 +1,20 @@
 import type {
-  AgentChatRef,
   AgentSessionScope,
   HandoffLink,
-  LiveSubagentRun,
+  SideChat,
   SubagentLink,
 } from "@openducktor/contracts";
 import { agentSessionScopeForChat } from "@openducktor/core";
 import {
-  agentChatKey,
   handoffLinkIdentities,
   matchesAgentSessionIdentity,
 } from "../../lib/agent-session-identity";
 import { sameItems } from "../../lib/same-items";
 import type { AgentChatMessage, AgentSessionState } from "../../types/agent-orchestrator";
-import { activeSideChatSession } from "../side-chat-model";
+import { activeSideChatSession, childRef } from "../side-chat-model";
+import { subagentMessagesOf } from "./subagent-activity";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
-import type { ManagedSubagentSource } from "./subagent-tree";
+import type { SubagentTreeRoot } from "./subagent-tree-status";
 
 const sourceSessions = (
   links: readonly HandoffLink[],
@@ -50,34 +49,21 @@ export const handoffSessionsOf = (link: SubagentLink): AgentSessionTranscriptTar
   return segments;
 };
 
-/** The OpenDucktor runs and links of each chat, by chat key. */
-export const managedByChat = (
-  runs: readonly LiveSubagentRun[],
-  links: readonly SubagentLink[],
-): Map<string, ManagedSubagentSource> => {
-  const byChat = new Map<
-    string,
-    { runs: ManagedSubagentSource["runs"][number][]; links: SubagentLink[] }
-  >();
-  const entry = (chat: AgentChatRef) => {
-    const key = agentChatKey(chat);
-    let found = byChat.get(key);
-    if (!found) {
-      found = { runs: [], links: [] };
-      byChat.set(key, found);
-    }
-    return found;
+/** The subagents of a side chat, or of an OpenDucktor subagent. */
+export const sideChatSubagentRoot = (sideChat: SideChat): SubagentTreeRoot => {
+  const { identity, record, links } = activeSideChatSession(sideChat);
+  const chat = childRef(sideChat);
+  return {
+    workspaceId: chat.workspaceId,
+    parent: {
+      ...identity,
+      runtimeProfileId: record.runtimeProfileId,
+      sessionScope: agentSessionScopeForChat(chat),
+    },
+    chat,
+    links,
   };
-  for (const item of runs) entry(item.parent).runs.push(item.run);
-  for (const link of links) entry(link.parent).links.push(link);
-  return byChat;
 };
-
-/** The subagent messages of each version of a transcript. */
-const subagentsByMessages = new WeakMap<
-  AgentSessionState["messages"],
-  readonly AgentChatMessage[]
->();
 
 /**
  * Reads the subagent messages of live sessions. A session keeps its array while other messages
@@ -90,14 +76,10 @@ export const createLiveSubagentReader = () => {
     session: AgentSessionTranscriptTarget,
     messages: AgentSessionState["messages"],
   ): readonly AgentChatMessage[] => {
-    let subagents = subagentsByMessages.get(messages);
-    if (!subagents) {
-      const next = messages.items.filter((message) => message.meta?.kind === "subagent");
-      const previous = last.get(session);
-      subagents = previous && sameItems(previous, next) ? previous : next;
-      subagentsByMessages.set(messages, subagents);
-      last.set(session, subagents);
-    }
-    return subagents;
+    const next = subagentMessagesOf(messages);
+    const previous = last.get(session);
+    if (previous && sameItems(previous, next)) return previous;
+    last.set(session, next);
+    return next;
   };
 };

@@ -13,6 +13,7 @@ import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/
 import {
   listSessionSubagents,
   readSubagentDurationMs,
+  subagentMessagesOf,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import {
   sortDirectSubagentRows,
@@ -25,13 +26,14 @@ import {
 import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
 import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
-import {
-  useAgentSessionField,
-  useAgentSessionVisiblePendingInput,
-} from "@openducktor/frontend-core/sessions/session-store-hooks";
+import { useAgentSessionVisiblePendingInput } from "@openducktor/frontend-core/sessions/session-store-hooks";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import type { SubagentPendingInputCounts } from "@openducktor/frontend-core/sessions/transcript/subagent-pending-input-counts";
-import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { createContext, useMemo } from "react";
+import type {
+  AgentChatMessage,
+  AgentSessionState,
+} from "@openducktor/frontend-core/types/agent-orchestrator";
+import { createContext, useCallback, useMemo } from "react";
 
 export type ChildRuntime = {
   runnerId: RunnerId;
@@ -93,20 +95,32 @@ export function nativeRow(
   };
 }
 
+const latestSubagentMeta = (
+  session: AgentSessionState | null,
+  externalSessionId: string | undefined,
+): SubagentMeta | null => {
+  if (!session || externalSessionId === undefined) return null;
+  const meta = subagentMessagesOf(session.messages).findLast(
+    ({ meta }) => meta?.kind === "subagent" && meta.externalSessionId?.trim() === externalSessionId,
+  )?.meta;
+  return meta?.kind === "subagent" ? meta : null;
+};
+
 /** The owner can be a side chat or another subagent whose content is no longer mounted. */
 export function useLiveNativeRow(row: NativeRow): NativeRow {
-  const messages = useAgentSessionField(row.owner, "messages");
+  const childId = row.target?.externalSessionId;
+  // Only the metadata of this subagent renders its tab again, not the text of its owner.
+  const selectMeta = useCallback(
+    (session: AgentSessionState | null) => latestSubagentMeta(session, childId),
+    [childId],
+  );
+  const meta = useSessionSelector(row.owner, selectMeta);
   const { pendingApprovals, pendingQuestions } = useAgentSessionVisiblePendingInput(row.target);
   const current = useMemo(() => {
-    const meta = messages?.items.findLast(
-      ({ meta }) =>
-        meta?.kind === "subagent" &&
-        meta.externalSessionId?.trim() === row.target?.externalSessionId,
-    )?.meta;
-    if (meta?.kind !== "subagent") return row;
+    if (!meta) return row;
     const latest = nativeRow(meta, row.owner);
     return latest.targetKey === row.targetKey ? latest : row;
-  }, [messages, row]);
+  }, [meta, row]);
   if (current.statusLabel) return current;
   const pendingCount = pendingApprovals.length + pendingQuestions.length;
   return {
