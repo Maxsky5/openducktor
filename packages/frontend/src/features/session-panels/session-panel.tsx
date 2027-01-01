@@ -359,10 +359,13 @@ const panelTabContent = (
       return <SessionChildView tab={tab} />;
     case "subagents":
       return (
-        // A closed panel keeps the scroll position of the list, but the list follows no subagent.
-        <Activity mode={model.presence === "closed" ? "hidden" : "visible"}>
-          <SessionSubagentsTab panel={model.panel} />
-        </Activity>
+        // While the panel is closed or its session is not on screen, the list keeps its scroll
+        // position but follows no subagent.
+        <SessionViewShownActivity>
+          <Activity mode={model.presence === "closed" ? "hidden" : "visible"}>
+            <SessionSubagentsTab panel={model.panel} />
+          </Activity>
+        </SessionViewShownActivity>
       );
     case "browser":
       return (

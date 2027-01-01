@@ -29,6 +29,8 @@ import {
 } from "@/test-utils/session-panel-fixtures";
 import { createPanelContentFocusStore } from "./panel-content-focus";
 import type { PanelPresence } from "./panel-presence";
+import { SessionViewShownContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import { SessionPanel } from "./session-panel";
 import { BottomPanelSplit } from "./session-panel-split";
 import { SessionPanelsRoot } from "./session-panels-root";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -264,6 +266,46 @@ test("a closed bottom panel follows no subagent, and shows the current rows when
   expect(view.getByRole("treeitem", { name: /Completed/ })).toBeTruthy();
   expect(view.getByRole("tree")).toBe(list);
   expect(view.getByRole("tab", { name: /Chat a, Done/ })).toBeTruthy();
+});
+
+test("a session that is not on screen follows no subagent, and shows the current rows on return", async () => {
+  const { Providers, panelTab, report, historyObservers } = createPage(
+    [linkOf("a", "root"), linkOf("b", "a")],
+    [
+      ["root", runOf("a", "active")],
+      ["a", runOf("b", "active")],
+    ],
+  );
+  const right = createSessionPanelFixture({
+    tabs: [{ kind: "subagents", id: "subagents" }, panelTab("a"), panelTab("b")],
+    selectedTabId: "subagents",
+  });
+  const panels = createSessionPanelsFixture({ right });
+  const page = (isShown: boolean) => (
+    <SessionViewShownContext value={isShown}>
+      <SessionPanelsRoot panels={panels}>
+        <SessionPanel model={right} />
+      </SessionPanelsRoot>
+    </SessionViewShownContext>
+  );
+  const view = render(page(true), { wrapper: Providers });
+  await waitFor(() => {
+    expect(view.getAllByRole("treeitem", { name: /Running/ })).toHaveLength(2);
+    expect(view.getByRole("tab", { name: /Chat b, Running/ })).toBeTruthy();
+  });
+  await act(async () => {});
+  view.rerender(page(false));
+  await act(async () => {});
+  expect(historyObservers().every((count) => count === 0)).toBe(true);
+  const hidden = view.container.innerHTML;
+  act(() => report("root", runOf("a", "succeeded")));
+  act(() => report("a", runOf("b", "succeeded")));
+  expect(view.container.innerHTML).toBe(hidden);
+
+  view.rerender(page(true));
+  expect(view.getAllByRole("treeitem", { name: /Completed/ })).toHaveLength(2);
+  expect(view.getByRole("tab", { name: /Chat a, Done/ })).toBeTruthy();
+  expect(view.getByRole("tab", { name: /Chat b, Done/ })).toBeTruthy();
 });
 
 test("the tab of a native subagent renders only when its own subagent changes", () => {

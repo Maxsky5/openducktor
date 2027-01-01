@@ -19,6 +19,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { SessionViewShownActivity } from "@/features/session-navigation/session-view-visibility";
 import { useLiveNativeRow } from "./session-child-rows";
 import { sideChatSubagentRoot, useChildTabs, useDirectSubagentRows } from "./session-child-tabs";
 import type { ResolvedPanelTab } from "./session-panel-layout";
@@ -48,7 +49,8 @@ const withCount = (
 
 /**
  * Reads the OpenDucktor subagents of each chat once for all its mounted tabs. Each tab then renders
- * only when its own state changes. A closed panel mounts no tabs, so it reads nothing.
+ * only when its own state changes. A closed panel mounts no tabs, so it reads nothing. A session
+ * that is not on screen reads nothing either, and its tabs keep their last states.
  */
 export function ChildTabStates({ children }: { children: ReactNode }): ReactElement {
   const [tabCounts, setTabCounts] = useState<ReadonlyMap<string, number>>(() => new Map());
@@ -62,9 +64,11 @@ export function ChildTabStates({ children }: { children: ReactNode }): ReactElem
   return (
     <ChildTabStatesContext value={value}>
       {children}
-      {Array.from(tabCounts.keys(), (chatKey) => (
-        <ChatStatesReader key={chatKey} chatKey={chatKey} store={value.store} />
-      ))}
+      <SessionViewShownActivity>
+        {Array.from(tabCounts.keys(), (chatKey) => (
+          <ChatStatesReader key={chatKey} chatKey={chatKey} store={value.store} />
+        ))}
+      </SessionViewShownActivity>
     </ChildTabStatesContext>
   );
 }
@@ -88,15 +92,6 @@ const usePublishedStates = (
     const states: ChatStates = { byId, isLoading };
     store.setState((current) => new Map(current).set(chatKey, states), true);
   }, [byId, chatKey, isLoading, store]);
-  useLayoutEffect(
-    () => () =>
-      store.setState((current) => {
-        const next = new Map(current);
-        next.delete(chatKey);
-        return next;
-      }, true),
-    [chatKey, store],
-  );
 };
 
 const isHistoryLoading = (session: AgentSessionState | null): boolean => {
@@ -146,7 +141,13 @@ export function LiveChildTab({
   tab: ResolvedPanelTab;
   children: RenderTab;
 }): ReactElement {
-  if (tab.kind === "subagent") return <LiveNativeTab tab={tab}>{children}</LiveNativeTab>;
+  if (tab.kind === "subagent") {
+    return (
+      <SessionViewShownActivity>
+        <LiveNativeTab tab={tab}>{children}</LiveNativeTab>
+      </SessionViewShownActivity>
+    );
+  }
   if (tab.kind === "side_chat" && tab.sideChatId !== null && isSubagentChat(tab.row.sideChat)) {
     return (
       <LiveManagedTab tab={tab} chat={tab.row.sideChat}>
