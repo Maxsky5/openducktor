@@ -40,6 +40,8 @@ export const usageReportReadInputSchema = z.strictObject({
   runtime: runtimeKindSchema.nullable(),
   /** Optional usage source ID to filter the report to one history folder source. */
   usageSourceId: z.string().min(1).nullable().optional(),
+  /** Reads one runner only. Without it, the report covers all runners. */
+  targetRunnerId: runnerIdSchema.optional(),
   /**
    * True to check the history again. Without it, a read can use the check of an earlier read of
    * the last few minutes, so a new selection answers from the index at once.
@@ -226,6 +228,10 @@ export const aggregateUsageReportSchema = z.strictObject({
   report: usageReportSchema.nullable(),
   incomplete: z.boolean(),
   contributors: z.array(runnerIdSchema),
+  /** The total of each contributor. */
+  byRunner: z
+    .array(z.strictObject({ runnerId: runnerIdSchema, figure: usageFigureSchema }))
+    .optional(),
   missing: z.array(
     z.strictObject({
       runnerId: runnerIdSchema,

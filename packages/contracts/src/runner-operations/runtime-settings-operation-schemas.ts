@@ -65,7 +65,7 @@ export const USAGE_OPERATIONS = {
     access: "read",
   },
   "usage.read": {
-    input: usageReportReadInputSchema.extend({
+    input: usageReportReadInputSchema.omit({ targetRunnerId: true }).extend({
       /** A null start selects all time. The runner then starts at its earliest activity. */
       range: usageReportSchema.shape.range.extend({
         start: usageReportSchema.shape.range.shape.start.nullable(),

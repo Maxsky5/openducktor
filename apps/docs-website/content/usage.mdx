@@ -15,13 +15,14 @@ The Usage page shows how many tokens your enabled and configured harnesses used,
 <Step>Wait for the first read. The page shows the progress of each harness.</Step>
 </Steps>
 
-The first visit reads all the history of each computer. On a large history, it can take about one minute. Later visits read only the new activity.
+The first visit reads all the history of each computer. A history of 50 GB takes about 20 seconds on a fast computer. Later visits read only the new activity.
 
 ## Filter the page [#filters]
 
 | Filter | Values |
 |---|---|
-| Harness menu, beside the title | **All runtimes**, one harness, or one usage source when a harness has multiple login folders. |
+| Harness menu, beside the title | **All runtimes**, one harness, or one usage source when a harness of the computer has multiple login folders. |
+| Runner menu, beside the harness menu | **All runners** or one runner. It shows when you have two or more runners. |
 | Range | **7 days**, **30 days**, **90 days**, **All time**, or **Custom** with a start date and an end date. The default is **30 days**. |
 | Metric | **Tokens** or **Cost**. |
 
@@ -33,17 +34,17 @@ To read the new activity now, select the refresh button. It shows **Updated** an
 
 | Section | What it shows |
 |---|---|
-| Overview | The total, the number of sessions, and the part of each harness, beside the trend chart. |
+| Overview | The total, the number of sessions, and the part of each harness, beside the trend chart. It adds the usage of all runners. |
 | **Highlights** | **Cache hit rate**, the busiest period, the average per period, and the value per session. |
 | **Tokens by type** | **New input**, **Cache reads**, **Cache writes**, and **Output**. Output includes the reasoning tokens. |
-| **Breakdown** | The total by **Model**, by **Project**, or by period. |
-| **Sources** | For each harness, **All history read**, **Some history unread**, or **No history**, and the date of the rates. |
+| **Breakdown** | The total by **Model**, by **Project**, by **Runner**, or by period. A workspace counts as one project on all runners. |
+| **Sources** | For each harness of each runner, **All history read**, **Some history unread**, or **No history**, and the date of the rates. |
 
 A value with a warning mark leaves out some usage, for example history that Usage cannot read.
 
 ## Where the data comes from [#sources]
 
-Usage reads the history files of each enabled runtime profile, on each runner that is online. Claude Code and Codex profiles with different login folders appear as separate usage sources, while profiles that share a folder share one source. It opens them read-only and sends no path or transcript to the page.
+Usage reads the history files of each enabled runtime profile, on each runner that is online. Claude Code and Codex profiles with different login folders are separate usage sources, while profiles that share a folder share one source. To see them apart, select their runner. It opens them read-only and sends no path or transcript to the page.
 
 | Harness | History that Usage reads |
 |---|---|

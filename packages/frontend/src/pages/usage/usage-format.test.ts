@@ -176,17 +176,17 @@ describe("labelDates", () => {
 describe("usage sources", () => {
   const sources: UsageSource[] = [
     {
-      id: "claude:src-1",
+      id: "runner-a:claude-1",
       runtimeKind: "claude",
       runtimeProfileNames: ["Claude Code"],
     },
     {
-      id: "claude:src-2",
+      id: "runner-a:claude-2",
       runtimeKind: "claude",
       runtimeProfileNames: ["Work"],
     },
     {
-      id: "codex:src-1",
+      id: "runner-a:codex",
       runtimeKind: "codex",
       runtimeProfileNames: ["Codex"],
     },
@@ -201,7 +201,7 @@ describe("usage sources", () => {
     expect(formatUsageSourceLabel(sources[1]!, sources)).toBe("Claude Code · Work");
   });
 
-  test("splits report series by source when any harness has multiple sources and sums source figures per period", () => {
+  test("splits the series of one runner by source and sums source figures per period", () => {
     const report: UsageReport = {
       range: { start: "2026-11-20", end: "2026-11-20" },
       granularity: "day",
@@ -215,9 +215,9 @@ describe("usage sources", () => {
       ],
       sources,
       bySource: [
-        { source: "claude:src-1", figure: figure() },
-        { source: "claude:src-2", figure: figure() },
-        { source: "codex:src-1", figure: figure() },
+        { source: "runner-a:claude-1", figure: figure() },
+        { source: "runner-a:claude-2", figure: figure() },
+        { source: "runner-a:codex", figure: figure() },
       ],
       byModel: [],
       byProject: [],
@@ -227,10 +227,19 @@ describe("usage sources", () => {
 
     const series = reportSeries(report);
     expect(series.map((item) => [item.id, item.label, item.isSource])).toEqual([
-      ["claude:src-1", "Claude Code", true],
-      ["claude:src-2", "Claude Code · Work", true],
-      ["codex:src-1", "Codex", true],
+      ["runner-a:claude-1", "Claude Code", true],
+      ["runner-a:claude-2", "Claude Code · Work", true],
+      ["runner-a:codex", "Codex", true],
     ]);
+
+    // Across runners, a runtime is one series.
+    const elsewhere = sources.map((source) => ({
+      ...source,
+      id: source.id.replace("runner-a", "runner-b"),
+    }));
+    expect(
+      reportSeries({ ...report, sources: [...sources, ...elsewhere] }).map((item) => item.label),
+    ).toEqual(["Claude Code", "Codex"]);
 
     const periodWithSources: UsagePeriod = {
       start: "2026-11-20",
@@ -238,11 +247,11 @@ describe("usage sources", () => {
       runtimes: [{ runtime: "claude", figure: figure() }],
       sources: [
         {
-          source: "claude:src-1",
+          source: "runner-a:claude-1",
           figure: figure({ cost: { usd: 2, state: "complete", unpricedTokens: 0 } }),
         },
         {
-          source: "claude:src-2",
+          source: "runner-a:claude-2",
           figure: figure({ cost: { usd: 5, state: "complete", unpricedTokens: 0 } }),
         },
       ],
@@ -251,9 +260,9 @@ describe("usage sources", () => {
     const total = periodSeriesTotal(periodWithSources, series, "cost");
     expect(total.value).toBe(7);
     expect(total.parts.map((part) => [part.id, part.value])).toEqual([
-      ["claude:src-1", 2],
-      ["claude:src-2", 5],
-      ["codex:src-1", 0],
+      ["runner-a:claude-1", 2],
+      ["runner-a:claude-2", 5],
+      ["runner-a:codex", 0],
     ]);
   });
 });

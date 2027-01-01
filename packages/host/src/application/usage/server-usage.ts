@@ -20,12 +20,23 @@ import {
   usageReportPeriods,
   type UsageDate,
 } from "../../domain/usage/usage-calendar";
-import { USAGE_RUNTIME_NAMES } from "../../domain/usage/usage-report";
+import { sharedUsageProjectKeys } from "../../domain/usage/usage-projects";
+import { USAGE_RUNTIME_NAMES, usageStableId } from "../../domain/usage/usage-report";
 import { HostValidationError, errorMessage } from "../../effect/host-errors";
 import type { RunnerConnection, RunnerRegistryPort } from "../../ports/runner-registry-port";
+import type { SettingsConfigError } from "../../ports/settings-config-port";
+
+export type ServerUsageDependencies = {
+  registry: RunnerRegistryPort;
+  /** The workspaces of the server. Each one is the same project on every runner. */
+  workspaceIds: () => Effect.Effect<readonly string[], SettingsConfigError>;
+};
 
 /** A frame of reference shared by all contributing machines, even across a midnight boundary. */
-export const readServerUsage = (registry: RunnerRegistryPort, input: UsageReportReadInput) =>
+export const readServerUsage = (
+  { registry, workspaceIds }: ServerUsageDependencies,
+  input: UsageReportReadInput,
+) =>
   Effect.gen(function* () {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const today = createUsageCalendar(timeZone).dateOf(yield* Clock.currentTimeMillis);
@@ -33,8 +44,15 @@ export const readServerUsage = (registry: RunnerRegistryPort, input: UsageReport
     const { runners } = runnersForDisplay(yield* registry.list());
     const registered = runners.filter((row) => row.status !== "revoked");
     const eligible = registered.filter(
-      (row) => !input.usageSourceId || input.usageSourceId.startsWith(row.runnerId + ":"),
+      (row) =>
+        (!input.targetRunnerId || row.runnerId === input.targetRunnerId) &&
+        (!input.usageSourceId || input.usageSourceId.startsWith(row.runnerId + ":")),
     );
+    if (input.targetRunnerId && !registered.some((row) => row.runnerId === input.targetRunnerId))
+      return yield* new HostValidationError({
+        field: "targetRunnerId",
+        message: "This runner is not registered. Select another runner.",
+      });
     if (input.usageSourceId && !eligible.length)
       return yield* new HostValidationError({
         field: "usageSourceId",
@@ -123,7 +141,11 @@ export const readServerUsage = (registry: RunnerRegistryPort, input: UsageReport
         field: "runtime",
         message: `${USAGE_RUNTIME_NAMES[input.runtime]} is disabled or not configured. Enable and configure it in Settings, or select another runtime.`,
       });
-    return aggregateUsage(contributors, missing, registered.length > 1);
+    const shared = sharedUsageProjectKeys(yield* workspaceIds());
+    return aggregateUsage(contributors, missing, {
+      showRunner: eligible.length > 1,
+      sharedProjectIds: new Set(shared.map(usageStableId)),
+    });
   });
 
 /** The dates, granularity, and periods that each contributing report must have. */

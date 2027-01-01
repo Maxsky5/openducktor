@@ -18,32 +18,39 @@ export type UsageProgressState = {
 /** A later read that ends sooner shows no progress, so a short parse never flashes it. */
 const SHOW_AFTER_MS = 1_500;
 
-const EMPTY_ELIGIBLE = { generation: 0, set: new Set<RuntimeKind>() };
+type Eligible = {
+  generation: number;
+  set: ReadonlySet<RuntimeKind>;
+  /** The only runner of the report, or null for all runners. */
+  runnerId: string | null;
+};
+const EMPTY_ELIGIBLE: Eligible = { generation: 0, set: new Set(), runnerId: null };
 
 /**
  * The parse progress of the host's usage index while `active`. The host publishes it only while
  * a read parses new history. A first read shows at once: it takes a while, and the page has
  * nothing else to show. A later read shows once it has parsed for `SHOW_AFTER_MS`.
  *
- * When `enabledRuntimes` changes, carried progress from the previous runtime set is discarded and
- * incoming progress entries outside the current eligible set are ignored.
+ * When `enabledRuntimes` or `runnerId` changes, carried progress from the previous selection is
+ * discarded, and incoming progress of other runtimes and runners is ignored.
  */
 export const useUsageProgress = (
   active: boolean,
   enabledRuntimes: readonly RuntimeKind[],
   scopeKey: string,
+  runnerId: string | null,
 ): UsageProgressState | null => {
   const host = useHostConnection();
   const runtimesKey = useMemo(
-    () => JSON.stringify([scopeKey, ...enabledRuntimes]),
-    [enabledRuntimes, scopeKey],
+    () => JSON.stringify([scopeKey, runnerId, ...enabledRuntimes]),
+    [enabledRuntimes, runnerId, scopeKey],
   );
   const [trackedRuntimes, setTrackedRuntimes] = useState({ key: runtimesKey, generation: 0 });
   if (trackedRuntimes.key !== runtimesKey) {
     setTrackedRuntimes({ key: runtimesKey, generation: trackedRuntimes.generation + 1 });
   }
   const { generation } = trackedRuntimes;
-  const eligibleRef = useRef<{ generation: number; set: ReadonlySet<RuntimeKind> }>(EMPTY_ELIGIBLE);
+  const eligibleRef = useRef(EMPTY_ELIGIBLE);
   const [state, setState] = useState<
     | (UsageProgressState & {
         carried: ReadonlyMap<string, Carried>;
@@ -57,8 +64,8 @@ export const useUsageProgress = (
   const visible = visibleGeneration === generation;
   const seenSinceMs = currentState?.seenSinceMs ?? null;
   useEffect(() => {
-    eligibleRef.current = { generation, set: new Set(enabledRuntimes) };
-  }, [enabledRuntimes, generation]);
+    eligibleRef.current = { generation, set: new Set(enabledRuntimes), runnerId };
+  }, [enabledRuntimes, generation, runnerId]);
   useEffect(() => {
     if (seenSinceMs === null) return;
     const timer = setTimeout(
@@ -74,7 +81,12 @@ export const useUsageProgress = (
     void host
       .subscribeUsageProgress((event) => {
         if (closed || isConnectionControlEvent(event)) return;
-        const { generation: currentGeneration, set: eligible } = eligibleRef.current;
+        const {
+          generation: currentGeneration,
+          set: eligible,
+          runnerId: only,
+        } = eligibleRef.current;
+        if (only !== null && event.runnerId !== undefined && event.runnerId !== only) return;
         if (eligible.size === 0) return;
         const runtimes = event.runtimes.filter((entry) => eligible.has(entry.runtime));
         if (event.runtimes.length > 0 && runtimes.length === 0) return;

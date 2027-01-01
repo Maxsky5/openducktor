@@ -4,19 +4,12 @@ import type {
   UsageFigure,
   UsageIndexProgress,
   UsageReport,
-  UsageSource,
 } from "@openducktor/contracts";
 import { addUsageSums, EMPTY_USAGE_SUMS, usageFigure } from "./usage-figure";
 
 type Owner = Pick<RunnerSummary, "runnerId" | "displayName">;
 type Contribution = { owner: Owner; report: UsageReport };
 const qualified = (owner: Owner, id: string) => owner.runnerId + ":" + id;
-const labeled = (owner: Owner, label: string) => owner.displayName + " · " + label;
-const qualifySource = (owner: Owner, source: UsageSource, label: typeof labeled): UsageSource => ({
-  ...source,
-  id: qualified(owner, source.id),
-  runtimeProfileNames: source.runtimeProfileNames.map((name) => label(owner, name)),
-});
 export const qualifyUsageProgress = (
   runnerId: string,
   progress: UsageIndexProgress,
@@ -30,7 +23,11 @@ export const qualifyUsageProgress = (
   })),
 });
 
-const sum = (figures: UsageFigure[], missing: boolean) =>
+/**
+ * A figure is complete when each contributor read all of its own history. A missing runner marks
+ * the whole report with `incomplete` instead: it says nothing about the history that was read.
+ */
+const sum = (figures: UsageFigure[]) =>
   usageFigure(
     figures.reduce(
       (total, row) =>
@@ -43,38 +40,36 @@ const sum = (figures: UsageFigure[], missing: boolean) =>
         }),
       EMPTY_USAGE_SUMS,
     ),
-    !missing && figures.every((row) => row.complete),
+    figures.every((row) => row.complete),
   );
 
-const combine = <A extends { figure: UsageFigure }>(
-  rows: A[],
-  key: (item: A) => string,
-  missing: boolean,
-) =>
+const combine = <A extends { figure: UsageFigure }>(rows: A[], key: (item: A) => string) =>
   Array.from(Map.groupBy(rows, key).values(), (group) => ({
     ...group[0]!,
-    figure: sum(
-      group.map((row) => row.figure),
-      missing,
-    ),
+    figure: sum(group.map((row) => row.figure)),
   }));
+
+const byProcessed = (left: { figure: UsageFigure }, right: { figure: UsageFigure }): number =>
+  right.figure.tokens.processed - left.figure.tokens.processed;
 
 export const aggregateUsage = (
   entries: Contribution[],
   missing: AggregateUsageReport["missing"],
-  /** One registered runner needs no name beside its projects and profiles. */
-  showRunner: boolean,
+  {
+    showRunner,
+    sharedProjectIds,
+  }: {
+    /** A rate problem of one runner among several names it. */
+    showRunner: boolean;
+    /** The IDs of the projects that are the same on every runner, such as a workspace. */
+    sharedProjectIds: ReadonlySet<string>;
+  },
 ): AggregateUsageReport => {
-  const label: typeof labeled = showRunner ? labeled : (_, text) => text;
   const contributors = entries.map(({ owner }) => owner.runnerId);
   const first = entries[0]?.report;
   if (!first) return { report: null, incomplete: true, missing, contributors };
-  const gaps = missing.length > 0;
   const reports = entries.map((entry) => entry.report);
-  const totals = sum(
-    reports.map((row) => row.totals),
-    gaps,
-  );
+  const totals = sum(reports.map((row) => row.totals));
   const coverage = Array.from(
     Map.groupBy(
       reports.flatMap((row) => row.coverage),
@@ -82,18 +77,23 @@ export const aggregateUsage = (
     ),
     ([runtime, group]): UsageReport["coverage"][number] => ({
       runtime,
-      state:
-        gaps || group.some((row) => row.state === "partial")
-          ? "partial"
-          : group.every((row) => row.state === "no_history")
-            ? "no_history"
-            : "complete",
+      state: group.some((row) => row.state === "partial")
+        ? "partial"
+        : group.every((row) => row.state === "no_history")
+          ? "no_history"
+          : "complete",
       issues: group.flatMap((row) => row.issues),
     }),
   );
-  const issues = entries.flatMap(({ owner, report }) =>
-    report.pricing.issue ? [label(owner, report.pricing.issue)] : [],
+  const projects = entries.flatMap(({ owner, report }) =>
+    report.byProject.map((row) =>
+      sharedProjectIds.has(row.id) ? row : { ...row, id: qualified(owner, row.id) },
+    ),
   );
+  const issues = entries.flatMap(({ owner, report: { pricing } }) => {
+    if (!pricing.issue) return [];
+    return [showRunner ? `${owner.displayName} · ${pricing.issue}` : pricing.issue];
+  });
   // A runner without a selected source prices nothing, so it has no rates to name.
   const dates = reports
     .filter((report) => report.coverage.length > 0)
@@ -101,7 +101,11 @@ export const aggregateUsage = (
   return {
     missing,
     contributors,
-    incomplete: !totals.complete,
+    incomplete: missing.length > 0 || !totals.complete,
+    byRunner: entries.map(({ owner, report }) => ({
+      runnerId: owner.runnerId,
+      figure: report.totals,
+    })),
     report: {
       timeZone: first.timeZone,
       range: first.range,
@@ -120,7 +124,6 @@ export const aggregateUsage = (
         runtimes: combine(
           reports.flatMap((report) => report.periods[index]!.runtimes),
           (row) => row.runtime,
-          gaps,
         ),
         sources: entries.flatMap(({ owner, report }) =>
           (report.periods[index]!.sources ?? []).map((row) => ({
@@ -132,22 +135,14 @@ export const aggregateUsage = (
       byRuntime: combine(
         reports.flatMap((report) => report.byRuntime),
         (row) => row.runtime,
-        gaps,
       ),
       byModel: combine(
         reports.flatMap((report) => report.byModel),
         (row) => row.id,
-        gaps,
-      ).sort((a, b) => b.figure.tokens.processed - a.figure.tokens.processed),
-      byProject: entries.flatMap(({ owner, report }) =>
-        report.byProject.map((row) => ({
-          ...row,
-          id: qualified(owner, row.id),
-          label: label(owner, row.label),
-        })),
-      ),
+      ).sort(byProcessed),
+      byProject: combine(projects, (row) => row.id).sort(byProcessed),
       sources: entries.flatMap(({ owner, report }) =>
-        (report.sources ?? []).map((source) => qualifySource(owner, source, label)),
+        (report.sources ?? []).map((source) => ({ ...source, id: qualified(owner, source.id) })),
       ),
       bySource: entries.flatMap(({ owner, report }) =>
         (report.bySource ?? []).map((row) => ({ ...row, source: qualified(owner, row.source) })),

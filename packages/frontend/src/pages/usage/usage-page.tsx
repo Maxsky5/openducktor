@@ -1,4 +1,9 @@
-import type { UsageRangeInput, UsageReport } from "@openducktor/contracts";
+import {
+  REMOTE_USAGE_RUNNER_FILTER_CAPABILITY,
+  type UsageRangeInput,
+  type UsageReport,
+} from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { describeRemoteConnectionFailure } from "@openducktor/frontend-core/lib/remote-connection-failure";
 import { LoaderCircle, ServerOff, TriangleAlert } from "lucide-react";
 import { memo, type ReactElement, type ReactNode, useMemo, useState } from "react";
@@ -14,6 +19,7 @@ import {
   RangeTabs,
   type RangeKind,
   RefreshButton,
+  RunnerFilter,
   RuntimeFilter,
 } from "./usage-filters";
 import { formatRange, formatTime, reportSeries, type UsageMetric } from "./usage-format";
@@ -67,9 +73,13 @@ function UsageMessage({
  */
 const UsageReportView = memo(function UsageReportView({
   report,
+  byRunner,
+  runners,
   metric,
 }: {
   report: UsageReport;
+  byRunner: UsageReportState["byRunner"];
+  runners: UsageReportState["runners"];
   metric: UsageMetric;
 }): ReactElement {
   const series = useMemo(() => reportSeries(report), [report]);
@@ -80,7 +90,7 @@ const UsageReportView = memo(function UsageReportView({
         <UsageMessage icon={<ServerOff className="size-5" />} title={title}>
           {text}
         </UsageMessage>
-        {report.coverage.length > 0 ? <UsageCoverage report={report} /> : null}
+        {report.coverage.length > 0 ? <UsageCoverage report={report} runners={runners} /> : null}
       </div>
     );
   }
@@ -89,8 +99,14 @@ const UsageReportView = memo(function UsageReportView({
       <UsageOverview report={report} series={series} metric={metric} />
       <UsageHighlights report={report} metric={metric} />
       <UsageTokenTypes figure={report.totals} />
-      <UsageBreakdown report={report} series={series} metric={metric} />
-      <UsageCoverage report={report} />
+      <UsageBreakdown
+        report={report}
+        series={series}
+        byRunner={byRunner}
+        runners={runners}
+        metric={metric}
+      />
+      <UsageCoverage report={report} runners={runners} />
     </div>
   );
 });
@@ -150,7 +166,12 @@ function UsageResult({
   if (report)
     return (
       <Reveal key="report">
-        <UsageReportView report={report} metric={metric} />
+        <UsageReportView
+          report={report}
+          byRunner={state.byRunner}
+          runners={state.runners}
+          metric={metric}
+        />
       </Reveal>
     );
   if (state.unavailable)
@@ -261,6 +282,7 @@ export function UsagePage(): ReactElement {
   const [rangeKind, setRangeKind] = useState<RangeKind>("last_30_days");
   const [metric, setMetric] = useState<UsageMetric>("tokens");
   const usage = useUsageReport();
+  const runnerFilter = useHostCapability(REMOTE_USAGE_RUNNER_FILTER_CAPABILITY);
   const { report, loadingSelection, configuredRuntimes, range, selectedRuntime } = usage;
 
   const chooseRange = (kind: RangeKind) => {
@@ -273,9 +295,9 @@ export function UsagePage(): ReactElement {
     <UsagePageFrame>
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
             <h1 className="text-xl font-semibold tracking-tight">Usage</h1>
-            <span className="text-faint-60" aria-hidden="true">
+            <span className="ml-1 text-faint-60" aria-hidden="true">
               /
             </span>
             <RuntimeFilter
@@ -286,6 +308,13 @@ export function UsagePage(): ReactElement {
               onRuntime={usage.selectRuntime}
               onSource={usage.selectSource}
             />
+            {runnerFilter && usage.runners.length > 1 ? (
+              <RunnerFilter
+                runners={usage.runners}
+                selectedRunnerId={usage.selectedRunnerId}
+                onRunner={usage.selectRunner}
+              />
+            ) : null}
           </div>
           <ResultLine
             report={report}
@@ -309,11 +338,6 @@ export function UsagePage(): ReactElement {
         // The form keeps its draft while filters change and reads run; it starts from the
         // applied range when the user opens it.
         <CustomRangeForm initial={customRangeOf(range, report)} onApply={usage.selectRange} />
-      ) : null}
-      {usage.contributors.length > 0 ? (
-        <p className="break-words text-sm text-muted-foreground">
-          {usage.incomplete ? "Incomplete usage" : "Usage"} from {usage.contributors.join(", ")}
-        </p>
       ) : null}
       <MissingRunners missing={usage.missing} />
       {usage.filterErrors.map((message) => (

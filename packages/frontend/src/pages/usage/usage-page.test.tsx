@@ -88,7 +88,7 @@ describe("UsagePage", () => {
       await flushQueryResult();
       expect(read).toHaveBeenCalledTimes(1);
       expect(screen.getByText("4 sessions · $12.50")).toBeTruthy();
-      expect(screen.queryByText(/^Usage from/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Runner" })).toBeNull();
     } finally {
       jest.useRealTimers();
     }
@@ -112,7 +112,7 @@ describe("UsagePage", () => {
       await flushQueryResult();
       await flushQueryResult();
       expect(read).toHaveBeenCalledTimes(2);
-      expect(screen.getByText("Usage from This computer")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Runner" }).textContent).toBe("All runners");
     } finally {
       jest.useRealTimers();
     }
@@ -173,7 +173,7 @@ describe("UsagePage", () => {
     }
   });
 
-  test("names contributors and explains which offline runner is missing from the totals", async () => {
+  test("explains which offline runner is missing from the totals", async () => {
     jest.useFakeTimers();
     try {
       renderPage(async () => report(), { listener: null }, configuredRuntimes(), [
@@ -188,7 +188,6 @@ describe("UsagePage", () => {
       await flushQueryResult();
       await flushQueryResult();
       advanceClock(MINIMUM_LOADER_MS);
-      expect(screen.getByText("Incomplete usage from This computer")).toBeTruthy();
       expect(
         screen.getByText("Studio is offline. Reconnect this runner to include its usage."),
       ).toBeTruthy();
@@ -631,8 +630,8 @@ describe("UsagePage", () => {
   test("renders named source progress rows during a cold first read before any report resolves", async () => {
     const progress: ProgressChannel = { listener: null };
     const availableSources = [
-      { id: "codex-default", runtimeKind: "codex" as const, runtimeProfileNames: ["Codex"] },
-      { id: "codex-work", runtimeKind: "codex" as const, runtimeProfileNames: ["Work"] },
+      { id: "runner-a:codex", runtimeKind: "codex" as const, runtimeProfileNames: ["Codex"] },
+      { id: "runner-a:work", runtimeKind: "codex" as const, runtimeProfileNames: ["Work"] },
     ];
     jest.useFakeTimers();
     try {
@@ -662,7 +661,12 @@ describe("UsagePage", () => {
             { runtime: "codex", progress: 0.5, done: false, sessions: { done: 2, total: 4 } },
           ],
           sources: [
-            { source: "codex-work", progress: 0.5, done: false, sessions: { done: 2, total: 4 } },
+            {
+              source: "runner-a:work",
+              progress: 0.5,
+              done: false,
+              sessions: { done: 2, total: 4 },
+            },
           ],
           availableSources,
         }),
@@ -676,15 +680,74 @@ describe("UsagePage", () => {
     }
   });
 
+  test("shows each runtime once across runners, and reads one runner on selection", async () => {
+    const studio = { runnerId: crypto.randomUUID(), displayName: "Studio", figure: figure() };
+    const sourceOf = (runnerId: string) => `${runnerId}:claude`;
+    const ids = [TEST_RUNNER_ID, studio.runnerId].map(sourceOf);
+    jest.useFakeTimers();
+    try {
+      const { read } = renderPage(
+        async () =>
+          report({
+            sources: ids.map((id) => ({
+              id,
+              runtimeKind: "claude",
+              runtimeProfileNames: ["Claude"],
+            })),
+            bySource: ids.map((source) => ({ source, figure: figure() })),
+            byProject: [
+              { id: "repo", label: "openducktor", figure: figure() },
+              { id: `${studio.runnerId}:app`, label: "app", figure: figure() },
+            ],
+            sourceCoverage: ids.map((source, index) => ({
+              source,
+              state: index === 0 ? "complete" : "no_history",
+              issues: [],
+            })),
+          }),
+        { listener: null },
+        configuredRuntimes(),
+        [],
+        [studio],
+      );
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(MINIMUM_LOADER_MS);
+      const overview = within(screen.getByRole("region", { name: "Overview" }));
+      expect(overview.getAllByText("Claude Code")).toHaveLength(1);
+      const coverage = within(screen.getByRole("region", { name: "Sources" }));
+      expect(coverage.getByText("This computer")).toBeTruthy();
+      expect(coverage.getByText("Studio")).toBeTruthy();
+      expect(coverage.getByText("No history")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("radio", { name: "Runner" }));
+      const rows = screen.getAllByRole("row").map((row) => row.textContent);
+      expect(rows[1]).toContain("This computerClaude Code");
+      expect(rows[2]).toContain("StudioClaude Code");
+
+      fireEvent.click(screen.getByRole("radio", { name: "Project" }));
+      const projects = screen.getAllByRole("row").map((row) => row.textContent);
+      expect(projects[1]).toStartWith("1openducktor4 sessions");
+      expect(projects[2]).toStartWith("2appStudio4 sessions");
+
+      fireEvent.click(screen.getByRole("button", { name: "Runner" }));
+      fireEvent.click(screen.getByRole("option", { name: "Studio Online" }));
+      await flushQueryResult();
+      expect(read.mock.calls.at(-1)?.[0].targetRunnerId).toBe(studio.runnerId);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test("reconciles usage source selection across inventory changes", () => {
     const sources = [
-      { id: "codex-default", runtimeKind: "codex" as const, runtimeProfileNames: ["Codex"] },
-      { id: "codex-work", runtimeKind: "codex" as const, runtimeProfileNames: ["Work"] },
+      { id: "runner-a:codex", runtimeKind: "codex" as const, runtimeProfileNames: ["Codex"] },
+      { id: "runner-a:work", runtimeKind: "codex" as const, runtimeProfileNames: ["Work"] },
     ];
-    const selected = { id: "codex-work", runtimeKind: "codex" as const };
+    const selected = { id: "runner-a:work", runtimeKind: "codex" as const };
     expect(reconcileUsageSelection("codex", selected, ["codex"], sources)).toEqual({
       runtime: "codex",
-      sourceId: "codex-work",
+      sourceId: "runner-a:work",
     });
     expect(reconcileUsageSelection("codex", selected, ["codex"], [sources[0]!])).toEqual({
       runtime: null,

@@ -158,7 +158,7 @@ export const highlightFigures = (report: UsageReport, metric: UsageMetric): High
     cacheHit: {
       value: formatShare(cacheRead / inputSide),
       share: cacheRead / inputSide,
-      detail: `${formatCompactCount(cacheRead)} of ${formatCompactCount(inputSide)} input tokens from cache`,
+      detail: `${formatCompactCount(cacheRead)} of ${formatCompactCount(inputSide)} input tokens`,
     },
     busiest: {
       value: formatMetric(peak, metric),

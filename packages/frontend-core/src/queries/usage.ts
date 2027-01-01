@@ -49,6 +49,7 @@ const usageReportQueryKey = (
     input.runtime,
     input.usageSourceId ?? null,
     sourceScopeKey,
+    input.targetRunnerId ?? null,
   ] as const;
 
 /** True when a Usage report query key belongs to the given enabled runtime set. */

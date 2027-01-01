@@ -11,7 +11,7 @@ import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-st
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import { usageSourcesQueryOptions } from "@openducktor/frontend-core/queries/usage";
 import { useQueries } from "@tanstack/react-query";
-import { isDefaultProfileName, USAGE_RUNTIMES } from "./usage-format";
+import { USAGE_RUNTIMES } from "./usage-format";
 
 const enabledUsageRuntimes = (
   agentRuntimes: AgentRuntimes,
@@ -45,24 +45,14 @@ function reportScope(
 ) {
   const registered = registry?.runners.filter((row) => row.status !== "revoked") ?? [];
   const online = registered.filter((row) => row.status === "online");
-  const showRunner = registered.length > 1;
   const sources = inventory?.flatMap((items, index) => {
     const runner = online[index]!;
-    return items.map((source) => ({
-      ...source,
-      id: runner.runnerId + ":" + source.id,
-      runtimeProfileNames: showRunner
-        ? source.runtimeProfileNames.map((name) =>
-            isDefaultProfileName(source.runtimeKind, name)
-              ? runner.displayName
-              : `${runner.displayName} · ${name}`,
-          )
-        : source.runtimeProfileNames,
-    }));
+    return items.map((source) => ({ ...source, id: runner.runnerId + ":" + source.id }));
   });
   const kinds = new Set(sources?.map((row) => row.runtimeKind));
   return {
-    showRunner,
+    /** The registered runners. */
+    registered,
     runtimes: configured ?? USAGE_RUNTIMES.filter((kind) => kinds.has(kind)),
     sources,
     key: JSON.stringify([
@@ -72,7 +62,8 @@ function reportScope(
         row.runnerId,
         row.status === "online" ? row.instanceId : null,
         row.reason,
-        showRunner && row.displayName,
+        // A rate problem names its runner when the report covers several.
+        registered.length > 1 && row.displayName,
       ]),
       usageSourcesScopeKey(sources),
     ]),
@@ -113,7 +104,6 @@ export function useUsageScope() {
   );
   return {
     ...current,
-    runners,
     hasRuntimeSettingsSnapshot: !!machines.data && loaded,
     isLoadingRuntimeSettings:
       machines.isPending || (single ? runtimes.isLoadingRuntimeSettings : !loaded),

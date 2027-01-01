@@ -1,7 +1,8 @@
-import type { UsageFigure, UsagePeriod, UsageReport } from "@openducktor/contracts";
+import type { RunnerSummary, UsageFigure, UsagePeriod, UsageReport } from "@openducktor/contracts";
 import { ChevronDown } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
+import { RunnerIcon } from "@/components/features/runners/runner-owner";
 import { Button } from "@/components/ui/button";
 import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 import { cn } from "@/lib/utils";
@@ -19,19 +20,31 @@ import {
   periodSeriesTotal,
   providerName,
   periodName,
+  runnerOfId,
   shareOf,
   shownValue,
+  USAGE_RUNTIME_LABELS,
+  USAGE_RUNTIMES,
   type UsageMetric,
   type UsageSeriesItem,
 } from "./usage-format";
 import { Explained, IncompleteMark, MetricValue, SectionHeading } from "./usage-parts";
+import type { UsageReportState } from "./use-usage-report";
 
-type BreakdownView = "model" | "project" | "period";
+type BreakdownView = "model" | "project" | "runner" | "period";
 
 /** Rows shown before Show all. */
 const COLLAPSED_ROWS = 10;
 
-type RankedRow = { id: string; name: string; detail: string | null; figure: UsageFigure };
+type RankedRow = {
+  id: string;
+  name: string;
+  detail: string | null;
+  /** True when only the detail tells the row from a row of the same name. */
+  keepsDetail?: boolean;
+  figure: UsageFigure;
+  icon?: ReactNode;
+};
 
 const byValue =
   (metric: UsageMetric) =>
@@ -126,11 +139,22 @@ function RankedTable({
                 </td>
                 <td className={cn(CELL, "relative min-w-0")}>
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <span className="flex min-w-0 items-baseline gap-2">
+                    <span
+                      className={cn(
+                        "flex min-w-0 gap-2",
+                        row.icon ? "items-center" : "items-baseline",
+                      )}
+                    >
+                      {row.icon}
                       <span className="truncate font-medium">{row.name}</span>
                       {row.detail ? (
                         // A narrow page keeps the width for the name.
-                        <span className="hidden truncate text-xs text-muted-foreground @3xl:inline">
+                        <span
+                          className={cn(
+                            "truncate text-xs text-muted-foreground",
+                            !row.keepsDetail && "hidden @3xl:inline",
+                          )}
+                        >
                           {row.detail}
                         </span>
                       ) : null}
@@ -354,25 +378,66 @@ const modelRows = (report: UsageReport): RankedRow[] =>
     figure: row.figure,
   }));
 
-const projectRows = (report: UsageReport): RankedRow[] =>
-  report.byProject.map((row) => ({
-    id: row.id,
-    name: row.label,
-    detail: null,
-    figure: row.figure,
-  }));
+/** Equal folders of two runners stay two projects, so a folder names its runner. */
+const projectRows = (
+  report: UsageReport,
+  runners: readonly RunnerSummary[],
+  showRunners: boolean,
+): RankedRow[] =>
+  report.byProject.map((row) => {
+    const runner = runners.find((entry) => entry.runnerId === runnerOfId(row.id));
+    return {
+      id: row.id,
+      name: row.label,
+      detail: showRunners ? (runner?.displayName ?? null) : null,
+      keepsDetail: true,
+      figure: row.figure,
+    };
+  });
 
-/** Models, projects, or periods of the report in one table. */
+/** The runners of a report, each with the runtimes that it used. */
+const runnerRows = (
+  report: UsageReport,
+  byRunner: UsageReportState["byRunner"],
+  runners: readonly RunnerSummary[],
+): RankedRow[] =>
+  byRunner.map(({ runnerId, figure }) => {
+    const runner = runners.find((row) => row.runnerId === runnerId);
+    const active = new Set(
+      (report.bySource ?? []).flatMap(({ source, figure: { sessions } }) =>
+        sessions > 0 && runnerOfId(source) === runnerId ? [source] : [],
+      ),
+    );
+    const used = USAGE_RUNTIMES.filter((runtime) =>
+      report.sources?.some((source) => source.runtimeKind === runtime && active.has(source.id)),
+    );
+    return {
+      id: runnerId,
+      name: runner?.displayName ?? runnerId,
+      detail: used.map((runtime) => USAGE_RUNTIME_LABELS[runtime]).join(", ") || null,
+      figure,
+      icon: <RunnerIcon status={runner?.status} className="size-4 text-muted-foreground" />,
+    };
+  });
+
+/** Models, projects, runners, or periods of the report in one table. */
 export function UsageBreakdown({
   report,
   series,
+  byRunner,
+  runners,
   metric,
 }: {
   report: UsageReport;
   series: readonly UsageSeriesItem[];
+  byRunner: UsageReportState["byRunner"];
+  runners: readonly RunnerSummary[];
   metric: UsageMetric;
 }): ReactElement {
-  const [view, setView] = useState<BreakdownView>("model");
+  const [selectedView, setView] = useState<BreakdownView>("model");
+  const showRunners = byRunner.length > 1;
+  // A report of one runner has no runners to compare.
+  const view = selectedView === "runner" && !showRunners ? "model" : selectedView;
   let table: ReactNode;
   if (view === "model")
     table = (
@@ -386,8 +451,17 @@ export function UsageBreakdown({
   else if (view === "project")
     table = (
       <RankedTable
-        rows={projectRows(report)}
+        rows={projectRows(report, runners, showRunners)}
         nameHeader="Project"
+        totals={report.totals}
+        metric={metric}
+      />
+    );
+  else if (view === "runner")
+    table = (
+      <RankedTable
+        rows={runnerRows(report, byRunner, runners)}
+        nameHeader="Runner"
         totals={report.totals}
         metric={metric}
       />
@@ -404,10 +478,14 @@ export function UsageBreakdown({
             value={view}
             onValueChange={setView}
             // A narrow page gives the views a full-width row, as the ranges have.
-            className="grid w-full grid-cols-3 @lg:inline-flex @lg:w-fit"
+            className={cn(
+              "grid w-full @lg:inline-flex @lg:w-fit",
+              showRunners ? "grid-cols-4" : "grid-cols-3",
+            )}
           >
             <ToggleTabsItem value="model">Model</ToggleTabsItem>
             <ToggleTabsItem value="project">Project</ToggleTabsItem>
+            {showRunners ? <ToggleTabsItem value="runner">Runner</ToggleTabsItem> : null}
             <ToggleTabsItem value="period">{PERIOD_TEXT[report.granularity].label}</ToggleTabsItem>
           </ToggleTabs>
         }

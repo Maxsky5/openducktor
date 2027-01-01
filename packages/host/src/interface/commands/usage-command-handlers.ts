@@ -1,12 +1,14 @@
 import { usageReportReadInputSchema } from "@openducktor/contracts";
-import { readServerUsage } from "../../application/usage/server-usage";
-import type { RunnerRegistryPort } from "../../ports/runner-registry-port";
+import {
+  readServerUsage,
+  type ServerUsageDependencies,
+} from "../../application/usage/server-usage";
 import { type HostCommandArgs, parseCommandInput } from "./command-inputs";
 
-export const createUsageCommandHandlers = (registry: RunnerRegistryPort) => ({
+export const createUsageCommandHandlers = (dependencies: ServerUsageDependencies) => ({
   usage_report_read: (args: HostCommandArgs) =>
     readServerUsage(
-      registry,
+      dependencies,
       parseCommandInput(usageReportReadInputSchema, args, "usage_report_read"),
     ),
 });

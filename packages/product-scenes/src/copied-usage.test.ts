@@ -106,7 +106,7 @@ describe("usage scene copies", () => {
       expect(expected.note).toBeNull();
       expect(tiles.cacheHit.value).toBe(format.formatShare(expected.cacheHit.rate ?? 0));
       expect(tiles.cacheHit.detail).toBe(
-        `${format.formatCompactCount(expected.cacheHit.cacheRead)} of ${format.formatCompactCount(expected.cacheHit.inputSide)} input tokens from cache`,
+        `${format.formatCompactCount(expected.cacheHit.cacheRead)} of ${format.formatCompactCount(expected.cacheHit.inputSide)} input tokens`,
       );
       expect(tiles.busiest.index).toBe(expected.busiest.index);
       expect(tiles.busiest.values).toEqual(expected.values);
@@ -220,7 +220,7 @@ describe("usage scene copies", () => {
       "label={`${adjective} average`}",
       'label="Per session"',
       'title="Highlights"',
-      "input tokens from cache`",
+      "input tokens`",
       " active`}",
       'detail={`Over ${formatCountOf(sessions, "active session")}`}',
       "/> Total </span>",

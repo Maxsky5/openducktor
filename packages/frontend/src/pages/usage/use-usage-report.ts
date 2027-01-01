@@ -1,5 +1,6 @@
 import {
   type AggregateUsageReport,
+  type RunnerSummary,
   jsonValuesEqual,
   type RuntimeKind,
   type UsageRangeInput,
@@ -20,7 +21,7 @@ import {
 } from "@openducktor/frontend-core/queries/usage";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { USAGE_RUNTIMES } from "./usage-format";
+import { runnerOfId, USAGE_RUNTIMES } from "./usage-format";
 import { type UsageProgressState, useUsageProgress } from "./use-usage-progress";
 
 /** What the page shows of the selection, report, and runtime-settings state. */
@@ -38,11 +39,15 @@ export type UsageReportState = {
   selectRange: (nextRange: UsageRangeInput) => void;
   selectRuntime: (nextRuntime: RuntimeKind | null) => void;
   selectSource: (nextSourceId: string | null, runtimeKind: RuntimeKind | null) => void;
+  /** The registered runners. */
+  runners: readonly RunnerSummary[];
+  /** The runner that the report is limited to, or null for all runners. */
+  selectedRunnerId: string | null;
+  selectRunner: (nextRunnerId: string | null) => void;
+  /** The total of each runner of the report. */
+  byRunner: NonNullable<AggregateUsageReport["byRunner"]>;
   /** The result of the selection. A failed read of a new selection has none. */
   report: UsageReport | undefined;
-  /** The runners of the report. It is empty while only one runner exists. */
-  contributors: string[];
-  incomplete: boolean;
   missing: AggregateUsageReport["missing"];
   filterErrors: string[];
   noResult: boolean;
@@ -61,6 +66,7 @@ export type UsageReportState = {
 
 const EMPTY_RUNTIMES: readonly RuntimeKind[] = [];
 const EMPTY_SOURCES: readonly UsageSource[] = [];
+const EMPTY_BY_RUNNER: UsageReportState["byRunner"] = [];
 
 type SelectedUsageSource = {
   id: string;
@@ -96,14 +102,38 @@ export const reconcileUsageSelection = (
   return { runtime: resolveSelectedRuntime(runtime, configuredRuntimes), sourceId: null };
 };
 
+/** The selected runner while it is registered. */
+const registeredRunnerId = (
+  runnerId: string | null,
+  registered: readonly RunnerSummary[],
+): string | null => (registered.some((runner) => runner.runnerId === runnerId) ? runnerId : null);
+
+/** The runtimes and sources that the menu offers: those of the selected runner, or all. */
+const offeredByRunner = (
+  runnerId: string | null,
+  runtimes: readonly RuntimeKind[],
+  sources: readonly UsageSource[] | undefined,
+) => {
+  if (runnerId === null || !sources) return { runtimes, sources };
+  const own = sources.filter((source) => runnerOfId(source.id) === runnerId);
+  return {
+    runtimes: runtimes.filter((runtime) => own.some((source) => source.runtimeKind === runtime)),
+    sources: own,
+  };
+};
+
 const buildReportReadInput = (
   range: UsageRangeInput,
   runtime: RuntimeKind | null,
   usageSourceId: string | null,
+  runnerId: string | null,
 ): UsageReportReadInput => {
   const input: UsageReportReadInput = { range, runtime };
   if (usageSourceId !== null) {
     input.usageSourceId = usageSourceId;
+  }
+  if (runnerId !== null) {
+    input.targetRunnerId = runnerId;
   }
   return input;
 };
@@ -115,6 +145,7 @@ const useUsageRefresh = ({
   range,
   selectedRuntime,
   selectedSource,
+  selectedRunnerId,
   refreshRuntimeSettings,
   refetchReport,
 }: {
@@ -124,6 +155,7 @@ const useUsageRefresh = ({
   range: UsageRangeInput;
   selectedRuntime: RuntimeKind | null;
   selectedSource: SelectedUsageSource | null;
+  selectedRunnerId: string | null;
   refreshRuntimeSettings: () => Promise<UsageScope | void>;
   refetchReport: () => void;
 }) => {
@@ -160,15 +192,19 @@ const useUsageRefresh = ({
         // When eligibility changes, the page reads the new query key once with refresh: true
         // (preserved across automatic retries).
         if (!jsonValuesEqual(configuredRuntimes, nextRuntimes) || nextScopeKey !== sourceScopeKey) {
+          const nextRunnerId = next
+            ? registeredRunnerId(selectedRunnerId, next.registered)
+            : selectedRunnerId;
+          const offered = offeredByRunner(nextRunnerId, nextRuntimes, next?.sources);
           const reconciled = reconcileUsageSelection(
             selectedRuntime,
             selectedSource,
-            nextRuntimes,
-            next?.sources,
+            offered.runtimes,
+            offered.sources,
           );
           markUsageReportRefresh(
             queryClient,
-            buildReportReadInput(range, reconciled.runtime, reconciled.sourceId),
+            buildReportReadInput(range, reconciled.runtime, reconciled.sourceId, nextRunnerId),
             nextRuntimes,
             nextScopeKey,
           );
@@ -244,8 +280,7 @@ export const useUsageReport = (): UsageReportState => {
     runtimes,
     sources: hostUsageSources,
     key: sourceScopeKey,
-    runners,
-    showRunner,
+    registered,
     filterErrors,
     hasRuntimeSettingsSnapshot,
     isLoadingRuntimeSettings,
@@ -255,6 +290,8 @@ export const useUsageReport = (): UsageReportState => {
   const [range, setRange] = useState<UsageRangeInput>({ kind: "last_30_days" });
   const [runtime, setRuntime] = useState<RuntimeKind | null>(null);
   const [selectedSource, setSelectedSource] = useState<SelectedUsageSource | null>(null);
+  const [runner, setRunner] = useState<string | null>(null);
+  const selectedRunnerId = registeredRunnerId(runner, registered);
 
   const configuredRuntimesKey = hasRuntimeSettingsSnapshot ? runtimes.join(",") : "";
   const configuredRuntimes = useMemo(() => {
@@ -262,11 +299,12 @@ export const useUsageReport = (): UsageReportState => {
     const enabled = new Set(configuredRuntimesKey.split(","));
     return USAGE_RUNTIMES.filter((candidate) => enabled.has(candidate));
   }, [configuredRuntimesKey]);
+  const offered = offeredByRunner(selectedRunnerId, configuredRuntimes, hostUsageSources);
   const reconciledSelection = reconcileUsageSelection(
     runtime,
     selectedSource,
-    configuredRuntimes,
-    hostUsageSources,
+    offered.runtimes,
+    offered.sources,
   );
   const selectedRuntime = reconciledSelection.runtime;
   const selectedSourceId = reconciledSelection.sourceId;
@@ -285,8 +323,8 @@ export const useUsageReport = (): UsageReportState => {
   }, [configuredRuntimes, hasRuntimeSettingsSnapshot, queryClient, sourceScopeKey]);
 
   const readInput = useMemo(
-    () => buildReportReadInput(range, selectedRuntime, selectedSourceId),
-    [range, selectedRuntime, selectedSourceId],
+    () => buildReportReadInput(range, selectedRuntime, selectedSourceId, selectedRunnerId),
+    [range, selectedRuntime, selectedSourceId, selectedRunnerId],
   );
 
   const query = useQuery({
@@ -300,9 +338,14 @@ export const useUsageReport = (): UsageReportState => {
 
   const aggregate = query.data;
   const reportSources = aggregate?.report?.sources;
-  const progress = useUsageProgress(query.isFetching, configuredRuntimes, sourceScopeKey);
+  const progress = useUsageProgress(
+    query.isFetching,
+    configuredRuntimes,
+    sourceScopeKey,
+    selectedRunnerId,
+  );
   const usageSources =
-    hostUsageSources ??
+    offered.sources ??
     (reportSources && reportSources.length > 0
       ? reportSources
       : (progress?.progress.availableSources ?? EMPTY_SOURCES));
@@ -314,6 +357,7 @@ export const useUsageReport = (): UsageReportState => {
       range,
       selectedRuntime,
       selectedSource,
+      selectedRunnerId,
       refreshRuntimeSettings,
       refetchReport: () => void query.refetch(),
     });
@@ -335,8 +379,14 @@ export const useUsageReport = (): UsageReportState => {
     );
   };
 
+  // A runtime or a source that the new runner does not have falls back to all runtimes.
+  const selectRunner = (nextRunnerId: string | null) => {
+    cancelPendingRefresh();
+    setRunner(nextRunnerId);
+  };
+
   return {
-    configuredRuntimes,
+    configuredRuntimes: offered.runtimes,
     usageSources,
     range,
     selectedRuntime,
@@ -344,13 +394,11 @@ export const useUsageReport = (): UsageReportState => {
     selectRange,
     selectRuntime,
     selectSource,
+    runners: registered,
+    selectedRunnerId,
+    selectRunner,
+    byRunner: aggregate?.byRunner ?? EMPTY_BY_RUNNER,
     noResult: aggregate?.report === null,
-    contributors: showRunner
-      ? (aggregate?.contributors.map(
-          (id) => runners.find((row) => row.runnerId === id)?.displayName ?? id,
-        ) ?? [])
-      : [],
-    incomplete: aggregate?.incomplete ?? false,
     missing: aggregate?.missing ?? [],
     filterErrors,
     ...deriveUsageQueryView(

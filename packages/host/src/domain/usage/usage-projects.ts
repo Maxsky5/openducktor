@@ -15,6 +15,17 @@ export type UsageProjectGroup = { key: string; workspaceName: string | null; pat
 
 const UNKNOWN_PROJECT: UsageProjectGroup = { key: "unknown", workspaceName: null, path: null };
 
+const workspaceKey = (workspaceId: string): string => `workspace:${workspaceId}`;
+
+/**
+ * The project keys that mean the same on every runner. A folder key does not: equal paths on two
+ * computers can hold different projects.
+ */
+export const sharedUsageProjectKeys = (workspaceIds: readonly string[]): string[] => [
+  UNKNOWN_PROJECT.key,
+  ...workspaceIds.map(workspaceKey),
+];
+
 /** The git repository of recorded folders. See `createUsageRepositoryResolver`. */
 export type UsageRepositoryEvidence = {
   fromGit: ReadonlyMap<string, string>;
@@ -52,7 +63,7 @@ export const createUsageProjectGrouping = (
         Number(left.workspace !== null) - Number(right.workspace !== null),
     );
   const workspaceGroup = (workspace: UsageWorkspace): UsageProjectGroup => ({
-    key: `workspace:${workspace.workspaceId}`,
+    key: workspaceKey(workspace.workspaceId),
     workspaceName: workspace.name,
     path: null,
   });
