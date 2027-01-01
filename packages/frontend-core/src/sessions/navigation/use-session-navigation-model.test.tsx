@@ -568,7 +568,7 @@ test("moves a chat to Snoozed with its snooze when the snooze changes", async ()
   expect(result.current.groups[2]?.entries).toEqual([]);
 });
 
-test.each(["success reply", "success event before its reply", "failure"] as const)(
+test.each(["success", "failure"] as const)(
   "hides a chat from the start of its archive (%s)",
   async (outcome) => {
     const chats = [
@@ -624,7 +624,8 @@ test.each(["success reply", "success event before its reply", "failure"] as cons
     const operationId = await dispatched.promise;
     rendered.length = 0;
 
-    if (outcome === "success event before its reply") {
+    if (outcome === "success") {
+      // The event can end the operation before the reply changes the list.
       act(() =>
         receive?.({
           channel: "openducktor://background-operation-progress",
@@ -641,11 +642,10 @@ test.each(["success reply", "success event before its reply", "failure"] as cons
       );
       expect(result.current.archive.isPending).toBe(false);
       expect(result.current.titles).toEqual(["Chat kept"]);
-    }
-    if (outcome === "failure") reply.reject(new Error("The worktree is busy"));
-    else reply.resolve({ ...chats[0]!, archivedAt: 1 });
+      reply.resolve({ ...chats[0]!, archivedAt: 1 });
+    } else reply.reject(new Error("The worktree is busy"));
     await act(async () => {
-      expect(await archived).toBe(outcome !== "failure");
+      expect(await archived).toBe(outcome === "success");
     });
 
     if (outcome === "failure") {

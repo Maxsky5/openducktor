@@ -360,11 +360,6 @@ test.each(
     }
     if (selection === "left")
       fireEvent.click(view.getByRole("link", { name: "Kanban", hidden: true }));
-    await act(async () => {
-      view.client.setQueryData(workspaceSessionQueryKeys.list("beta", false), [
-        chatRecord(remaining),
-      ]);
-    });
     await act(async () => done.resolve({ ...record, archivedAt: NOW }));
     await waitFor(
       () => {

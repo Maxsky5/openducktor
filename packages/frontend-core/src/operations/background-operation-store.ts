@@ -2,6 +2,7 @@ import type {
   BackgroundOperationSnapshot,
   BackgroundOperationTarget,
   WorkspaceRef,
+  WorkspaceSessionRefInput,
   WorkspaceTextFileReadResult,
 } from "@openducktor/contracts";
 import { BACKGROUND_OPERATION_EVENT_STREAM_NAME } from "@openducktor/contracts";
@@ -54,8 +55,6 @@ type OperationHandlers = {
 
 type WorkspaceIdentity = Pick<WorkspaceRef, "workspaceId">;
 
-type ArchivingChat = { readonly workspaceId: string; readonly sessionId: string };
-
 const SUCCESS_DURATION = 10_000;
 const targetKey = ({
   workspace,
@@ -101,7 +100,7 @@ export const createBackgroundOperationStore = (
   // Navigation can return to an archived chat after its toast has gone.
   const completedArchives = new Set<string>();
   /** Changes only when an archive starts or ends, so progress renders no session list. */
-  let archivingChats: readonly ArchivingChat[] = [];
+  let archivingChats: readonly WorkspaceSessionRefInput[] = [];
   const archiveDrafts = new Map<string, ArchiveFileDraft>();
   const draftKey = (workspaceId: string, sessionId: string, fileId: string) =>
     JSON.stringify([workspaceId, sessionId, fileId]);
@@ -355,7 +354,7 @@ export const createBackgroundOperationStore = (
       }
       entries.set(id, entry);
       running.set(key, id);
-      const archivingChat: ArchivingChat | null =
+      const archivingChat: WorkspaceSessionRefInput | null =
         origin.target.kind === "chat"
           ? { workspaceId: origin.workspace.workspaceId, sessionId: origin.target.sessionId }
           : null;

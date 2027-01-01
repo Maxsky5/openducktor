@@ -53,7 +53,6 @@ import { sessionEntryTimeText } from "@openducktor/frontend-core/sessions/naviga
 import { isSessionEntryWaitingOnBackground } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import { SessionEntryRuntimeIcon } from "./session-navigation-parts";
 import { SessionPreviewPendingRequests } from "./session-preview-pending-input";
-import { useSetSessionRowAside } from "./session-entry-preview";
 import { useSessionMenu } from "./session-menu-provider";
 import { SessionPreviewCommands } from "./session-command-activity";
 import {
@@ -233,7 +232,6 @@ function SessionPreviewHeader({
         ) : null}
         {workspaceSession ? (
           <SessionPreviewArchiveButton
-            entryKey={entry.key}
             workspace={entry.workspace}
             record={workspaceSession}
             onOpenDialog={onOpenDialog}
@@ -254,20 +252,17 @@ function SessionPreviewHeader({
 }
 
 function SessionPreviewArchiveButton({
-  entryKey,
   workspace,
   record,
   onOpenDialog,
   onCloseAutoFocus,
 }: {
-  entryKey: string;
   workspace: SessionNavigationWorkspace;
   record: WorkspaceSession;
   onOpenDialog: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }): ReactElement {
   const { requestDialog } = useSessionMenu();
-  const setAside = useSetSessionRowAside();
   return (
     <Button
       type="button"
@@ -278,8 +273,6 @@ function SessionPreviewArchiveButton({
       title={SESSION_MENU_LABELS.archive}
       onClick={() => {
         onOpenDialog();
-        // The row leaves before the dialog returns the focus.
-        setAside(entryKey);
         requestDialog({ action: "archive", workspace, record, onCloseAutoFocus });
       }}
     >

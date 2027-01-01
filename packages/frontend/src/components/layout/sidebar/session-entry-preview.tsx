@@ -548,6 +548,8 @@ export function SessionEntryPreview({
             titleId={titleId}
             onOpenDialog={() => {
               keyboard.current = false;
+              // Only Archive opens a dialog here. The row leaves before it returns the focus.
+              controller.setAside(entry.key);
               close();
             }}
             onCloseAutoFocus={restoreFocus}
