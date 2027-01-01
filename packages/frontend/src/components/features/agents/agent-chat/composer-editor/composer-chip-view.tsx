@@ -5,6 +5,7 @@ import {
   needsSpaceAfterReference,
   needsSpaceBeforeReference,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
+import { cn } from "@/lib/utils";
 import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { createStore, type StoreApi, useStore } from "zustand";
@@ -25,8 +26,9 @@ import {
   selectPosition,
 } from "./composer-document";
 
-// A chip is as high as a line and aligns to its top, so a line with a chip keeps its height.
-const CHIP_LAYOUT_CLASS_NAME = "mx-0.5 mr-2 max-w-48 align-top";
+// A chip is as high as the text next to it and aligns to its top, so a line with a chip keeps its height.
+const CHIP_ALIGNMENT = "align-top";
+const CHIP_LAYOUT_CLASS_NAME = cn("mx-0.5 mr-2 max-w-48", CHIP_ALIGNMENT);
 
 const isInButton = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest("button,a") !== null;
@@ -41,13 +43,16 @@ function ComposerChip({
   switch (segment.kind) {
     case "slash_command":
       return (
-        <AgentChatSlashCommandChip command={segment.command} className={CHIP_LAYOUT_CLASS_NAME} />
+        <AgentChatSlashCommandChip
+          command={segment.command}
+          className={cn(CHIP_LAYOUT_CLASS_NAME, "max-w-full")}
+        />
       );
     case "file_reference":
       return (
         <AgentChatFileReferenceChip
           file={segment.file}
-          className="ml-0 mr-2 max-w-full align-top"
+          className={cn("ml-0 mr-2 max-w-full", CHIP_ALIGNMENT)}
         />
       );
     case "skill_mention":
@@ -65,12 +70,17 @@ function ComposerChip({
       return (
         <AgentChatTerminalExcerptChip
           excerpt={segment.excerpt}
-          className="mx-0.5 mr-2 align-top"
+          className={cn("mx-0.5 mr-2", CHIP_ALIGNMENT)}
           onRemove={onRemove}
         />
       );
     case "model_mention":
-      return <MessageModelMention target={segment.target} className="align-top" />;
+      return (
+        <MessageModelMention
+          target={segment.target}
+          className={cn("cursor-[inherit] leading-6", CHIP_ALIGNMENT)}
+        />
+      );
     case "pull_request_reference":
       return (
         <PullRequestChip pullRequest={segment.pullRequest} className={CHIP_LAYOUT_CLASS_NAME} />
@@ -80,7 +90,7 @@ function ComposerChip({
         <AgentChatSessionChip
           address={segment.session}
           title={segment.label}
-          className="mr-2 align-top"
+          className={cn("mr-2", CHIP_ALIGNMENT)}
         />
       );
   }
@@ -91,7 +101,7 @@ type ShownChip = {
   key: string;
   element: HTMLElement;
   segment: ComposerChipSegment;
-  /** Removes the chip and gives the focus to the editor. */
+  /** Removes the chip and puts the caret in its place. */
   remove: () => void;
   focusEditor: () => void;
 };
@@ -145,31 +155,40 @@ const pressChip = (view: EditorView, event: globalThis.MouseEvent): boolean => {
   return true;
 };
 
+/** The space before a chip that has no text before it on its line: a place for the caret. */
+const leadingSpace = (
+  kind: ComposerChipSegment["kind"],
+  previous: ComposerChipSegment["kind"] | undefined,
+): string => (kind === "model_mention" && previous === "model_mention" ? "pl-1" : "pl-px");
+
 /**
- * Shows the space that the sent message gets between a model mention and a word next to it. The
- * draft has no such space, so it is only a decoration.
+ * Shows the space that the sent message gets between a model mention and a word next to it, and the
+ * place for the caret before a chip without text. The draft has no such space, so it is only a
+ * decoration.
  */
-const modelMentionSpacing = new Plugin({
+const chipSpacing = new Plugin({
   props: {
     decorations: ({ doc }) => {
       const spaced: Decoration[] = [];
       doc.descendants((node, position, parent, index) => {
-        if (node.type.name !== CHIP_NODE || chipSegmentOf(node).kind !== "model_mention") return;
-        const before = index > 0 ? parent?.child(index - 1).text : undefined;
-        const after =
-          parent && index + 1 < parent.childCount ? parent.child(index + 1).text : undefined;
-        const classNames = [
-          before && needsSpaceBeforeReference(before)
-            ? "before:whitespace-normal before:content-['_']"
-            : "",
-          after && needsSpaceAfterReference(after)
-            ? "after:whitespace-normal after:content-['_']"
-            : "",
-        ].filter(Boolean);
-        if (classNames.length > 0)
-          spaced.push(
-            Decoration.node(position, position + node.nodeSize, { class: classNames.join(" ") }),
-          );
+        if (node.type.name !== CHIP_NODE || !parent) return;
+        const { kind } = chipSegmentOf(node);
+        const before = index > 0 ? parent.child(index - 1) : null;
+        const after = index + 1 < parent.childCount ? parent.child(index + 1) : null;
+        const isModel = kind === "model_mention";
+        const className = cn(
+          !before?.isText && leadingSpace(kind, before ? chipSegmentOf(before).kind : undefined),
+          isModel &&
+            before?.text &&
+            needsSpaceBeforeReference(before.text) &&
+            "before:whitespace-normal before:content-['_']",
+          isModel &&
+            after?.text &&
+            needsSpaceAfterReference(after.text) &&
+            "after:whitespace-normal after:content-['_']",
+        );
+        if (className)
+          spaced.push(Decoration.node(position, position + node.nodeSize, { class: className }));
       });
       return DecorationSet.create(doc, spaced);
     },
@@ -200,10 +219,8 @@ export const createChipNode = (chips: ShownChips) =>
           remove: () => {
             const position = getPos();
             if (!editor.isEditable || position === undefined) return;
-            dispatchUndoStep(
-              editor.view,
-              editor.state.tr.delete(position, position + node.nodeSize),
-            );
+            const removal = editor.state.tr.delete(position, position + node.nodeSize);
+            dispatchUndoStep(editor.view, selectPosition(removal, position));
             editor.view.focus();
           },
           focusEditor: () => editor.view.focus(),
@@ -219,7 +236,7 @@ export const createChipNode = (chips: ShownChips) =>
         };
       },
     addProseMirrorPlugins: () => [
-      modelMentionSpacing,
+      chipSpacing,
       new Plugin({ props: { handleDOMEvents: { mousedown: pressChip } } }),
     ],
   });

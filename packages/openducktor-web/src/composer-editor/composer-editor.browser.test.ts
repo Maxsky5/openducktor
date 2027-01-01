@@ -12,6 +12,7 @@ const PAGE_STYLES = `
   .inline-flex { display: inline-flex; }
   .h-6 { height: 24px; box-sizing: border-box; }
   .align-top { vertical-align: top; }
+  .align-middle { vertical-align: middle; }
   .absolute { position: absolute; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; }
 `;
@@ -314,16 +315,38 @@ describe("typing", () => {
 });
 
 describe("layout", () => {
-  test("a draft shows its chips in the first frame, on lines of the same height", async () => {
+  test("a draft shows its chips in the first frame, and a chip does not make its line higher", async () => {
     const shown = await view.evaluate(`(async () => {
       composer.open('layout', 'text\\n[a.ts] text');
       await Promise.resolve();
       const editor = document.querySelector('[role=combobox]');
+      const [text, chip] = [...editor.children].map((line) => line.getBoundingClientRect().height);
       return {
         chip: editor.querySelector('[data-composer-chip]').textContent,
-        heights: [...editor.children].map((line) => line.getBoundingClientRect().height),
+        extraHeight: chip - text,
       };
     })()`);
-    expect(shown).toEqual({ chip: "a.ts", heights: [24, 24] });
+    expect(shown).toEqual({ chip: "a.ts", extraHeight: 0 });
+  });
+
+  test("typed text takes the place of the placeholder", async () => {
+    const textTop = (text: string): Promise<number> =>
+      view.evaluate(`(() => {
+        const root = document.querySelector('[role=combobox]').parentElement.parentElement;
+        const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        while (texts.nextNode()) {
+          if (texts.currentNode.data !== ${JSON.stringify(text)}) continue;
+          const range = document.createRange();
+          range.selectNodeContents(texts.currentNode);
+          const { top } = range.getBoundingClientRect();
+          return top - texts.currentNode.parentElement.parentElement.getBoundingClientRect().top;
+        }
+        throw new Error('The page does not show the text.');
+      })()`);
+    await open("");
+    const placeholder = await textTop("Type a message");
+    await view.type("Typed");
+    await expectText("Typed");
+    expect(await textTop("Typed")).toBe(placeholder);
   });
 });

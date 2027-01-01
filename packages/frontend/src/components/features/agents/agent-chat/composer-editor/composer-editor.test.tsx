@@ -39,6 +39,7 @@ import {
   buildComposerCatalog,
   editorOf,
   getEditorRoot,
+  textBeforeCaret,
   typeIntoComposer,
 } from "../agent-chat-composer-test-helpers";
 import { buildFileSearchResult, createComposerDraft } from "../agent-chat-test-fixtures";
@@ -719,6 +720,7 @@ describe("model mentions", () => {
     act(() => void fireEvent.keyDown(mention(), { key: "Delete" }));
     expect(view.text()).toBe("Ask  for a review");
     expect(document.activeElement).toBe(view.editor);
+    expect(textBeforeCaret(view.container)).toBe("Ask ");
     view.undo();
     expect(view.text()).toBe("Ask [model_mention] for a review");
   });

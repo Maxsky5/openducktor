@@ -47,6 +47,7 @@ import {
   withNewChipIds,
 } from "./composer-document";
 import type { ComposerEditorProps } from "./composer-editor";
+import { EDITOR_TEXT_ALIGNMENT } from "./composer-placeholder";
 import { handleComposerKey } from "./composer-keymap";
 import { readPastedImages } from "./composer-paste";
 import {
@@ -60,9 +61,13 @@ const ComposerParagraphNode = Node.create({
   name: "paragraph",
   content: "inline*",
   parseHTML: () => [{ tag: "p" }],
-  renderHTML: () => ["p", 0],
+  renderHTML: () => ["p", ["span", { class: EDITOR_TEXT_ALIGNMENT }, 0]],
 });
 const ComposerTextNode = Node.create({ name: "text", group: "inline" });
+
+/** The styles that the engine needs. Its own style sheet also turns off the ligatures of the font. */
+const ENGINE_CLASS_NAME =
+  "relative whitespace-pre-wrap break-words [&_.ProseMirror-separator]:inline! [&_.ProseMirror-separator]:size-0!";
 
 const createEditor = (
   chips: ShownChips,
@@ -70,6 +75,7 @@ const createEditor = (
 ): Editor =>
   new Editor({
     element: null,
+    injectCSS: false,
     extensions: [
       ComposerDocumentNode,
       ComposerParagraphNode,
@@ -295,6 +301,7 @@ export const useComposerEditor = ({
     ),
     ...readAria(menus.menu?.status.isVisible ? menus.menu : null),
     class: cn(
+      ENGINE_CLASS_NAME,
       "min-h-11 max-h-[220px] overflow-y-auto px-3 py-2.5 text-[15px] leading-6 outline-none",
       isEmpty && "selection:bg-transparent [&_*::selection]:bg-transparent",
       disabled ? "cursor-not-allowed opacity-60" : "cursor-text",
@@ -304,6 +311,8 @@ export const useComposerEditor = ({
   const editorProps = useMemo<EditorProps>(
     () => ({
       attributes,
+      // The text scrolls only as far as the caret needs, as in a native text field.
+      scrollMargin: { top: 0, right: 0, bottom: 0, left: 0 },
       handleKeyDown,
       handlePaste,
       handleDrop,

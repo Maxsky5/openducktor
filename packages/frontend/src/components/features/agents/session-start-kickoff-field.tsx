@@ -109,7 +109,7 @@ export function SessionStartKickoffField({
             <div className={cn(FIELD_CHROME_CLASS_NAME, "focus-within:border-ring")}>
               <ComposerEditor
                 draftKey="kickoff"
-                field={{ ...field, className: "min-h-32 text-sm" }}
+                field={{ ...field, className: "min-h-32 text-sm leading-6" }}
                 draft={draft.editor}
                 onDraftChange={draft.setEditor}
                 onAddFiles={() =>
