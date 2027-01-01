@@ -1,12 +1,13 @@
 import {
   type AggregateUsageReport,
+  REMOTE_USAGE_RUNNERS_CAPABILITY,
   knownRuntimeKindValues,
   type RunnersListResult,
   type RuntimeKind,
   type UsageReportReadInput,
 } from "@openducktor/contracts";
 import { hashKey, type QueryClient, queryOptions } from "@tanstack/react-query";
-import { connectionHost } from "../connection/client-connection";
+import { connectionHost, connectionOf } from "../connection/client-connection";
 import { runnerQueryKeys } from "./runner-keys";
 import { SETTINGS_SNAPSHOT_STALE_TIME_MS, workspaceQueryKeys } from "./workspace-keys";
 
@@ -110,6 +111,15 @@ export const refreshReconnectedUsage = (client: QueryClient, list: RunnersListRe
   );
 };
 
+const stillReads = (report: AggregateUsageReport): boolean => (report.pending?.length ?? 0) > 0;
+
+/** True when the host can answer this read with the runners that are ready. */
+const readsSeveralRunners = (client: QueryClient, input: UsageReportReadInput): boolean =>
+  !input.targetRunnerId &&
+  !input.usageSourceId &&
+  (client.getQueryData<RunnersListResult>(runnerQueryKeys.list)?.runners.length ?? 0) > 1 &&
+  (connectionOf(client).host.hasCapability?.(REMOTE_USAGE_RUNNERS_CAPABILITY) ?? true);
+
 export const usageReportQueryOptions = (
   input: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[] = [],
@@ -123,14 +133,25 @@ export const usageReportQueryOptions = (
     queryFn: async ({ client, queryKey, signal }) => {
       const keyHash = hashKey(queryKey);
       const forced = pendingRefreshKeys.get(client)?.keyHash === keyHash;
-      const shouldRefresh = client.getQueryData(queryKey) !== undefined || forced;
+      const shown = client.getQueryData<AggregateUsageReport>(queryKey);
+      const read: UsageReportReadInput =
+        forced || (shown && !stillReads(shown)) ? { ...input, refresh: true } : input;
       const host = connectionHost(client);
       const readRunners = () => client.getQueryData<RunnersListResult>(runnerQueryKeys.list);
       const before = readRunners();
-      let result = await host.usageReportRead(
-        shouldRefresh ? { ...input, refresh: true } : input,
-        signal,
-      );
+      let next = read;
+      let result: AggregateUsageReport | null = null;
+      // A slow runner never holds up the first report: the other runners show meanwhile.
+      if (!shown && readsSeveralRunners(client, input)) {
+        const ready = await host.usageReportRead({ ...read, readyRunners: true }, signal);
+        if (stillReads(ready)) {
+          signal.throwIfAborted();
+          client.setQueryData(queryKey, ready);
+          // The first read checked the ready runners a moment ago.
+          next = input;
+        } else result = ready;
+      }
+      result ??= await host.usageReportRead(next, signal);
       // A list that arrived during the read found no report to invalidate.
       const runners = readRunners();
       if (runners && runners !== before && reconnectedRunners(result, runners).length > 0)
@@ -140,7 +161,8 @@ export const usageReportQueryOptions = (
       }
       return result;
     },
-    staleTime: Infinity,
+    // A selection that changed before all runners answered reads the rest when it comes back.
+    staleTime: ({ state }) => (state.data && stillReads(state.data) ? 0 : Infinity),
     // A cold read can take a minute, so reconnect recovery must not wait for it. The connection
     // reads it again after admission with `refreshUsageReports`.
     meta: { skipHostRecovery: true },

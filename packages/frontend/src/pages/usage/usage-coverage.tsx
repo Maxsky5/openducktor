@@ -5,7 +5,7 @@ import type {
   UsageSource,
   UsageSourceCoverage,
 } from "@openducktor/contracts";
-import { CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
+import { CircleCheck, CircleDashed, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { ReactElement } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { RunnerIcon } from "@/components/features/runners/runner-owner";
@@ -20,6 +20,7 @@ import {
   USAGE_RUNTIMES,
 } from "./usage-format";
 import { SectionHeading } from "./usage-parts";
+import type { UsageReportState } from "./use-usage-report";
 
 const COVERAGE_STATE = {
   complete: { label: "All history read", icon: CircleCheck, className: "text-success-muted" },
@@ -66,6 +67,8 @@ const sourceRowsOf = (
 const coverageGroupsOf = (
   report: UsageReport,
   runners: readonly RunnerSummary[],
+  /** True to name a single runner too, because others join the report. */
+  nameRunner: boolean,
 ): CoverageGroup[] => {
   const { sources = [], sourceCoverage = [] } = report;
   const bySource = Map.groupBy(sources, (source) => runnerOfId(source.id));
@@ -74,7 +77,12 @@ const coverageGroupsOf = (
     const runner = runners.find((entry) => entry.runnerId === runnerId) ?? null;
     return rows.length > 0 ? [{ key: runnerId, runner, rows }] : [];
   });
-  if (groups.length > 1 || (groups.length === 1 && splitsBySource(sources))) return groups;
+  if (
+    groups.length > 1 ||
+    (groups.length === 1 && nameRunner) ||
+    (groups.length === 1 && splitsBySource(sources))
+  )
+    return groups;
   const rows = USAGE_RUNTIMES.flatMap((runtime) =>
     report.coverage
       .filter((entry) => entry.runtime === runtime)
@@ -113,16 +121,39 @@ function CoverageRows({ rows }: { rows: readonly CoverageRow[] }): ReactElement 
   );
 }
 
+const RUNNER_ROW =
+  "grid grid-cols-1 items-center gap-x-6 gap-y-2 py-3 @2xl:grid-cols-[12rem_minmax(0,1fr)]";
+
+function CoverageRunner({
+  name,
+  status,
+}: {
+  name: string;
+  status: RunnerSummary["status"] | undefined;
+}): ReactElement {
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+      <RunnerIcon status={status} className="size-4" />
+      <span className="truncate" title={name}>
+        {name}
+      </span>
+    </span>
+  );
+}
+
 /** What each history covers, by runner when there are several, and what the cost means. */
 export function UsageCoverage({
   report,
   runners,
+  pending,
 }: {
   report: UsageReport;
   runners: readonly RunnerSummary[];
+  /** The runners that still read. */
+  pending: UsageReportState["pending"];
 }): ReactElement {
-  const groups = coverageGroupsOf(report, runners);
-  const showRunners = groups.length > 1;
+  const groups = coverageGroupsOf(report, runners, pending.length > 0);
+  const showRunners = groups.length + pending.length > 1;
   const rows = groups.flatMap((group) => group.rows);
   const issues = groups.flatMap(({ runner, rows: own }) =>
     own.flatMap((entry) =>
@@ -140,17 +171,21 @@ export function UsageCoverage({
       {showRunners ? (
         <ul className="flex flex-col divide-y divide-border/60">
           {groups.map(({ key, runner, rows: own }) => (
-            <li
-              key={key}
-              className="grid grid-cols-1 items-center gap-x-6 gap-y-2 py-3 @2xl:grid-cols-[12rem_minmax(0,1fr)]"
-            >
-              <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-                <RunnerIcon status={runner?.status} className="size-4" />
-                <span className="truncate" title={runner?.displayName}>
-                  {runner?.displayName ?? key}
-                </span>
-              </span>
+            <li key={key} className={RUNNER_ROW}>
+              <CoverageRunner name={runner?.displayName ?? key} status={runner?.status} />
               <CoverageRows rows={own} />
+            </li>
+          ))}
+          {pending.map(({ runnerId, displayName }) => (
+            <li key={runnerId} className={RUNNER_ROW}>
+              <CoverageRunner
+                name={displayName}
+                status={runners.find((runner) => runner.runnerId === runnerId)?.status}
+              />
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                Reading history…
+              </span>
             </li>
           ))}
         </ul>

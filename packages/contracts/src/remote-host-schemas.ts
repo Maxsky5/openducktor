@@ -39,8 +39,8 @@ export const REMOTE_STREAMS_CAPABILITY = "resources.streams.v1";
 export const REMOTE_PROCESSES_CAPABILITY = "processes.v1";
 export const REMOTE_AGGREGATE_USAGE_CAPABILITY = "usage.aggregate.v1";
 export const USAGE_SOURCES_CAPABILITY = "usage.sources.v1";
-/** The host reads `targetRunnerId` on `usage_report_read`. */
-export const REMOTE_USAGE_RUNNER_FILTER_CAPABILITY = "usage.runner_filter.v1";
+/** The host reads `targetRunnerId` and `readyRunners` on `usage_report_read`. */
+export const REMOTE_USAGE_RUNNERS_CAPABILITY = "usage.runners.v1";
 export const REMOTE_RUNNER_FAVORITES_CAPABILITY = "model.runner_favorites.v1";
 export const REMOTE_SIDE_CHAT_START_ID_CAPABILITY = "session.side_chat_start_id.v1";
 /**
@@ -62,7 +62,7 @@ export const REMOTE_RUNNER_CAPABILITIES = [
   REMOTE_PROCESSES_CAPABILITY,
   REMOTE_AGGREGATE_USAGE_CAPABILITY,
   USAGE_SOURCES_CAPABILITY,
-  REMOTE_USAGE_RUNNER_FILTER_CAPABILITY,
+  REMOTE_USAGE_RUNNERS_CAPABILITY,
   REMOTE_RUNNER_FAVORITES_CAPABILITY,
   REMOTE_SIDE_CHAT_START_ID_CAPABILITY,
   REMOTE_CLONE_REPOSITORIES_CAPABILITY,
@@ -567,9 +567,9 @@ export const runnerCommandCapability = (
     case "session_html_preview_read":
       return REMOTE_STREAMS_CAPABILITY;
     case "usage_report_read":
-      return args.targetRunnerId === undefined
+      return args.targetRunnerId === undefined && args.readyRunners === undefined
         ? REMOTE_AGGREGATE_USAGE_CAPABILITY
-        : REMOTE_USAGE_RUNNER_FILTER_CAPABILITY;
+        : REMOTE_USAGE_RUNNERS_CAPABILITY;
     case "usage_sources_list":
       return USAGE_SOURCES_CAPABILITY;
     case "workspace_update_agent_model_favorites":

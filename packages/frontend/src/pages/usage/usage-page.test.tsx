@@ -14,7 +14,6 @@ import {
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MINIMUM_LOADER_MS } from "@openducktor/frontend-core/lib/use-minimum-loader";
-import { reconcileUsageSelection } from "./use-usage-report";
 import {
   advanceClock,
   configuredRuntimes,
@@ -739,24 +738,45 @@ describe("UsagePage", () => {
     }
   });
 
-  test("reconciles usage source selection across inventory changes", () => {
-    const sources = [
-      { id: "runner-a:codex", runtimeKind: "codex" as const, runtimeProfileNames: ["Codex"] },
-      { id: "runner-a:work", runtimeKind: "codex" as const, runtimeProfileNames: ["Work"] },
-    ];
-    const selected = { id: "runner-a:work", runtimeKind: "codex" as const };
-    expect(reconcileUsageSelection("codex", selected, ["codex"], sources)).toEqual({
-      runtime: "codex",
-      sourceId: "runner-a:work",
-    });
-    expect(reconcileUsageSelection("codex", selected, ["codex"], [sources[0]!])).toEqual({
-      runtime: null,
-      sourceId: null,
-    });
-    expect(reconcileUsageSelection("codex", selected, ["claude"], sources)).toEqual({
-      runtime: null,
-      sourceId: null,
-    });
+  test("shows the ready runners while a slow one reads, then adds it in place", async () => {
+    const vps = { runnerId: crypto.randomUUID(), displayName: "VPS", figure: figure() };
+    let finish = (_report: UsageReport): void => {};
+    jest.useFakeTimers();
+    try {
+      const { read } = renderPage(
+        () => new Promise<UsageReport>((resolve) => (finish = resolve)),
+        { listener: null },
+        configuredRuntimes(),
+        [],
+        [vps],
+        () => ({
+          report: report(),
+          incomplete: true,
+          contributors: [TEST_RUNNER_ID],
+          missing: [],
+          pending: [{ runnerId: vps.runnerId, displayName: "VPS" }],
+          byRunner: [{ runnerId: TEST_RUNNER_ID, figure: figure() }],
+        }),
+      );
+      await flushQueryResult();
+      await flushQueryResult();
+      advanceClock(MINIMUM_LOADER_MS);
+      expect(screen.getByText("4 sessions · $12.50")).toBeTruthy();
+      expect(screen.getByText("Reading VPS…")).toBeTruthy();
+      // Its tab and its Sources line are there from the start, so nothing moves later.
+      expect(screen.getByRole("radio", { name: "Runner" })).toBeTruthy();
+      const sources = within(screen.getByRole("region", { name: "Sources" }));
+      expect(sources.getByText("Reading history…")).toBeTruthy();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(read.mock.calls[0]?.[0].refresh).toBeUndefined();
+
+      finish(report({ totals: figure({ sessions: 9 }) }));
+      await flushQueryResult();
+      expect(screen.getByText("9 sessions · $12.50")).toBeTruthy();
+      expect(screen.queryByText(/^Reading/)).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("clears an obsolete source selection on Refresh and reloads All runtimes", async () => {

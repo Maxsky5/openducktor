@@ -56,9 +56,12 @@ export const aggregateUsage = (
   entries: Contribution[],
   missing: AggregateUsageReport["missing"],
   {
+    pending = [],
     showRunner,
     sharedProjectIds,
   }: {
+    /** The runners that still read. */
+    pending?: NonNullable<AggregateUsageReport["pending"]>;
     /** A rate problem of one runner among several names it. */
     showRunner: boolean;
     /** The IDs of the projects that are the same on every runner, such as a workspace. */
@@ -101,7 +104,8 @@ export const aggregateUsage = (
   return {
     missing,
     contributors,
-    incomplete: missing.length > 0 || !totals.complete,
+    incomplete: missing.length > 0 || pending.length > 0 || !totals.complete,
+    ...(pending.length > 0 && { pending }),
     byRunner: entries.map(({ owner, report }) => ({
       runnerId: owner.runnerId,
       figure: report.totals,

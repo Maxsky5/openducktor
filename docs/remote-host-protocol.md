@@ -185,7 +185,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `processes.v1` | List and stop workspace processes on the authorized runner. |
 | `usage.aggregate.v1` | Read one usage window across runners with named gaps. |
 | `usage.sources.v1` | List enabled usage sources on one runner. |
-| `usage.runner_filter.v1` | Send `targetRunnerId` on `usage_report_read` to read one runner. A client without it hides the runner menu. |
+| `usage.runners.v1` | Send `targetRunnerId` on `usage_report_read` to read one runner. Send `readyRunners: true` to get the runners that are ready, with the others in `pending`. A client without it hides the runner menu and waits for all runners. |
 | `host.channel_open.v1` | Start [event replay during the channel upgrade](#portable-client-and-recovery). |
 | `host.channel_probe.v1` | The host answers a `probe` request on the current channel with a `null` result and the same request ID. The request runs no command. |
 | `model.runner_favorites.v1` | Set or clear one runner and profile favorite. |

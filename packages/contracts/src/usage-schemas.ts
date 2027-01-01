@@ -43,6 +43,11 @@ export const usageReportReadInputSchema = z.strictObject({
   /** Reads one runner only. Without it, the report covers all runners. */
   targetRunnerId: runnerIdSchema.optional(),
   /**
+   * True to answer without the runners that take long, such as one that reads its history for the
+   * first time. The report names them as `pending`, and a read without this field waits for them.
+   */
+  readyRunners: z.boolean().optional(),
+  /**
    * True to check the history again. Without it, a read can use the check of an earlier read of
    * the last few minutes, so a new selection answers from the index at once.
    */
@@ -228,6 +233,10 @@ export const aggregateUsageReportSchema = z.strictObject({
   report: usageReportSchema.nullable(),
   incomplete: z.boolean(),
   contributors: z.array(runnerIdSchema),
+  /** The runners that still read when the host answered a read with `readyRunners`. */
+  pending: z
+    .array(z.strictObject({ runnerId: runnerIdSchema, displayName: z.string() }))
+    .optional(),
   /** The total of each contributor. */
   byRunner: z
     .array(z.strictObject({ runnerId: runnerIdSchema, figure: usageFigureSchema }))

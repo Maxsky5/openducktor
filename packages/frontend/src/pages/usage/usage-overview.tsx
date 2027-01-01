@@ -1,6 +1,7 @@
 import type { UsageFigure, UsageReport } from "@openducktor/contracts";
 import type { ReactElement } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   endsToday,
   formatCompactCount,
@@ -36,10 +37,23 @@ function RuntimeRow({
   metric,
 }: {
   item: UsageSeriesItem;
-  figure: UsageFigure;
+  /** Null while the only runners that have the runtime still read. */
+  figure: UsageFigure | null;
   totals: UsageFigure;
   metric: UsageMetric;
 }): ReactElement {
+  if (figure === null)
+    return (
+      <li className="flex flex-col gap-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <RuntimeDot color={item.color} />
+          <AgentRuntimeIcon runtimeKind={item.runtime} className="size-4 shrink-0" />
+          <span className="truncate text-sm font-medium">{item.label}</span>
+          <Skeleton className="ml-auto h-4 w-12" />
+        </div>
+        <Skeleton className="ml-4 h-4 w-40" />
+      </li>
+    );
   const shareValue = shareOf(figure, shownValue(totals, metric), metric);
   const share = shareValue === null ? null : formatShare(shareValue);
   const other = otherMetricText(figure, metric);
@@ -96,7 +110,7 @@ export function UsageOverview({
       aria-label="Overview"
       className="grid grid-cols-1 gap-x-12 gap-y-8 @4xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]"
     >
-      <div className="flex min-w-0 flex-col gap-7">
+      <div className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-muted-foreground">
             {METRIC_TEXT[metric].headline}
@@ -110,7 +124,8 @@ export function UsageOverview({
           <span className="text-sm text-muted-foreground">
             {summary.filter((part) => part !== null).join(" · ")}
           </span>
-          {note ? <span className="text-xs text-muted-foreground">{note}</span> : null}
+          {/* The line keeps its place, so the runtimes stay put when the metric or the report changes. */}
+          <span className="min-h-4 text-xs text-muted-foreground">{note}</span>
         </div>
         {/* Above the chart, the runtimes take one column each, near their values. */}
         <ul
@@ -121,15 +136,15 @@ export function UsageOverview({
             const figure = item.isSource
               ? sourceFigures.get(item.id)
               : runtimeFigures.get(item.runtime);
-            return figure ? (
+            return (
               <RuntimeRow
                 key={item.id}
                 item={item}
-                figure={figure}
+                figure={figure ?? null}
                 totals={totals}
                 metric={metric}
               />
-            ) : null;
+            );
           })}
         </ul>
       </div>

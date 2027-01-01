@@ -13,6 +13,8 @@ export type UsageProgressState = {
   share: number;
   summarizing: boolean;
   seenSinceMs: number;
+  /** The progress of each runner, by its ID. */
+  carried: ReadonlyMap<string, Carried>;
 };
 
 /** A later read that ends sooner shows no progress, so a short parse never flashes it. */
@@ -29,7 +31,7 @@ const EMPTY_ELIGIBLE: Eligible = { generation: 0, set: new Set(), runnerId: null
 /**
  * The parse progress of the host's usage index while `active`. The host publishes it only while
  * a read parses new history. A first read shows at once: it takes a while, and the page has
- * nothing else to show. A later read shows once it has parsed for `SHOW_AFTER_MS`.
+ * nothing else to show, unless another runner can answer meanwhile. A later read shows once it has parsed for `SHOW_AFTER_MS`.
  *
  * When `enabledRuntimes` or `runnerId` changes, carried progress from the previous selection is
  * discarded, and incoming progress of other runtimes and runners is ignored.
@@ -39,6 +41,8 @@ export const useUsageProgress = (
   enabledRuntimes: readonly RuntimeKind[],
   scopeKey: string,
   runnerId: string | null,
+  /** True when other runners can answer soon, so a first read waits like a later one. */
+  othersCanAnswer: boolean,
 ): UsageProgressState | null => {
   const host = useHostConnection();
   const runtimesKey = useMemo(
@@ -53,7 +57,6 @@ export const useUsageProgress = (
   const eligibleRef = useRef(EMPTY_ELIGIBLE);
   const [state, setState] = useState<
     | (UsageProgressState & {
-        carried: ReadonlyMap<string, Carried>;
         first: boolean;
         generation: number;
       })
@@ -120,5 +123,7 @@ export const useUsageProgress = (
       setVisibleGeneration(null);
     };
   }, [active, host]);
-  return active && currentState && (visible || currentState.first) ? currentState : null;
+  return active && currentState && (visible || (currentState.first && !othersCanAnswer))
+    ? currentState
+    : null;
 };

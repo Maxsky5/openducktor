@@ -6,7 +6,7 @@ import {
   RUNNER_USAGE_WINDOW,
   type RunnerOperationInput,
 } from "@openducktor/contracts/runner-link";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { usageReportPeriods } from "../../domain/usage/usage-calendar";
 import { EMPTY_USAGE_SUMS, usageFigure } from "../../domain/usage/usage-figure";
@@ -73,7 +73,12 @@ const connectRunners = (
     {
       runtime = null,
       ...input
-    }: { runtime?: RuntimeKind | null; refresh?: boolean; targetRunnerId?: string } = {},
+    }: {
+      runtime?: RuntimeKind | null;
+      refresh?: boolean;
+      targetRunnerId?: string;
+      readyRunners?: boolean;
+    } = {},
   ) =>
     Effect.runPromise(
       TestClock.setTime(NOW_MS).pipe(
@@ -339,5 +344,57 @@ describe("the runners of a report", () => {
     await expect(
       report({ kind: "last_7_days" }, { targetRunnerId: crypto.randomUUID() }),
     ).rejects.toThrow("This runner is not registered.");
+  });
+});
+
+describe("a read of the ready runners", () => {
+  const never: ReadUsage = () => Effect.never;
+  /** Reads, and moves the clock past the wait for slow runners. */
+  const readReady = (runners: ReturnType<typeof connectRunners>) =>
+    Effect.runPromise(
+      readServerUsage(serverOf(runners.registry), {
+        runtime: null,
+        range: { kind: "custom", start: "2026-11-15", end: TODAY },
+        readyRunners: true,
+      }).pipe(
+        Effect.forkChild,
+        Effect.flatMap((fiber) =>
+          TestClock.adjust("2 seconds").pipe(Effect.andThen(Fiber.join(fiber))),
+        ),
+        Effect.provide(TestClock.layer()),
+      ),
+    );
+
+  test("answers without a slow runner, and names it", async () => {
+    const runners = connectRunners([{ read: runnerWith({ claude: [TODAY] }) }, { read: never }]);
+    const result = await readReady(runners);
+    expect(result).toMatchObject({
+      contributors: [runners.ids[0]],
+      incomplete: true,
+      missing: [],
+      pending: [{ runnerId: runners.ids[1] }],
+    });
+    expect(result.report?.totals).toMatchObject({ sessions: 1, complete: true });
+    expect(runners.reads[1]?.[0]).not.toHaveProperty("readyRunners");
+  });
+
+  test("waits for a runner with activity, not for one without", async () => {
+    const late: ReadUsage = (input) =>
+      runnerWith({ claude: [TODAY] })(input).pipe(Effect.delay("1500 millis"));
+    const runners = connectRunners([
+      { read: runnerWith({ claude: [] }) },
+      { read: late },
+      { read: never },
+    ]);
+    const result = await readReady(runners);
+    expect(result.contributors).toEqual(runners.ids.slice(0, 2));
+    expect(result.pending?.map((row) => row.runnerId)).toEqual([runners.ids[2]!]);
+  });
+
+  test("has no pending runner when all answer in time", async () => {
+    const read = runnerWith({ claude: [TODAY] });
+    const result = await readReady(connectRunners([{ read }, { read }]));
+    expect(result).not.toHaveProperty("pending");
+    expect(result.report?.totals.sessions).toBe(2);
   });
 });

@@ -92,6 +92,16 @@ export const isSummarizing = (progress: UsageIndexProgress): boolean =>
     progress.runtimes.length > 0 &&
     progress.runtimes.every((entry) => entry.done));
 
+/** The share that some runners read together, such as the ones that a report still misses. */
+export const shareOfRunners = (
+  carried: ReadonlyMap<string, Carried>,
+  runnerIds: readonly string[],
+): number =>
+  runnerIds.reduce((sum, runnerId) => {
+    const read = carried.get(runnerId);
+    return sum + (read ? overallFraction(shownProgress(read)) : 0);
+  }, 0) / Math.max(1, runnerIds.length);
+
 /** A new read on one runner can carry only the progress of that runner. */
 export function addRunnerProgress(
   previous: ReadonlyMap<string, Carried> | undefined,

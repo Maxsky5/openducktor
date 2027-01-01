@@ -426,16 +426,19 @@ export function UsageBreakdown({
   series,
   byRunner,
   runners,
+  pending,
   metric,
 }: {
   report: UsageReport;
   series: readonly UsageSeriesItem[];
   byRunner: UsageReportState["byRunner"];
   runners: readonly RunnerSummary[];
+  /** The runners that still read. */
+  pending: UsageReportState["pending"];
   metric: UsageMetric;
 }): ReactElement {
   const [selectedView, setView] = useState<BreakdownView>("model");
-  const showRunners = byRunner.length > 1;
+  const showRunners = byRunner.length + pending.length > 1;
   // A report of one runner has no runners to compare.
   const view = selectedView === "runner" && !showRunners ? "model" : selectedView;
   let table: ReactNode;

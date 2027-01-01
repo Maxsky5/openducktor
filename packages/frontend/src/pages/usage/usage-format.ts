@@ -352,6 +352,18 @@ export const sourcesToSeriesItems = (
   });
 };
 
+/**
+ * The series of a report that still misses runners: each runtime that they offer, so no row comes
+ * in later. A runtime without a figure has no value yet.
+ */
+export const pendingSeries = (
+  { byRuntime }: UsageReport,
+  offered: readonly RuntimeKind[],
+): UsageSeriesItem[] =>
+  USAGE_RUNTIMES.filter(
+    (runtime) => offered.includes(runtime) || byRuntime.some((row) => row.runtime === runtime),
+  ).map(runtimeToSeriesItem);
+
 /** Ordered series of a report: its runtimes, or the sources of one runner. See `splitsBySource`. */
 export const reportSeries = ({ sources, bySource, byRuntime }: UsageReport): UsageSeriesItem[] => {
   if (sources && bySource && bySource.length > 0 && splitsBySource(sources)) {

@@ -1,4 +1,4 @@
-import type { UsagePeriod, UsageReport } from "@openducktor/contracts";
+import type { RunnerSummary, UsagePeriod, UsageReport } from "@openducktor/contracts";
 import {
   figureGaps,
   gapsNote,
@@ -21,8 +21,21 @@ export const hasActivity = (report: UsageReport): boolean =>
 /** The message of a report without activity. */
 type EmptyState = { title: string; text: string };
 
+/** Names whose history a report covers: one runner of several, all runners, or the only computer. */
+const historyOwner = (runners: readonly Pick<RunnerSummary, "displayName">[]) => {
+  const [runner] = runners;
+  if (!runner) return ["this host", "This host has"] as const;
+  return runners.length === 1
+    ? ([runner.displayName, `${runner.displayName} has`] as const)
+    : (["your runners", "Your runners have"] as const);
+};
+
 /** Why a report shows no activity: no enabled runtimes, no history, unreadable history, or a quiet range. */
-export const emptyStateOf = (report: UsageReport): EmptyState => {
+export const emptyStateOf = (
+  report: UsageReport,
+  /** The runners that the report covers. */
+  runners: readonly Pick<RunnerSummary, "displayName">[],
+): EmptyState => {
   if (report.coverage.length === 0)
     return {
       title: "No runtimes enabled",
@@ -35,17 +48,18 @@ export const emptyStateOf = (report: UsageReport): EmptyState => {
     };
   if (report.coverage.every((entry) => entry.state === "no_history")) {
     const [only] = report.coverage;
+    const [place, subject] = historyOwner(runners);
     if (only && report.coverage.length === 1)
       return {
-        title: `No ${USAGE_RUNTIME_LABELS[only.runtime]} history on this host`,
-        text: `This host has no recorded ${USAGE_RUNTIME_LABELS[only.runtime]} sessions.`,
+        title: `No ${USAGE_RUNTIME_LABELS[only.runtime]} history on ${place}`,
+        text: `${subject} no recorded ${USAGE_RUNTIME_LABELS[only.runtime]} sessions.`,
       };
     const labels = USAGE_RUNTIMES.filter((runtime) =>
       report.coverage.some((entry) => entry.runtime === runtime),
     ).map((runtime) => USAGE_RUNTIME_LABELS[runtime]);
     return {
-      title: "No runtime history on this host",
-      text: `This host has no recorded ${disjunctionList.format(labels)} sessions.`,
+      title: `No runtime history on ${place}`,
+      text: `${subject} no recorded ${disjunctionList.format(labels)} sessions.`,
     };
   }
   return { title: "No activity in this range", text: "Select another date range or runtime." };

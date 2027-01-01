@@ -21,4 +21,5 @@ Usage shows the tokens and the estimated cost of each agent runtime, from the na
 
 - The seeded run reads the real history of this computer. The seed has an index, so a first report takes some seconds. Delete `usage-index.sqlite` from the config dir of a stopped run to see a first read.
 - A second runner on the same computer shares the real history folders, and the server counts a shared history once. Give the runner its own folders with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `XDG_DATA_HOME`, as the journey does.
-- The index is ready when `Processed tokens` shows. `[aria-busy=true]` marks a report that still loads another selection.
+- `Processed tokens` also shows while a slow runner still reads. All runners are in the report when the header has no `p[role=status]` line.
+- `[aria-busy=true]` marks a report that still loads another selection.

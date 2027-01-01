@@ -12,7 +12,7 @@ import {
   RUNNER_USAGE_HISTORIES,
   RUNNER_USAGE_WINDOW,
 } from "@openducktor/contracts/runner-link";
-import { Clock, Effect, Result } from "effect";
+import { Clock, Deferred, Effect, Result } from "effect";
 import { aggregateUsage } from "../../domain/usage/aggregate-usage";
 import {
   createUsageCalendar,
@@ -92,23 +92,30 @@ export const readServerUsage = (
           });
         return { target, report };
       });
-    const reads = yield* Effect.forEach(
-      targets,
-      (target) =>
+    const outcomes = yield* collectReads(
+      targets.map((target) =>
         Effect.fromResult(target).pipe(
           Effect.flatMap((ready) => read(ready, start, input.refresh)),
           Effect.result,
         ),
-      { concurrency: 4 },
+      ),
+      // A report without activity says nothing yet while another runner can have some.
+      input.readyRunners
+        ? (row) => Result.isSuccess(row) && row.success.report.totals.sessions > 0
+        : null,
     );
+    const reads = outcomes.flatMap((row, index) => (row ? [{ owner: eligible[index]!, row }] : []));
+    const pending = eligible
+      .filter((_, index) => !outcomes[index])
+      .map(({ runnerId, displayName }) => ({ runnerId, displayName }));
     // All time starts at the earliest activity of all runners. A runner that started later reads
     // again from that date. It checked its sources a moment ago, so it answers from its index.
     const first = reads
-      .flatMap((row) => (Result.isSuccess(row) ? [row.success.report.range.start] : []))
+      .flatMap(({ row }) => (Result.isSuccess(row) ? [row.success.report.range.start] : []))
       .sort()[0];
     const results = yield* Effect.forEach(
       reads,
-      (row) =>
+      ({ row }) =>
         Effect.fromResult(row).pipe(
           Effect.flatMap(({ target, report }) =>
             first === undefined || report.range.start === first
@@ -122,7 +129,7 @@ export const readServerUsage = (
     const missing: AggregateUsageReport["missing"] = [];
     const contributors: { owner: RunnerSummary; report: UsageReport }[] = [];
     for (const [index, result] of results.entries()) {
-      const owner = eligible[index]!;
+      const { owner } = reads[index]!;
       if (result._tag === "Success") contributors.push({ owner, report: result.success });
       else
         missing.push({
@@ -143,9 +150,41 @@ export const readServerUsage = (
       });
     const shared = sharedUsageProjectKeys(yield* workspaceIds());
     return aggregateUsage(contributors, missing, {
+      pending,
       showRunner: eligible.length > 1,
       sharedProjectIds: new Set(shared.map(usageStableId)),
     });
+  });
+
+/** A read with `readyRunners` gives every runner this long, so most reports come in one piece. */
+const READY_WAIT_MS = 1_000;
+
+/**
+ * Runs the reads at once. With `isReady`, it ends after `READY_WAIT_MS` when a ready result is
+ * there by then, or else with the first ready one. The reads that still run stop, and have no
+ * result. A stopped runner keeps what it indexed, so its next read goes on from there.
+ */
+const collectReads = <A>(
+  reads: readonly Effect.Effect<A>[],
+  isReady: ((result: A) => boolean) | null,
+) =>
+  Effect.gen(function* () {
+    const results = reads.map((): A | undefined => undefined);
+    const ready = yield* Deferred.make<void>();
+    const all = Effect.forEach(
+      reads,
+      (read, index) =>
+        Effect.flatMap(read, (result) => {
+          results[index] = result;
+          return isReady?.(result) ? Deferred.succeed(ready, undefined) : Effect.void;
+        }),
+      // One slow runner must not hold up the start of another.
+      { concurrency: "unbounded", discard: true },
+    );
+    yield* isReady
+      ? Effect.raceFirst(all, Effect.andThen(Effect.sleep(READY_WAIT_MS), Deferred.await(ready)))
+      : all;
+    return results;
   });
 
 /** The dates, granularity, and periods that each contributing report must have. */

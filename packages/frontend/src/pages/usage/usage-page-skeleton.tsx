@@ -24,8 +24,8 @@ export function UsagePageSkeleton(): ReactElement {
     <div className="flex flex-col gap-12" role="status">
       <span className="sr-only">Loading usage</span>
       <div className="grid grid-cols-1 gap-x-12 gap-y-8 @4xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-7">
-          <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2 pb-5">
             <Skeleton className="h-3 w-28" />
             <Skeleton className="h-12 w-40" />
             <Skeleton className="h-3.5 w-36" />

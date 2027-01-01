@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { UsageIndexProgress } from "@openducktor/contracts";
-import { addRunnerProgress, carryProgress, isSummarizing, shownProgress } from "./usage-progress";
+import {
+  addRunnerProgress,
+  carryProgress,
+  isSummarizing,
+  shareOfRunners,
+  shownProgress,
+} from "./usage-progress";
 
 type Runtime = UsageIndexProgress["runtimes"][number];
 
@@ -30,6 +36,19 @@ describe("usage progress across reads", () => {
     const later = addRunnerProgress(b.carried, forRunner("a", 6));
     expect(later.progress.runtimes).toEqual([runtime("codex", 0.5, 10, 20)]);
   });
+
+  test("a finished runner does not count in the share of a runner that still reads", () => {
+    const forRunner = (runnerId: string, progress: number) => ({
+      runnerId,
+      ...event("2026-11-22T10:00:00Z", [runtime("codex", progress, 1, 10)]),
+    });
+    const fast = addRunnerProgress(undefined, { ...forRunner("fast", 1), summarized: 1 });
+    const { carried } = addRunnerProgress(fast.carried, forRunner("slow", 0.25));
+    expect(shareOfRunners(carried, ["fast"])).toBe(1);
+    expect(shareOfRunners(carried, ["slow"])).toBe(0.2);
+    expect(shareOfRunners(carried, ["unknown"])).toBe(0);
+  });
+
   test("continues from what a canceled read finished when the user picks another range", () => {
     // The first read finished Claude Code and OpenCode, and half of Codex, when the user chose
     // All time. The next read parses only the Codex rollouts that the first read did not start.
