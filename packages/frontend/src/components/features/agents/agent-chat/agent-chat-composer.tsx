@@ -862,6 +862,7 @@ function AgentChatComposerFormView({
             catalog={editorCatalog}
             promptRecall={promptRecall}
             prediction={prediction}
+            sessionKey={model.displayedSessionKey}
           />
 
           <SendNotice reason={sendBlockedReason} />

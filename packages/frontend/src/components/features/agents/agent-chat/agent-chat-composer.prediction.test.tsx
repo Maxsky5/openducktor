@@ -1,10 +1,11 @@
 import { createMemoryDraftPersistence } from "@openducktor/frontend-core/test-support/memory-draft-persistence";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import type { ReactElement } from "react";
 import { act, fireEvent, render as renderView, screen } from "@testing-library/react";
 import { createTextSegment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
 import type { AgentChatComposerModel } from "./agent-chat.types";
 import { AgentChatComposerEditor } from "./agent-chat-composer-editor";
 import {
@@ -115,6 +116,52 @@ describe("AgentChatComposer prediction", () => {
     await pressKey(editor, "Enter");
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(prediction.suppress).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("AgentChatComposer prediction height", () => {
+  const offer = (sessionKey: string, composerPrediction: ComposerPredictionModel | null) => (
+    <AgentChatComposer model={{ ...model, displayedSessionKey: sessionKey, composerPrediction }} />
+  );
+  const model: AgentChatComposerModel = {
+    ...buildModel(),
+    draftScope: { key: "session-1", persistence: createMemoryDraftPersistence() },
+  };
+
+  test("moves for a prediction that comes or goes, and not for a session switch", () => {
+    const cellHeight = (cell: HTMLElement) =>
+      cell.querySelector("[data-composer-editor]") && cell.textContent?.includes(PREDICTION_TEXT)
+        ? 92
+        : 44;
+    const rects = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        return new DOMRect(0, 0, 600, cellHeight(this));
+      },
+    );
+    const starts: unknown[] = [];
+    const animate = spyOn(HTMLElement.prototype, "animate");
+    const readStarts = () => {
+      for (const [keyframes] of animate.mock.calls)
+        if (Array.isArray(keyframes) && keyframes[1]?.height === "auto")
+          starts.push(keyframes[0]?.height);
+      animate.mockClear();
+      return starts.splice(0);
+    };
+    const dispose = restoreAfterTestBody(() => {
+      rects.mockRestore();
+      animate.mockRestore();
+    });
+    try {
+      const { rerender } = render(offer("session-1", null));
+      rerender(offer("session-1", createPrediction()));
+      expect(readStarts()).toEqual(["44px"]);
+      rerender(offer("session-1", null));
+      expect(readStarts()).toEqual(["92px"]);
+      rerender(offer("session-2", createPrediction()));
+      expect(readStarts()).toEqual([]);
+    } finally {
+      dispose();
+    }
   });
 });
 

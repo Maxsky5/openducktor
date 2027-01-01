@@ -11,16 +11,20 @@ import {
   memo,
   type ReactElement,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { Platform, Pressable, Text, TextInput, type TextLayoutEvent, View } from "react-native";
 import Animated, {
+  Easing,
   type SharedValue,
   useAnimatedScrollHandler,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
+  withTiming,
 } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { SessionRoleGlyph } from "@/features/session/session-role-glyph";
@@ -33,7 +37,7 @@ import { useAppTheme } from "@/theme/app-theme-context";
 import { focusWithKeyboard } from "@/ui/focus-with-keyboard";
 import { useKeepsKeyboardOnHandover } from "./composer-focus-handover";
 import { useCompactHeight, useFontScale } from "@/ui/window-metrics";
-import { sansWeight } from "@/theme/tokens";
+import { motion, sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import {
   CHIP_MARGIN_END,
@@ -139,6 +143,8 @@ export function ComposerTextField({
     Math.max(placeholderHeight.value ?? 0, keyHeight.value ?? 0),
   );
 
+  const { minHeightStyle, settle } = useMinHeightMotion(fieldMinHeight);
+
   // A chip edit or a replaced draft changes the text, so the caret goes where the edit names.
   useEffect(() => {
     if (!selectionRequest) return;
@@ -164,7 +170,10 @@ export function ComposerTextField({
             onHeight={(height) => {
               // A placeholder that fits in the minimum height changes nothing.
               const fits = fieldMinHeightOf({ minHeight, maxHeight }, height) === minHeight;
-              if (fits && placeholderHeight.value === null) return;
+              if (fits && placeholderHeight.value === null) {
+                settle();
+                return;
+              }
               placeholderHeight.set({ text: placeholder, height });
             }}
           />
@@ -180,9 +189,10 @@ export function ComposerTextField({
           // The pill copies break lines the same way, so each pill stays on its chip.
           textBreakStrategy="simple"
           autoCorrect
-          placeholder={placeholder}
-          // The key hint draws the placeholder with its pill, so the input keeps it only for size.
-          placeholderTextColor={keyHint ? "transparent" : theme.desktop.mutedForeground}
+          // The key hint draws the placeholder with its pill. The input does not get it, because the
+          // native view would take the height of a long one at once, before the height can move.
+          placeholder={placeholderKey ? "" : placeholder}
+          placeholderTextColor={theme.desktop.mutedForeground}
           selectionColor={theme.colors.selection}
           selectionHandleColor={theme.colors.tint}
           cursorColor={theme.colors.tint}
@@ -190,7 +200,7 @@ export function ComposerTextField({
           accessibilityHint={
             accessibilityHint === undefined ? placeholder : (accessibilityHint ?? undefined)
           }
-          style={[styles.input, styles.text, { minHeight: fieldMinHeight, maxHeight }]}
+          style={[styles.input, styles.text, { maxHeight }, minHeightStyle]}
           onChangeText={onChangeText}
           onSelectionChange={(event) => {
             const { start, end } = event.nativeEvent.selection;
@@ -228,6 +238,37 @@ export function ComposerTextField({
     </View>
   );
 }
+
+/**
+ * Starts gently. Reanimated shows no frame while React commits the new placeholder, and with a fast
+ * start the field would do most of its way in the first frame after that.
+ */
+const HEIGHT_MOTION = { duration: motion.base, easing: Easing.bezier(0.4, 0, 0.2, 1) };
+
+/**
+ * The minimum height of the field. It changes smoothly after the field showed, as when a suggested
+ * prompt comes, or leaves for the first letter. It changes on the UI thread, and the transcript
+ * above follows through the native layout. Typed lines are taller than the minimum, so they change
+ * the height at once.
+ */
+const useMinHeightMotion = (target: number) => {
+  const reducedMotion = useReducedMotion();
+  const height = useSharedValue(target);
+  // The first measured placeholder sets the height at once, so a composer opens at rest.
+  const settled = useRef(false);
+  const shown = useRef(target);
+  useLayoutEffect(() => {
+    if (shown.current === target) return;
+    shown.current = target;
+    height.set(settled.current && !reducedMotion ? withTiming(target, HEIGHT_MOTION) : target);
+    settled.current = true;
+  }, [height, reducedMotion, target]);
+  const minHeightStyle = useAnimatedStyle(() => ({ minHeight: height.get() }));
+  const settle = () => {
+    settled.current = true;
+  };
+  return { minHeightStyle, settle };
+};
 
 /**
  * The empty field's measured placeholder height, or null. Native inputs can keep a one-line

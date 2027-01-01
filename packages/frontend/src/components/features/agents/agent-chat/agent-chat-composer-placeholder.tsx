@@ -1,8 +1,50 @@
 import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import { ArrowRight } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useLayoutEffect, useRef } from "react";
 import { Kbd } from "@/components/ui/kbd";
+import { prefersReducedMotion } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
+import { ENTRY_TIMING } from "./agent-chat-transcript-slide-controller";
+import { COMPOSER_EDITOR_MIN_HEIGHT_PX } from "./use-agent-chat-layout";
+
+/** A smaller change is a rounding of the line height, as for a prediction of one line. */
+const MIN_HEIGHT_CHANGE_PX = 2;
+
+/**
+ * Grows and shrinks the cell smoothly when a prediction comes or goes in a session that shows. The
+ * animation ends at the height of the content, so an accepted prediction, which keeps its height,
+ * does not move. The transcript above is pinned to its end, so it follows each frame.
+ */
+const usePredictionHeightMotion = (sessionKey: string | null, predictionText: string | null) => {
+  const cellRef = useRef<HTMLDivElement | null>(null);
+  const shownRef = useRef<{ sessionKey: string | null; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const cell = cellRef.current;
+    if (!cell) return;
+    const previous = shownRef.current;
+    const isSameSession = previous?.sessionKey === sessionKey;
+    // Most sessions show without a prediction, so their first render reads no layout.
+    const height =
+      isSameSession || predictionText !== null
+        ? cell.getBoundingClientRect().height
+        : COMPOSER_EDITOR_MIN_HEIGHT_PX;
+    shownRef.current = { sessionKey, height };
+    if (!isSameSession || prefersReducedMotion()) return;
+    if (Math.abs(height - previous.height) < MIN_HEIGHT_CHANGE_PX) return;
+    // The transcript takes the room that the composer leaves, so the height itself has to move. It
+    // moves once for a prediction, after the turn, and no text of the transcript lays out again.
+    cell.animate(
+      [
+        // react-doctor-disable-next-line react-doctor/no-layout-property-animation
+        { height: `${previous.height}px`, overflow: "clip" },
+        // react-doctor-disable-next-line react-doctor/no-layout-property-animation
+        { height: "auto", overflow: "clip" },
+      ],
+      ENTRY_TIMING,
+    );
+  }, [predictionText, sessionKey]);
+  return cellRef;
+};
 
 /**
  * The grid cell of the placeholder and the editor, so a wrapped prediction sets its height. The
@@ -10,18 +52,27 @@ import { cn } from "@/lib/utils";
  * prediction the cell is taller than the editor, and a press there focuses the editor.
  */
 export function ComposerEditorCell({
+  sessionKey = null,
+  prediction,
   disabled,
   onPressBelowEditor,
   children,
 }: {
+  sessionKey: string | null | undefined;
+  prediction: ComposerPredictionModel | null;
   disabled: boolean;
   onPressBelowEditor: () => void;
   children: ReactNode;
 }): ReactElement {
+  const cellRef = usePredictionHeightMotion(sessionKey, prediction?.text ?? null);
   return (
     <div
+      ref={cellRef}
       role="presentation"
-      className={cn("grid grid-cols-1", !disabled && "cursor-text")}
+      className={cn(
+        "grid grid-cols-1 [interpolate-size:allow-keywords]",
+        !disabled && "cursor-text",
+      )}
       onMouseDown={(event) => {
         if (disabled || event.target !== event.currentTarget) return;
         event.preventDefault();

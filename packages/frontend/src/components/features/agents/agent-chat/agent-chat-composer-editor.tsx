@@ -457,6 +457,8 @@ type AgentChatComposerEditorProps = {
   promptRecall?: AgentChatComposerPromptRecall | undefined;
   /** The predicted next prompt that shows in place of the placeholder. Only session composers have it. */
   prediction?: ComposerPredictionModel | null | undefined;
+  /** The session of the prediction. A prediction that shows after a session switch does not move. */
+  sessionKey?: string | null;
 };
 
 const retryWhenErrored = (error: string | null, retry: (() => void) | null): (() => void) | null =>
@@ -658,6 +660,7 @@ function ComposerEditorBody({
   catalog,
   promptRecall,
   prediction = null,
+  sessionKey,
 }: AgentChatComposerEditorProps & {
   sessionSource: ComposerSessionMentionSource;
 }): ReactElement {
@@ -871,7 +874,12 @@ function ComposerEditorBody({
           onSelectSkill={selectSkillReference}
         />
       ) : null}
-      <ComposerEditorCell disabled={disabled} onPressBelowEditor={focusLastTextSegment}>
+      <ComposerEditorCell
+        sessionKey={sessionKey}
+        prediction={prediction}
+        disabled={disabled}
+        onPressBelowEditor={focusLastTextSegment}
+      >
         <ComposerPlaceholder
           prediction={prediction}
           predictionTextId={predictionTextId}
