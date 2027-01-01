@@ -1,11 +1,6 @@
-import { agentSessionScopeForChat } from "@openducktor/core";
 import type { SideChat } from "@openducktor/contracts";
 import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { isSubagentChat, type SubagentChat } from "@openducktor/frontend-core/queries/subagents";
-import {
-  activeSideChatSession,
-  childRef,
-} from "@openducktor/frontend-core/sessions/side-chat-model";
 import {
   type SubagentTreeRoot,
   useSubagentTree,
@@ -14,7 +9,7 @@ import type { SubagentRowState } from "@openducktor/frontend-core/sessions/sessi
 import { useAgentSessionField } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import { type ReactElement, useMemo } from "react";
 import { nativeRow, useLiveNativeRow } from "./session-child-rows";
-import { useChildTabs } from "./session-child-tabs";
+import { sideChatSubagentRoot, useChildTabs, useDirectSubagentRows } from "./session-child-tabs";
 import type { ResolvedPanelTab } from "./session-panel-layout";
 
 type RenderTab = (tab: ResolvedPanelTab) => ReactElement;
@@ -52,7 +47,6 @@ const knownState = (state: SubagentRowState | undefined, isLoading: boolean) =>
 
 function LiveManagedTab({ tab, chat, children }: ManagedTabProps): ReactElement {
   const tabs = useChildTabs();
-  const history = useAgentSessionField(tabs?.subagentRoot?.parent ?? null, "historyLoadState");
   const owner = tabs?.sideChats.tree.byChild.get(agentChatKey(chat.parent));
   if (owner) {
     return (
@@ -61,7 +55,23 @@ function LiveManagedTab({ tab, chat, children }: ManagedTabProps): ReactElement 
       </NestedManagedTab>
     );
   }
-  const row = tabs?.nativeRows.find(({ target }) => target?.subagentId === chat.subagentId);
+  return (
+    <DirectManagedTab tab={tab} chat={chat} root={tabs?.subagentRoot ?? null}>
+      {children}
+    </DirectManagedTab>
+  );
+}
+
+function DirectManagedTab({
+  tab,
+  chat,
+  root,
+  children,
+}: ManagedTabProps & { root: SubagentTreeRoot | null }): ReactElement {
+  const history = useAgentSessionField(root?.parent ?? null, "historyLoadState");
+  const row = useDirectSubagentRows(root).find(
+    ({ target }) => target?.subagentId === chat.subagentId,
+  );
   const isLoading = !history || history === "not_requested" || history === "loading";
   return children({ ...tab, subagentState: knownState(row?.state, isLoading) });
 }
@@ -73,20 +83,7 @@ function NestedManagedTab({
   owner,
   children,
 }: ManagedTabProps & { owner: SideChat }): ReactElement {
-  const root = useMemo<SubagentTreeRoot>(() => {
-    const { identity, record, links } = activeSideChatSession(owner);
-    const ownerChat = childRef(owner);
-    return {
-      workspaceId: ownerChat.workspaceId,
-      parent: {
-        ...identity,
-        runtimeProfileId: record.runtimeProfileId,
-        sessionScope: agentSessionScopeForChat(ownerChat),
-      },
-      chat: ownerChat,
-      links,
-    };
-  }, [owner]);
+  const root = useMemo(() => sideChatSubagentRoot(owner), [owner]);
   const tree = useSubagentTree(root);
   const row = tree.rows.find(
     (item) =>

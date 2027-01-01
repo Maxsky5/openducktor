@@ -38,7 +38,6 @@ test.each(["Open Subagents tab", "Review code"])(
       contentFocus: createPanelContentFocusStore(),
       parentKey: "parent",
       subagentRoot: null,
-      nativeRows: [row],
       // SAFETY: The overlay reads only the rows of the side chats.
       sideChats: { rows: [] as SideChatRow[] } as SessionChildTabs["sideChats"],
       open,
@@ -46,7 +45,7 @@ test.each(["Open Subagents tab", "Review code"])(
     };
     const view = render(
       <ChildTabsContext value={tabs}>
-        <SessionDetailsOverlay workingDirectory="/repo" />
+        <SessionDetailsOverlay workingDirectory="/repo" subagents={[row]} />
       </ChildTabsContext>,
       { wrapper: QueryProvider },
     );

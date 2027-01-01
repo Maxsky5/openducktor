@@ -1,3 +1,5 @@
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
+import type { SubagentTreeItem } from "@openducktor/frontend-core/sessions/session-view/subagent-tree";
 import {
   type SubagentTreeRoot,
   type SubagentTreeRow,
@@ -5,7 +7,9 @@ import {
 } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
 import {
   type KeyboardEvent,
+  memo,
   type ReactElement,
+  type RefObject,
   useCallback,
   useEffect,
   useMemo,
@@ -33,14 +37,26 @@ const ROW_HEIGHT = 34;
 type RowProps = {
   rows: readonly SubagentTreeRow[];
   guides: readonly Guides[];
-  focusIndex: number;
-  /** The row that takes the focus when it renders, after a key moved the focus to it. */
-  focusRequest: number | null;
-  onFocusRow: (index: number) => void;
+  /** The row that takes part in Tab. */
+  focusKey: string | null;
+  /** The key of the row that takes the focus when it renders, after a key press moved it there. */
+  focusRequest: RefObject<string | null>;
+  onFocusRow: (key: string) => void;
   onOpen: (row: SessionChildRow) => void;
 };
 
-function TreeConnectorLines({ depth, guide }: { depth: number; guide: Guides }): ReactElement {
+type ConnectorProps = { depth: number; guide: Guides };
+
+// Each change of the tree builds new guides, and most rows keep the same lines.
+const sameConnector = (previous: ConnectorProps, next: ConnectorProps): boolean =>
+  previous.depth === next.depth &&
+  previous.guide.continues === next.guide.continues &&
+  sameItems(previous.guide.ancestors, next.guide.ancestors);
+
+const TreeConnectorLines = memo(function TreeConnectorLines({
+  depth,
+  guide,
+}: ConnectorProps): ReactElement {
   const { lines, elbow } = treeConnectors(depth, guide);
   return (
     <>
@@ -61,7 +77,7 @@ function TreeConnectorLines({ depth, guide }: { depth: number; guide: Guides }):
       )}
     </>
   );
-}
+}, sameConnector);
 
 /** The subagents of one subagent did not load. */
 function ChildrenFailedRow({
@@ -86,36 +102,66 @@ function ChildrenFailedRow({
   );
 }
 
+/**
+ * One subagent. The list renders all its rows for each change of the tree, so a row renders its
+ * content again only when its own subagent or its own focus changed.
+ */
+const SubagentTreeRowButton = memo(function SubagentTreeRowButton({
+  row,
+  isFocusTarget,
+  focusRequest,
+  onFocusRow,
+  onOpen,
+}: {
+  row: SubagentTreeItem;
+  isFocusTarget: boolean;
+  focusRequest: RefObject<string | null>;
+  onFocusRow: (key: string) => void;
+  onOpen: (row: SessionChildRow) => void;
+}): ReactElement {
+  const button = useRef<HTMLButtonElement>(null);
+  // A row far from the visible area renders after the list scrolls to it.
+  useEffect(() => {
+    if (!isFocusTarget || focusRequest.current !== row.key) return;
+    focusRequest.current = null;
+    button.current?.focus();
+  }, [focusRequest, isFocusTarget, row.key]);
+  return (
+    <SessionChildRowButton
+      row={nativeRow(row.meta, row.parent, () => row.pendingCount)}
+      onOpen={onOpen}
+      compact
+      role="treeitem"
+      aria-level={row.depth + 1}
+      tabIndex={isFocusTarget ? 0 : -1}
+      ref={button}
+      onFocus={() => onFocusRow(row.key)}
+    />
+  );
+});
+
 function TreeRow({
   index,
   style,
   rows,
   guides,
-  focusIndex,
+  focusKey,
   focusRequest,
   onFocusRow,
   onOpen,
 }: RowComponentProps<RowProps>): ReactElement {
   const row = rows[index]!;
-  const button = useRef<HTMLButtonElement>(null);
-  // A row far from the visible area renders after the list scrolls to it.
-  useEffect(() => {
-    if (focusRequest === index) button.current?.focus();
-  }, [focusRequest, index]);
   return (
     <div style={style} className="relative px-2 pb-0.5" role="none">
       <TreeConnectorLines depth={row.depth} guide={guides[index]!} />
       <div style={{ paddingLeft: indentOf(row.depth) }}>
         {row.kind === "subagent" ? (
-          <SessionChildRowButton
-            row={nativeRow(row.meta, row.parent, () => row.pendingCount)}
+          <SubagentTreeRowButton
+            row={row}
+            isFocusTarget={row.key === focusKey}
+            focusRequest={focusRequest}
+            onFocusRow={onFocusRow}
             onOpen={onOpen}
-            compact
-            role="treeitem"
-            aria-level={row.depth + 1}
-            tabIndex={index === focusIndex ? 0 : -1}
-            ref={button}
-            onFocus={() => onFocusRow(index)}
           />
         ) : (
           <ChildrenFailedRow reason={row.reason} onRetry={row.retry} />
@@ -146,25 +192,27 @@ const keyTarget = (rows: readonly SubagentTreeRow[], from: number, key: string):
 /** Moves the focus between the subagent rows of a tree. One row at a time takes part in Tab. */
 const useTreeFocus = (rows: readonly SubagentTreeRow[]) => {
   const listRef = useListRef(null);
-  const [focusedIndex, setFocusedIndex] = useState(0);
-  const [focusRequest, setFocusRequest] = useState<number | null>(null);
-  // The focus stays on a subagent row, also when rows leave or a failure row comes first.
-  const focusIndex =
-    rows[focusedIndex]?.kind === "subagent" ? focusedIndex : nextTreeItem(rows, -1, 1);
-  const onFocusRow = useCallback((index: number) => {
-    setFocusedIndex(index);
-    setFocusRequest(null);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const focusRequest = useRef<string | null>(null);
+  // The focus follows its subagent when the order changes. Without it, the first subagent takes it.
+  const focusedIndex = focusedKey === null ? -1 : rows.findIndex(({ key }) => key === focusedKey);
+  const focusIndex = focusedIndex >= 0 ? focusedIndex : nextTreeItem(rows, -1, 1);
+  const focusKey = rows[focusIndex]?.key ?? null;
+  const onFocusRow = useCallback((key: string) => {
+    focusRequest.current = null;
+    setFocusedKey(key);
   }, []);
   const onKeyDown = (event: KeyboardEvent) => {
     const index = keyTarget(rows, focusIndex, event.key);
     if (index === null) return;
     event.preventDefault();
     if (index === focusIndex) return;
-    setFocusRequest(index);
-    setFocusedIndex(index);
+    const { key } = rows[index]!;
+    focusRequest.current = key;
+    setFocusedKey(key);
     listRef.current?.scrollToRow({ index, align: "smart" });
   };
-  return { listRef, focusIndex, focusRequest, onFocusRow, onKeyDown };
+  return { listRef, focusKey, focusRequest, onFocusRow, onKeyDown };
 };
 
 /**

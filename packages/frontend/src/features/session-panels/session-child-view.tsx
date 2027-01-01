@@ -1,11 +1,9 @@
 import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
-import { childRef } from "@openducktor/frontend-core/sessions/side-chat-model";
 import { isSubagentChat } from "@openducktor/frontend-core/queries/subagents";
 import { checkoutForRunner, formatSessionLink } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import {
   childScope,
   addSideChatToDraft,
@@ -20,7 +18,7 @@ import {
   SIDE_CHAT_MENTION,
 } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import { ArrowLeft, AtSign, Link2 } from "lucide-react";
-import { use, type ReactNode } from "react";
+import { use, useMemo, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -33,7 +31,7 @@ import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { useActiveWorkspace } from "@/state/app-state-provider";
 import type { ChildPanelTab } from "./session-panel-layout";
 import { nativeRows } from "./session-child-rows";
-import { ChildSurfaceContext, useChildTabs, useSessionNativeRows } from "./session-child-tabs";
+import { ChildSurfaceContext, sideChatSubagentRoot, useChildTabs } from "./session-child-tabs";
 import { ChildRunDetails } from "./child-run-details";
 import { SideChatTitleActions } from "./side-chat-title-actions";
 
@@ -139,8 +137,7 @@ export function NativeTranscriptTab({
 function SideChatView({ row, children }: { row: SideChatRow; children: ReactNode }) {
   const { sideChat, identity } = row;
   const { parent } = sideChat;
-  const session = useAgentSession(identity);
-  const subagents = useSessionNativeRows(session, childRef(sideChat), row.links);
+  const subagentRoot = useMemo(() => sideChatSubagentRoot(sideChat), [sideChat]);
   const tabs = useChildTabs();
   const previous = tabs?.sideChats.tree.byChild.get(agentChatKey(parent));
   const managed = isSubagentChat(sideChat);
@@ -198,7 +195,7 @@ function SideChatView({ row, children }: { row: SideChatRow; children: ReactNode
           runnerId={identity.runnerId}
           workingDirectory={identity.workingDirectory}
           externalSessionId={identity.externalSessionId}
-          subagents={subagents}
+          subagentRoot={subagentRoot}
           mcp={{
             mode: "readonly",
             session: {

@@ -18,7 +18,12 @@ import {
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import { historyToChatMessages } from "../agent-orchestrator/support/session-history-chat-messages";
 import { createSubagentLiveStore } from "../subagent-live";
-import { delegationAlerts, delegationStopTargets, childTree } from "../side-chat-model";
+import {
+  createDelegationReader,
+  delegationAlerts,
+  delegationStopTargets,
+  childTree,
+} from "../side-chat-model";
 import {
   listSessionSubagents,
   subagentCardDetail,
@@ -253,6 +258,19 @@ test("an idle ancestor can stop nested work and an unsent result, without stoppi
   ).toBe(0);
   const { subagentId: _id, ...side } = direct;
   expect(delegationStopTargets([pending], childTree([side]))).toEqual(new Set([childKey]));
+});
+
+test("the delegation of a page changes only with its stop targets and its requests", () => {
+  const read = createDelegationReader(childTree([subagentChat(link)]), () => {});
+  const runs = (change: Partial<SubagentRun>) => [{ parent, run: { ...run, ...change } }];
+  const active = read(runs({ status: "active" }));
+  expect(read(runs({ status: "waiting", preview: "Half done" }))).toBe(active);
+  const asks = read(
+    runs({ pendingInput: [{ kind: "question", blocking: true, parentCanAnswer: true }] }),
+  );
+  expect(asks).not.toBe(active);
+  expect(asks.alertsByParent.get(agentChatKey(parent))?.[0]?.label).toBe("Question");
+  expect(read(runs({ status: "succeeded", delivery: "delivered" })).stopTargets.size).toBe(0);
 });
 
 test("reconnect replaces runs only for that runner and removal clears its child", () => {

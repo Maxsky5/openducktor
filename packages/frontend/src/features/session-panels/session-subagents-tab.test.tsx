@@ -4,6 +4,7 @@ import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/ag
 import {
   AgentOperationsContext,
   AgentSessionsContext,
+  HostRuntimeStatusContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
@@ -11,10 +12,13 @@ import {
   subagentHistoryOf as historyOf,
   subagentParent as parent,
 } from "@openducktor/frontend-core/test-support/subagent-tree-fixture";
-import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import {
+  createHostRuntimeStatusContextValue,
+  createSettingsSnapshotFixture,
+} from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { SubagentTreeRoot } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
@@ -59,16 +63,23 @@ const renderTab = (reads: Record<string, AgentSessionHistoryMessage[] | Error>) 
     links: undefined,
   };
   const store = createAgentSessionsStore("workspace");
-  store.replaceSession(
-    createAgentSessionFixture({
-      ...parent,
-      messages: [buildMessage("system", "", { meta: subagentMeta("a", "running", 5_000) })],
-    }),
-  );
+  const showLive = (...metas: ReturnType<typeof subagentMeta>[]) =>
+    store.replaceSession(
+      createAgentSessionFixture({
+        ...parent,
+        messages: metas.map((meta) => buildMessage("system", "", { id: meta.partId, meta })),
+      }),
+    );
+  showLive(subagentMeta("a", "running", 5_000));
+  const runtimeStatus = createHostRuntimeStatusContextValue();
+  // Each render of a row reads the profiles of its runner once.
+  const forRunner = mock(() => runtimeStatus);
   const Tree = (): ReactElement => (
     <AgentOperationsContext value={createAgentOperationsFixture({ readSessionSubagentHistory })}>
       <AgentSessionsContext value={store}>
-        <SubagentTreeView root={root} onOpen={open} />
+        <HostRuntimeStatusContext value={{ ...runtimeStatus, forRunner }}>
+          <SubagentTreeView root={root} onOpen={open} />
+        </HostRuntimeStatusContext>
       </AgentSessionsContext>
     </AgentOperationsContext>
   );
@@ -77,7 +88,7 @@ const renderTab = (reads: Record<string, AgentSessionHistoryMessage[] | Error>) 
       <Tree />
     </QueryProvider>,
   );
-  return { view, open, readSessionSubagentHistory };
+  return { view, open, showLive, rowRenders: forRunner.mock };
 };
 
 test("shows the subagents of subagents and opens a row", async () => {
@@ -111,6 +122,29 @@ test("moves the focus between rows with the arrow keys", async () => {
   expect(second?.tabIndex).toBe(-1);
   fireEvent.keyDown(first!, { key: "ArrowDown" });
   await waitFor(() => expect(document.activeElement).toBe(second!));
+});
+
+test("renders only the row of a subagent that changed", async () => {
+  const { view, showLive, rowRenders } = renderTab({ root: historyOf("b", "c", "d") });
+  await waitFor(() => expect(view.getAllByRole("treeitem")).toHaveLength(4));
+  const before = rowRenders.calls.length;
+  act(() => showLive(subagentMeta("a", "completed", 5_000)));
+  expect(view.getByText("4 done · 4 subagents")).toBeTruthy();
+  expect(rowRenders.calls.length - before).toBe(1);
+});
+
+test("keeps the keyboard focus on its subagent when the order changes", async () => {
+  const { view, showLive } = renderTab({ root: [] });
+  const show = (status: "running" | "completed") =>
+    act(() => showLive(subagentMeta("a", "running", 5_000), subagentMeta("e", status, 9_000)));
+  await waitFor(() => expect(view.getAllByRole("treeitem")).toHaveLength(1));
+  show("running");
+  const row = view.getAllByRole("treeitem")[1]!;
+  act(() => row.focus());
+  show("completed");
+  expect(view.getAllByRole("treeitem")[0]).toBe(row);
+  expect(view.getAllByRole("treeitem").map((item) => item.tabIndex)).toEqual([0, -1]);
+  expect(document.activeElement).toBe(row);
 });
 
 test("formats the counts of the tree, and breaks the line only between counts", () => {

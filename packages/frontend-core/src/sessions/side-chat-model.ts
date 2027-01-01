@@ -114,7 +114,7 @@ export function delegationStopTargets(
   return targets;
 }
 
-type SubagentAlert = {
+export type SubagentAlert = {
   id: string;
   runtimeKind: RuntimeKind;
   title: string;
@@ -165,6 +165,55 @@ export function delegationAlerts(
     }
   }
   return byParent;
+}
+
+type Delegation = {
+  stopTargets: Set<string>;
+  alertsByParent: Map<string, SubagentAlert[]>;
+};
+
+const sameAlerts = (
+  left: readonly SubagentAlert[],
+  right: readonly SubagentAlert[] | undefined,
+): boolean =>
+  left.length === right?.length &&
+  left.every(({ id, title, label, runtimeKind }, index) => {
+    const other = right[index]!;
+    return (
+      id === other.id &&
+      title === other.title &&
+      label === other.label &&
+      runtimeKind === other.runtimeKind
+    );
+  });
+
+const sameDelegation = (left: Delegation, right: Delegation): boolean =>
+  left.stopTargets.size === right.stopTargets.size &&
+  left.alertsByParent.size === right.alertsByParent.size &&
+  Array.from(left.stopTargets).every((key) => right.stopTargets.has(key)) &&
+  Array.from(left.alertsByParent).every(([key, alerts]) =>
+    sameAlerts(alerts, right.alertsByParent.get(key)),
+  );
+
+/**
+ * Reads the stop targets and alerts of the runs of a workspace. The result keeps its identity until
+ * one of them changes, so a progress report of a subagent does not render the page that reads it.
+ */
+export function createDelegationReader(
+  tree: ReturnType<typeof childTree>,
+  onOpen: (chat: SideChat) => void,
+) {
+  let last: { runs: readonly LiveSubagentRun[]; delegation: Delegation } | null = null;
+  return (runs: readonly LiveSubagentRun[]): Delegation => {
+    if (last?.runs === runs) return last.delegation;
+    const next: Delegation = {
+      stopTargets: delegationStopTargets(runs, tree),
+      alertsByParent: delegationAlerts(runs, tree, onOpen),
+    };
+    const delegation = last && sameDelegation(last.delegation, next) ? last.delegation : next;
+    last = { runs, delegation };
+    return delegation;
+  };
 }
 
 export function sideChatAddress(sideChat: SideChat): SessionAddress {

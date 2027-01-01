@@ -4,19 +4,22 @@ import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/ag
 import {
   AgentOperationsContext,
   AgentSessionsContext,
+  HostRuntimeStatusContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
 import { childTree, sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
 import { subagentLive } from "@openducktor/frontend-core/sessions/subagent-live";
-import { managedRunMessage } from "@openducktor/frontend-core/sessions/transcript/managed-subagents";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import { testRunnerWorkspace } from "@openducktor/frontend-core/test-support/runner-fixture";
-import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import {
+  createHostRuntimeStatusContextValue,
+  createSettingsSnapshotFixture,
+} from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { render, waitFor } from "@testing-library/react";
 import { expect, test } from "bun:test";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { nativeRow } from "./session-child-rows";
+import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import { ChildTabsContext, type SessionChildTabs } from "./session-child-tabs";
 import { LiveChildTab } from "./session-live-child-tab";
 import { type ResolvedPanelTab, sideChatEntry } from "./session-panel-layout";
@@ -71,16 +74,17 @@ const renderTab = (subagentId: string, links: SubagentLink[], runs: [string, Sub
     workingDirectory: "/repo",
     externalSessionId: "root",
   };
-  const nativeRows = runs
-    .filter(([parent]) => parent === "root")
-    .map(([, run]) => {
-      const { meta } = managedRunMessage(run);
-      return nativeRow({ ...meta, externalSessionId: run.subagentId }, root);
-    });
-  // SAFETY: A tab reads only its rows, the chat tree, and the parent session.
+  const store = createAgentSessionsStore(scope.workspaceId);
+  // Without runs, the parent session has not loaded.
+  if (runs.length > 0) store.replaceSession(createAgentSessionFixture({ ...root, messages: [] }));
+  // SAFETY: A tab reads only the subagents of the parent session and the chat tree.
   const tabs = {
-    nativeRows,
-    subagentRoot: null,
+    subagentRoot: {
+      workspaceId: scope.workspaceId,
+      parent: root,
+      chat: chatRef("root"),
+      links: undefined,
+    },
     sideChats: { tree: childTree(chats) } as SessionChildTabs["sideChats"],
   } as SessionChildTabs;
   // The session of an ended subagent is idle.
@@ -94,12 +98,14 @@ const renderTab = (subagentId: string, links: SubagentLink[], runs: [string, Sub
       <AgentOperationsContext
         value={createAgentOperationsFixture({ readSessionSubagentHistory: async () => [] })}
       >
-        <AgentSessionsContext value={createAgentSessionsStore(scope.workspaceId)}>
-          <ChildTabsContext value={tabs}>
-            <LiveChildTab tab={tab}>
-              {(live) => <p>{panelTabPresentation(live).ariaLabel}</p>}
-            </LiveChildTab>
-          </ChildTabsContext>
+        <AgentSessionsContext value={store}>
+          <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
+            <ChildTabsContext value={tabs}>
+              <LiveChildTab tab={tab}>
+                {(live) => <p>{panelTabPresentation(live).ariaLabel}</p>}
+              </LiveChildTab>
+            </ChildTabsContext>
+          </HostRuntimeStatusContext>
         </AgentSessionsContext>
       </AgentOperationsContext>
     </QueryProvider>,
@@ -110,9 +116,9 @@ test.each([
   ["succeeded", "Done"],
   ["failed", "Failed"],
   ["cancelled", "Cancelled"],
-] as const)("the tab of a %s OpenDucktor subagent shows %s, not Idle", (status, label) => {
+] as const)("the tab of a %s OpenDucktor subagent shows %s, not Idle", async (status, label) => {
   const view = renderTab("a", [linkOf("a", "root")], [["root", runOf("a", status)]]);
-  expect(view.getByText(`Chat a, ${label}`)).toBeTruthy();
+  await waitFor(() => expect(view.getByText(`Chat a, ${label}`)).toBeTruthy());
 });
 
 test("the tab of a deeper OpenDucktor subagent takes its state from its own parent", async () => {
