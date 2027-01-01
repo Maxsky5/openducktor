@@ -20,6 +20,7 @@ import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dn
 import { CSS } from "@dnd-kit/utilities";
 import { Loader2, type LucideIcon, Plus, X } from "lucide-react";
 import {
+  Activity,
   Fragment,
   memo,
   use,
@@ -259,7 +260,10 @@ export const SessionPanel = memo(function SessionPanel({
           data-testid={`session-panel-${model.panel}`}
           className="flex h-full min-h-0 flex-col gap-0 overflow-hidden bg-panel"
         >
-          {isShown ? <SessionPanelTabStrip model={model} toolTabs={toolTabs} /> : null}
+          {/* The closed bottom panel stays mounted for its terminals, but its tabs do no work. */}
+          {isShown && model.presence !== "closed" ? (
+            <SessionPanelTabStrip model={model} toolTabs={toolTabs} />
+          ) : null}
           {showsTerminalStatus ? <TerminalStatusMessages terminals={model.terminals} /> : null}
           <SessionPanelBody model={model} toolTabs={toolTabs} isShown={isShown} />
         </Tabs>
@@ -354,7 +358,12 @@ const panelTabContent = (
     case "subagent":
       return <SessionChildView tab={tab} />;
     case "subagents":
-      return <SessionSubagentsTab panel={model.panel} />;
+      return (
+        // A closed panel keeps the scroll position of the list, but the list follows no subagent.
+        <Activity mode={model.presence === "closed" ? "hidden" : "visible"}>
+          <SessionSubagentsTab panel={model.panel} />
+        </Activity>
+      );
     case "browser":
       return (
         <SessionViewShownActivity>

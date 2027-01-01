@@ -22,6 +22,15 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { act, render, waitFor } from "@testing-library/react";
 import { expect, mock, test } from "bun:test";
+import type { PropsWithChildren } from "react";
+import {
+  createSessionPanelFixture,
+  createSessionPanelsFixture,
+} from "@/test-utils/session-panel-fixtures";
+import { createPanelContentFocusStore } from "./panel-content-focus";
+import type { PanelPresence } from "./panel-presence";
+import { BottomPanelSplit } from "./session-panel-split";
+import { SessionPanelsRoot } from "./session-panels-root";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import { ChildTabsContext, type SessionChildTabs } from "./session-child-tabs";
@@ -56,12 +65,8 @@ const runOf = (subagentId: string, status: SubagentRun["status"]): SubagentRun =
   pendingInput: [],
 });
 
-/** Renders the tabs of these subagents, as the strip of a panel does. */
-const renderTabs = (
-  subagentIds: readonly string[],
-  links: SubagentLink[],
-  runs: [string, SubagentRun][],
-) => {
+/** The providers of a session page whose subagents have these links and runs. */
+const createPage = (links: SubagentLink[], runs: [string, SubagentRun][]) => {
   const connection = createTestClientConnection({
     client: {
       subagentsList: async () => links,
@@ -97,15 +102,43 @@ const renderTabs = (
     sideChats: { tree: childTree(chats) } as SessionChildTabs["sideChats"],
   } as SessionChildTabs;
   // The session of an ended subagent is idle.
-  const panelTabs = subagentIds.map((id): ResolvedPanelTab => {
+  const panelTab = (id: string): ResolvedPanelTab => {
     const row = sideChatRow(
       chats.find((chat) => chat.id === id)!,
       undefined,
     );
     return { ...sideChatEntry(id), row };
-  });
+  };
   const operations = createAgentOperationsFixture({ readSessionSubagentHistory: async () => [] });
   const runtimeStatus = createHostRuntimeStatusContextValue();
+  const Providers = ({ children }: PropsWithChildren) => (
+    <QueryProvider connection={connection}>
+      <AgentOperationsContext value={operations}>
+        <AgentSessionsContext value={store}>
+          <HostRuntimeStatusContext value={runtimeStatus}>
+            <ChildTabsContext value={tabs}>{children}</ChildTabsContext>
+          </HostRuntimeStatusContext>
+        </AgentSessionsContext>
+      </AgentOperationsContext>
+    </QueryProvider>
+  );
+  /** The observers of each subagent history read. */
+  const historyObservers = () =>
+    connection.queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ["agent-session-subagents"] })
+      .map((query) => query.getObserversCount());
+  return { Providers, panelTab, report, historyObservers };
+};
+
+/** Renders the tabs of these subagents, as the strip of a panel does. */
+const renderTabs = (
+  subagentIds: readonly string[],
+  links: SubagentLink[],
+  runs: [string, SubagentRun][],
+) => {
+  const { Providers, panelTab, ...page } = createPage(links, runs);
+  const panelTabs = subagentIds.map(panelTab);
   const tabRendered = mock((_label: string) => {});
   const show = (live: ResolvedPanelTab) => {
     const { ariaLabel } = panelTabPresentation(live);
@@ -113,34 +146,18 @@ const renderTabs = (
     return <p>{ariaLabel}</p>;
   };
   const strip = (isOpen: boolean) => (
-    <QueryProvider connection={connection}>
-      <AgentOperationsContext value={operations}>
-        <AgentSessionsContext value={store}>
-          <HostRuntimeStatusContext value={runtimeStatus}>
-            <ChildTabsContext value={tabs}>
-              <ChildTabStates>
-                {isOpen &&
-                  panelTabs.map((tab) => (
-                    <LiveChildTab key={tab.id} tab={tab}>
-                      {show}
-                    </LiveChildTab>
-                  ))}
-              </ChildTabStates>
-            </ChildTabsContext>
-          </HostRuntimeStatusContext>
-        </AgentSessionsContext>
-      </AgentOperationsContext>
-    </QueryProvider>
+    <ChildTabStates>
+      {isOpen &&
+        panelTabs.map((tab) => (
+          <LiveChildTab key={tab.id} tab={tab}>
+            {show}
+          </LiveChildTab>
+        ))}
+    </ChildTabStates>
   );
-  const view = render(strip(true));
-  /** The observers of each subagent history read. */
-  const historyObservers = () =>
-    connection.queryClient
-      .getQueryCache()
-      .findAll({ queryKey: ["agent-session-subagents"] })
-      .map((query) => query.getObserversCount());
+  const view = render(strip(true), { wrapper: Providers });
   const setOpen = (isOpen: boolean) => view.rerender(strip(isOpen));
-  return { ...view, report, tabRendered, historyObservers, setOpen };
+  return { ...view, ...page, tabRendered, setOpen };
 };
 
 const renderTab = (subagentId: string, links: SubagentLink[], runs: [string, SubagentRun][]) =>
@@ -198,6 +215,55 @@ test("tabs that leave the page stop their reads, and show the current state on r
   setOpen(true);
   expect(tabRendered.mock.calls.at(-1)).toEqual(["Chat b, Done"]);
   expect(view.getByText("Chat b, Done")).toBeTruthy();
+});
+
+test("a closed bottom panel follows no subagent, and shows the current rows when it opens", async () => {
+  const { Providers, panelTab, report, historyObservers } = createPage(
+    [linkOf("a", "root")],
+    [["root", runOf("a", "active")]],
+  );
+  const contentFocus = createPanelContentFocusStore();
+  const splitIds = { group: "bottom-split", main: "bottom-main", panel: "bottom-panel" };
+  const page = (presence: PanelPresence) => {
+    const bottom = createSessionPanelFixture({
+      panel: "bottom",
+      presence,
+      tabs: [{ kind: "subagents", id: "subagents" }, panelTab("a")],
+      selectedTabId: "subagents",
+      contentFocus,
+    });
+    return (
+      <SessionPanelsRoot panels={createSessionPanelsFixture({ bottom })}>
+        <BottomPanelSplit ids={splitIds} model={bottom} className="" mainClassName="">
+          <p>Chat</p>
+        </BottomPanelSplit>
+      </SessionPanelsRoot>
+    );
+  };
+  const view = render(page("open"), { wrapper: Providers });
+  await waitFor(() => {
+    expect(view.getByRole("treeitem", { name: /Running/ })).toBeTruthy();
+    expect(view.getByRole("tab", { name: /Chat a, Running/ })).toBeTruthy();
+  });
+  await act(async () => {});
+  expect(historyObservers()).toContain(1);
+  // The list stays live while the panel moves.
+  view.rerender(page("closing"));
+  expect(historyObservers()).toContain(1);
+
+  view.rerender(page("closed"));
+  await act(async () => {});
+  expect(historyObservers().every((count) => count === 0)).toBe(true);
+  expect(view.queryAllByRole("tab", { hidden: true })).toEqual([]);
+  const list = view.getByRole("tree", { hidden: true });
+  const closedList = list.innerHTML;
+  act(() => report("root", runOf("a", "succeeded")));
+  expect(list.innerHTML).toBe(closedList);
+
+  view.rerender(page("opening"));
+  expect(view.getByRole("treeitem", { name: /Completed/ })).toBeTruthy();
+  expect(view.getByRole("tree")).toBe(list);
+  expect(view.getByRole("tab", { name: /Chat a, Done/ })).toBeTruthy();
 });
 
 test("the tab of a native subagent renders only when its own subagent changes", () => {
