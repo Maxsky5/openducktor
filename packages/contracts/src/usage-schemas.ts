@@ -90,6 +90,18 @@ const usageRuntimeFigureSchema = z.strictObject({
   figure: usageFigureSchema,
 });
 
+/**
+ * A report over several runners names a source or a folder project by its runner and its own ID. A
+ * project that all runners share, such as a workspace, keeps its own ID.
+ */
+export const joinUsageId = (runnerId: string, id: string): string => `${runnerId}:${id}`;
+
+/** The runner of an ID from `joinUsageId`, and its own ID. The ID of a shared project has no runner. */
+export const splitUsageId = (id: string): { runnerId: string | null; id: string } => {
+  const end = id.indexOf(":");
+  return end < 0 ? { runnerId: null, id } : { runnerId: id.slice(0, end), id: id.slice(end + 1) };
+};
+
 export const usageSourceSchema = z.strictObject({
   id: z.string().min(1),
   runtimeKind: runtimeKindSchema,

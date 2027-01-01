@@ -1,12 +1,13 @@
-import type {
-  RunnerSummary,
-  RuntimeKind,
-  UsageRangeInput,
-  UsageReportReadInput,
-  UsageSource,
+import {
+  type RunnerSummary,
+  type RuntimeKind,
+  type UsageRangeInput,
+  type UsageReportReadInput,
+  type UsageSource,
+  splitUsageId,
 } from "@openducktor/contracts";
 import { useEffect, useState } from "react";
-import { runnerOfId } from "./usage-format";
+import { splitsBySource } from "./usage-format";
 
 /** What the user chose in the filters. */
 export type UsageChoice = {
@@ -35,7 +36,8 @@ export type UsageSelection = UsageChoice & {
 
 /**
  * Applies a choice to an offer. A runner that is no longer registered falls back to all runners. A
- * runtime or a source that the selected runner does not have falls back to all runtimes.
+ * runtime or a source that the selected runner does not have falls back to all runtimes. A source
+ * applies only while the menu lists sources: otherwise the page would not name this limit.
  */
 export const resolveUsageSelection = (
   choice: UsageChoice,
@@ -45,7 +47,9 @@ export const resolveUsageSelection = (
     ? choice.runnerId
     : null;
   const own =
-    runnerId === null ? sources : sources?.filter((source) => runnerOfId(source.id) === runnerId);
+    runnerId === null
+      ? sources
+      : sources?.filter((source) => splitUsageId(source.id).runnerId === runnerId);
   const offeredRuntimes =
     runnerId === null || !own
       ? runtimes
@@ -59,7 +63,7 @@ export const resolveUsageSelection = (
     range: choice.range,
     runnerId,
     runtime: offered ? runtime : null,
-    sourceId: offered ? sourceId : null,
+    sourceId: offered && (!own || splitsBySource(own)) ? sourceId : null,
     offeredRuntimes,
     offeredSources: own,
   };
@@ -84,7 +88,10 @@ const INITIAL_CHOICE: UsageChoice = {
   runnerId: null,
 };
 
-/** The filters of the page. A choice that the offer drops stays dropped when the offer grows again. */
+/**
+ * The filters of the page. A runtime or a source that the offer drops stays dropped when the offer
+ * grows again. A runner applies again once it is registered again.
+ */
 export const useUsageSelection = (offer: UsageOffer, offerLoaded: boolean) => {
   const [choice, setChoice] = useState(INITIAL_CHOICE);
   const selection = resolveUsageSelection(choice, offer);

@@ -378,7 +378,10 @@ export const readOpenCodeUsage = (
   onProgress: (progress: OpenCodeProgress) => void = () => {},
 ): Effect.Effect<OpenCodeRead, HostOperationErrorAggregate> =>
   Effect.acquireUseRelease(
-    openSqliteDatabase(path, undefined, { readonly: true }),
+    // The cache pass comes first: closing the file drops the locks of an open SQLite connection.
+    (previous === null ? cacheDatabaseFile(path) : Effect.void).pipe(
+      Effect.andThen(openSqliteDatabase(path, undefined, { readonly: true })),
+    ),
     (database) =>
       Effect.gen(function* () {
         yield* database.exec("PRAGMA busy_timeout = 1000");
@@ -388,7 +391,6 @@ export const readOpenCodeUsage = (
         const v1 = yield* hasColumns(database, V1_COLUMNS);
         if (v2 === false || v1 === false || (v2 === "absent" && v1 === "absent"))
           return { kind: "unsupported" } as const;
-        if (previous === null) yield* cacheDatabaseFile(path);
         const tables: MessageTable[] = [];
         if (v2 === true)
           tables.push({

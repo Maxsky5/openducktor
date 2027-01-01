@@ -52,6 +52,13 @@ describe("resolveUsageSelection", () => {
     });
   });
 
+  test("keeps the runtime and drops its source when the menus stop listing sources", () => {
+    const login = { runtime: "claude", sourceId: "a:work" } as const;
+    expect(inputOf({ ...login, runnerId: "a" }).usageSourceId).toBe("a:work");
+    // The page would show the usage of one login as the total of all runners.
+    expect(inputOf({ ...login, runnerId: null })).toEqual({ runtime: "claude" });
+  });
+
   test("drops a source that left the inventory, and a runner that is no longer registered", () => {
     const fewer = { ...offer, sources: [offer.sources[0]!] };
     expect(inputOf({ runtime: "claude", sourceId: "a:work" }, fewer)).toEqual({ runtime: null });

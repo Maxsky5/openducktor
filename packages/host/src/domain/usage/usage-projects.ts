@@ -18,15 +18,12 @@ const UNKNOWN_PROJECT: UsageProjectGroup = { key: "unknown", workspaceName: null
 
 const workspaceKey = (workspaceId: string): string => `workspace:${workspaceId}`;
 
-/** The ID of a project in a report. It does not show the key, which can be a path. */
-export const usageProjectId = (key: string): string => usageStableId(key);
-
 /**
  * The IDs of the projects that are the same on every runner. The ID of a folder is not: equal
  * paths on two computers can hold different projects.
  */
 export const sharedUsageProjectIds = (workspaceIds: readonly string[]): ReadonlySet<string> =>
-  new Set([UNKNOWN_PROJECT.key, ...workspaceIds.map(workspaceKey)].map(usageProjectId));
+  new Set([UNKNOWN_PROJECT.key, ...workspaceIds.map(workspaceKey)].map(usageStableId));
 
 /** The git repository of recorded folders. See `createUsageRepositoryResolver`. */
 export type UsageRepositoryEvidence = {

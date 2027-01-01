@@ -1,5 +1,6 @@
 import {
   RUNTIME_DESCRIPTORS_BY_KIND,
+  splitUsageId,
   type RuntimeKind,
   type UsageFigure,
   type UsageGranularity,
@@ -311,18 +312,12 @@ const usageSeriesColor = (runtime: RuntimeKind, indexWithinKind: number): string
 };
 
 /**
- * The runner of a usage source or a folder project: the host puts its ID before their own ID. A
- * project that all runners share, such as a workspace, has none.
- */
-export const runnerOfId = (id: string): string => id.slice(0, Math.max(0, id.indexOf(":")));
-
-/**
  * True when each source is its own series: the sources belong to one runner, and it has two or
  * more sources of a runtime, such as two Claude Code logins. Across runners, a runtime is one
  * series, and the runner filter and the Runner breakdown tell the runners apart.
  */
 export const splitsBySource = (sources: readonly UsageSource[]): boolean =>
-  new Set(sources.map((source) => runnerOfId(source.id))).size === 1 &&
+  new Set(sources.map((source) => splitUsageId(source.id).runnerId)).size === 1 &&
   new Set(sources.map((source) => source.runtimeKind)).size < sources.length;
 
 export const runtimeToSeriesItem = (runtime: RuntimeKind): UsageSeriesItem => ({

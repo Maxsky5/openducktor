@@ -1,26 +1,26 @@
-import type {
-  AggregateUsageReport,
-  RunnerSummary,
-  UsageFigure,
-  UsageIndexProgress,
-  UsageReport,
+import {
+  type AggregateUsageReport,
+  type RunnerSummary,
+  type UsageFigure,
+  type UsageIndexProgress,
+  type UsageReport,
+  joinUsageId,
 } from "@openducktor/contracts";
 import { addUsageSums, EMPTY_USAGE_SUMS, usageFigure } from "./usage-figure";
 import { byProcessed } from "./usage-report";
 
 type Owner = Pick<RunnerSummary, "runnerId" | "displayName">;
 type Contribution = { owner: Owner; report: UsageReport };
-const qualified = (owner: Owner, id: string) => owner.runnerId + ":" + id;
 export const qualifyUsageProgress = (
   runnerId: string,
   progress: UsageIndexProgress,
 ): UsageIndexProgress => ({
   ...progress,
   runnerId,
-  sources: progress.sources?.map((row) => ({ ...row, source: runnerId + ":" + row.source })),
+  sources: progress.sources?.map((row) => ({ ...row, source: joinUsageId(runnerId, row.source) })),
   availableSources: progress.availableSources?.map((row) => ({
     ...row,
-    id: runnerId + ":" + row.id,
+    id: joinUsageId(runnerId, row.id),
   })),
 });
 
@@ -65,7 +65,14 @@ export const aggregateUsage = (
 ): AggregateUsageReport => {
   const contributors = entries.map(({ owner }) => owner.runnerId);
   const first = entries[0]?.report;
-  if (!first) return { report: null, incomplete: true, missing, contributors };
+  if (!first)
+    return {
+      report: null,
+      incomplete: true,
+      missing,
+      contributors,
+      ...(pending.length > 0 && { pending }),
+    };
   const reports = entries.map((entry) => entry.report);
   const totals = sum(reports.map((row) => row.totals));
   const coverage = Array.from(
@@ -85,7 +92,7 @@ export const aggregateUsage = (
   );
   const projects = entries.flatMap(({ owner, report }) =>
     report.byProject.map((row) =>
-      sharedProjectIds.has(row.id) ? row : { ...row, id: qualified(owner, row.id) },
+      sharedProjectIds.has(row.id) ? row : { ...row, id: joinUsageId(owner.runnerId, row.id) },
     ),
   );
   const severalRunners = entries.length + missing.length + pending.length > 1;
@@ -128,7 +135,7 @@ export const aggregateUsage = (
         sources: entries.flatMap(({ owner, report }) =>
           (report.periods[index]!.sources ?? []).map((row) => ({
             ...row,
-            source: qualified(owner, row.source),
+            source: joinUsageId(owner.runnerId, row.source),
           })),
         ),
       })),
@@ -142,15 +149,21 @@ export const aggregateUsage = (
       ).sort(byProcessed),
       byProject: combine(projects, (row) => row.id).sort(byProcessed),
       sources: entries.flatMap(({ owner, report }) =>
-        (report.sources ?? []).map((source) => ({ ...source, id: qualified(owner, source.id) })),
+        (report.sources ?? []).map((source) => ({
+          ...source,
+          id: joinUsageId(owner.runnerId, source.id),
+        })),
       ),
       bySource: entries.flatMap(({ owner, report }) =>
-        (report.bySource ?? []).map((row) => ({ ...row, source: qualified(owner, row.source) })),
+        (report.bySource ?? []).map((row) => ({
+          ...row,
+          source: joinUsageId(owner.runnerId, row.source),
+        })),
       ),
       sourceCoverage: entries.flatMap(({ owner, report }) =>
         (report.sourceCoverage ?? []).map((row) => ({
           ...row,
-          source: qualified(owner, row.source),
+          source: joinUsageId(owner.runnerId, row.source),
         })),
       ),
     },

@@ -1,13 +1,12 @@
 import {
   type AggregateUsageReport,
-  REMOTE_USAGE_RUNNERS_CAPABILITY,
   knownRuntimeKindValues,
   type RunnersListResult,
   type RuntimeKind,
   type UsageReportReadInput,
 } from "@openducktor/contracts";
 import { hashKey, type QueryClient, queryOptions } from "@tanstack/react-query";
-import { connectionHost, connectionOf } from "../connection/client-connection";
+import { connectionHost } from "../connection/client-connection";
 import { runnerQueryKeys } from "./runner-keys";
 import { SETTINGS_SNAPSHOT_STALE_TIME_MS, workspaceQueryKeys } from "./workspace-keys";
 
@@ -113,15 +112,12 @@ export const refreshReconnectedUsage = (client: QueryClient, list: RunnersListRe
 
 const stillReads = (report: AggregateUsageReport): boolean => (report.pending?.length ?? 0) > 0;
 
-/** True when the host can answer this read with the runners that are ready. */
-const readsSeveralRunners = (client: QueryClient, input: UsageReportReadInput): boolean =>
-  !input.targetRunnerId &&
-  !input.usageSourceId &&
-  (client.getQueryData<RunnersListResult>(runnerQueryKeys.list)?.runners.length ?? 0) > 1 &&
-  (connectionOf(client).host.hasCapability?.(REMOTE_USAGE_RUNNERS_CAPABILITY) ?? true);
-
+/**
+ * The report of a selection. With `readyRunners`, its first read shows the runners that are ready
+ * while the others still read.
+ */
 export const usageReportQueryOptions = (
-  input: UsageReportReadInput,
+  { readyRunners = false, ...input }: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[] = [],
   sourceScopeKey = "",
 ) =>
@@ -140,14 +136,15 @@ export const usageReportQueryOptions = (
       const readRunners = () => client.getQueryData<RunnersListResult>(runnerQueryKeys.list);
       const before = readRunners();
       // A slow runner never holds up the first report: the other runners show meanwhile.
-      const readyRunners = !shown && readsSeveralRunners(client, input);
       let result = await host.usageReportRead(
-        readyRunners ? { ...read, readyRunners } : read,
+        readyRunners && !shown ? { ...read, readyRunners } : read,
         signal,
       );
       if (stillReads(result)) {
         signal.throwIfAborted();
-        client.setQueryData(queryKey, result);
+        // Without activity, the page would say that there is none, and the others can have some.
+        if (result.report && result.report.totals.sessions > 0)
+          client.setQueryData(queryKey, result);
         // The first read checked the ready runners a moment ago.
         result = await host.usageReportRead(input, signal);
       }

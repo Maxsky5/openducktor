@@ -1,9 +1,10 @@
-import type {
-  RunnerSummary,
-  UsageReport,
-  UsageRuntimeCoverage,
-  UsageSource,
-  UsageSourceCoverage,
+import {
+  type RunnerSummary,
+  type UsageReport,
+  type UsageRuntimeCoverage,
+  type UsageSource,
+  type UsageSourceCoverage,
+  splitUsageId,
 } from "@openducktor/contracts";
 import { CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
 import type { ReactElement } from "react";
@@ -15,7 +16,6 @@ import {
   formatDateTime,
   formatUsageSourceLabel,
   orderUsageSources,
-  runnerOfId,
   splitsBySource,
   USAGE_RUNTIME_LABELS,
   USAGE_RUNTIMES,
@@ -72,7 +72,7 @@ const coverageGroupsOf = (
   nameRunner: boolean,
 ): CoverageGroup[] => {
   const { sources = [], sourceCoverage = [] } = report;
-  const bySource = Map.groupBy(sources, (source) => runnerOfId(source.id));
+  const bySource = Map.groupBy(sources, (source) => splitUsageId(source.id).runnerId ?? "");
   const groups = [...bySource].flatMap(([runnerId, own]): CoverageGroup[] => {
     const rows = sourceRowsOf(own, sourceCoverage);
     const runner = runners.find((entry) => entry.runnerId === runnerId) ?? null;

@@ -15,7 +15,7 @@ import {
   usageReportPeriods,
 } from "./usage-calendar";
 import { addUsageSums, EMPTY_USAGE_SUMS, type UsageSums, usageFigure } from "./usage-figure";
-import { type UsageProjectGroup, usageProjectLabels, usageProjectId } from "./usage-projects";
+import { type UsageProjectGroup, usageProjectLabels } from "./usage-projects";
 import { usageStableId } from "./usage-stable-id";
 
 export const USAGE_RATES_SOURCE = "models.dev";
@@ -274,7 +274,7 @@ export const usageReport = ({
     .map(({ group, ...sums }) => {
       const label = labels.get(group);
       if (label === undefined) throw new Error(`The project group ${group} has no label.`);
-      return { id: usageProjectId(group), label, figure: usageFigure(sums, allComplete) };
+      return { id: usageStableId(group), label, figure: usageFigure(sums, allComplete) };
     })
     .sort(byProcessed);
 

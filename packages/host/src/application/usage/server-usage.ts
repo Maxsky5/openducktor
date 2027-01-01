@@ -2,6 +2,7 @@ import { runnersForDisplay } from "@openducktor/core";
 import { currentRunnerResult } from "../runners/observe-online-runner";
 import {
   jsonValuesEqual,
+  splitUsageId,
   type AggregateUsageReport,
   type UsageReportReadInput,
   type UsageReport,
@@ -43,10 +44,11 @@ export const readServerUsage = (
     const { start, end } = usageReadRange(input.range, today);
     const { runners } = runnersForDisplay(yield* registry.list());
     const registered = runners.filter((row) => row.status !== "revoked");
+    const source = input.usageSourceId ? splitUsageId(input.usageSourceId) : null;
     const eligible = registered.filter(
       (row) =>
         (!input.targetRunnerId || row.runnerId === input.targetRunnerId) &&
-        (!input.usageSourceId || input.usageSourceId.startsWith(row.runnerId + ":")),
+        (!source || row.runnerId === source.runnerId),
     );
     if (input.targetRunnerId && !registered.some((row) => row.runnerId === input.targetRunnerId))
       return yield* new HostValidationError({
@@ -63,16 +65,16 @@ export const readServerUsage = (
       eligible,
       input.runtime,
       start === null ? RUNNER_USAGE_ALL_TIME : RUNNER_USAGE_WINDOW,
+      input.readyRunners === true,
     );
     /** With a null `from`, the runner starts at its earliest activity. */
     const read = (target: UsageTarget, from: UsageDate | null, refresh?: boolean) =>
       Effect.gen(function* () {
         const { connection, excludeSourceIds } = target;
-        const { runnerId } = connection.authority;
         const report = yield* connection.link.runner
           .invoke("usage.read", {
             runtime: input.runtime,
-            usageSourceId: input.usageSourceId?.slice(runnerId.length + 1),
+            usageSourceId: source?.id,
             refresh,
             ...(excludeSourceIds.length > 0 && { excludeSourceIds }),
             range: { start: from, end },
@@ -93,7 +95,7 @@ export const readServerUsage = (
         return { target, report };
       });
     const outcomes = yield* collectReads(
-      targets.map((target) =>
+      targets.map(({ target }) =>
         Effect.fromResult(target).pipe(
           Effect.flatMap((ready) => read(ready, start, input.refresh)),
           Effect.result,
@@ -105,9 +107,12 @@ export const readServerUsage = (
         Result.isSuccess(row) &&
         row.success.report.totals.sessions > 0,
     );
-    const reads = outcomes.flatMap((row, index) => (row ? [{ owner: eligible[index]!, row }] : []));
+    const reads = outcomes.flatMap((row, index) =>
+      row ? [{ owner: targets[index]!.owner, row }] : [],
+    );
+    const answered = new Set(reads.map(({ owner }) => owner));
     const pending = eligible
-      .filter((_, index) => !outcomes[index])
+      .filter((owner) => !answered.has(owner))
       .map(({ runnerId, displayName }) => ({ runnerId, displayName }));
     // All time starts at the earliest activity of all runners. A runner that started later reads
     // again from that date. It checked its sources a moment ago, so it answers from its index.
@@ -143,6 +148,7 @@ export const readServerUsage = (
     const unknownRuntime =
       contributors.length > 0 &&
       missing.length === 0 &&
+      pending.length === 0 &&
       contributors.every(({ report }) => report.coverage.length === 0);
     if (input.runtime && unknownRuntime)
       return yield* new HostValidationError({
@@ -193,18 +199,23 @@ type UsageTarget = {
   excludeSourceIds: string[];
 };
 
-/** A source ID identifies a path within a runner. Only equal history keys across runners overlap. */
+/**
+ * The runners to read, each without the histories that an earlier one shares with it. A source ID
+ * identifies a path within a runner, so only equal history keys across runners overlap. With
+ * `readyRunners`, a runner that does not name its histories in time has no target: its computer can
+ * sleep while its link still counts as online.
+ */
 const usageTargets = (
   registry: RunnerRegistryPort,
   eligible: RunnerSummary[],
   runtime: UsageReportReadInput["runtime"],
   capability: string,
+  readyRunners: boolean,
 ) =>
   Effect.gen(function* () {
     const compare = eligible.filter((row) => row.status === "online").length > 1;
-    const plans = yield* Effect.forEach(
-      eligible,
-      ({ runnerId }) =>
+    const plans = yield* collectReads(
+      eligible.map(({ runnerId }) =>
         Effect.result(
           Effect.gen(function* () {
             const connection = yield* registry.resolve({ runnerId }, capability);
@@ -217,17 +228,20 @@ const usageTargets = (
             return { connection, histories };
           }),
         ),
-      { concurrency: 4 },
+      ),
+      (plan) => readyRunners && Result.isSuccess(plan),
     );
     const seen = new Set<string>();
-    return plans.map((plan) =>
-      Result.map(plan, ({ connection, histories }): UsageTarget => {
+    return plans.flatMap((plan, index) => {
+      if (!plan) return [];
+      const target = Result.map(plan, ({ connection, histories }): UsageTarget => {
         const excludeSourceIds = [];
         for (const { id, key } of histories) {
           if (seen.has(key)) excludeSourceIds.push(id);
           else seen.add(key);
         }
         return { connection, excludeSourceIds };
-      }),
-    );
+      });
+      return [{ owner: eligible[index]!, target }];
+    });
   });

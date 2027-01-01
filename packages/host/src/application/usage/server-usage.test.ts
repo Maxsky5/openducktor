@@ -11,7 +11,7 @@ import { TestClock } from "effect/testing";
 import { usageReportPeriods } from "../../domain/usage/usage-calendar";
 import { EMPTY_USAGE_SUMS, usageFigure } from "../../domain/usage/usage-figure";
 import { emptyUsageReport, USAGE_RATES_SOURCE } from "../../domain/usage/usage-report";
-import { usageProjectId } from "../../domain/usage/usage-projects";
+import { usageStableId } from "../../domain/usage/usage-stable-id";
 import type { RunnerPort } from "../../ports/runner-port";
 import type { RunnerRegistryPort } from "../../ports/runner-registry-port";
 import type { UsageSourceLocation } from "../../ports/usage-index-port";
@@ -34,7 +34,13 @@ const serverOf = (registry: RunnerRegistryPort): ServerUsageDependencies => ({
 });
 
 const connectRunners = (
-  machines: { read: ReadUsage; historyKey?: string; capabilities?: string[] }[],
+  machines: {
+    read: ReadUsage;
+    historyKey?: string;
+    /** The computer sleeps: its link is open, but it answers nothing. */
+    asleep?: boolean;
+    capabilities?: string[];
+  }[],
 ) => {
   const ids = machines.map(() => crypto.randomUUID());
   const runners = createTestRunnerRegistry(
@@ -43,10 +49,11 @@ const connectRunners = (
   const reads = machines.map((): UsageRead[] => []);
   for (const [
     index,
-    { read, historyKey, capabilities = USAGE_CAPABILITIES },
+    { read, historyKey, asleep, capabilities = USAGE_CAPABILITIES },
   ] of machines.entries()) {
     const current = Effect.runSync(runners.registry.resolve({ runnerId: ids[index]! }));
     const invoke = (name: string, input: UsageRead) => {
+      if (asleep) return Effect.never;
       if (name === "usage.histories")
         return Effect.succeed(historyKey ? [{ id: "codex", key: historyKey }] : []);
       if (name !== "usage.read") throw new Error(name);
@@ -306,8 +313,8 @@ describe("the runners of a report", () => {
       const report = emptyUsageReport({ timeZone, readRange: range, nowMs: NOW_MS });
       report.totals = usageOf(workspaceTokens + folderTokens);
       report.byProject = [
-        { id: usageProjectId("workspace:repo"), label: "Repo", figure: usageOf(workspaceTokens) },
-        { id: usageProjectId("path:/scratch"), label: "scratch", figure: usageOf(folderTokens) },
+        { id: usageStableId("workspace:repo"), label: "Repo", figure: usageOf(workspaceTokens) },
+        { id: usageStableId("path:/scratch"), label: "scratch", figure: usageOf(folderTokens) },
       ];
       return Effect.succeed(report);
     };
@@ -386,6 +393,30 @@ describe("a read of the ready runners", () => {
     const result = await readReady(runners);
     expect(result.contributors).toEqual(runners.ids.slice(0, 2));
     expect(result.pending?.map((row) => row.runnerId)).toEqual([runners.ids[2]!]);
+  });
+
+  test("does not wait for the histories of a computer that sleeps", async () => {
+    const runners = connectRunners([
+      { read: never, asleep: true },
+      { read: runnerWith({ claude: [TODAY] }) },
+    ]);
+    const result = await readReady(runners);
+    expect(result).toMatchObject({
+      contributors: [runners.ids[1]],
+      missing: [],
+      pending: [{ runnerId: runners.ids[0] }],
+    });
+    expect(result.report?.totals.sessions).toBe(1);
+  });
+
+  test("names the pending runner also when no ready one has a report", async () => {
+    const failing: ReadUsage = () => Effect.fail(new Error("Cannot read."));
+    const runners = connectRunners([{ read: never, asleep: true }, { read: failing }]);
+    expect(await readReady(runners)).toMatchObject({
+      report: null,
+      missing: [{ runnerId: runners.ids[1] }],
+      pending: [{ runnerId: runners.ids[0] }],
+    });
   });
 
   test("has no pending runner when all answer in time", async () => {

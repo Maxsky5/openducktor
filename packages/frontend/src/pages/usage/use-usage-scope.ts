@@ -4,6 +4,7 @@ import {
   type RuntimeProfileSettings,
   type RunnersListResult,
   type RuntimeKind,
+  joinUsageId,
   isRuntimeConfiguredAndEnabled,
   isRuntimeProfileConfiguredAndEnabled,
 } from "@openducktor/contracts";
@@ -51,7 +52,7 @@ function reportScope(
   const online = registered.filter((row) => row.status === "online");
   const sources = inventory?.flatMap((items, index) => {
     const runner = online[index]!;
-    return items.map((source) => ({ ...source, id: runner.runnerId + ":" + source.id }));
+    return items.map((source) => ({ ...source, id: joinUsageId(runner.runnerId, source.id) }));
   });
   const kinds = new Set(sources?.map((row) => row.runtimeKind));
   return {

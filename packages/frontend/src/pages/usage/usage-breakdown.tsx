@@ -1,4 +1,10 @@
-import type { RunnerSummary, UsageFigure, UsagePeriod, UsageReport } from "@openducktor/contracts";
+import {
+  type RunnerSummary,
+  splitUsageId,
+  type UsageFigure,
+  type UsagePeriod,
+  type UsageReport,
+} from "@openducktor/contracts";
 import { ChevronDown } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
@@ -20,7 +26,6 @@ import {
   periodSeriesTotal,
   providerName,
   periodName,
-  runnerOfId,
   shareOf,
   shownValue,
   USAGE_RUNTIME_LABELS,
@@ -385,7 +390,7 @@ const projectRows = (
   showRunners: boolean,
 ): RankedRow[] =>
   report.byProject.map((row) => {
-    const runner = runners.find((entry) => entry.runnerId === runnerOfId(row.id));
+    const runner = runners.find((entry) => entry.runnerId === splitUsageId(row.id).runnerId);
     return {
       id: row.id,
       name: row.label,
@@ -409,7 +414,7 @@ const runnerRows = (
     const used = USAGE_RUNTIMES.filter((runtime) =>
       report.sources?.some(
         ({ id, runtimeKind }) =>
-          runtimeKind === runtime && runnerOfId(id) === runnerId && active.has(id),
+          runtimeKind === runtime && splitUsageId(id).runnerId === runnerId && active.has(id),
       ),
     );
     return {

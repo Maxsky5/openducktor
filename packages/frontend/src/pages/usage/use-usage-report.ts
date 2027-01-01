@@ -232,8 +232,15 @@ export const useUsageReport = (): UsageReportState => {
     pruneUsageReportsForRuntimes(queryClient, configuredRuntimes, sourceScopeKey);
   }, [configuredRuntimes, hasRuntimeSettingsSnapshot, queryClient, sourceScopeKey]);
 
+  /** True when a slow runner must not hold up the report of the others. */
+  const readyRunners =
+    comparesRunners && selection.runnerId === null && selection.sourceId === null;
   const query = useQuery({
-    ...usageReportQueryOptions(usageReadInputOf(selection), configuredRuntimes, sourceScopeKey),
+    ...usageReportQueryOptions(
+      { ...usageReadInputOf(selection), readyRunners },
+      configuredRuntimes,
+      sourceScopeKey,
+    ),
     enabled: hasRuntimeSettingsSnapshot,
     placeholderData: (previousData, previousQuery) =>
       sameUsageReportRuntimes(previousQuery?.queryKey, configuredRuntimes, sourceScopeKey)
@@ -248,7 +255,7 @@ export const useUsageReport = (): UsageReportState => {
     configuredRuntimes,
     sourceScopeKey,
     selection.runnerId,
-    selection.runnerId === null && comparesRunners,
+    readyRunners,
   );
   const usageSources =
     selection.offeredSources ??
