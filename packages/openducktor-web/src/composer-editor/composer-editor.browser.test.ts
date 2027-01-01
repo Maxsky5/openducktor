@@ -1,21 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createTestWebView, serveFixturePage } from "../browser-fixture-page.test-support";
+import {
+  buildAppStyles,
+  createTestWebView,
+  serveFixturePage,
+} from "../browser-fixture-page.test-support";
 
 let view: Bun.WebView;
 let app: Bun.Server<unknown>;
 
-// The page has no Tailwind build. These rules give the editor the lines and the chips of the app.
-const PAGE_STYLES = `
-  body { margin: 0; width: 240px; font: 15px/24px monospace; }
-  p { margin: 0; }
-  [role=combobox] { outline: none; line-height: 24px; }
-  .inline-flex { display: inline-flex; }
-  .h-6 { height: 24px; box-sizing: border-box; }
-  .align-top { vertical-align: top; }
-  .align-middle { vertical-align: middle; }
-  .absolute { position: absolute; }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; }
-`;
+const PAGE_STYLES = "body { margin: 0; width: 240px; }";
 
 // The page acts as on a Mac on each system, so Command+Backspace also runs in Chromium. A test can
 // move the clock, because the undo history starts a new step after a pause.
@@ -32,11 +25,14 @@ beforeAll(async () => {
       "../../../frontend/src/components/features/agents/agent-chat/composer-editor/composer-editor.fixture.tsx",
       import.meta.url,
     ),
-    `<style>${PAGE_STYLES}</style><script>${PAGE_SETUP}</script>`,
+    `<style>${await buildAppStyles()}${PAGE_STYLES}</style><script>${PAGE_SETUP}</script>`,
   );
   view = createTestWebView();
   await view.navigate(app.url.href);
   await view.scrollTo("[role=combobox]", { timeout: 3_000 });
+  expect(
+    await view.evaluate("document.fonts.load('15px \"Space Grotesk\"').then((f) => f.length)"),
+  ).toBe(1);
 }, 30_000);
 
 afterAll(() => {
@@ -254,6 +250,42 @@ describe("undo", () => {
   });
 });
 
+describe("drag and drop", () => {
+  /** Drops `setUp` of a drag on the left edge of the first line, as the browser reports it. */
+  const dropAtStart = (setUp: string): Promise<void> =>
+    view.evaluate(`(() => {
+      const editor = document.querySelector('[role=combobox]');
+      const { left, top } = editor.firstElementChild.getBoundingClientRect();
+      const dataTransfer = new DataTransfer();
+      const send = (type, target, place) => target.dispatchEvent(
+        new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true, ...place }));
+      ${setUp}
+      send('drop', editor, { clientX: left + 1, clientY: top + 12 });
+    })()`);
+
+  test("moves the selected text with its chip, and one undo moves it back", async () => {
+    await open("one [a.ts]");
+    await press("ArrowLeft", "Shift");
+    await dropAtStart(`
+      const chip = editor.querySelector('[data-composer-chip]');
+      const box = chip.getBoundingClientRect();
+      send('dragstart', chip, { clientX: box.left + 5, clientY: box.top + 5 });`);
+    await expectText("[a.ts]one ");
+    await undo();
+    await expectText("one [a.ts]");
+  });
+
+  test("puts text from another page in as plain text", async () => {
+    await open("end");
+    await dropAtStart(`
+      dataTransfer.setData('text/plain', 'a\\r\\nb ');
+      dataTransfer.setData('text/html', '<b>a</b>');`);
+    await expectText("a\nb end");
+    await undo();
+    await expectText("end");
+  });
+});
+
 describe("typing", () => {
   test("a message that returns before the text of the user keeps the caret in that text", async () => {
     await open("new text");
@@ -315,6 +347,24 @@ describe("typing", () => {
 });
 
 describe("layout", () => {
+  /** Runs `body` in the page with the parts of the editor that a layout test measures. */
+  const measure = <Result>(body: string): Promise<Result> =>
+    view.evaluate(`(async () => {
+      const editor = document.querySelector('[role=combobox]');
+      const lines = [...editor.children];
+      const textRects = (root) => {
+        const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        const rects = [];
+        while (texts.nextNode()) {
+          range.selectNodeContents(texts.currentNode);
+          rects.push(...range.getClientRects());
+        }
+        return rects.filter(({ width }) => width > 0);
+      };
+      ${body}
+    })()`);
+
   test("a draft shows its chips in the first frame, and a chip does not make its line higher", async () => {
     const shown = await view.evaluate(`(async () => {
       composer.open('layout', 'text\\n[a.ts] text');
@@ -329,24 +379,62 @@ describe("layout", () => {
     expect(shown).toEqual({ chip: "a.ts", extraHeight: 0 });
   });
 
-  test("typed text takes the place of the placeholder", async () => {
-    const textTop = (text: string): Promise<number> =>
-      view.evaluate(`(() => {
-        const root = document.querySelector('[role=combobox]').parentElement.parentElement;
-        const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        while (texts.nextNode()) {
-          if (texts.currentNode.data !== ${JSON.stringify(text)}) continue;
-          const range = document.createRange();
-          range.selectNodeContents(texts.currentNode);
-          const { top } = range.getBoundingClientRect();
-          return top - texts.currentNode.parentElement.parentElement.getBoundingClientRect().top;
-        }
-        throw new Error('The page does not show the text.');
-      })()`);
+  test("the first letter takes the place of the placeholder and keeps the height of the field", async () => {
     await open("");
-    const placeholder = await textTop("Type a message");
-    await view.type("Typed");
-    await expectText("Typed");
-    expect(await textTop("Typed")).toBe(placeholder);
+    const empty = await measure(`return {
+      top: textRects(document.querySelector('.truncate.text-muted-foreground'))[0].top,
+      height: editor.parentElement.parentElement.getBoundingClientRect().height,
+    }`);
+    await view.type("T");
+    await expectText("T");
+    const typed = await measure(`return {
+      top: textRects(editor)[0].top,
+      height: editor.parentElement.parentElement.getBoundingClientRect().height,
+    }`);
+    expect(typed).toEqual(empty);
+  });
+
+  test("text has the letters and the line wraps of the same text on the page", async () => {
+    await open("office waffle -> first  fluff, and a word-that-is-too-long-for-one-line of it");
+    const { shown, expected } = await measure<{ shown: number[]; expected: number[] }>(`
+      const copy = document.createElement('div');
+      copy.className = 'whitespace-pre-wrap break-words px-3 text-[15px] leading-6';
+      copy.textContent = composer.text();
+      document.body.append(copy);
+      const widths = (root) => textRects(root).map(({ width }) => Math.round(width * 10) / 10);
+      const result = { shown: widths(lines[0]), expected: widths(copy) };
+      copy.remove();
+      return result;
+    `);
+    expect(expected.length).toBeGreaterThan(2);
+    expect(shown).toEqual(expected);
+  });
+
+  test("a chip sits level with the text next to it", async () => {
+    await open("see [a.ts] now");
+    const offset = await measure<number>(`
+      const middle = ({ top, bottom }) => (top + bottom) / 2;
+      const chip = editor.querySelector('[data-composer-chip] .inline-flex');
+      return middle(chip.getBoundingClientRect()) - middle(textRects(lines[0])[0])`);
+    expect(Math.abs(offset)).toBeLessThan(1);
+  });
+
+  test("a chip without text before it leaves room for the caret", async () => {
+    await open("[a.ts][b.ts]\ntext [c.ts]");
+    const rooms = await measure(`return [...editor.querySelectorAll('[data-composer-chip]')]
+      .map((chip) => parseFloat(getComputedStyle(chip).paddingLeft))`);
+    expect(rooms).toEqual([1, 1, 0]);
+  });
+
+  test("a long draft scrolls only as far as the line of the caret", async () => {
+    await open(Array.from({ length: 12 }, (_, index) => `line ${index}`).join("\n"));
+    await press("Enter", "Shift");
+    await view.type("end");
+    const below = await measure<number>(
+      "return editor.getBoundingClientRect().bottom - textRects(lines.at(-1))[0].bottom",
+    );
+    // The browser scrolls by parts of a pixel.
+    expect(below).toBeGreaterThan(-1);
+    expect(below).toBeLessThan(4);
   });
 });

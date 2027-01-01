@@ -101,68 +101,46 @@ export const documentToSegments = (
   return segments;
 };
 
+/** The positions that a text takes in the document. A letter takes one, and a line break two. */
+const textSize = (text: string): number => text.length + text.split("\n").length - 1;
+
 /** The place in the draft of a document position. `segments` are the segments of the document. */
 export const positionToCaret = (
   document: ProseMirrorNode,
   segments: ComposerSegments,
   position: number,
 ): AgentChatComposerFocusTarget | null => {
-  let chips = 0;
-  let offset = 0;
-  document.nodesBetween(0, position, (node, start) => {
-    if (node.isTextblock) {
-      if (start > 0) offset += 1;
-    } else if (node.type.name === CHIP_NODE) {
-      chips += 1;
-      offset = 0;
-    } else {
-      offset += Math.min(node.nodeSize, position - start);
+  let caret: AgentChatComposerFocusTarget | null = null;
+  let start = 1;
+  for (const segment of segments) {
+    if (segment.kind !== "text") {
+      start += 1;
+      continue;
     }
-  });
-  const text = segments.filter(({ kind }) => kind === "text")[chips];
-  return text ? { segmentId: text.id, offset } : null;
+    const end = start + textSize(segment.text);
+    const inText = Math.max(start, Math.min(position, end));
+    caret = {
+      segmentId: segment.id,
+      offset: document.textBetween(start, inText, "\n").length,
+    };
+    if (position <= end) return caret;
+    start = end;
+  }
+  return caret;
 };
 
 /** The document position of a place in the draft, or the end of the document without one. */
 export const caretToPosition = (
-  document: ProseMirrorNode,
   segments: ComposerSegments,
   caret: AgentChatComposerFocusTarget | null,
 ): number => {
-  const textIndex = caret ? segments.findIndex(({ id }) => id === caret.segmentId) : -1;
-  let position = document.content.size - 1;
-  if (!caret || textIndex < 0) return position;
-  let chipsBefore = segments.slice(0, textIndex).filter(({ kind }) => kind !== "text").length;
-  let { offset } = caret;
-  let isFound = false;
-  document.forEach((paragraph, start, index) => {
-    if (isFound) return;
-    if (index > 0 && chipsBefore === 0) {
-      // `position` is still the end of the line before.
-      if (offset === 0) {
-        isFound = true;
-        return;
-      }
-      offset -= 1;
-    }
-    position = start + 1;
-    paragraph.forEach((node) => {
-      if (isFound) return;
-      if (chipsBefore > 0) {
-        if (node.type.name === CHIP_NODE) chipsBefore -= 1;
-      } else if (node.type.name === CHIP_NODE) {
-        isFound = true;
-        return;
-      } else if (offset <= node.nodeSize) {
-        position += offset;
-        isFound = true;
-        return;
-      } else {
-        offset -= node.nodeSize;
-      }
-      position += node.nodeSize;
-    });
-  });
+  let position = 1;
+  for (const segment of segments) {
+    if (segment.kind !== "text") position += 1;
+    else if (segment.id === caret?.segmentId)
+      return position + textSize(segment.text.slice(0, caret.offset));
+    else position += textSize(segment.text);
+  }
   return position;
 };
 
@@ -176,20 +154,23 @@ export const textToSlice = (schema: Schema, text: string): Slice => {
 export const sliceToText = (slice: Slice): string =>
   slice.content.textBetween(0, slice.content.size, "\n", (node) => chipText(chipSegmentOf(node)));
 
-/** A copy of a slice whose chips have new IDs, because the IDs of a draft are unique. */
-export const withNewChipIds = (slice: Slice): Slice => {
-  const renew = (fragment: Fragment): Fragment => {
+/** A copy of a slice with another segment in each chip. */
+export const mapChips = (
+  slice: Slice,
+  change: (segment: ComposerChipSegment) => ComposerChipSegment,
+): Slice => {
+  const changeIn = (fragment: Fragment): Fragment => {
     const nodes: ProseMirrorNode[] = [];
     fragment.forEach((node) => {
       nodes.push(
         node.type.name === CHIP_NODE
-          ? node.type.create({ segment: { ...chipSegmentOf(node), id: crypto.randomUUID() } })
-          : node.copy(renew(node.content)),
+          ? node.type.create({ segment: change(chipSegmentOf(node)) })
+          : node.copy(changeIn(node.content)),
       );
     });
     return Fragment.fromArray(nodes);
   };
-  return new Slice(renew(slice.content), slice.openStart, slice.openEnd);
+  return new Slice(changeIn(slice.content), slice.openStart, slice.openEnd);
 };
 
 /**

@@ -132,7 +132,7 @@ The draft file test uses `Bun.WebView` for the IndexedDB of a real browser. It c
 bun run --filter @openducktor/web test src/draft-files/browser-draft-files.browser.test.ts
 ```
 
-The composer editor test uses `Bun.WebView` for the keys, the line wraps, and the layout of a real browser. It checks Command+Backspace, undo from the keyboard and from the input event of the Edit menu, an input method editor, chips, and the change to another chat. The page acts as on a Mac on each system. Happy DOM has no layout and no editing commands, so test a change of these parts there.
+The composer editor test uses `Bun.WebView` for the keys, the line wraps, and the layout of a real browser. It checks Command+Backspace, undo from the keyboard and from the input event of the Edit menu, an input method editor, chips, drag and drop, and the change to another chat. Its layout tests use the compiled styles and the fonts of the app from `buildAppStyles`. The page acts as on a Mac on each system. Happy DOM has no layout and no editing commands, so test a change of these parts there.
 
 ```sh
 bun run --filter @openducktor/web test src/composer-editor/composer-editor.browser.test.ts

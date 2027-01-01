@@ -26,8 +26,9 @@ import {
   selectPosition,
 } from "./composer-document";
 
-// A chip is as high as the text next to it and aligns to its top, so a line with a chip keeps its height.
-const CHIP_ALIGNMENT = "align-top";
+// A chip is as high as a line, so it goes 3 pixels below the letters and keeps the line height. It
+// aligns to the text, because browsers do not agree on `top` and `bottom` in the aligned text span.
+const CHIP_ALIGNMENT = "-mb-[3px] align-text-bottom";
 const CHIP_LAYOUT_CLASS_NAME = cn("mx-0.5 mr-2 max-w-48", CHIP_ALIGNMENT);
 
 const isInButton = (target: EventTarget | null): boolean =>

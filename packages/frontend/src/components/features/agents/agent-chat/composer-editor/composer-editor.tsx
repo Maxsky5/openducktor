@@ -61,7 +61,7 @@ export function ComposerEditor(props: ComposerEditorProps): ReactElement {
   const { editor, hostRef, chips, menus, pickRow, focus, focusEnd, acceptPrediction } =
     useComposerEditor({
       ...props,
-      resolvePastedText: mentions.resolvePastedText,
+      mentions,
       menuRef,
       readAria: (menu) => ({
         "aria-expanded": String(menu !== null),

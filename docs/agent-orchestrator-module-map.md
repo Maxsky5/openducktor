@@ -619,6 +619,7 @@ Files: `components/features/agents/agent-chat/agent-chat.types.ts`, `use-session
 - The engine is Tiptap with the nodes document, paragraph, text, and `chip`. Each line of a text is a paragraph. A `chip` holds its draft segment and shows the chip component of the transcript.
 - Make each change of the text a transaction, so undo can take it back. Use `dispatchUndoStep` for a change that undo takes back alone, such as a picked menu row or Command+Backspace.
 - A new `draftKey` and a cleared draft start a new undo history, so undo never brings back the text of another chat or a sent message. A hidden session view keeps its history.
+- `useComposerEditor` connects the parts of the editor. `useComposerEngine` creates and mounts the engine, `useShownDraft` keeps the document and the draft the same, and `useComposerClipboard` owns copy, paste, and drop.
 - `useComposerMenu` owns the one open menu: its kind, rows, active row, and status.
 - The Edit menu of the desktop app gives Undo and Redo to the focused editor first, because Chromium does not know the history of the editor. See `apps/electron/src/main/edit-history-command.ts`.
 

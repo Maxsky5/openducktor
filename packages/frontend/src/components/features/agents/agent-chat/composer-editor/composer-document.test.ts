@@ -9,12 +9,12 @@ import { EditorState, TextSelection } from "@tiptap/pm/state";
 import {
   caretToPosition,
   documentToSegments,
+  mapChips,
   positionToCaret,
   replaceDocument,
   segmentsToDocument,
   sliceToText,
   textToSlice,
-  withNewChipIds,
 } from "./composer-document";
 
 const schema = new Schema({
@@ -50,14 +50,14 @@ describe("the composer document", () => {
       segment.kind === "text"
         ? Array.from({ length: segment.text.length + 1 }, (_, offset) => {
             const caret = { segmentId: segment.id, offset };
-            const position = caretToPosition(document, SEGMENTS, caret);
+            const position = caretToPosition(SEGMENTS, caret);
             expect(positionToCaret(document, SEGMENTS, position)).toEqual(caret);
             return position;
           })
         : [],
     );
     expect(new Set(positions).size).toBe(positions.length);
-    expect(caretToPosition(document, SEGMENTS, null)).toBe(document.content.size - 1);
+    expect(caretToPosition(SEGMENTS, null)).toBe(document.content.size - 1);
   });
 
   test.each([
@@ -68,7 +68,7 @@ describe("the composer document", () => {
     const caretOf = (text: string) => ({ segmentId: "t", offset: text.indexOf("|") });
     const selection = TextSelection.create(
       doc,
-      caretToPosition(doc, [createTextSegment(from, "t")], caretOf(at)),
+      caretToPosition([createTextSegment(from, "t")], caretOf(at)),
     );
     const next = segmentsToDocument(schema, [createTextSegment(to, "t")]);
     const changed = replaceDocument(EditorState.create({ doc, selection }), next);
@@ -84,11 +84,26 @@ describe("the composer document", () => {
     expect(sliceToText(document.slice(0, document.content.size))).toBe("one\n\ntwo a.tsb.ts end\n");
   });
 
-  test("gives the chips of a dropped copy new IDs", () => {
-    const document = segmentsToDocument(schema, [chip("a")]);
-    const copy = withNewChipIds(document.slice(0, document.content.size));
-    const [, copied] = documentToSegments(schema.node("doc", null, copy.content), []);
-    expect(copied).toMatchObject({ kind: "file_reference", file: { name: "a.ts" } });
-    expect(copied?.id).not.toBe("a");
+  test("changes the chips of a slice and keeps its text", () => {
+    const document = segmentsToDocument(schema, [createTextSegment("one\ntwo "), chip("a")]);
+    const copy = mapChips(document.slice(0, document.content.size), (segment) => ({
+      ...segment,
+      id: "b",
+    }));
+    const changed = documentToSegments(schema.node("doc", null, copy.content), []);
+    expect(changed).toMatchObject([
+      { text: "one\ntwo " },
+      { kind: "file_reference", id: "b", file: { name: "a.ts" } },
+      { text: "" },
+    ]);
+  });
+
+  test("puts a caret of the whole document at the start or the end of the draft", () => {
+    const document = segmentsToDocument(schema, SEGMENTS);
+    expect(positionToCaret(document, SEGMENTS, 0)).toEqual({ segmentId: "t1", offset: 0 });
+    expect(positionToCaret(document, SEGMENTS, document.content.size)).toEqual({
+      segmentId: "t3",
+      offset: 5,
+    });
   });
 });

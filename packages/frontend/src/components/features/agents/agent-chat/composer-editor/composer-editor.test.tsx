@@ -392,6 +392,13 @@ describe("ComposerEditor", () => {
     expect(changes).not.toHaveBeenCalled();
   });
 
+  test("a field with a smaller font keeps the line height of the editor", () => {
+    const { editor } = renderEditor({ field: { className: "min-h-32 text-sm" } });
+    expect([...editor.classList]).toEqual(
+      expect.arrayContaining(["min-h-32", "text-sm", "leading-6"]),
+    );
+  });
+
   test("an older draft that the parent renders late does not replace newer text", () => {
     const seen: AgentChatComposerDraft[] = [];
     const view = renderEditor({ onDraftChange: (draft) => seen.push(draft) });
@@ -611,6 +618,15 @@ describe("session chips", () => {
         [...view.editor.querySelectorAll("[data-composer-chip]")].map((chip) => chip.textContent),
       ).toEqual(["Renamed plan", "Session not available"]),
     );
+    view.selectAll();
+    const clipboardData = {
+      clearData: () => {},
+      setData: mock((_type: string, _data: string) => {}),
+    };
+    fireEvent.copy(view.editor, { clipboardData });
+    const copied = new Map(clipboardData.setData.mock.calls);
+    expect(copied.get("text/plain")).toBe("See Renamed planSession not available");
+    expect(copied.get("text/html")).toContain("Renamed plan");
   });
 
   test("open their card without taking the focus, and the card closes with the chip", async () => {
