@@ -2,8 +2,7 @@ import { workspaceScopeValue } from "./workspace-scope";
 import type { TaskMergeStatusSnapshot, WorkspaceRef } from "@openducktor/contracts";
 import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { connectionHost, connectionOf } from "../connection/client-connection";
-import { errorMessage } from "../lib/errors";
-import { CONNECTION_RECONNECTED_EVENT_KIND } from "../recovery/connection-control-events";
+import { observeHostStream } from "./observe-host-stream";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 
 const taskMergeStatusQueryKeys = {
@@ -46,37 +45,13 @@ export const checkTaskMergeStatus = async (
  */
 export const observeTaskMergeStatusUpdates = (queryClient: QueryClient): (() => void) => {
   const connection = connectionOf(queryClient);
-  let closed = false;
-  let stop: (() => void) | null = null;
-  void connection.host
-    .subscribeTaskMergeStatusUpdates((event) => {
-      if (closed) return;
-      if ("__openducktorConnectionControl" in event) {
-        if (event.kind === CONNECTION_RECONNECTED_EVENT_KIND && event.missedEvents) {
-          return queryClient.invalidateQueries({
-            queryKey: [...taskMergeStatusQueryKeys.all, "repo"],
-          });
-        }
-        return;
-      }
-      return replaceTaskMergeStatus(queryClient, event);
-    })
-    .then((unsubscribe) => {
-      if (closed) unsubscribe();
-      else stop = unsubscribe;
-    })
-    .catch((cause: unknown) => {
-      if (closed) return;
-      connection.feedback.show("warning", "Merge status may be out of date", {
-        id: MERGE_STATUS_FEEDBACK_ID,
-        description: `${errorMessage(cause)} Reload OpenDucktor to try again.`,
-        duration: Number.POSITIVE_INFINITY,
-      });
-    });
-  return () => {
-    closed = true;
-    stop?.();
-  };
+  return observeHostStream(connection, {
+    subscribe: connection.host.subscribeTaskMergeStatusUpdates,
+    onEvent: (event) => replaceTaskMergeStatus(queryClient, event),
+    onMissedEvents: () =>
+      queryClient.invalidateQueries({ queryKey: [...taskMergeStatusQueryKeys.all, "repo"] }),
+    warning: { id: "task-merge-status-updates", title: "Merge status may be out of date" },
+  });
 };
 
 /** Stores a snapshot. A read in progress could return an older snapshot, so it stops first. */
@@ -88,5 +63,3 @@ const replaceTaskMergeStatus = async (
   await queryClient.cancelQueries({ queryKey, exact: true });
   queryClient.setQueryData(queryKey, snapshot);
 };
-
-const MERGE_STATUS_FEEDBACK_ID = "task-merge-status-updates";

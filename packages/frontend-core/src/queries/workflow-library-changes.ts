@@ -8,8 +8,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 import { type ClientConnection, connectionOf } from "../connection/client-connection";
 import { useClientConnection } from "../connection/client-connection-react";
-import { errorMessage } from "../lib/errors";
-import { CONNECTION_RECONNECTED_EVENT_KIND } from "../recovery/connection-control-events";
+import { observeHostStream } from "./observe-host-stream";
 import { workflowLibraryQueryKeys } from "./workflow-library";
 import { taskQueryKeys } from "./tasks";
 import { workflowQueryKeys } from "./workflows";
@@ -151,36 +150,13 @@ export const applyWorkflowLibraryChange = async (queryClient: QueryClient): Prom
 const listenToWorkflowLibraryChanges = (
   connection: ClientConnection,
   onChange: (change: WorkflowLibraryChange) => void | Promise<void>,
-): (() => void) => {
-  let closed = false;
-  let stop: (() => void) | null = null;
-  void connection.host
-    .subscribeWorkflowLibraryChanges(async (event) => {
-      if (closed) return;
-      if ("__openducktorConnectionControl" in event) {
-        if (event.kind === CONNECTION_RECONNECTED_EVENT_KIND && event.missedEvents)
-          await onChange({ kind: "missed" });
-        return;
-      }
-      await onChange(changeOf(event));
-    })
-    .then((unsubscribe) => {
-      if (closed) unsubscribe();
-      else stop = unsubscribe;
-    })
-    .catch((cause: unknown) => {
-      if (closed) return;
-      connection.feedback.show("warning", "Workflows may be out of date", {
-        id: WORKFLOW_LIBRARY_FEEDBACK_ID,
-        description: `${errorMessage(cause)} Reload OpenDucktor to try again.`,
-        duration: Number.POSITIVE_INFINITY,
-      });
-    });
-  return () => {
-    closed = true;
-    stop?.();
-  };
-};
+): (() => void) =>
+  observeHostStream(connection, {
+    subscribe: connection.host.subscribeWorkflowLibraryChanges,
+    onEvent: (event) => onChange(changeOf(event)),
+    onMissedEvents: () => onChange({ kind: "missed" }),
+    warning: { id: "workflow-library-changes", title: "Workflows may be out of date" },
+  });
 
 /**
  * Keeps the workflow reads of a query client current from the host event stream. A draft change
@@ -213,5 +189,3 @@ export const useWorkflowLibraryChanges = (
     [connection],
   );
 };
-
-const WORKFLOW_LIBRARY_FEEDBACK_ID = "workflow-library-changes";
