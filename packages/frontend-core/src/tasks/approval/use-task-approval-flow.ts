@@ -13,7 +13,7 @@ import { errorMessage } from "../../lib/errors";
 import { useSingleFlight } from "../../lib/use-single-flight";
 import { loadTaskApprovalContextFromQuery } from "../../queries/task-approval";
 import { taskMergeStatusQueryOptions } from "../../queries/task-merge-status";
-import { isOutcomeUnknown } from "../../lib/command-outcome";
+import { isConnectionFailure, isOutcomeUnknown } from "../../lib/command-outcome";
 import type { ActiveWorkspace } from "../../types/session-slices";
 import { useTaskCloseChoice } from "../details/use-task-close-impact";
 import { findTaskMergeStatus } from "../presentation/task-merge-status";
@@ -483,12 +483,15 @@ export function useTaskApprovalFlow({
           return;
         }
         // The host can undo the merge instead of the push. Then the user merges again. When this
-        // read also fails, the modal keeps the push step with the first error.
-        const current = await loadTaskApprovalContextFromQuery(
-          queryClient,
-          submissionWorkspace,
-          approvalState.taskId,
-        ).catch(() => null);
+        // read also fails, the modal keeps the push step with the first error. Without a connection
+        // the read waits for the reconnect, so the modal shows the error at once.
+        const current = isConnectionFailure(error)
+          ? null
+          : await loadTaskApprovalContextFromQuery(
+              queryClient,
+              submissionWorkspace,
+              approvalState.taskId,
+            ).catch(() => null);
         if (!isApprovalRequestCurrent(submissionVersion, submissionWorkspace)) {
           return;
         }

@@ -13,7 +13,7 @@ import {
   type TaskApprovalContext,
   type TaskApprovalContextLoadResult,
 } from "@openducktor/contracts";
-import type { HostClient } from "@openducktor/host-client";
+import { type HostClient, HostUnreachableError } from "@openducktor/host-client";
 import { waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { act } from "react";
@@ -1869,6 +1869,44 @@ describe("useTaskApprovalFlow", () => {
       squashCommitMessage: "feat: task work",
     });
     expect(toastErrorMock).not.toHaveBeenCalled();
+
+    await harness.unmount();
+  });
+
+  test("shows a lost connection at once instead of waiting for the reconnect", async () => {
+    const target = { remote: "origin", branch: "main" };
+    taskApprovalContextGetMock.mockResolvedValueOnce(
+      createReadyTaskApprovalContextResult({
+        targetBranch: target,
+        publishTarget: target,
+        directMerge: {
+          method: "squash",
+          sourceBranch: "odt/TASK-1",
+          targetBranch: target,
+          mergedAt: "2026-03-12T12:00:00Z",
+        },
+      }),
+    );
+    taskDirectMergeCompleteMock.mockRejectedValueOnce(
+      new HostUnreachableError(new TypeError("Failed to fetch")),
+    );
+
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
+    await act(async () => {
+      latestHarnessValue?.openTaskApproval("TASK-1");
+      await Promise.resolve();
+    });
+    await waitForTaskApprovalModalLoaded();
+    // As an offline query: it stays pending until the reconnect.
+    taskApprovalContextGetMock.mockImplementation(() => new Promise(() => {}));
+
+    await act(async () => {
+      expectCompletionModal().onCompleteDirectMerge();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(expectCompletionModal().errorMessage).not.toBeNull());
+    expect(expectCompletionModal().isSubmitting).toBe(false);
 
     await harness.unmount();
   });

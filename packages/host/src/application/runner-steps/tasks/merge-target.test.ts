@@ -12,6 +12,9 @@ test("does not undo a merge when the checkout changes during the fetch", async (
       createGitPortTestDouble({
         getCurrentBranch: () => Effect.sync(() => ({ name: "main", detached: false, revision })),
         isAncestor: () => Effect.succeed(false),
+        readPublicationTarget: (input) =>
+          Effect.succeed({ ...input, sourceOid: "applied", endpoints: [] }),
+        inspectPublication: () => Effect.succeed([]),
         resetKeep: () =>
           Effect.sync(() => {
             resets += 1;

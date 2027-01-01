@@ -195,6 +195,15 @@ describe("direct merge into a remote target (real Git)", () => {
       change: (repo: string) => writeFile(path.join(repo, "task.txt"), "local edit\n"),
     },
     {
+      name: "a staged edit that the file no longer shows",
+      message: "Stash or discard the uncommitted changes",
+      change: async (repo: string) => {
+        await writeFile(path.join(repo, "README.md"), "staged edit\n");
+        runGit(repo, ["add", "README.md"]);
+        runGit(repo, ["restore", "--source=HEAD", "--worktree", "README.md"]);
+      },
+    },
+    {
       name: "a later commit",
       message: "cannot confirm that the current target retains",
       change: (repo: string) => commitFile(repo, "later.txt", "later\n", "Later work"),
@@ -250,6 +259,20 @@ describe("direct merge into a remote target (real Git)", () => {
     await expect(fixture.publish()).rejects.toThrow("The destination refused publication");
     expect(fixture.snapshot()).toEqual(before);
     expect(runGit(mirror, ["rev-parse", "main"])).toBe(before.main);
+  }, 20_000);
+
+  test("keeps a merge that the user pushed only to another destination", async () => {
+    const fixture = await createMergeFixture();
+    await fixture.addTaskWorktree();
+    const mirror = addPushMirror(fixture);
+    await fixture.merge("squash");
+    runGit(fixture.repo, ["push", mirror, "main"]);
+    await fixture.pushMain("after-push.txt");
+    const { main } = fixture.snapshot();
+
+    await expect(fixture.publish()).rejects.toThrow("The destination refused publication");
+    expect(fixture.snapshot().main).toBe(main);
+    expect(fixture.snapshot().directMerge).toBeDefined();
   }, 20_000);
 
   test("still pushes to a destination that the user did not push to", async () => {

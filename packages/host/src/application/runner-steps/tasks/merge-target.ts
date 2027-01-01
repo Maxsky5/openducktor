@@ -93,6 +93,7 @@ export const undoOutdatedMerge = (
   git: Pick<
     MachineGitPort,
     | "getCurrentBranch"
+    | "getStatus"
     | "inspectPublication"
     | "isAncestor"
     | "readPublicationTarget"
@@ -107,28 +108,24 @@ export const undoOutdatedMerge = (
     const fetched = yield* fetchTarget(remoteFetch, { repoPath, remote, branch }, "push");
     // The push creates a branch that the remote does not have.
     if (fetched.outcome === "missing") return "kept";
-    const trackingRef = targetBranchRef({ remote, branch });
-    if (
-      (yield* git.isAncestor(repoPath, appliedTargetOid, trackingRef)) &&
-      !(yield* git.isAncestor(repoPath, trackingRef, appliedTargetOid))
-    ) {
-      // The remote can push to other destinations than the one that it fetches.
-      const target = yield* git.readPublicationTarget({
-        repoPath,
-        sourceRef: branchRef(branch),
-        remote,
-        targetRef: branchRef(branch),
-      });
-      for (const { oid } of yield* git.inspectPublication(target))
-        if (
-          !oid ||
-          !(yield* git.referenceExists(repoPath, `${oid}^{commit}`)) ||
-          !(yield* git.isAncestor(repoPath, appliedTargetOid, oid))
-        )
-          return "kept";
-      return "published";
+    if (yield* git.isAncestor(repoPath, targetBranchRef({ remote, branch }), appliedTargetOid))
+      return "kept";
+    // The remote can push to other destinations than the one that it fetches.
+    const publication = yield* git.readPublicationTarget({
+      repoPath,
+      sourceRef: branchRef(branch),
+      remote,
+      targetRef: branchRef(branch),
+    });
+    const destinations = yield* git.inspectPublication(publication);
+    let published = 0;
+    for (const { oid } of destinations) {
+      if (!oid) continue;
+      // A commit that this clone never fetched can hold the merge, so the merge stays.
+      if (!(yield* git.referenceExists(repoPath, `${oid}^{commit}`))) return "kept";
+      if (yield* git.isAncestor(repoPath, appliedTargetOid, oid)) published += 1;
     }
-    if (yield* git.isAncestor(repoPath, trackingRef, branchRef(branch))) return "kept";
+    if (published > 0) return published === destinations.length ? "published" : "kept";
     // Read the checkout after the fetch, which can take seconds, so the reset moves what it checked.
     const current = yield* git.getCurrentBranch(repoPath);
     if (
@@ -137,16 +134,12 @@ export const undoOutdatedMerge = (
       (current.revision !== appliedTargetOid && current.revision !== previousTargetOid)
     )
       return "kept";
-    yield* git.resetKeep(repoPath, previousTargetOid).pipe(
-      Effect.mapError(
-        (cause) =>
-          new HostOperationError({
-            operation: "task.undo-outdated-merge",
-            message: `Nothing was pushed because ${remote}/${branch} got new commits after the merge. OpenDucktor could not undo the local merge in ${repoPath}. Stash or discard the uncommitted changes there, then push again.\n${cause.message}`,
-            cause,
-            details: { repoPath, remote, branch },
-          }),
-      ),
-    );
+    if ((yield* git.getStatus(repoPath)).length > 0)
+      return yield* new HostValidationError({
+        field: "repoPath",
+        message: `Nothing was pushed, because ${remote}/${branch} got new commits after the merge. OpenDucktor could not undo the local merge, because ${repoPath} has uncommitted changes. Stash or discard the uncommitted changes, then push again.`,
+        details: { repoPath, remote, branch },
+      });
+    yield* git.resetKeep(repoPath, previousTargetOid);
     return "undone";
   });
