@@ -20,7 +20,15 @@ import {
 } from "@openducktor/frontend-core/sessions/transcript/tool-runs";
 import { useRecyclingState } from "@shopify/flash-list";
 import { useDevicePreferences } from "@/app-shell/app-services";
-import { memo, type PropsWithChildren, type ReactElement, useMemo } from "react";
+import {
+  type ComponentRef,
+  memo,
+  type PropsWithChildren,
+  type ReactElement,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { View, type ViewStyle } from "react-native";
 import Animated, { useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
@@ -30,6 +38,7 @@ import { Icon, type IconName } from "@/ui/icon";
 import { useValueAtMount } from "@openducktor/frontend-core/lib/use-value-at-mount";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
+import { type GlideHandle, GlideView } from "../glide-view";
 import type { ToolRunListItem } from "../transcript-list-items";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { messageTimeLabel } from "../transcript-text";
@@ -131,9 +140,7 @@ export const ToolRunListRow = memo(function ToolRunListRow({
         style={[styles.nested, { borderLeftColor: desktop.border }]}
       >
         <EarlierCallsBar item={item} earlier={earlier} onChoose={chooseKeptHidden} />
-        {item.rows.slice(earlier.earlierCallCount).map((row) => (
-          <ToolRunLine key={row.key} row={row} enters={!mountRowKeys.has(row.key)} />
-        ))}
+        <ToolRunCalls item={item} earlier={earlier} mountRowKeys={mountRowKeys} />
       </FoldReveal>
       {stripImages.length > 0 ? (
         <ToolImageStrip images={stripImages} rowKey={item.key} indented />
@@ -141,6 +148,58 @@ export const ToolRunListRow = memo(function ToolRunListRow({
     </View>
   );
 });
+
+/**
+ * The calls of an open run. A long run shows its latest calls in a window of their height, as on
+ * desktop: a new call comes in at the bottom, and the oldest shown call goes out at the top.
+ */
+function ToolRunCalls({
+  item: { runKey, rows },
+  earlier: { earlierCallCount, shownEarlierCount },
+  mountRowKeys,
+}: {
+  item: ToolRunListItem;
+  earlier: EarlierCalls;
+  /** The calls that the run showed when its row mounted for it. */
+  mountRowKeys: ReadonlySet<string>;
+}): ReactElement {
+  const reducedMotion = useReducedMotion();
+  const glide = useRef<GlideHandle>(null);
+  const leavingLine = useRef<ComponentRef<typeof View>>(null);
+  const known = useRef({ runKey, callCount: rows.length });
+  const showsLatestOnly = earlierCallCount > 0 && shownEarlierCount === 0;
+  const leavingIndex = showsLatestOnly ? earlierCallCount - 1 : -1;
+  useLayoutEffect(() => {
+    const previous = known.current;
+    known.current = { runKey, callCount: rows.length };
+    const addedCount = previous.runKey === runKey ? rows.length - previous.callCount : 0;
+    if (!showsLatestOnly || addedCount <= 0 || reducedMotion) return;
+    const lineHeight = leavingLine.current?.getBoundingClientRect().height ?? 0;
+    // The shown calls start where they were and move up by the new calls.
+    if (lineHeight > 0) glide.current?.glideFrom(addedCount * lineHeight);
+  }, [reducedMotion, rows.length, runKey, showsLatestOnly]);
+  return (
+    <View style={showsLatestOnly ? styles.latestCalls : null}>
+      <GlideView ref={glide}>
+        {rows.slice(showsLatestOnly ? leavingIndex : earlierCallCount).map((row, index) => {
+          const leaves = showsLatestOnly && index === 0;
+          return (
+            <View
+              key={row.key}
+              ref={leaves ? leavingLine : null}
+              style={leaves ? styles.leavingCall : null}
+              pointerEvents={leaves ? "none" : "auto"}
+              accessibilityElementsHidden={leaves}
+              importantForAccessibility={leaves ? "no-hide-descendants" : "auto"}
+            >
+              <ToolRunLine row={row} enters={!mountRowKeys.has(row.key)} />
+            </View>
+          );
+        })}
+      </GlideView>
+    </View>
+  );
+}
 
 /**
  * The line at the top of a long open run. It shows the earlier calls that the run hides, a page
@@ -454,6 +513,9 @@ const styles = StyleSheet.create((theme) => ({
     paddingLeft: 14 + theme.space.sm - 7.5 - theme.space.xs,
     borderLeftWidth: 1,
   },
+  latestCalls: { overflow: "hidden" },
+  // The call before the latest calls, which goes out over the top of their window.
+  leavingCall: { position: "absolute", left: 0, right: 0, bottom: "100%" },
   line: { minHeight: 32, paddingHorizontal: theme.space.xs, paddingVertical: 7 },
   firstLine: { flexDirection: "row", alignItems: "center", gap: theme.space.sm, minHeight: 18 },
   lineText: { flex: 1, minWidth: 0 },

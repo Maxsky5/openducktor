@@ -13,8 +13,8 @@ const GLIDE = 0.45;
 
 /**
  * TEXT_STREAM_INTERVAL_MS of session-event-batching.ts in packages/frontend-core: the mobile app
- * shows the text that streams in updates 100 ms apart. Each update moves the rows above the
- * message at once, so a new line pushes them up by one line.
+ * shows the text that streams in updates 100 ms apart. In the scenes, each update moves the rows
+ * above the message at once, so a new line pushes them up by one line.
  */
 export const PHONE_TEXT_UPDATE = 0.1;
 
@@ -24,9 +24,8 @@ export const PHONE_TEXT_UPDATE = 0.1;
  * browser reports the size changes after it lays out the page, so the glide starts then. While the
  * track has `data-snap`, the next size change shows at once, as use-agent-chat-scroll-controller.ts
  * keeps a pinned transcript at its end in the same frame, and the attribute goes. A glide that
- * runs keeps its course. Returns the reset function for a session switch. A phone transcript does
- * not glide: the list of the mobile app keeps the space under its latest message in place, so a
- * new row moves the rows above it at once.
+ * runs keeps its course. Returns the reset function for a session switch. The phone scenes do not
+ * use it: a new row moves the rows above it at once. The mobile app glides them (GlideView).
  */
 export function follow(scene: Scene, track: HTMLElement): () => void {
   let top: number | undefined;
