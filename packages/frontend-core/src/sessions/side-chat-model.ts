@@ -24,6 +24,7 @@ import {
 import type { AgentSessionIdentity, AgentSessionState } from "../types/agent-orchestrator";
 import {
   runnerSessionLiveState,
+  sameEntries,
   type WorkspaceLiveStates,
 } from "../workspace-activity/workspace-activity-state";
 import {
@@ -172,11 +173,8 @@ type Delegation = {
   alertsByParent: Map<string, SubagentAlert[]>;
 };
 
-const sameAlerts = (
-  left: readonly SubagentAlert[],
-  right: readonly SubagentAlert[] | undefined,
-): boolean =>
-  left.length === right?.length &&
+const sameAlerts = (left: readonly SubagentAlert[], right: readonly SubagentAlert[]): boolean =>
+  left.length === right.length &&
   left.every(({ id, title, label, runtimeKind }, index) => {
     const other = right[index]!;
     return (
@@ -189,11 +187,8 @@ const sameAlerts = (
 
 const sameDelegation = (left: Delegation, right: Delegation): boolean =>
   left.stopTargets.size === right.stopTargets.size &&
-  left.alertsByParent.size === right.alertsByParent.size &&
   Array.from(left.stopTargets).every((key) => right.stopTargets.has(key)) &&
-  Array.from(left.alertsByParent).every(([key, alerts]) =>
-    sameAlerts(alerts, right.alertsByParent.get(key)),
-  );
+  sameEntries(left.alertsByParent, right.alertsByParent, sameAlerts);
 
 /**
  * Reads the stop targets and alerts of the runs of a workspace. The result keeps its identity until

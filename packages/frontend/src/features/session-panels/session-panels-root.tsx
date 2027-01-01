@@ -218,6 +218,9 @@ export const SessionPanelsRoot = memo(function SessionPanelsRoot({
     }),
     [canMove, dropAllowed, dropTargetPanel, markerTarget, onMove],
   );
+  const shownTabs = [right, bottom]
+    .filter(({ presence }) => presence !== "closed")
+    .flatMap((panel) => panel.tabs);
   const draggedTab = activeDrag
     ? [...right.tabs, ...bottom.tabs].find((tab) => tab.id === activeDrag.entryId)
     : undefined;
@@ -232,7 +235,7 @@ export const SessionPanelsRoot = memo(function SessionPanelsRoot({
         onDragEnd={handleDragEnd}
         onDragCancel={endDrag}
       >
-        <ChildTabStates>
+        <ChildTabStates shownTabs={shownTabs}>
           {children}
           <DragOverlay dropAnimation={horizontalTabDropAnimation} zIndex={60}>
             {draggedTab ? (

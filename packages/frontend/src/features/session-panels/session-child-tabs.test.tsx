@@ -13,6 +13,7 @@ import {
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import { createHostRuntimeStatusContextValue } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { subagentRunOf } from "@openducktor/frontend-core/test-support/subagent-tree-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { act, renderHook } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -20,18 +21,6 @@ import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import { useDirectSubagentRows, useSessionChildTabs } from "./session-child-tabs";
 
 const chat = { kind: "workspace_session", workspaceId: "workspace", sessionId: "parent" } as const;
-
-const run: SubagentRun = {
-  title: "Review",
-  subagentId: "review",
-  runId: "run-review",
-  status: "active",
-  startedAt: "2026-03-01T10:00:00Z",
-  promptPreview: "Check the change",
-  model: { runtimeKind: "codex", runtimeProfileId: "codex", providerId: "openai", modelId: "gpt" },
-  waitingFor: [],
-  pendingInput: [],
-};
 
 /** Renders the hook of the page that shows the session, and counts its renders. */
 const renderPage = async () => {
@@ -66,7 +55,7 @@ const renderPage = async () => {
 
 test("a change of a subagent renders the view of its rows, not the page", async () => {
   const { store, session, wrapper, page, pageRendered } = await renderPage();
-  const list = renderHook(() => useDirectSubagentRows(page.result.current.subagentRoot), {
+  const list = renderHook(() => useDirectSubagentRows(page.result.current.subagentRoot!), {
     wrapper,
   });
   await act(async () => {});
@@ -101,7 +90,7 @@ test("a progress report of an OpenDucktor subagent does not render the page", as
         ...testRunnerWorkspace(chat.workspaceId),
         type: "subagent_run_changed",
         parent: chat,
-        run: { ...run, ...change },
+        run: subagentRunOf("review", change),
       }),
     );
   report({ status: "active" });

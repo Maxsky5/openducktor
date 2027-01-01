@@ -19,7 +19,11 @@ import {
   createSettingsSnapshotFixture,
 } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
+import {
+  subagentLinkOf,
+  subagentRunOf,
+  workspaceChatOf,
+} from "@openducktor/frontend-core/test-support/subagent-tree-fixture";
 import { act, render, waitFor } from "@testing-library/react";
 import { expect, mock, test } from "bun:test";
 import type { PropsWithChildren } from "react";
@@ -41,31 +45,11 @@ import { type ResolvedPanelTab, sideChatEntry } from "./session-panel-layout";
 import { panelTabPresentation } from "./session-panel-tab-presentation";
 
 const scope = testRunnerWorkspace();
-const chatRef = (sessionId: string) => ({
-  kind: "workspace_session" as const,
-  workspaceId: scope.workspaceId,
-  sessionId,
-});
-const linkOf = (subagentId: string, parent: string): SubagentLink => ({
-  kind: "workspace_session" as const,
-  parent: chatRef(parent),
-  child: chatRef(subagentId),
-  subagentId,
-  title: `Review ${subagentId}`,
-  record: workspaceSessionRecord(subagentId),
-});
-const runOf = (subagentId: string, status: SubagentRun["status"]): SubagentRun => ({
-  title: `Review ${subagentId}`,
-  subagentId,
-  runId: `run-${subagentId}`,
-  status,
-  startedAt: "2026-03-01T10:00:00Z",
-  endedAt: "2026-03-01T10:01:00Z",
-  promptPreview: "Check the change",
-  model: { runtimeKind: "codex", runtimeProfileId: "codex", providerId: "openai", modelId: "gpt" },
-  waitingFor: [],
-  pendingInput: [],
-});
+const chatRef = (sessionId: string) => workspaceChatOf(sessionId, scope.workspaceId);
+const linkOf = (subagentId: string, parent: string) =>
+  subagentLinkOf(subagentId, parent, scope.workspaceId);
+const runOf = (subagentId: string, status: SubagentRun["status"]) =>
+  subagentRunOf(subagentId, { status, endedAt: "2026-03-01T10:01:00Z" });
 
 /** The providers of a session page whose subagents have these links and runs. */
 const createPage = (links: SubagentLink[], runs: [string, SubagentRun][]) => {
@@ -147,19 +131,17 @@ const renderTabs = (
     tabRendered(ariaLabel);
     return <p>{ariaLabel}</p>;
   };
-  const strip = (isOpen: boolean) => (
-    <ChildTabStates>
-      {isOpen &&
-        panelTabs.map((tab) => (
-          <LiveChildTab key={tab.id} tab={tab}>
-            {show}
-          </LiveChildTab>
-        ))}
-    </ChildTabStates>
+  const view = render(
+    <ChildTabStates shownTabs={panelTabs}>
+      {panelTabs.map((tab) => (
+        <LiveChildTab key={tab.id} tab={tab}>
+          {show}
+        </LiveChildTab>
+      ))}
+    </ChildTabStates>,
+    { wrapper: Providers },
   );
-  const view = render(strip(true), { wrapper: Providers });
-  const setOpen = (isOpen: boolean) => view.rerender(strip(isOpen));
-  return { ...view, ...page, tabRendered, setOpen };
+  return { ...view, ...page, tabRendered };
 };
 
 const renderTab = (subagentId: string, links: SubagentLink[], runs: [string, SubagentRun][]) =>
@@ -202,27 +184,13 @@ test.each([
   },
 );
 
-test("tabs that leave the page stop their reads, and show the current state on return", async () => {
-  const { report, tabRendered, historyObservers, setOpen, ...view } = renderTabs(
-    ["b"],
-    [linkOf("a", "root"), linkOf("b", "a")],
-    [["a", runOf("b", "active")]],
-  );
-  await waitFor(() => expect(view.getByText("Chat b, Running")).toBeTruthy());
-  expect(historyObservers()).toContain(1);
-  setOpen(false);
-  expect(historyObservers().every((count) => count === 0)).toBe(true);
-  act(() => report("a", runOf("b", "succeeded")));
-  tabRendered.mockClear();
-  setOpen(true);
-  expect(tabRendered.mock.calls.at(-1)).toEqual(["Chat b, Done"]);
-  expect(view.getByText("Chat b, Done")).toBeTruthy();
-});
-
 test("a closed bottom panel follows no subagent, and shows the current rows when it opens", async () => {
   const { Providers, panelTab, report, historyObservers } = createPage(
-    [linkOf("a", "root")],
-    [["root", runOf("a", "active")]],
+    [linkOf("a", "root"), linkOf("b", "a")],
+    [
+      ["root", runOf("a", "active")],
+      ["a", runOf("b", "active")],
+    ],
   );
   const contentFocus = createPanelContentFocusStore();
   const splitIds = { group: "bottom-split", main: "bottom-main", panel: "bottom-panel" };
@@ -230,7 +198,7 @@ test("a closed bottom panel follows no subagent, and shows the current rows when
     const bottom = createSessionPanelFixture({
       panel: "bottom",
       presence,
-      tabs: [{ kind: "subagents", id: "subagents" }, panelTab("a")],
+      tabs: [{ kind: "subagents", id: "subagents" }, panelTab("a"), panelTab("b")],
       selectedTabId: "subagents",
       contentFocus,
     });
@@ -244,8 +212,8 @@ test("a closed bottom panel follows no subagent, and shows the current rows when
   };
   const view = render(page("open"), { wrapper: Providers });
   await waitFor(() => {
-    expect(view.getByRole("treeitem", { name: /Running/ })).toBeTruthy();
-    expect(view.getByRole("tab", { name: /Chat a, Running/ })).toBeTruthy();
+    expect(view.getAllByRole("treeitem", { name: /Running/ })).toHaveLength(2);
+    expect(view.getByRole("tab", { name: /Chat b, Running/ })).toBeTruthy();
   });
   await act(async () => {});
   expect(historyObservers()).toContain(1);
@@ -260,12 +228,14 @@ test("a closed bottom panel follows no subagent, and shows the current rows when
   const list = view.getByRole("tree", { hidden: true });
   const closedList = list.innerHTML;
   act(() => report("root", runOf("a", "succeeded")));
+  act(() => report("a", runOf("b", "succeeded")));
   expect(list.innerHTML).toBe(closedList);
 
   view.rerender(page("opening"));
-  expect(view.getByRole("treeitem", { name: /Completed/ })).toBeTruthy();
+  expect(view.getAllByRole("treeitem", { name: /Completed/ })).toHaveLength(2);
   expect(view.getByRole("tree")).toBe(list);
   expect(view.getByRole("tab", { name: /Chat a, Done/ })).toBeTruthy();
+  expect(view.getByRole("tab", { name: /Chat b, Done/ })).toBeTruthy();
 });
 
 test("a session that is not on screen follows no subagent, and shows the current rows on return", async () => {

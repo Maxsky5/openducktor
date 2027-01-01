@@ -117,7 +117,7 @@ export function useSideChats(options: SideChatOptions) {
   const all = useSyncExternalStore(activity?.subscribe ?? noSubscription, readAll, readAll);
 
   const liveRuns = subagentLive(connection);
-  const runsRunnerId = parent && identity ? identity.runnerId : null;
+  const runsRunnerId = identity?.runnerId ?? null;
   const readDelegation = useMemo(() => {
     const readRuns = createDelegationReader(tree, onOpen);
     return () =>

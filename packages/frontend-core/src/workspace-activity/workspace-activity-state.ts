@@ -177,7 +177,8 @@ export const runnerSessionLiveState = (
     ? (states.get(runnerId) ?? UNLINKED_RUNNER_LIVE_STATE)
     : UNKNOWN_WORKSPACE_SESSION_LIVE_STATE;
 
-const sameEntries = <Value>(
+/** True when two maps hold the same keys with values that `same` accepts. */
+export const sameEntries = <Value>(
   left: ReadonlyMap<string, Value>,
   right: ReadonlyMap<string, Value>,
   same: (left: Value, right: Value) => boolean,

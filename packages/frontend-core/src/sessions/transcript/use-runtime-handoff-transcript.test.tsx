@@ -19,6 +19,7 @@ import {
 import { agentSessionHistoryQueryKeys } from "../../queries/agent-session-history";
 import { acceptedLink, chat, target } from "../../test-support/runtime-handoff-fixture";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
+import { subagentRunOf } from "../../test-support/subagent-tree-fixture";
 import { subagentLive } from "../subagent-live";
 import { AgentOperationsContext, HostRuntimeStatusContext } from "../session-contexts";
 import type {
@@ -301,23 +302,8 @@ test("only the runs of its own chat change the transcript", async () => {
         type: "subagent_run_changed",
         runnerId: TEST_RUNNER_ID,
         workspaceId: chat.workspaceId,
-        parent: { kind: "workspace_session", workspaceId: chat.workspaceId, sessionId },
-        run: {
-          title: "Review",
-          subagentId: `child-of-${sessionId}`,
-          runId: `run-of-${sessionId}`,
-          status: "active",
-          startedAt: "2026-03-01T10:00:00Z",
-          promptPreview: "Check the change",
-          model: {
-            runtimeKind: "codex",
-            runtimeProfileId: "codex",
-            providerId: "openai",
-            modelId: "gpt",
-          },
-          waitingFor: [],
-          pendingInput: [],
-        },
+        parent: { ...chat, sessionId },
+        run: subagentRunOf(`child-of-${sessionId}`),
       }),
     );
   try {

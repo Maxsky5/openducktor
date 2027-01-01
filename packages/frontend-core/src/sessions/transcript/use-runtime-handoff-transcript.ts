@@ -383,16 +383,15 @@ export const useRuntimeHandoffTranscript = <Session extends HandoffTranscriptSou
     chat && session ? { runnerId: session.runnerId, workspaceId: chat.workspaceId } : null,
     parentKey,
   );
+  const chatLinks = useMemo(
+    () => childLinks.filter((item) => agentChatKey(item.parent) === parentKey),
+    [childLinks, parentKey],
+  );
   const base = messages ?? activeMessages;
   const projected = useMemo(() => {
     if (!parentKey || !base || !runnerId || !workspaceId) return base;
-    return projectManagedSubagents(
-      base,
-      runs,
-      childLinks.filter((item) => agentChatKey(item.parent) === parentKey),
-      { runnerId, workspaceId },
-    );
-  }, [base, childLinks, parentKey, runs, runnerId, workspaceId]);
+    return projectManagedSubagents(base, runs, chatLinks, { runnerId, workspaceId });
+  }, [base, chatLinks, parentKey, runs, runnerId, workspaceId]);
   return useMemo<(Session & { hasEarlierHandoffSegments?: true }) | null>(() => {
     if (!session) return null;
     const nextMessages = projected && projected !== session.messages ? projected : null;

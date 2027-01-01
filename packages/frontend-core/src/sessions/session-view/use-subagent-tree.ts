@@ -55,11 +55,14 @@ type TreeSnapshot = {
 };
 
 /**
- * The subagents of a session and their subagents, at all depths. Rows show as soon as their data
+ * The subagents of a session and their subagents, at all depths, or only its direct subagents. Rows show as soon as their data
  * is known: the live store, the OpenDucktor runs of the host, and one subagent read for each
  * session, with at most four reads in flight. A change rebuilds only the levels whose data changed.
  */
-export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
+export function useSubagentTree(
+  root: SubagentTreeRoot | null,
+  { directOnly = false }: { directOnly?: boolean } = {},
+): SubagentTree {
   const queryClient = useQueryClient();
   const store = useAgentSessionsContext();
   const { loadAgentSessionHistory, readSessionSubagentHistory: readSubagentHistory } =
@@ -117,6 +120,7 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
         rootChat: root.chat,
         rootSegments,
         readsEnabled,
+        directOnly,
         read: (session) => {
           const state = reads.state(session);
           return { messages: state?.data, error: state?.error ?? null };

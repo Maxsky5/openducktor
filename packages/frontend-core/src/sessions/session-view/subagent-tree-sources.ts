@@ -1,4 +1,9 @@
-import type { AgentSessionScope, HandoffLink, SubagentLink } from "@openducktor/contracts";
+import type {
+  AgentSessionScope,
+  HandoffLink,
+  SideChat,
+  SubagentLink,
+} from "@openducktor/contracts";
 import { agentSessionScopeForChat } from "@openducktor/core";
 import {
   handoffLinkIdentities,
@@ -6,10 +11,11 @@ import {
 } from "../../lib/agent-session-identity";
 import { sameItems } from "../../lib/same-items";
 import type { AgentChatMessage, AgentSessionState } from "../../types/agent-orchestrator";
-import { activeSideChatSession } from "../side-chat-model";
+import { activeSideChatSession, childRef } from "../side-chat-model";
 import { subagentMessagesOf } from "./subagent-activity";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
 import type { ManagedSubagentSource } from "./subagent-tree";
+import type { SubagentTreeRoot } from "./subagent-tree-status";
 
 const sourceSessions = (
   links: readonly HandoffLink[],
@@ -44,6 +50,22 @@ export const handoffSessionsOf = (link: SubagentLink): AgentSessionTranscriptTar
   return segments;
 };
 
+/** The subagents of a side chat, or of an OpenDucktor subagent. */
+export const sideChatSubagentRoot = (sideChat: SideChat): SubagentTreeRoot => {
+  const { identity, record, links } = activeSideChatSession(sideChat);
+  const chat = childRef(sideChat);
+  return {
+    workspaceId: chat.workspaceId,
+    parent: {
+      ...identity,
+      runtimeProfileId: record.runtimeProfileId,
+      sessionScope: agentSessionScopeForChat(chat),
+    },
+    chat,
+    links,
+  };
+};
+
 const NO_LINKS: readonly SubagentLink[] = [];
 
 /**
@@ -72,20 +94,15 @@ export const createManagedSubagentReader = () => {
  * transcript alive.
  */
 export const createLiveSubagentReader = () => {
-  const byMessages = new WeakMap<AgentSessionState["messages"], readonly AgentChatMessage[]>();
   const last = new WeakMap<AgentSessionTranscriptTarget, readonly AgentChatMessage[]>();
   return (
     session: AgentSessionTranscriptTarget,
     messages: AgentSessionState["messages"],
   ): readonly AgentChatMessage[] => {
-    let subagents = byMessages.get(messages);
-    if (!subagents) {
-      const next = subagentMessagesOf(messages);
-      const previous = last.get(session);
-      subagents = previous && sameItems(previous, next) ? previous : next;
-      byMessages.set(messages, subagents);
-      last.set(session, subagents);
-    }
-    return subagents;
+    const next = subagentMessagesOf(messages);
+    const previous = last.get(session);
+    if (previous && sameItems(previous, next)) return previous;
+    last.set(session, next);
+    return next;
   };
 };

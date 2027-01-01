@@ -14,6 +14,9 @@ import { buildMessage } from "../../test-support/agent-chat-transcript-fixtures"
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import {
   subagentHistoryOf as historyOf,
+  subagentLinkOf as linkOf,
+  subagentRunOf,
+  workspaceChatOf,
   subagentParent as parent,
 } from "../../test-support/subagent-tree-fixture";
 import {
@@ -24,7 +27,6 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "../../test-support/test-client-connection";
-import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 import { subagentLive } from "../subagent-live";
 import { createAgentSessionsStore } from "../agent-sessions-store";
 import { AgentOperationsContext, AgentSessionsContext } from "../session-contexts";
@@ -56,11 +58,13 @@ const renderTree = ({
   readsSupported = true,
   treeRoot = root,
   subagentsList = async () => [],
+  directOnly = false,
 }: {
   read: (input: LoadAgentSessionHistoryInput) => Promise<AgentSessionHistoryMessage[]>;
   readsSupported?: boolean;
   treeRoot?: SubagentTreeRoot;
   subagentsList?: () => Promise<SubagentLink[]>;
+  directOnly?: boolean;
 }) => {
   const client = {
     subagentsList,
@@ -98,7 +102,7 @@ const renderTree = ({
   const view = renderHook(
     () => {
       rendered();
-      const tree = useSubagentTree(treeRoot);
+      const tree = useSubagentTree(treeRoot, { directOnly });
       if (statuses.at(-1) !== tree.status.kind) statuses.push(tree.status.kind);
       return tree;
     },
@@ -125,6 +129,22 @@ test("runs at most four subagent reads at a time, upper levels first", async () 
     await act(async () => pending.get(calls[1]!)!.resolve([]));
     await waitFor(() => expect(calls).toHaveLength(6));
     expect(new Set(calls).size).toBe(6);
+  } finally {
+    view.unmount();
+  }
+});
+
+test("reads only the root for its direct subagents", async () => {
+  const { view, calls } = renderTree({
+    directOnly: true,
+    read: async ({ externalSessionId }) =>
+      externalSessionId === "root" ? historyOf("a", "b") : historyOf("deeper"),
+  });
+  try {
+    await waitFor(() => expect(view.result.current.counts.total).toBe(2));
+    await act(async () => {});
+    expect(calls).toEqual(["root"]);
+    expect(view.result.current.counts.total).toBe(2);
   } finally {
     view.unmount();
   }
@@ -318,18 +338,8 @@ test("shows a failed read of the saved subagents with a retry", async () => {
 
 test("only the runs of its own chats change the tree, at all levels", async () => {
   const workspaceId = "workspace";
-  const chatOf = (sessionId: string) =>
-    ({ kind: "workspace_session", workspaceId, sessionId }) as const;
-  const linkOf = (subagentId: string, owner: string): SubagentLink => ({
-    kind: "workspace_session",
-    parent: chatOf(owner),
-    child: chatOf(subagentId),
-    subagentId,
-    title: `Review ${subagentId}`,
-    record: workspaceSessionRecord(subagentId),
-  });
   const { view, connection, rendered } = renderTree({
-    treeRoot: { ...root, chat: chatOf("root") },
+    treeRoot: { ...root, chat: workspaceChatOf("root") },
     read: async () => [],
     subagentsList: async () => [linkOf("a", "root"), linkOf("b", "a"), linkOf("z", "other")],
   });
@@ -339,23 +349,8 @@ test("only the runs of its own chats change the tree, at all levels", async () =
         type: "subagent_run_changed",
         runnerId: TEST_RUNNER_ID,
         workspaceId,
-        parent: chatOf(owner),
-        run: {
-          title: `Review ${subagentId}`,
-          subagentId,
-          runId: `run-${subagentId}`,
-          status,
-          startedAt: "2026-03-01T10:00:00Z",
-          promptPreview: "Check the change",
-          model: {
-            runtimeKind: "codex",
-            runtimeProfileId: "codex",
-            providerId: "openai",
-            modelId: "gpt",
-          },
-          waitingFor: [],
-          pendingInput: [],
-        },
+        parent: workspaceChatOf(owner),
+        run: subagentRunOf(subagentId, { status }),
       }),
     );
   try {

@@ -59,6 +59,8 @@ export type SubagentTreeSources = {
   rootSegments: readonly AgentSessionTranscriptTarget[];
   /** False when the host cannot read the subagents of a session. The tree shows live rows only. */
   readsEnabled: boolean;
+  /** True for the first level only. The build then reads no session below the root. */
+  directOnly?: boolean;
   read: (session: AgentSessionTranscriptTarget) => SubagentSessionRead;
   /** The subagent messages of the session in the live store, or null. */
   live: (session: AgentSessionTranscriptTarget) => readonly AgentChatMessage[] | null;
@@ -242,14 +244,15 @@ export function buildSubagentTree(
             toSubagentTranscriptTarget({ ...meta, parentSession: parent }),
           );
     const pendingCount = subagentPendingCount(meta, target ? sources.pendingCount(target) : 0);
-    const child = target
-      ? level(
-          target,
-          meta.managed?.child ?? null,
-          meta.managed ? sources.handoffSessions(meta) : [],
-          depth + 1,
-        )
-      : null;
+    const child =
+      target && !sources.directOnly
+        ? level(
+            target,
+            meta.managed?.child ?? null,
+            meta.managed ? sources.handoffSessions(meta) : [],
+            depth + 1,
+          )
+        : null;
     if (
       previous &&
       previous.meta === meta &&

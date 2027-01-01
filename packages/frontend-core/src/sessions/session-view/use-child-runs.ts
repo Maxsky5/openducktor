@@ -1,11 +1,12 @@
-import type { LiveSubagentRun, SubagentRun } from "@openducktor/contracts";
+import type { SubagentRun } from "@openducktor/contracts";
 import { useMemo } from "react";
+import { agentChatKey } from "../../lib/agent-session-identity";
 import type { SubagentChat } from "../../queries/subagents";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
 import { useAgentSession } from "../session-store-hooks";
 import { useSessionMentionScope } from "../composer/session-mentions";
 import { activeSideChatSession } from "../side-chat-model";
-import { useSubagentRuns } from "../subagent-live";
+import { useChatSubagentRuns } from "../subagent-live";
 import { toAgentChatTranscriptSession } from "../transcript/agent-chat-transcript-session";
 import { useRuntimeHandoffTranscript } from "../transcript/use-runtime-handoff-transcript";
 
@@ -13,7 +14,7 @@ import { useRuntimeHandoffTranscript } from "../transcript/use-runtime-handoff-t
 export function childRuns(
   subagentId: string,
   messages: readonly AgentChatMessage[],
-  live: readonly LiveSubagentRun[],
+  live: readonly SubagentRun[],
 ) {
   const prompts = new Map<string, string>();
   const byId = new Map<string, SubagentRun>();
@@ -27,7 +28,7 @@ export function childRuns(
       prompts.set(run.runId, content);
     }
   }
-  for (const { run } of live) if (run.subagentId === subagentId) byId.set(run.runId, run);
+  for (const run of live) if (run.subagentId === subagentId) byId.set(run.runId, run);
   return [...byId.values()]
     .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))
     .map((run, index) => ({
@@ -41,7 +42,7 @@ export function childRuns(
 export function useChildRuns(chat: SubagentChat) {
   const { identity, links } = useMemo(() => activeSideChatSession(chat), [chat]);
   const scope = { runnerId: identity.runnerId, workspaceId: chat.parent.workspaceId };
-  const { runs } = useSubagentRuns(scope);
+  const runs = useChatSubagentRuns(scope, agentChatKey(chat.parent));
   const session = useAgentSession(identity);
   const active = useMemo(() => session && toAgentChatTranscriptSession(session), [session]);
   const transcript = useRuntimeHandoffTranscript({

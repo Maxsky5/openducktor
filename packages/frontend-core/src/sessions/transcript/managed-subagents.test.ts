@@ -518,12 +518,9 @@ test("an opened child merges each live status with its own prompt, including ear
     { role: null },
   );
   const merged = childRuns(run.subagentId, messages, [
-    {
-      parent,
-      run: { ...run, runId: "second", promptMessageId: "q2", startedAt: "2026-12-01T10:01:00Z" },
-    },
-    { parent, run: { ...first, delivery: "delivered" } },
-    { parent, run: { ...run, subagentId: "sibling" } },
+    { ...run, runId: "second", promptMessageId: "q2", startedAt: "2026-12-01T10:01:00Z" },
+    { ...first, delivery: "delivered" },
+    { ...run, subagentId: "sibling" },
   ]);
   expect(merged).toMatchObject([
     { number: 2, run: { runId: "second", status: "active" }, prompt: "second prompt" },

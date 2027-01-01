@@ -1,3 +1,4 @@
+import { sideChatSubagentRoot } from "@openducktor/frontend-core/sessions/session-view/subagent-tree-sources";
 import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { isSubagentChat } from "@openducktor/frontend-core/queries/subagents";
 import { checkoutForRunner, formatSessionLink } from "@openducktor/contracts";
@@ -31,7 +32,7 @@ import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { useActiveWorkspace } from "@/state/app-state-provider";
 import type { ChildPanelTab } from "./session-panel-layout";
 import { nativeRows } from "./session-child-rows";
-import { ChildSurfaceContext, sideChatSubagentRoot, useChildTabs } from "./session-child-tabs";
+import { ChildSurfaceContext, useChildTabs } from "./session-child-tabs";
 import { ChildRunDetails } from "./child-run-details";
 import { SideChatTitleActions } from "./side-chat-title-actions";
 

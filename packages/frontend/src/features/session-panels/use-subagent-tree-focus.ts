@@ -38,14 +38,12 @@ const nearestTreeItem = (
   index: number,
   first: number,
   last: number,
-): SubagentTreeRow | undefined => {
-  const from = Math.min(Math.max(index, first), last);
-  return rows
+): SubagentTreeRow | undefined =>
+  rows
     .slice(first, last + 1)
-    .map((row, offset) => ({ row, distance: Math.abs(first + offset - from) }))
+    .map((row, offset) => ({ row, distance: Math.abs(first + offset - index) }))
     .filter(({ row }) => row.kind === "subagent")
     .toSorted((left, right) => left.distance - right.distance)[0]?.row;
-};
 
 type RowRange = { startIndex: number; stopIndex: number };
 

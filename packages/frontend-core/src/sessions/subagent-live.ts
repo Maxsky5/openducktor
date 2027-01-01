@@ -79,12 +79,6 @@ export function createSubagentLiveStore() {
 
 export const subagentLive = perConnection(createSubagentLiveStore);
 
-export function useSubagentRuns(scope: RunnerWorkspaceRef | null) {
-  const store = subagentLive(useClientConnection());
-  const read = () => (scope ? store.read(scope) : EMPTY);
-  return useSyncExternalStore(store.subscribe, read, read);
-}
-
 /** The runs of one chat. The runs of other chats do not render the reader again. */
 export function useChatSubagentRuns(scope: RunnerWorkspaceRef | null, chatKey: string | null) {
   const store = subagentLive(useClientConnection());

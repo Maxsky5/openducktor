@@ -1,17 +1,12 @@
 import type { AgentChatRef, HandoffLink, SideChat } from "@openducktor/contracts";
-import { agentSessionScopeForChat } from "@openducktor/core";
-import {
-  activeSideChatSession,
-  childRef,
-} from "@openducktor/frontend-core/sessions/side-chat-model";
 import { useRuntimeHandoffTranscript } from "@openducktor/frontend-core/sessions/transcript/use-runtime-handoff-transcript";
 import { usePanelContentFocus } from "./panel-content-focus";
 import {
   agentChatKey,
-  matchesAgentSessionIdentity,
   toAgentSessionIdentity,
 } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { hasSamePendingInputFields } from "@openducktor/frontend-core/sessions/agent-session-visible-pending-input";
 import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
@@ -85,10 +80,8 @@ const sameSubagentRowsSession = (
 ): boolean => {
   if (previous === null || next === null) return previous === next;
   return (
-    matchesAgentSessionIdentity(previous, next) &&
+    hasSamePendingInputFields(previous, next) &&
     previous.historyPagination === next.historyPagination &&
-    previous.pendingApprovals === next.pendingApprovals &&
-    previous.pendingQuestions === next.pendingQuestions &&
     sameItems(previous.messages.items, next.messages.items)
   );
 };
@@ -269,22 +262,6 @@ export function startSideChat(tabs: SessionChildTabs) {
     );
 }
 
-/** The subagents of a side chat, or of an OpenDucktor subagent. */
-export const sideChatSubagentRoot = (sideChat: SideChat): SubagentTreeRoot => {
-  const { identity, record, links } = activeSideChatSession(sideChat);
-  const chat = childRef(sideChat);
-  return {
-    workspaceId: chat.workspaceId,
-    parent: {
-      ...identity,
-      runtimeProfileId: record.runtimeProfileId,
-      sessionScope: agentSessionScopeForChat(chat),
-    },
-    chat,
-    links,
-  };
-};
-
 const EMPTY_PENDING_APPROVALS: AgentSessionState["pendingApprovals"] = [];
 const EMPTY_PENDING_QUESTIONS: AgentSessionState["pendingQuestions"] = [];
 
@@ -292,15 +269,19 @@ const EMPTY_PENDING_QUESTIONS: AgentSessionState["pendingQuestions"] = [];
  * The direct subagent rows of a session. Call it in the view that shows the rows, not in the page:
  * each change of a subagent renders the caller again.
  */
-export function useDirectSubagentRows(root: SubagentTreeRoot | null): NativeRow[] {
-  const parent = root?.parent ?? null;
+export function useDirectSubagentRows({
+  workspaceId,
+  parent,
+  chat,
+  links,
+}: SubagentTreeRoot): NativeRow[] {
   const session = useSessionSelector(parent, selectSubagentRowsSession, sameSubagentRowsSession);
   const transcript = useRuntimeHandoffTranscript({
     session,
-    chat: root?.chat,
-    workspaceId: root?.workspaceId ?? null,
-    links: root?.links,
-    scope: parent?.sessionScope ?? null,
+    chat,
+    workspaceId,
+    links,
+    scope: parent.sessionScope ?? null,
   });
   const pending = useSubagentPendingInputCounts({
     sessionIdentity: parent,
