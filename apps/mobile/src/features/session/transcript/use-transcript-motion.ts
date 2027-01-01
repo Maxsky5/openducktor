@@ -1,23 +1,14 @@
-import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import type { FlashListRef } from "@shopify/flash-list";
-import {
-  type RefObject,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { useReducedMotion } from "react-native-reanimated";
 import type { GlideHandle } from "./glide-view";
 import {
   createFoldMotionController,
-  FOLD_MOTION_END_MS,
   type FoldMotion,
   type FoldMotionController,
   type FoldMotionList,
   foldMotion,
+  followPivot,
 } from "./transcript-fold-motion";
 import { isAtTranscriptBottom } from "./transcript-follow";
 import { readTranscriptGrowth, readTranscriptTail, type TranscriptTail } from "./transcript-growth";
@@ -27,57 +18,16 @@ import type {
   TranscriptListKind,
 } from "./transcript-list-items";
 
-/** Two frames, in which Reanimated removes the layout animation of the cells. */
-const FOLD_RELEASE_MS = 34;
-
-type Fold = {
-  /** The motion that runs, or null while the cells drop its layout animation. */
-  motion: FoldMotion | null;
-  rows: readonly AgentChatTranscriptRow[];
-};
-
-/**
- * The fold motion of a list, and the rows that the list shows. The rows that open or fold move the
- * cells of the list with a FLIP motion. New rows wait for its end: each of its frames mounts the
- * newest tree, also between two commits of the list, so a row that comes during the motion would
- * show at a wrong place for a frame. They also wait for the render after it, where the cells drop
- * its layout animation. A motion that starts in that render would show its start offsets late.
- */
-export const useTranscriptFold = (rows: readonly AgentChatTranscriptRow[]) => {
-  const [fold, setFold] = useState<Fold | null>(null);
-  const listRows = fold?.rows ?? rows;
-  const shownRows = useRef(listRows);
-  useLayoutEffect(() => {
-    shownRows.current = listRows;
-  }, [listRows]);
-  const [foldMotions] = useState(() =>
-    createFoldMotionController((update) =>
-      setFold((current) => {
-        const running = current?.motion ?? null;
-        const motion = update(running);
-        return motion === running ? current : { motion, rows: current?.rows ?? shownRows.current };
-      }),
-    ),
+/** The fold motions of a list that run, and the way to start one. */
+export const useListFoldMotions = (items: readonly TranscriptListItem[]) => {
+  const [running, setRunning] = useState<readonly FoldMotion[]>([]);
+  const [foldMotions] = useState(() => createFoldMotionController(setRunning));
+  // A row that comes during a motion moves its pivot to another index.
+  const motions = useMemo(
+    () => running.flatMap((motion) => followPivot(motion, items) ?? []),
+    [items, running],
   );
-  const motion = fold?.motion ?? null;
-  // The cells mounted their start offsets in the commit before this effect, so the next frame
-  // runs the motion.
-  useEffect(() => {
-    if (motion?.phase !== "start") return;
-    const { id } = motion;
-    const frame = requestAnimationFrame(() => foldMotions.advance(id));
-    return () => cancelAnimationFrame(frame);
-  }, [foldMotions, motion]);
-  const ended = fold !== null && motion === null;
-  useEffect(() => {
-    if (!ended) return;
-    const release = setTimeout(
-      () => setFold((current) => (current?.motion ? current : null)),
-      FOLD_RELEASE_MS,
-    );
-    return () => clearTimeout(release);
-  }, [ended]);
-  return { listRows, foldMotion: motion, foldMotions };
+  return { motions, foldMotions };
 };
 
 /**
@@ -111,6 +61,7 @@ export const useTranscriptMotion = ({
     () => ({
       motions: foldMotions,
       inverted: kind === "latest",
+      keyAt: (index) => itemsRef.current?.items[index]?.key ?? null,
       firstVisibleIndex: () => listRef.current?.computeVisibleIndices().startIndex ?? 0,
       resizeRow: (index, delta) => {
         // The cells already move for this change, so it is no growth of the tail.
@@ -118,7 +69,7 @@ export const useTranscriptMotion = ({
         listRef.current?.resizeItem(index, delta);
       },
     }),
-    [foldMotions, kind, listRef],
+    [foldMotions, itemsRef, kind, listRef],
   );
   const onCommitLayout = useCallback(() => {
     const list = listRef.current;
@@ -136,13 +87,12 @@ export const useTranscriptMotion = ({
     // A row over the latest row, such as "Worked for", moves only the rows over it.
     foldMotions.start(
       foldMotion({
-        id: foldMotions.nextId(),
         pivot: growth.aboveIndex,
+        pivotKey: items[growth.aboveIndex]?.key ?? null,
         inverted: true,
         latestRowInView: true,
         delta: growth.inserted,
       }),
-      FOLD_MOTION_END_MS,
     );
   }, [foldMotions, glide, itemsRef, kind, listRef, maxGlide, moves, reducedMotion]);
   return { foldList, onCommitLayout };

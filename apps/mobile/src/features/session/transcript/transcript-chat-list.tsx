@@ -24,6 +24,8 @@ import {
 import {
   type AccessibilityActionEvent,
   type AccessibilityActionInfo,
+  Animated,
+  Easing,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   findNodeHandle,
@@ -36,28 +38,22 @@ import {
 } from "react-native";
 import { useScreenSettled } from "@/navigation/screen-settled";
 import { KEYBOARD_DISMISS_ON_DRAG } from "@/ui/keyboard-dismiss";
-import Animated, {
-  Easing,
-  type LayoutAnimation,
-  type LayoutAnimationsValues,
-  useReducedMotion,
-  withTiming,
-} from "react-native-reanimated";
 import { StyleSheet as ThemedStyleSheet } from "react-native-unistyles";
 import {
   type CellIndex,
   CellIndexProvider,
-  cellStartOffset,
   FOLD_MOTION_MS,
   FoldMotionListProvider,
-  FoldMotionProvider,
+  FoldMotionsProvider,
+  initialCellShift,
   isBelowPivot,
-  useFoldMotion,
+  shiftCell,
+  useFoldMotions,
 } from "./transcript-fold-motion";
 import { redrawOnScroll } from "../../../../modules/openducktor-scroll";
 import { BOTTOM_EDGE_HEIGHT } from "./transcript-follow";
-import { type GlideHandle, GlideView } from "./glide-view";
-import { useTranscriptFold, useTranscriptMotion } from "./use-transcript-motion";
+import { type GlideHandle, GlideView, useGlideStyle } from "./glide-view";
+import { useListFoldMotions, useTranscriptMotion } from "./use-transcript-motion";
 import { messageParts } from "./transcript-message-parts";
 import {
   createTranscriptListBuilder,
@@ -133,17 +129,11 @@ function TranscriptCell({
   index: number;
   children?: ReactNode;
 }): ReactElement {
-  const fold = useFoldMotion();
-  const reducedMotion = useReducedMotion();
-  const motion = reducedMotion ? null : fold;
-  const offset = cellStartOffset(motion, index);
-  // The start offset mounts with the new layout as a plain style, so Fabric shows both in one
-  // frame. In the next phase, the offset goes back to zero and the layout animation glides the
-  // cell home.
-  const start = useMemo(
-    () => (motion?.phase === "start" && offset !== 0 ? { top: offset } : null),
-    [motion?.phase, offset],
-  );
+  const motions = useFoldMotions();
+  // A new motion renders with its start offset, so Fabric shows it with the new layout.
+  const [lastShift, setShift] = useState(() => initialCellShift(motions));
+  const shift = shiftCell(lastShift, motions, index);
+  if (shift !== lastShift) setShift(shift);
   const indexRef = useRef(index);
   useLayoutEffect(() => {
     indexRef.current = index;
@@ -151,13 +141,12 @@ function TranscriptCell({
   return (
     <View
       ref={ref}
-      style={motion?.pivot === index ? [style, PIVOT_LAYER] : style}
+      style={motions.some(({ pivot }) => pivot === index) ? [style, PIVOT_LAYER] : style}
       onLayout={onLayout}
     >
       <CellSurface
-        start={start}
-        glides={motion?.phase === "run" && offset !== 0}
-        opaque={motion !== null && isBelowPivot(motion, index)}
+        top={shift.top}
+        opaque={motions.some((motion) => isBelowPivot(motion, index))}
         cellIndex={indexRef}
       >
         {children}
@@ -169,9 +158,11 @@ function TranscriptCell({
 // The pivot lies under the cells around it, so they cover the part that opens or folds.
 const PIVOT_LAYER: ViewStyle = { zIndex: -1 };
 
+/** Starts and ends gently, so no frame moves the rows much more than its neighbors. */
+const FOLD_TIMING = { duration: FOLD_MOTION_MS, easing: Easing.bezier(0.4, 0, 0.2, 1) };
+
 type CellSurfaceProps = {
-  start: ViewStyle | null;
-  glides: boolean;
+  top: number | null;
   opaque: boolean;
   cellIndex: CellIndex;
   children?: ReactNode;
@@ -182,25 +173,15 @@ type CellSurfaceProps = {
  * elements, so the content renders again only when one of its elements or its motion changes.
  */
 const CellSurface = memo(
-  function CellSurface({
-    start,
-    glides,
-    opaque,
-    cellIndex,
-    children,
-  }: CellSurfaceProps): ReactElement {
+  function CellSurface({ top, opaque, cellIndex, children }: CellSurfaceProps): ReactElement {
     return (
-      <Animated.View
-        style={[opaque ? cellStyles.surface : null, start]}
-        {...(glides ? GLIDE_HOME : NO_GLIDE)}
-      >
+      <Animated.View style={[opaque ? cellStyles.surface : null, useGlideStyle(top, FOLD_TIMING)]}>
         <CellIndexProvider value={cellIndex}>{children}</CellIndexProvider>
       </Animated.View>
     );
   },
   (left, right) =>
-    left.start === right.start &&
-    left.glides === right.glides &&
+    left.top === right.top &&
     left.opaque === right.opaque &&
     left.cellIndex === right.cellIndex &&
     haveSameElements(left.children, right.children),
@@ -211,32 +192,6 @@ const haveSameElements = (left: ReactNode, right: ReactNode): boolean => {
   if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
   return left.every((child, index) => child === right[index]);
 };
-
-/** Starts and ends gently, so no frame moves the rows much more than its neighbors. */
-const GLIDE = { duration: FOLD_MOTION_MS, easing: Easing.bezier(0.4, 0, 0.2, 1) };
-
-/**
- * The layout animation of the content of a cell. Reanimated runs it in the mount that changes the
- * layout, so it starts where that mount puts the content. Content that comes back from a start
- * offset to its place glides there. Any other change, such as a start offset or a new height,
- * shows at once.
- */
-const glideHome = (values: LayoutAnimationsValues): LayoutAnimation => {
-  "worklet";
-  const home = values.targetOriginY === 0 && values.currentOriginY !== 0;
-  return {
-    initialValues: {
-      originX: values.targetOriginX,
-      originY: home ? values.currentOriginY : values.targetOriginY,
-      width: values.targetWidth,
-      height: values.targetHeight,
-    },
-    animations: home ? { originY: withTiming(0, GLIDE) } : {},
-  };
-};
-
-const GLIDE_HOME = { layout: glideHome };
-const NO_GLIDE = {};
 
 /**
  * One FlashList of the transcript, of one kind. The `latest` list is inverted: a streamed message
@@ -275,10 +230,9 @@ export const TranscriptChatList = memo(function TranscriptChatList({
     () => (groupToolCalls ? readToolRunClassifier(presentToolCall) : NO_TOOL_RUNS),
     [groupToolCalls, presentToolCall],
   );
-  const { listRows, foldMotion, foldMotions } = useTranscriptFold(rows);
   const list = useMemo(
-    () => buildList(kind, listRows, partsOf, classify),
-    [buildList, classify, kind, listRows, partsOf],
+    () => buildList(kind, rows, partsOf, classify),
+    [buildList, classify, kind, partsOf, rows],
   );
   const { items } = list;
   useLayoutEffect(() => {
@@ -309,6 +263,7 @@ export const TranscriptChatList = memo(function TranscriptChatList({
     });
   }, [items, kind, listRef, shown]);
 
+  const { motions, foldMotions } = useListFoldMotions(items);
   const glide = useRef<GlideHandle>(null);
   const { foldList, onCommitLayout } = useTranscriptMotion({
     kind,
@@ -435,7 +390,7 @@ export const TranscriptChatList = memo(function TranscriptChatList({
       <TranscriptShownContext value={shown}>
         <TranscriptRowsProvider value={context}>
           <FoldMotionListProvider value={foldList}>
-            <FoldMotionProvider value={foldMotion}>
+            <FoldMotionsProvider value={motions}>
               <GlideView ref={glide} style={styles.fill}>
                 <FlashList
                   ref={listRef}
@@ -471,7 +426,7 @@ export const TranscriptChatList = memo(function TranscriptChatList({
                   onAccessibilityAction={onAccessibilityAction}
                 />
               </GlideView>
-            </FoldMotionProvider>
+            </FoldMotionsProvider>
           </FoldMotionListProvider>
         </TranscriptRowsProvider>
       </TranscriptShownContext>

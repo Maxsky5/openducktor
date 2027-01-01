@@ -12,7 +12,6 @@ import { type LayoutChangeEvent, type StyleProp, View, type ViewStyle } from "re
 import { useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import {
-  FOLD_MOTION_END_MS,
   FOLD_MOTION_MS,
   foldMotion,
   useCellIndex,
@@ -64,13 +63,12 @@ export function FoldReveal({
       const index = cellIndex.current;
       list.motions.start(
         foldMotion({
-          id: list.motions.nextId(),
           pivot: index,
+          pivotKey: list.keyAt(index),
           inverted: list.inverted,
           latestRowInView: list.firstVisibleIndex() === 0,
           delta,
         }),
-        FOLD_MOTION_END_MS,
       );
       list.resizeRow(index, delta);
     },

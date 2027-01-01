@@ -74,6 +74,8 @@ export const mergeHistoryMessages = (
     forEachSessionMessage(currentOwner, (message) =>
       removedSourceIds.delete(sessionMessageSourceId(message)),
     );
+    // The live answers whose row a loaded part already took.
+    const replacedWholeMessageIds = new Set<string>();
     const finalAssistantSourceIds = new Set<string>();
     forEachSessionMessage(loadedOwner, (message) => {
       if (
@@ -112,6 +114,16 @@ export const mergeHistoryMessages = (
           )
             meta.generationTokensPerSecond = wholeMessage.meta.generationTokensPerSecond;
           message = { ...message, meta };
+        }
+        // The first part without a live row takes the row of the live answer, as it does when the
+        // live part comes. So the row stays mounted when a reconnection loads the history.
+        if (
+          message.meta?.kind === "assistant" &&
+          !currentIndex.firstById.has(message.id) &&
+          !replacedWholeMessageIds.has(wholeMessage.id)
+        ) {
+          replacedWholeMessageIds.add(wholeMessage.id);
+          message = { ...message, meta: { ...message.meta, streamedMessageId: wholeMessage.id } };
         }
       }
       const sameIdCurrentMessage = currentIndex.firstById.get(message.id);
