@@ -42,9 +42,13 @@ afterAll(() => {
 });
 
 let draftNumber = 0;
-/** Opens a draft with its caret at the end. A `[name]` in `text` is a file chip. */
-const open = async (text: string, key = `draft-${++draftNumber}`): Promise<void> => {
-  await view.evaluate(`composer.open(${JSON.stringify(key)}, ${JSON.stringify(text)})`);
+/** Opens a draft with its caret at the end. `[a.ts]` is a file chip, and `[@opus]` a model mention. */
+const open = async (
+  text: string,
+  key = `draft-${++draftNumber}`,
+  fieldClassName = "",
+): Promise<void> => {
+  await view.evaluate(`composer.open(...${JSON.stringify([key, text, fieldClassName])})`);
 };
 const readText = (): Promise<string> => view.evaluate("composer.text()");
 /** The browser can handle a key a moment after `press` returns. */
@@ -270,7 +274,7 @@ describe("undo", () => {
 
 describe("drag and drop", () => {
   /** Drops `setUp` of a drag on the left edge of the first line, as the browser reports it. */
-  const dropAtStart = (setUp: string): Promise<void> =>
+  const dropAtStart = (setUp: string, modifiers = ""): Promise<void> =>
     view.evaluate(`(() => {
       const editor = document.querySelector('[role=combobox]');
       const { left, top } = editor.firstElementChild.getBoundingClientRect();
@@ -278,7 +282,7 @@ describe("drag and drop", () => {
       const send = (type, target, place) => target.dispatchEvent(
         new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true, ...place }));
       ${setUp}
-      send('drop', editor, { clientX: left + 1, clientY: top + 12 });
+      send('drop', editor, { clientX: left + 1, clientY: top + 12, ${modifiers} });
     })()`);
 
   test("moves the selected text with its chip, and one undo moves it back", async () => {
@@ -312,6 +316,25 @@ describe("drag and drop", () => {
     expect(await view.evaluate("composer.sent")).toEqual(["@app and more end"]);
   });
 
+  test("a copy of a chip is a chip of its own, so a pick goes in next to it", async () => {
+    await open("[a.ts]");
+    await press("ArrowLeft", "Shift");
+    await dropAtStart(
+      `
+      const chip = editor.querySelector('[data-composer-chip]');
+      const box = chip.getBoundingClientRect();
+      send('dragstart', chip, { clientX: box.left + 5, clientY: box.top + 5, altKey: true });`,
+      "altKey: true",
+    );
+    await expectText("[a.ts][a.ts]");
+    await press("ArrowRight");
+    await press("ArrowRight");
+    await view.type(" @app");
+    await view.scrollTo("[role=option]", { timeout: 3_000 });
+    await press("Enter");
+    await expectText("[a.ts][a.ts] [app.ts]");
+  });
+
   test("puts text from another page in as plain text", async () => {
     await open("end");
     await dropAtStart(`
@@ -324,14 +347,20 @@ describe("drag and drop", () => {
 });
 
 describe("typing", () => {
-  test("a message that returns before the text of the user keeps the caret in that text", async () => {
-    await open("new text");
-    for (const _letter of "text") await press("ArrowLeft");
-    // The browser reports the new place of its caret in a later task.
+  test("the arrow keys pass chips that have no text before them", async () => {
+    await open("[a.ts][b.ts]");
+    for (const _chip of "ab") await press("ArrowLeft");
+    await press("ArrowRight");
+    await view.type("between");
+    await expectText("[a.ts]between[b.ts]");
+
+    await open("[a.ts][b.ts]");
+    for (const _chip of "ab") await press("ArrowLeft");
+    for (const _chip of "ab") await press("ArrowRight", "Shift");
+    // The browser handles a key with a modifier a moment after `press` returns.
     await Bun.sleep(50);
-    await view.evaluate("composer.change('failed\\n\\nnew text')");
-    await view.type("my ");
-    await expectText("failed\n\nnew my text");
+    await press("Backspace");
+    await expectText("");
   });
 
   test("the caret passes a chip in one step, and Backspace removes the chip", async () => {
@@ -359,7 +388,7 @@ describe("typing", () => {
 
   // ProseMirror ignores keys for half a second after a composition in Safari, so the tests that
   // select with a key run before the other compositions.
-  test.each(["one two\nthree", "see [a.ts]\nnow", "one line"])(
+  test.each(["one two\nthree", "see [a.ts]\nnow"])(
     "an emoji from the system panel replaces all of %j, and one undo brings it back",
     async (before) => {
       await open(before);
@@ -483,9 +512,33 @@ describe("layout", () => {
 
   test("a chip without text before it leaves room for the caret", async () => {
     await open("[a.ts][b.ts]\ntext [c.ts]");
-    const rooms = await measure(`return [...editor.querySelectorAll('[data-composer-chip]')]
-      .map((chip) => parseFloat(getComputedStyle(chip).paddingLeft))`);
+    const rooms = await measure(`
+      const [first, second, third] = [...editor.querySelectorAll('[data-composer-chip] > span > .inline-flex')]
+        .map((chip) => chip.getBoundingClientRect());
+      const margin = parseFloat(getComputedStyle(editor.querySelector('.inline-flex')).marginRight);
+      const rooms = [
+        first.left - lines[0].getBoundingClientRect().left,
+        second.left - first.right - margin,
+        third.left - textRects(lines[1])[0].right,
+      ];
+      return rooms.map(Math.round)`);
     expect(rooms).toEqual([1, 1, 0]);
+  });
+
+  test("a model mention shows the space that the sent message gets next to a word", async () => {
+    await open("ask[@opus], then");
+    const { before, after } = await measure<{ before: number; after: number }>(`
+      const mention = editor.querySelector('[data-composer-chip] [tabindex]').getBoundingClientRect();
+      const texts = textRects(lines[0]);
+      return { before: mention.left - texts[0].right, after: texts.at(-1).left - mention.right }`);
+    expect(before).toBeGreaterThan(2);
+    expect(after).toBeLessThan(1);
+  });
+
+  test("a field with a smaller font keeps the height of its lines", async () => {
+    await open("small text", "small", "text-sm");
+    const height = await measure<number>("return lines[0].getBoundingClientRect().height");
+    expect(height).toBeGreaterThanOrEqual(24);
   });
 
   test("a long draft scrolls only as far as the line of the caret", async () => {

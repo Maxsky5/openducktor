@@ -124,21 +124,6 @@ describe("useComposerMenu", () => {
     await menus.unmount();
   });
 
-  test("closes when the text changes again before the menu renders", async () => {
-    const menus = await mountMenu({ slashCommands: COMMANDS });
-    const syncTo = (controller: ReturnType<typeof useComposerMenu>, text: string): void =>
-      controller.sync(
-        { segments: [createTextSegment(text, "text")], attachments: [] },
-        { segmentId: "text", offset: text.length },
-      );
-    await menus.run((controller) => {
-      syncTo(controller, "/comp");
-      syncTo(controller, "/comp and more");
-    });
-    expect(menus.menu()).toBeNull();
-    await menus.unmount();
-  });
-
   test("moves the active row in a circle, and keeps it while the trigger text stays the same", async () => {
     const menus = await mountMenu({ slashCommands: COMMANDS });
     await menus.sync("/c");

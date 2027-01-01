@@ -1,6 +1,7 @@
 import {
   type AgentChatComposerDraft,
   createFileReferenceSegment,
+  createModelMentionSegment,
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -12,18 +13,20 @@ import { type ComposerCatalog, EMPTY_COMPOSER_CATALOG } from "./composer-catalog
 import { ComposerEditor } from "./composer-editor";
 import type { ComposerEditorHandle } from "./composer-editor.types";
 
-/** A draft as text, with `[name]` for a file chip. */
+/** A draft as text, with `[name]` for a file chip and `[@model]` for a model mention. */
 const parseDraft = (text: string): AgentChatComposerDraft => ({
-  segments: text.split(/(\[[^\]]+\])/).map((part) =>
-    part.startsWith("[")
-      ? createFileReferenceSegment({
-          id: part,
-          kind: "code",
-          name: part.slice(1, -1),
-          path: `src/${part.slice(1, -1)}`,
+  segments: text.split(/(\[[^\]]+\])/).map((part) => {
+    if (!part.startsWith("[")) return createTextSegment(part);
+    const name = part.slice(1, -1);
+    return name.startsWith("@")
+      ? createModelMentionSegment({
+          runtimeKind: "claude",
+          runtimeProfileId: "claude",
+          providerId: "anthropic",
+          modelId: name.slice(1),
         })
-      : createTextSegment(part),
-  ),
+      : createFileReferenceSegment({ id: part, kind: "code", name, path: `src/${name}` });
+  }),
   attachments: [],
 });
 
@@ -43,7 +46,7 @@ const catalog: ComposerCatalog = {
 
 type ComposerFixture = {
   /** Shows a draft of its own chat, and gives the editor the focus. */
-  open: (draftKey: string, text: string) => void;
+  open: (draftKey: string, text: string, fieldClassName?: string) => void;
   /** Changes the open draft from outside the editor. */
   change: (text: string) => void;
   setRecalledPrompt: (text: string) => void;
@@ -59,6 +62,7 @@ declare global {
 
 function Fixture(): ReactElement {
   const [shown, setShown] = useState({ draftKey: "first", draft: parseDraft("") });
+  const [field, setField] = useState({ className: "" });
   const editorRef = useRef<ComposerEditorHandle>(null);
   const draftRef = useRef(shown.draft);
   const recalledRef = useRef<AgentChatComposerDraft | null>(null);
@@ -74,7 +78,8 @@ function Fixture(): ReactElement {
     flushSync(() => setShown(next));
   };
   window.composer = {
-    open: (draftKey, text) => {
+    open: (draftKey, text, fieldClassName = "") => {
+      setField({ className: fieldClassName });
       recalledRef.current = null;
       sent.length = 0;
       show({ draftKey, draft: parseDraft(text) });
@@ -91,6 +96,7 @@ function Fixture(): ReactElement {
     <ComposerEditor
       ref={editorRef}
       draftKey={shown.draftKey}
+      field={field}
       draft={shown.draft}
       onDraftChange={(draft) => {
         draftRef.current = draft;

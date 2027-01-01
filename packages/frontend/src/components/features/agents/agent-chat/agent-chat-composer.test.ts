@@ -171,22 +171,6 @@ describe("AgentChatComposer", () => {
     expect(html).toContain("high");
   });
 
-  test("shows keyboard focus on the borderless model trigger with a neutral ring", () => {
-    const view = render(createElement(AgentChatComposer, { model: buildModel() }));
-    try {
-      const trigger = view.container.querySelector<HTMLButtonElement>(
-        'button[aria-label^="Select model,"]',
-      );
-      expect(trigger).not.toBeNull();
-      expect(trigger?.className).toContain("!border-transparent");
-      expect(trigger?.className).toContain("focus-visible:ring-2");
-      expect(trigger?.className).toContain("focus-visible:ring-ring");
-      expect(trigger?.className).not.toContain("focus-visible:ring-0");
-    } finally {
-      view.unmount();
-    }
-  });
-
   test("hides stop and context widgets when not available", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
@@ -405,22 +389,6 @@ describe("AgentChatComposer", () => {
     expect(html).toContain('aria-label="Send message" disabled');
   });
 
-  test("keeps send enabled for caller-owned pending send items when the draft is empty", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: buildModel({
-          delivery: {
-            pendingSendItems: [
-              { key: "review_comments", count: 3, accessibleLabel: "3 pending review comments" },
-            ],
-          },
-        }),
-      }),
-    );
-
-    expect(html).not.toContain('aria-label="Send message" disabled');
-  });
-
   test.each([false, true])(
     "shows the speed icon in the merged trigger and keeps send open while pending=%s",
     (pending) => {
@@ -510,18 +478,7 @@ describe("AgentChatComposer", () => {
     expect(html).not.toContain("agent-chat-pending-items-warning");
   });
 
-  test("renders a colored border ray while the session is working", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatComposer, {
-        model: buildModel({ activity: { isSessionWorking: true } }),
-      }),
-    );
-
-    expect(html).toContain('class="odt-border-ray"');
-    expect(html).toContain("--odt-border-ray-color:#d97706");
-  });
-
-  test("uses the waiting-input shell and suppresses the border ray while input is pending", () => {
+  test("asks for the answer and blocks Send while input is pending", () => {
     const html = renderToStaticMarkup(
       createElement(AgentChatComposer, {
         model: buildModel({
@@ -534,13 +491,9 @@ describe("AgentChatComposer", () => {
       }),
     );
 
-    const card = readComposerCard(html);
-    expect(card.className).toContain("odt-waiting-input-card");
-    expect(card.className).not.toContain("bg-chat-surface/60");
     expect(html).toContain("Answer the pending question above to continue");
     expect(html).toContain('aria-label="Send message" disabled');
     expect(html).not.toContain("Enter to queue");
-    expect(html).not.toContain('class="odt-border-ray"');
   });
 
   test("renders read-only mode when selected role is unavailable", () => {

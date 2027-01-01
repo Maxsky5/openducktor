@@ -1,10 +1,11 @@
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { isApplePlatform } from "@/lib/device-platform";
 import { isSteerShortcut } from "@/lib/steer-shortcut";
 import type { AgentChatComposerPromptRecall } from "../agent-chat-prompt-recall";
 import type { ComposerSubmitKey } from "./composer-editor.types";
-import { dispatchUndoStep, textToSlice } from "./composer-document";
+import { CHIP_NODE, dispatchUndoStep, textToSlice } from "./composer-document";
 import { deleteToLineStart } from "./composer-line-delete";
 import { deleteLinesBeforeComposition } from "./composer-line-replace";
 import type { ComposerMenuController } from "./use-composer-menu";
@@ -75,6 +76,34 @@ const handleRecallKey = (
 };
 
 /**
+ * Moves the caret over the chip next to it, or selects the chip with Shift. Safari keeps the caret
+ * in front of a chip that has no text before it on its line.
+ */
+const moveOverChip = (view: EditorView, event: KeyboardEvent): boolean => {
+  const isRight = event.key === "ArrowRight";
+  const { doc, selection, tr } = view.state;
+  if (
+    (!isRight && event.key !== "ArrowLeft") ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    !(selection instanceof TextSelection) ||
+    (!selection.empty && !event.shiftKey)
+  )
+    return false;
+  const { $head, anchor, head } = selection;
+  const chip = isRight ? $head.nodeAfter : $head.nodeBefore;
+  if (chip?.type.name !== CHIP_NODE) return false;
+  const next = head + (isRight ? chip.nodeSize : -chip.nodeSize);
+  view.dispatch(
+    tr
+      .setSelection(TextSelection.create(doc, event.shiftKey ? anchor : next, next))
+      .scrollIntoView(),
+  );
+  return true;
+};
+
+/**
  * The keys of the composer, except Escape. Returns true when the composer took the key. ProseMirror does not call
  * this while an input method editor composes text.
  */
@@ -101,6 +130,7 @@ export const handleComposerKey = (
   )
     return true;
 
+  if (moveOverChip(view, event)) return true;
   const { schema, selection, tr } = view.state;
   if (event.key === "Enter") {
     if (onSubmit && !event.shiftKey) onSubmit("primary");

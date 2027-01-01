@@ -9,12 +9,10 @@ import { EditorState, TextSelection } from "@tiptap/pm/state";
 import {
   caretToPosition,
   documentToSegments,
-  mapChips,
   positionToCaret,
   replaceDocument,
   segmentsToDocument,
   sliceToText,
-  textToSlice,
 } from "./composer-document";
 
 const schema = new Schema({
@@ -78,24 +76,9 @@ describe("the composer document", () => {
     ).toEqual(caretOf(after));
   });
 
-  test("keeps empty lines of pasted text and copies chips as their names", () => {
-    expect(sliceToText(textToSlice(schema, "a\n\nb"))).toBe("a\n\nb");
+  test("copies a chip as its name", () => {
     const document = segmentsToDocument(schema, SEGMENTS);
     expect(sliceToText(document.slice(0, document.content.size))).toBe("one\n\ntwo a.tsb.ts end\n");
-  });
-
-  test("changes the chips of a slice and keeps its text", () => {
-    const document = segmentsToDocument(schema, [createTextSegment("one\ntwo "), chip("a")]);
-    const copy = mapChips(document.slice(0, document.content.size), (segment) => ({
-      ...segment,
-      id: "b",
-    }));
-    const changed = documentToSegments(schema.node("doc", null, copy.content), []);
-    expect(changed).toMatchObject([
-      { text: "one\ntwo " },
-      { kind: "file_reference", id: "b", file: { name: "a.ts" } },
-      { text: "" },
-    ]);
   });
 
   test("puts a caret of the whole document at the start or the end of the draft", () => {

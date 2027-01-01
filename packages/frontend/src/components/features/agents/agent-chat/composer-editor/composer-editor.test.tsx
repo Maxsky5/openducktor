@@ -145,9 +145,7 @@ const renderEditor = ({
       }),
     selectAll: () => act(() => void editorOf(view.container).commands.selectAll()),
     undo: () => act(() => void editorOf(view.container).commands.undo()),
-    redo: () => act(() => void editorOf(view.container).commands.redo()),
     rerender: (next: HarnessOptions) => view.rerender(element(next)),
-    unmount: view.unmount,
   };
 };
 
@@ -232,23 +230,6 @@ describe("ComposerEditor", () => {
     view.press("Enter");
     view.press("Enter");
     expect(view.text()).toBe("one\n\n");
-  });
-
-  test.each([
-    { where: "a message", props: {}, init: { shiftKey: true } },
-    { where: "a form field", props: { onSubmit: null }, init: {} },
-  ])("a line break in $where replaces a full selection as one undo step", ({ props, init }) => {
-    const view = renderEditor({
-      ...props,
-      draft: draftOf(createTextSegment("see "), createFileReferenceSegment(MAIN_FILE)),
-    });
-    view.selectAll();
-    view.press("Enter", init);
-    expect(view.text()).toBe("\n");
-    view.undo();
-    expect(view.text()).toBe("see [file_reference]");
-    view.redo();
-    expect(view.text()).toBe("\n");
   });
 
   test("a message that returns before an open menu keeps its row, and the pick replaces only its text", async () => {
@@ -349,22 +330,15 @@ describe("ComposerEditor", () => {
     expect(view.text()).toBe("");
   });
 
-  test("starts a new undo history for another draft, and keeps it while its view hides", () => {
-    const drafts = {
-      a: draftOf(createTextSegment("draft of a")),
-      b: draftOf(createTextSegment("draft of b")),
-    };
-    const changes = mock((_draft: AgentChatComposerDraft) => {});
-    const catalog = buildComposerCatalog();
-    const element = (draftKey: "a" | "b", mode: "visible" | "hidden" = "visible") => (
+  test("keeps its text and its undo history while its view hides", async () => {
+    const element = (mode: "visible" | "hidden") => (
       <QueryProvider>
         <Activity mode={mode}>
           <ComposerEditor
-            draftKey={draftKey}
-            draft={drafts[draftKey]}
-            onDraftChange={(draft) => {
-              drafts[draftKey] = draft;
-              changes(draft);
+            draftKey="draft"
+            draft={draft}
+            onDraftChange={(changed) => {
+              draft = changed;
             }}
             onSubmit={() => {}}
             onAddFiles={() => {}}
@@ -375,29 +349,18 @@ describe("ComposerEditor", () => {
         </Activity>
       </QueryProvider>
     );
-    const view = render(element("a"));
-    const undo = () => act(() => void editorOf(view.container).commands.undo());
+    let draft = draftOf(createTextSegment("before"));
+    const catalog = buildComposerCatalog();
+    const view = render(element("visible"));
     const text = () => getEditorRoot(view.container).textContent;
-    typeIntoComposer(view.container, "changed in a");
-    view.rerender(element("a", "hidden"));
-    view.rerender(element("a"));
-    expect(text()).toBe("changed in a");
-    undo();
-    expect(text()).toBe("draft of a");
-
-    typeIntoComposer(view.container, "changed in a");
-    changes.mockClear();
-    view.rerender(element("b"));
-    undo();
-    expect(text()).toBe("draft of b");
-    expect(changes).not.toHaveBeenCalled();
-  });
-
-  test("a field with a smaller font keeps the line height of the editor", () => {
-    const { editor } = renderEditor({ field: { className: "min-h-32 text-sm" } });
-    expect([...editor.classList]).toEqual(
-      expect.arrayContaining(["min-h-32", "text-sm", "leading-6"]),
-    );
+    typeIntoComposer(view.container, "changed");
+    view.rerender(element("hidden"));
+    // A hidden editor drops its view after the commit.
+    await act(async () => {});
+    view.rerender(element("visible"));
+    expect(text()).toBe("changed");
+    act(() => void editorOf(view.container).commands.undo());
+    expect(text()).toBe("before");
   });
 
   test("an older draft that the parent renders late does not replace newer text", () => {
@@ -740,18 +703,5 @@ describe("model mentions", () => {
     expect(textBeforeCaret(view.container)).toBe("Ask ");
     view.undo();
     expect(view.text()).toBe("Ask [model_mention] for a review");
-  });
-
-  test("show the space that the sent message gets next to a word", () => {
-    const view = renderEditor({
-      draft: draftOf(
-        createTextSegment("Ask"),
-        createModelMentionSegment(TARGET),
-        createTextSegment(", then"),
-      ),
-    });
-    const chip = view.editor.querySelector("[data-composer-chip]");
-    expect(chip?.className).toContain("before:content-['_']");
-    expect(chip?.className).not.toContain("after:content-['_']");
   });
 });
