@@ -1,3 +1,5 @@
+import { toWorkOwnerParams } from "./work-owner-params";
+import { BrowserOwner } from "@/rich-content/links/browser-owner";
 import { Stack } from "expo-router";
 import type { ReactElement, ReactNode } from "react";
 import { RunnerProblem } from "@/features/runners/runner-problem";
@@ -123,7 +125,9 @@ function WorkOwnerStates({
   return (
     <Screen background={background}>
       {state.status === "ready" ? (
-        children(state.owner)
+        <BrowserOwner value={toWorkOwnerParams(state.owner.ref)}>
+          {children(state.owner)}
+        </BrowserOwner>
       ) : (
         <UnresolvedOwner title={title} skeleton={skeleton} state={state} />
       )}

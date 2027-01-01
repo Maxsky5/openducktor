@@ -200,7 +200,7 @@ export function useAgentsPageShellModel(): AgentsPageShellModel {
     activeWorkspace,
     selection.view.selectedTask,
     selection.view.taskId,
-    workspaceCheckout?.runnerId ?? null,
+    owner.runnerId,
   );
   const { canShowPullRequestReview, hasLinkedPullRequest } = orchestration.pullRequestReview;
   const displayedSessionKey =

@@ -3,6 +3,8 @@ import {
   REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
   REMOTE_HOST_CHANNEL_OPEN_CAPABILITY,
   HOST_CHANNEL_SUBPROTOCOL,
+  RUNNER_STREAM_PROTOCOL,
+  parseRemoteAuthorizationToken,
   hostErrorResponseSchema,
   isHostReadCommand,
   hostEventEnvelopeSchema,
@@ -99,6 +101,7 @@ export type RemoteTaskSubscription = {
 };
 export interface RemoteHostClient {
   readonly client: HostClient;
+  forwardAccess(): import("@openducktor/contracts").PortForwardAccess | null;
   readState(): RemoteConnectionState;
   connect(input?: RemoteConnectInput): Promise<void>;
   retry(): Promise<void>;
@@ -114,6 +117,11 @@ export interface RemoteHostClient {
     onFrame: (frame: TaskEventStreamFrame) => void,
     signal?: AbortSignal,
   ): Promise<RemoteTaskSubscription>;
+  connectRunnerStream(
+    signal: AbortSignal,
+    onFrame: (frame: Uint8Array) => void,
+    onClose: () => void,
+  ): Promise<RemoteSocketConnection & { clientId: string }>;
   connectTerminal(
     signal: AbortSignal,
     onFrame: (frame: Uint8Array) => void,
@@ -162,6 +170,7 @@ export const createRemoteHostClient = (
   let state: RemoteConnectionState = { status: "idle", generation: 0 };
   let generation = 0;
   let owner: AbortController | null = null;
+  let clientId = "";
   let admission: RemoteAdmission | null = null;
   const clientAdmission = createClientAdmission({
     base,
@@ -551,6 +560,9 @@ export const createRemoteHostClient = (
         });
         const { accepted } = admitted;
         pendingAdmission = accepted;
+        clientId =
+          parseRemoteAuthorizationToken(accepted.authorization?.token ?? admitted.proof ?? "")
+            ?.clientId ?? accepted.connectionId;
         abort.signal.throwIfAborted();
         await clientAdmission.keep(admitted, hostId);
         abort.signal.throwIfAborted();
@@ -818,6 +830,7 @@ export const createRemoteHostClient = (
     get client() {
       return (client ??= createHostClient(invoke));
     },
+    forwardAccess: () => admission && { ...admission, endpoint: base },
     readState: () => state,
     connect,
     retry: () => {
@@ -913,6 +926,23 @@ export const createRemoteHostClient = (
         },
         unsubscribe,
       };
+    },
+    async connectRunnerStream(signal, onFrame, onClose) {
+      const connection = currentConnection();
+      const combined = AbortSignal.any([signal, connection.signal]);
+      const socket = await transport.openSocket(
+        socketUrl("/runner-stream"),
+        RUNNER_STREAM_PROTOCOL,
+        headers(),
+        combined,
+        onFrame,
+        onClose,
+      );
+      if (combined.aborted) {
+        socket.close();
+        combined.throwIfAborted();
+      }
+      return { ...socket, clientId };
     },
     async connectTerminal(signal, onFrame, onClose) {
       const connection = currentConnection();

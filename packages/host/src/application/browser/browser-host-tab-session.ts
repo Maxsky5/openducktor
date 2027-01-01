@@ -4,7 +4,6 @@ import type {
   BrowserPageSize,
   BrowserTabSummary,
 } from "@openducktor/contracts";
-import { browserBoxSchema } from "@openducktor/contracts";
 import { Deferred, type Duration, Effect, Exit, Option } from "effect";
 import { type JSONType, z } from "zod";
 import type { CdpCommandError, CdpEvent, CdpSession } from "../../ports/browser-engine-port";
@@ -28,31 +27,20 @@ import {
   BROWSER_HOST_BINDING,
   BROWSER_HOST_WORLD,
   BROWSER_HOST_WORLD_SCRIPT,
+  hostWorldMessageSchema,
 } from "./browser-page-scripts";
 import { createBrowserPagePrompts } from "./browser-page-prompts";
 import type { BrowserPromptBook } from "./browser-prompt-book";
 import { BrowserServiceError } from "./browser-service-error";
 
-const hostWorldMessageSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("page_info"),
-    title: z.string(),
-    icon: z.string().nullable(),
-    origin: z.string(),
-  }),
-  z.object({
-    type: z.literal("anchor_boxes"),
-    boxes: z.array(z.object({ annotationId: z.string(), box: browserBoxSchema.nullable() })),
-  }),
-  /** `innerWidth` and `innerHeight` of the top document. */
-  z.object({
-    type: z.literal("page_size"),
-    width: z.number().nonnegative(),
-    height: z.number().nonnegative(),
-  }),
-  /** The viewport box of an element that the page scrolled to. */
-  z.object({ type: z.literal("reveal_box"), box: browserBoxSchema }),
-]);
+type ViewState = { cursor: string; editable: boolean };
+export type PageViewer = {
+  anchors: readonly BrowserAnnotationAnchor[];
+  state(value: ViewState): void;
+  resized(): void;
+  boxes(boxes: BrowserAnchorBoxes): void;
+  reveal(box: BrowserBox): void;
+};
 
 const selectedTextSchema = z.string().nullable();
 
@@ -87,13 +75,23 @@ export type BrowserHostTabSession = {
   /** Runs an expression in the isolated world of the page and returns its value. */
   evaluate(expression: string): Effect.Effect<JSONType | undefined, BrowserServiceError>;
   /** The text that the user selected on the page or in a text field, or null without one. */
-  readSelectedText(): Effect.Effect<string | null, BrowserServiceError>;
+  readSelectedText(cut?: {
+    viewId: string;
+    requestId: number;
+  }): Effect.Effect<string | null, BrowserServiceError>;
+  isEditable(): Effect.Effect<boolean, BrowserServiceError>;
+  finishCut(
+    viewId: string,
+    requestId: number | null,
+    written: boolean,
+  ): Effect.Effect<boolean, BrowserServiceError>;
+  viewer(id: string, viewer: PageViewer | null): Effect.Effect<void, BrowserServiceError>;
   setAnchors(anchors: readonly BrowserAnnotationAnchor[]): Effect.Effect<void, BrowserServiceError>;
   /**
    * Scrolls the page to the first element of an anchor. The page reports its box with
    * `onRevealBox`. An unknown anchor does nothing.
    */
-  revealAnchor(annotationId: string): Effect.Effect<void, BrowserServiceError>;
+  revealAnchor(annotationId: string, viewId?: string): Effect.Effect<void, BrowserServiceError>;
   /** The last page size that the page reported, also from an earlier document of the tab. */
   pageSize(): BrowserPageSize | null;
   /**
@@ -158,11 +156,17 @@ export const startBrowserHostTabSession = (
       );
     };
 
-    const anchorsExpression = (): string =>
-      `globalThis.__odtSetAnchors(${JSON.stringify(anchors)})`;
+    const viewers = new Map<string, PageViewer>();
+    let state: ViewState = { cursor: "default", editable: false };
+    const anchorsExpression = () => {
+      const list = anchors.map((a) => ({ ...a, view: "" }));
+      for (const [view, viewer] of viewers)
+        for (const a of viewer.anchors) list.push({ ...a, view });
+      return `globalThis.__odtSetAnchors(${JSON.stringify(list)},${viewers.size > 0})`;
+    };
 
     const resendAnchors = (contextId: number): void => {
-      if (anchors.length === 0) return;
+      if (!viewers.size && anchors.length === 0) return;
       // A fast navigation can end the context before the call. The next context gets the anchors.
       input.runJob(
         session
@@ -176,6 +180,10 @@ export const startBrowserHostTabSession = (
       if (contextId !== hostWorldContextId) return;
       const message = hostWorldMessageSchema.parse(JSON.parse(payload));
       switch (message.type) {
+        case "view_state":
+          state = { editable: message.editable, cursor: message.cursor };
+          for (const viewer of viewers.values()) viewer.state(state);
+          return;
         case "page_info":
           input.update((summary) => ({
             ...summary,
@@ -184,19 +192,28 @@ export const startBrowserHostTabSession = (
           updateFavicon(message.icon, message.origin);
           return;
         case "anchor_boxes":
-          input.onAnchorBoxes(message.boxes);
+          const boxesFor = (id: string) =>
+            message.boxes.flatMap(({ view, annotationId, box }) =>
+              view === id ? [{ annotationId, box }] : [],
+            );
+          input.onAnchorBoxes(boxesFor(""));
+          for (const [id, viewer] of viewers) viewer.boxes(boxesFor(id));
           return;
         case "page_size":
           pageSize = { width: message.width, height: message.height };
           for (const listener of Array.from(pageSizeListeners)) listener();
+          for (const view of viewers.values()) view.resized();
           return;
         case "reveal_box":
-          input.onRevealBox(message.box);
+          if (message.view) viewers.get(message.view)?.reveal(message.box);
+          else input.onRevealBox(message.box);
           return;
       }
     };
 
-    const onPageNavigated = (url: string, failedUrl: string | null): void => {
+    const onPageNavigated = (frame: z.infer<typeof frameNavigatedSchema>["frame"]): void => {
+      const failedUrl = frame.unreachableUrl ?? null;
+      const url = failedUrl ?? frame.url + (frame.urlFragment ?? "");
       pageGeneration += 1;
       const error =
         failedUrl === null
@@ -212,7 +229,6 @@ export const startBrowserHostTabSession = (
       documentError = null;
       input.update((summary) => ({ ...summary, url, error, favicon: null }));
       input.onNavigated(failedUrl);
-      input.runJob(refreshHistory());
     };
 
     const pagePrompts = createBrowserPagePrompts({
@@ -235,8 +251,8 @@ export const startBrowserHostTabSession = (
           const { frame } = frameNavigatedSchema.parse(event.params);
           if (frame.parentId === undefined) {
             mainFrameId = frame.id;
-            const url = frame.unreachableUrl ?? `${frame.url}${frame.urlFragment ?? ""}`;
-            onPageNavigated(url, frame.unreachableUrl ?? null);
+            onPageNavigated(frame);
+            input.runJob(refreshHistory());
           }
           return;
         }
@@ -333,14 +349,20 @@ export const startBrowserHostTabSession = (
         name: BROWSER_HOST_BINDING,
         executionContextName: BROWSER_HOST_WORLD,
       });
+      const { frame } = frameTreeResultSchema.parse(
+        yield* session.send("Page.getFrameTree"),
+      ).frameTree;
+      mainFrameId = frame.id;
+      if (frame.unreachableUrl) {
+        onPageNavigated(frame);
+      } else {
+        input.update((summary) => ({ ...summary, url: frame.url + (frame.urlFragment ?? "") }));
+      }
       yield* session.send("Page.addScriptToEvaluateOnNewDocument", {
         source: BROWSER_HOST_WORLD_SCRIPT,
         worldName: BROWSER_HOST_WORLD,
         runImmediately: true,
       });
-      const tree = frameTreeResultSchema.parse(yield* session.send("Page.getFrameTree"));
-      mainFrameId = tree.frameTree.frame.id;
-      input.update((summary) => ({ ...summary, url: tree.frameTree.frame.url }));
       yield* refreshHistory();
     });
     yield* setup.pipe(Effect.tapError(() => Effect.sync(unsubscribe)));
@@ -388,6 +410,24 @@ export const startBrowserHostTabSession = (
         return result.result.value;
       });
 
+    const readPageResult = <T>(expression: string, schema: z.ZodType<T>, name: string) =>
+      evaluateInHostWorld(expression).pipe(
+        Effect.flatMap((value) => {
+          const parsed = schema.safeParse(value);
+          return parsed.success
+            ? Effect.succeed(parsed.data)
+            : Effect.fail(
+                new BrowserServiceError({
+                  code: "browser_action_failed",
+                  operation: "browser.page.evaluate",
+                  message: `The page script returned an invalid ${name}.`,
+                  tabId,
+                }),
+              );
+        }),
+      );
+    const booleanResult = z.boolean();
+
     return {
       session,
       console: consoleBuffer,
@@ -396,30 +436,39 @@ export const startBrowserHostTabSession = (
         lastNavigation = navigation;
       },
       evaluate: evaluateInHostWorld,
-      readSelectedText: () =>
-        evaluateInHostWorld("globalThis.__odtSelectedText()").pipe(
-          Effect.flatMap((value) => {
-            const parsed = selectedTextSchema.safeParse(value);
-            return parsed.success
-              ? Effect.succeed(parsed.data)
-              : Effect.fail(
-                  new BrowserServiceError({
-                    code: "browser_action_failed",
-                    operation: "browser.page.evaluate",
-                    message: "The page script returned an invalid selection.",
-                    tabId,
-                  }),
-                );
-          }),
+      isEditable: () =>
+        readPageResult("globalThis.__odtEditable()", booleanResult, "editable state"),
+      finishCut: (viewId, requestId, written) =>
+        readPageResult(
+          `globalThis.__odtFinishCut(${JSON.stringify(viewId)},${requestId},${written})`,
+          booleanResult,
+          "cut result",
         ),
+      readSelectedText: (cut) =>
+        readPageResult(
+          cut
+            ? `globalThis.__odtPrepareCut(${JSON.stringify(cut.viewId)},${cut.requestId})`
+            : "globalThis.__odtSelectedText()",
+          selectedTextSchema,
+          "selection",
+        ),
+      viewer: (id, viewer) =>
+        Effect.suspend(() => {
+          if (viewer) {
+            viewers.set(id, viewer);
+            viewer.state(state);
+          } else viewers.delete(id);
+          if (hostWorldContextId === null) return Effect.void;
+          return evaluateInHostWorld(anchorsExpression()).pipe(Effect.asVoid);
+        }),
       setAnchors: (next) => {
         anchors = next;
         return evaluateInHostWorld(anchorsExpression()).pipe(Effect.asVoid);
       },
-      revealAnchor: (annotationId) =>
-        evaluateInHostWorld(`globalThis.__odtRevealAnchor(${JSON.stringify(annotationId)})`).pipe(
-          Effect.asVoid,
-        ),
+      revealAnchor: (annotationId, viewId = "") =>
+        evaluateInHostWorld(
+          `globalThis.__odtRevealAnchor(${JSON.stringify(annotationId)},${JSON.stringify(viewId)})`,
+        ).pipe(Effect.asVoid),
       pageSize: () => pageSize,
       awaitPageSizeAfter: (change, shouldWait, timeout) =>
         Effect.scoped(

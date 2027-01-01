@@ -2,6 +2,7 @@ import type { BrowserPromptAnswer } from "@openducktor/contracts";
 import {
   type KeyboardEvent,
   type ReactElement,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -21,6 +22,7 @@ export type BrowserDialogPromptProps = {
   onAnswer: (answer: BrowserPromptAnswer) => Promise<void>;
   /** Moves the focus into the page. The card calls it when it closes with the focus inside. */
   returnFocus: () => void;
+  keyboard?: RefObject<HTMLTextAreaElement | null> | undefined;
 };
 
 type DialogModel = {
@@ -38,15 +40,15 @@ const UNSAVED_CHANGES_TEXT = "Changes that you made may not be saved.";
 
 /**
  * A JS dialog of one tab. It covers the page area of its tab, not the app, and the page waits for
- * the answer. Enter accepts and Escape dismisses. Focus moves into the card when it shows, except
- * for a dialog that an agent action opened: the user then keeps typing where they were, and Tab or
- * a click reaches the card.
+ * the answer. Enter accepts and Escape dismisses. A live view moves focus only from its own page.
+ * Tab or a click reaches the card from another field.
  */
 export function BrowserDialogPrompt({
   prompt,
   pageUrl,
   onAnswer,
   returnFocus,
+  keyboard,
 }: BrowserDialogPromptProps): ReactElement {
   const model = dialogModel(prompt, pageUrl);
   const defaultText = prompt.kind === "dialog" ? prompt.defaultPrompt : "";
@@ -60,7 +62,8 @@ export function BrowserDialogPrompt({
 
   const takesFocus = !prompt.startedByAgent;
   useEffect(() => {
-    if (!takesFocus) return;
+    const page = keyboard ? keyboard.current : document.body;
+    if (!takesFocus || !page || document.activeElement !== page) return;
     const textField = textFieldRef.current;
     if (textField) {
       textField.focus();
@@ -68,7 +71,7 @@ export function BrowserDialogPrompt({
       return;
     }
     acceptRef.current?.focus();
-  }, [takesFocus]);
+  }, [takesFocus, keyboard]);
 
   // The focus goes back to the page, as in a browser. The cleanup of a layout effect runs while the
   // card is still in the document.

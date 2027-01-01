@@ -184,7 +184,10 @@ describe("runner command relay", () => {
     };
     const relay = createRunnerCommandRelay(
       // SAFETY: the relay calls only the commands of `replies`, and each reply is JSON data.
-      { relayCommand: (command) => Effect.succeed(replies[command as keyof typeof replies]) },
+      {
+        relayCommand: (command) =>
+          Effect.succeed(JSON.parse(JSON.stringify(replies[command as keyof typeof replies]))),
+      },
       ["agent_session_live_read", "browser_tabs_list", "runtime_restart"],
     );
     const target = { runnerId: TEST_RUNNER_ID };

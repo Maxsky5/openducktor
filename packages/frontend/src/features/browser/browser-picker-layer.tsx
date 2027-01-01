@@ -28,10 +28,36 @@ export function BrowserPickerLayer({
 }): ReactElement {
   const zoomFactor = runtime.pans.zoomFactor();
   const pan = useBrowserPagePan(runtime.pans, tab.tabId);
+  return (
+    <PagePicker
+      tab={tab}
+      picker={picker}
+      ownerKey={ownerKey}
+      bounds={bounds}
+      pan={pan}
+      zoomFactor={zoomFactor}
+    />
+  );
+}
+export function PagePicker({
+  tab,
+  picker,
+  ownerKey,
+  bounds,
+  pan = { x: 0, y: 0 },
+  zoomFactor = 1,
+}: {
+  tab: BrowserTabSummary;
+  picker: ReturnType<typeof useBrowserPicker>;
+  ownerKey: string | null;
+  bounds: { width: number; height: number };
+  pan?: { x: number; y: number };
+  zoomFactor?: number;
+}) {
   const toPage = (x: number, y: number, areaWidth: number) => ({
     x: x + pan.x,
     y: y + pan.y,
-    width: windowPageWidth(tab.viewport, zoomFactor, areaWidth),
+    width: windowPageWidth(tab.fitSize ?? tab.viewport, zoomFactor, areaWidth),
   });
   const { state } = picker;
   const shownSelection = state.selection.map((element) => ({

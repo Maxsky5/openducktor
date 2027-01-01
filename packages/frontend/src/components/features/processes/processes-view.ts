@@ -1,4 +1,5 @@
 import type {
+  RunnerSummary,
   WorkspaceProcessGroup,
   WorkspaceProcessList,
   WorkspaceProcessListener,
@@ -319,13 +320,24 @@ export const commandTitle = (
 export const linkOf = (listener: WorkspaceProcessListener | undefined): string | null =>
   listener?.browser.kind === "link" ? listener.browser.url : null;
 
-/** The URL of the first command with a web port that a filter shows. Enter in the filter opens it. */
-export const firstServerUrl = (views: readonly ProcessGroupView[]): string | null => {
-  for (const view of views)
-    for (const entry of [...view.commands, ...view.apps])
-      for (const listener of entry.listeners) {
-        const url = linkOf(listener);
-        if (url) return url;
-      }
+function firstWebUrl(entries: readonly (ProcessCommandView | ProcessAppView)[]) {
+  for (const entry of entries)
+    for (const listener of entry.listeners) {
+      const url = linkOf(listener);
+      if (url) return url;
+    }
+  return null;
+}
+
+/** Enter opens the first visible web port on its runner and in its workspace. */
+export const firstServer = (
+  sections: readonly { runner: RunnerSummary; views: readonly ProcessGroupView[] }[],
+) => {
+  for (const { runner, views } of sections) {
+    for (const { group, commands, apps } of views) {
+      const url = firstWebUrl(commands) ?? firstWebUrl(apps);
+      if (url) return { runner, workspaceId: group.workspaceId, url };
+    }
+  }
   return null;
 };

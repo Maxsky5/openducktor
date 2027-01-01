@@ -1,6 +1,8 @@
 import {
   hostCommandInputRecordSchema,
   MEDIA_PREVIEW_CAPABILITY,
+  REMOTE_BROWSER_CAPABILITY,
+  BROWSER_VIDEO_CAPABILITY,
   requiresSubagentCallerCapability,
   remoteFailure,
   type RemoteFailure,
@@ -64,6 +66,12 @@ function unsupportedFeature(
   capabilities: ReadonlySet<string>,
 ): string | null {
   if (request.method !== "invoke") return null;
+  if (
+    request.command === "browser_tab_open" &&
+    request.args.page === "host" &&
+    !capabilities.has(REMOTE_BROWSER_CAPABILITY)
+  )
+    return "live browser tabs";
   if (
     !capabilities.has(RUNNER_USAGE_HISTORIES) &&
     (request.command === "usage.histories" ||
@@ -131,6 +139,7 @@ export type LinkHello = Extract<RunnerChannelRequest, { method: "runner.hello" }
 export type LinkAdmission = {
   runnerId: string;
   serverId: string;
+  displayName?: string | undefined;
   appliedCursor: number;
 };
 
@@ -206,7 +215,7 @@ export const acceptRunnerLink = ({
           ),
         );
       runnerId = request.runnerId;
-      for (const capability of RUNNER_CAPABILITIES.filter(
+      for (const capability of [...RUNNER_CAPABILITIES, BROWSER_VIDEO_CAPABILITY].filter(
         (capability) =>
           request.optionalCapabilities.includes(capability) &&
           (capability !== RUNNER_DURABLE_JOURNAL || admission !== undefined) &&
@@ -217,6 +226,8 @@ export const acceptRunnerLink = ({
         protocolVersion,
         optionalCapabilities: [...capabilities],
         ...(admission && { serverId: admission.serverId }),
+        ...(admission?.displayName &&
+          capabilities.has(REMOTE_BROWSER_CAPABILITY) && { displayName: admission.displayName }),
         ...(admission &&
           capabilities.has(RUNNER_DURABLE_JOURNAL) && {
             appliedCursor: admission.appliedCursor,
@@ -280,6 +291,7 @@ export const acceptRunnerLink = ({
  * the runner. It rejects with the refusal of the server, such as `protocol_mismatch`.
  */
 export const connectRunnerLink = async ({
+  browserVideo = false,
   runnerId,
   appVersion,
   platform,
@@ -288,6 +300,7 @@ export const connectRunnerLink = async ({
   onJournalAck,
   ...link
 }: LinkEndInput & {
+  browserVideo?: boolean;
   runnerId: string;
   appVersion: string;
   platform?: string;
@@ -296,7 +309,10 @@ export const connectRunnerLink = async ({
   onJournalAck?: (cursor: number) => void;
 }): Promise<RunnerLinkEnd & { welcome: RunnerWelcome }> => {
   let welcome: RunnerWelcome | undefined;
-  const optionalCapabilities = RUNNER_CAPABILITIES.filter(
+  const optionalCapabilities = [
+    ...RUNNER_CAPABILITIES,
+    ...(browserVideo ? [BROWSER_VIDEO_CAPABILITY] : []),
+  ].filter(
     (capability) =>
       (capability !== RUNNER_DURABLE_JOURNAL || onJournalAck !== undefined) &&
       (capability !== RUNNER_STREAMS || link.onStream !== undefined),

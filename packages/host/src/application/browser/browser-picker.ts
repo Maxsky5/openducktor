@@ -81,11 +81,15 @@ export const createBrowserPicker = ({
   requireLive,
   stageImage,
 }: BrowserPickerInput) => {
-  const enabledTabs = new Set<string>();
+  const enabledTabs = new Map<string, Set<string>>();
 
-  const setEnabled = (tabId: string, enabled: boolean) =>
+  const setEnabled = (tabId: string, enabled: boolean, client = "native") =>
     Effect.gen(function* () {
       const host = yield* requireLive(tabId, "browser.picker.set");
+      const clients = enabledTabs.get(tabId) ?? new Set<string>();
+      if (enabled) clients.add(client);
+      else clients.delete(client);
+      if (clients.size && enabledTabs.has(tabId)) return;
       const cdp = cdpFor(host.session, tabId, "browser.picker.set");
       // The annotation markers of the page ignore the pointer while the picker is on, so the hit
       // test finds the page element under a marker.
@@ -93,7 +97,7 @@ export const createBrowserPicker = ({
       if (enabled) {
         yield* cdp("Animation.enable");
         yield* cdp("Animation.setPlaybackRate", { playbackRate: 0 });
-        enabledTabs.add(tabId);
+        enabledTabs.set(tabId, clients);
       } else {
         enabledTabs.delete(tabId);
         yield* cdp("Animation.setPlaybackRate", { playbackRate: 1 });

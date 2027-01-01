@@ -5,7 +5,7 @@ import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { ComposerState } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 import type { TaskCreateWorkspacePicker } from "@openducktor/frontend-core/tasks/create/use-task-create-workspace";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render as renderView, screen, waitFor, within } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { act, createElement } from "react";
 import {
@@ -20,6 +20,7 @@ import {
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
+const render = (element: React.ReactElement) => renderView(element, { wrapper: QueryProvider });
 const taskDocumentEditorModule =
   await import("@/components/features/task-composer/task-document-editor");
 let testSpies: Array<{ mockRestore(): void }> = [];
@@ -203,7 +204,6 @@ describe("TaskCreateModal", () => {
     };
     const rendered = render(
       createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [] }),
-      { wrapper: QueryProvider },
     );
     try {
       expect(screen.getByDisplayValue("My task")).toBeTruthy();
@@ -238,7 +238,6 @@ describe("TaskCreateModal", () => {
     };
     const rendered = render(
       createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [] }),
-      { wrapper: QueryProvider },
     );
     try {
       const source = within(screen.getByRole("radiogroup", { name: "Repository workflows" }));
@@ -268,7 +267,6 @@ describe("TaskCreateModal", () => {
     };
     const rendered = render(
       createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [] }),
-      { wrapper: QueryProvider },
     );
     try {
       expect(screen.getByDisplayValue("My task")).toHaveProperty("disabled", false);

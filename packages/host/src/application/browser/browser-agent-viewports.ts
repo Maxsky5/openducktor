@@ -14,12 +14,11 @@ import type { BrowserTabService } from "./browser-tab-service";
 
 /**
  * The page size of a tab, such as `1280 wide, height follows the panel (612 px)`. `pageSize` is the
- * last size that the page reported, or null for a tab without a live page. `showsPagesToUser` is
- * true in Electron, where a panel shows the page.
+ * last size that the page reported, or null for a tab without a live page.
  */
 export const describePageSize = (
   summary: Pick<BrowserTabSummary, "surface" | "viewport">,
-  showsPagesToUser: boolean,
+  followsPanel: boolean,
   pageSize: BrowserPageSize | null,
 ): string => {
   if (summary.surface === "popup_window") return "follows its popup window";
@@ -35,10 +34,10 @@ export const describePageSize = (
     size === null ? "" : ` (${text(size)})`;
   if (viewport === null) {
     const fullSize = measured((current) => `${current.width} × ${current.height} px`);
-    return `${showsPagesToUser ? "fits the panel" : "default size"}${fullSize}`;
+    return `${followsPanel ? "fits the panel" : "default size"}${fullSize}`;
   }
-  // No panel shows a web runner page, so a free height is the default height there.
-  const height = showsPagesToUser ? "height follows the panel" : "default height";
+  // A fixed width with no height uses the default height on a headless runner.
+  const height = followsPanel ? "height follows the panel" : "default height";
   return `${viewport.width} wide, ${height}${measured((current) => `${current.height} px`)}`;
 };
 
@@ -51,7 +50,7 @@ export const createBrowserAgentViewports = ({
   registry,
   tabs,
 }: {
-  engine: Pick<BrowserEnginePort, "showsPagesToUser">;
+  engine: Pick<BrowserEnginePort, "kind">;
   registry: Pick<BrowserTabRegistry, "get">;
   tabs: Pick<BrowserTabService, "live" | "setViewport">;
 }) => {
@@ -59,7 +58,7 @@ export const createBrowserAgentViewports = ({
   const pageSizeOf = (summary: BrowserTabSummary): string =>
     describePageSize(
       summary,
-      engine.showsPagesToUser,
+      engine.kind === "electron_webview" || !!summary.fitSize,
       tabs.live(summary.tabId)?.pageSize() ?? null,
     );
 

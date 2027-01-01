@@ -100,10 +100,10 @@ test.each([
   ["snapshot", "tasks_list"],
   ["snapshot", "workspace_workflow_get"],
   ["workspace load", "tasks_list"],
+  ["workspace load", "workflow_catalog_get"],
 ])("a task snapshot recovers after a %s loses the reply to %s", async (source, interrupted) => {
   const workspace = { workspaceId: "workspace-1" };
   let lists = 0;
-  let catalogs = 0;
   let held = false;
   const channel = createFakeHostChannel({
     initialTaskFrames: (cursor) => [{ type: "snapshot_required", cursor, reason: "buffer_gap" }],
@@ -113,10 +113,7 @@ test.each([
         held = true;
         return "none";
       }
-      if (command === "workflow_catalog_get") {
-        catalogs++;
-        return { result: builtinWorkflowCatalogFixture };
-      }
+      if (command === "workflow_catalog_get") return { result: builtinWorkflowCatalogFixture };
       if (command === "workspace_workflow_get") return { result: builtinWorkspaceWorkflowFixture };
       if (command === "tasks_list") return { result: [] };
       throw new Error(`Unexpected command ${command}`);
@@ -149,10 +146,11 @@ test.each([
       void taskViewSync.loadWorkspace(workspace).catch((cause) => {
         if (!isCancelledError(cause)) failures.push(cause);
       });
-    // Only the held reply is lost. The client sends each interrupted read again after it reconnects.
+    // The catalog can still be in flight when the workspace loses its connection.
     await waitForExpectation(() => {
       expect(held).toBe(true);
-      expect(queryClient.getQueryState(workflowQueryKeys.catalog)?.status).toBe("success");
+      if (interrupted !== "workflow_catalog_get")
+        expect(queryClient.getQueryState(workflowQueryKeys.catalog)?.status).toBe("success");
     });
     host.remote.setActive(false);
     if (source === "workspace load") await controller.start();
@@ -160,12 +158,16 @@ test.each([
     stopWatching = new QueryObserver(queryClient, repoTaskDataQueryOptions(workspace)).subscribe(
       () => {},
     );
-    const before = catalogs;
     host.remote.setActive(true);
     await waitForExpectation(() => expect(host.remote.readState().status).toBe("connected"), 500);
     expect(queryClient.getQueryData(taskQueryKeys.repoData(workspace))).toEqual({ tasks: [] });
     expect(lists).toBe(2);
-    expect(catalogs - before).toBe(1);
+    const recoveryReads = (command: string) =>
+      channel.sockets[1]?.requests.filter(
+        (request) => request.method === "invoke" && request.command === command,
+      );
+    expect(recoveryReads("workflow_catalog_get")).toHaveLength(1);
+    expect(recoveryReads("workspace_workflow_get")).toHaveLength(1);
     expect(failures).toEqual([]);
   } finally {
     stopWatching?.();

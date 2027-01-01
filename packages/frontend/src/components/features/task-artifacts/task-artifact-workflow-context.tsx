@@ -2,7 +2,7 @@ import type { ResolvedTaskCard, TaskWorkflow } from "@openducktor/workflows";
 import type { PropsWithChildren, ReactElement } from "react";
 import { createContext, useContext } from "react";
 import { useTaskWorkflowContextQuery } from "@openducktor/frontend-core/queries/task-workflow-context";
-import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
+import { TaskContentRunner } from "@/lib/content-runner";
 import { Button } from "@/components/ui/button";
 
 const ArtifactWorkflowContext = createContext<TaskWorkflow | null>(null);
@@ -37,7 +37,9 @@ export function TaskArtifactWorkflowScope({
     );
   return (
     <ArtifactWorkflowContext.Provider value={owner.taskWorkflow}>
-      <LocalImageRunnerContext value={owner.runnerId}>{children}</LocalImageRunnerContext>
+      <TaskContentRunner workspaceId={workspaceId} runnerId={owner.runnerId}>
+        {children}
+      </TaskContentRunner>
     </ArtifactWorkflowContext.Provider>
   );
 }

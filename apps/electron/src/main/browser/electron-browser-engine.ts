@@ -618,7 +618,7 @@ export const createElectronBrowserEngine = (
           }),
         ),
     },
-    showsPagesToUser: true,
+    defaultUserPage: "host",
     devTools: {
       frontendUrl: (tabId) =>
         Effect.suspend(() => {

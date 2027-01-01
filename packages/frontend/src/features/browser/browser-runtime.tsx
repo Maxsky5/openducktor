@@ -1,10 +1,20 @@
-import type { BrowserEngineState, BrowserTabOwner, RunnerId } from "@openducktor/contracts";
+import {
+  runnerBrowserTabs,
+  browserUnavailable,
+} from "@openducktor/frontend-core/browser/browser-view";
+import type {
+  BrowserEngineState,
+  BrowserTabOwner,
+  RunnerId,
+  RunnerSummary,
+} from "@openducktor/contracts";
 import {
   createContext,
   type ReactNode,
   useContext,
   useEffect,
-  useState,
+  useRef,
+  useMemo,
   useSyncExternalStore,
 } from "react";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -17,7 +27,7 @@ import {
 } from "@/lib/shell-bridge";
 import { useShellPlatform } from "@/lib/shell-platform";
 import { embeddedRunner } from "@openducktor/frontend-core/connection/runner-selection";
-import { runnersListQueryOptions } from "@openducktor/frontend-core/queries/runners";
+import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import { type BrowserChannel, createBrowserChannel } from "./browser-channel";
 import { type BrowserTabRequests, createBrowserTabRequests } from "./browser-tab-requests";
 import {
@@ -28,7 +38,6 @@ import {
 import {
   type BrowserTabsSnapshot,
   type BrowserTabsStore,
-  createBrowserTabsStore,
 } from "@openducktor/frontend-core/browser/browser-tabs-store";
 import { type BrowserClosingTabs, createBrowserClosingTabs } from "./browser-closing-tabs";
 import { type BrowserOpeningTabs, createBrowserOpeningTabs } from "./browser-opening-tabs";
@@ -37,6 +46,8 @@ import type { BrowserFrameControls } from "./browser-frame-display";
 import { type BrowserPagePans, createBrowserPagePans } from "./browser-page-pans";
 
 type BrowserRuntimeBase = {
+  readonly runnerId: string;
+  readonly claimFit: Set<string>;
   readonly store: BrowserTabsStore;
   readonly slots: BrowserSurfaceRegistry<BrowserSlot>;
   readonly focus: BrowserFocusRegistry;
@@ -66,7 +77,8 @@ export type FrameBrowserRuntime = BrowserRuntimeBase & {
   readonly frameControls: BrowserSurfaceRegistry<BrowserFrameControls>;
 };
 
-export type BrowserRuntime = ElectronBrowserRuntime | FrameBrowserRuntime;
+type LiveBrowserRuntime = BrowserRuntimeBase & { readonly surface: "live" };
+export type BrowserRuntime = ElectronBrowserRuntime | FrameBrowserRuntime | LiveBrowserRuntime;
 
 /** The owner is a session draft, whose session has no saved record on the host yet. */
 const isSessionDraftOwner = (
@@ -77,46 +89,71 @@ const isSessionDraftOwner = (
 
 const BrowserRuntimeContext = createContext<BrowserRuntime | null>(null);
 
-/**
- * The browser engine runs on the machine of the host, so every tab command goes to its embedded
- * runner. `loadRunnerId` gives that runner.
- */
+export function BrowserRuntimeScope({
+  runtime,
+  children,
+}: {
+  runtime: BrowserRuntime;
+  children: ReactNode;
+}) {
+  return (
+    <BrowserRuntimeContext.Provider value={runtime}>{children}</BrowserRuntimeContext.Provider>
+  );
+}
+
+const BrowserRunners = createContext<ReadonlyMap<string, BrowserRuntime>>(new Map());
+export const useBrowserRunners = () => useContext(BrowserRunners);
+
 const createBrowserRuntime = (
   host: HostConnection,
   bridge: BrowserBridge,
-  loadRunnerId: () => Promise<RunnerId>,
+  runnerId: RunnerId,
+  own: boolean,
   draftFlag: (owner: BrowserTabOwner | undefined) => { draft?: true },
 ): BrowserRuntime => {
   const hostClient = host.client;
-  const hostPage = bridge.surface === "electron";
-  // Electron shows host pages. The web runner shows its frame pages: its user tabs. Its agent tabs
-  // run in a browser on the host that the user does not watch.
-  const store = createBrowserTabsStore({
-    shows: (tab) => tab.page === (hostPage ? "host" : "frame"),
-    readTabs: async () => (await hostClient.browserTabsList(await loadRunnerId())).tabs,
-    readEngine: async () => hostClient.browserStateRead(await loadRunnerId()),
-    subscribe: (listener) => host.subscribeBrowserTabEvents(listener),
-  });
+  const hostPage = own && bridge.surface === "electron";
+  const store = runnerBrowserTabs(
+    host,
+    runnerId,
+    own,
+    own && bridge.surface === "frame" && !!bridge.frames,
+  );
+  const claimFit = new Set<string>();
   const base: BrowserRuntimeBase = {
     store,
+    runnerId,
+    claimFit,
     slots: createBrowserSurfaceRegistry<BrowserSlot>(),
     focus: createBrowserFocusRegistry(),
     requests: createBrowserTabRequests(store, {
       hostPage,
       open: async ({ owner, tabId, address }) => {
-        const runnerId = await loadRunnerId();
-        await hostClient.browserTabOpen({ runnerId, owner, tabId, address, ...draftFlag(owner) });
+        if (!own) claimFit.add(tabId);
+        try {
+          await hostClient.browserTabOpen({
+            runnerId,
+            owner,
+            tabId,
+            address,
+            ...(!own && { page: "host" }),
+            ...draftFlag(owner),
+          });
+        } catch (error) {
+          claimFit.delete(tabId);
+          throw error;
+        }
       },
       start: async (tabId) => {
-        const runnerId = await loadRunnerId();
         const owner = store.getSnapshot().tabs.get(tabId)?.owner;
         await hostClient.browserTabStart({ runnerId, tabId, ...draftFlag(owner) });
       },
-      close: async (tabId) => hostClient.browserTabClose({ runnerId: await loadRunnerId(), tabId }),
+      close: async (tabId) => hostClient.browserTabClose({ runnerId, tabId }),
     }),
     closingTabs: createBrowserClosingTabs(store),
     openingTabs: createBrowserOpeningTabs(store),
   };
+  if (!own) return { ...base, surface: "live" };
   return bridge.surface === "electron"
     ? {
         ...base,
@@ -134,26 +171,73 @@ const createBrowserRuntime = (
       };
 };
 
+function useForwardCleanup(data: ReturnType<typeof useRunners>["data"]) {
+  const { portForwards, forwardServer } = useShellPlatform();
+  const previous = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!data || !portForwards) return;
+    const active = new Set(
+      data.runners.filter((r) => r.status !== "revoked").map((r) => r.runnerId),
+    );
+    for (const id of previous.current ?? [])
+      if (!active.has(id)) {
+        void portForwards
+          .forgetRunner(forwardServer ?? "local", id)
+          .catch(() => console.error("Could not stop the runner forwards."));
+      }
+    previous.current = active;
+  }, [portForwards, forwardServer, data]);
+}
+
 /** Owns the browser tab state and the browser channel for the whole app shell. */
 export function BrowserRuntimeProvider({ children }: { children: ReactNode }) {
-  const { host, queryClient, drafts } = useClientConnection();
+  const { host, drafts } = useClientConnection();
   const { browser } = useShellPlatform();
-  const [runtime] = useState(() =>
-    createBrowserRuntime(
-      host,
-      browser,
-      async () => {
-        const local = embeddedRunner(await queryClient.ensureQueryData(runnersListQueryOptions()));
-        if (local?.status !== "online")
-          throw new Error("Browser tabs need the host computer, which is not ready. Try again.");
-        return local.runnerId;
+  const { data } = useRunners();
+  useForwardCleanup(data);
+  const registry = useMemo(() => {
+    const runtimes = new Map<string, BrowserRuntime>();
+    const draftFlag = (owner?: BrowserTabOwner): { draft?: true } =>
+      owner && isSessionDraftOwner(drafts.newWorkspaceSessions, owner) ? { draft: true } : {};
+    return {
+      get({ runnerId, kind }: RunnerSummary) {
+        const own = kind === "embedded" && (browser.surface === "electron" || !!browser.frames);
+        const known = runtimes.get(runnerId);
+        if (known && known.surface === (own ? browser.surface : "live")) return known;
+        const runtime = createBrowserRuntime(host, browser, runnerId, own, draftFlag);
+        runtimes.set(runnerId, runtime);
+        return runtime;
       },
-      (owner) =>
-        owner && isSessionDraftOwner(drafts.newWorkspaceSessions, owner) ? { draft: true } : {},
-    ),
+      retain(active: ReadonlyMap<string, BrowserRuntime>) {
+        for (const id of runtimes.keys()) if (!active.has(id)) runtimes.delete(id);
+      },
+    };
+  }, [host, browser, drafts.newWorkspaceSessions]);
+  const cache = useMemo(
+    () => new Map((data?.runners ?? []).map((runner) => [runner.runnerId, registry.get(runner)])),
+    [registry, data],
   );
+  useEffect(() => registry.retain(cache), [registry, cache]);
+  const embedded = embeddedRunner(data);
+  const local = embedded && cache.get(embedded.runnerId);
+  return (
+    <BrowserRunners.Provider value={cache}>
+      {data?.runners.map((runner) => (
+        <RunnerSync key={runner.runnerId} runtime={cache.get(runner.runnerId)!} runner={runner} />
+      ))}
+      <BrowserRuntimeContext.Provider value={local ?? null}>
+        {children}
+      </BrowserRuntimeContext.Provider>
+    </BrowserRunners.Provider>
+  );
+}
+
+function RunnerSync({ runtime, runner }: { runtime: BrowserRuntime; runner: RunnerSummary }) {
+  const { host } = useClientConnection();
+  const online =
+    runner.status === "online" && (runtime.surface !== "live" || !browserUnavailable(host, runner));
   useEffect(() => {
-    if (runtime.surface === "frame" && !runtime.bridge.frames) return;
+    if (!online) return;
     void runtime.store.start();
     if (runtime.surface === "electron") void runtime.channel.connect();
     const stopPans = runtime.surface === "electron" ? runtime.pans.start() : null;
@@ -162,12 +246,11 @@ export function BrowserRuntimeProvider({ children }: { children: ReactNode }) {
       stopPans?.();
       if (runtime.surface === "electron") void runtime.channel.stop();
     };
-  }, [runtime]);
-  return (
-    <BrowserRuntimeContext.Provider value={runtime}>{children}</BrowserRuntimeContext.Provider>
-  );
+  }, [runtime, online, runner.instanceId]);
+  return null;
 }
 
+export const useOptionalBrowserRuntime = () => useContext(BrowserRuntimeContext);
 export const useBrowserRuntime = (): BrowserRuntime => {
   const runtime = useContext(BrowserRuntimeContext);
   if (runtime === null) {
@@ -176,15 +259,27 @@ export const useBrowserRuntime = (): BrowserRuntime => {
   return runtime;
 };
 
+const emptySnapshot: BrowserTabsSnapshot = {
+  status: "loading",
+  engine: null,
+  error: null,
+  tabs: new Map(),
+};
+const loadingTabs = () => emptySnapshot;
+const subscribeNone = () => () => {};
+
 export const useBrowserTabs = (): BrowserTabsSnapshot => {
-  const { store } = useBrowserRuntime();
-  return useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const runtime = useOptionalBrowserRuntime();
+  return useSyncExternalStore(
+    runtime?.store.subscribe ?? subscribeNone,
+    runtime?.store.getSnapshot ?? loadingTabs,
+  );
 };
 
 export const useBrowserEngineState = (): BrowserEngineState | null => useBrowserTabs().engine;
 
 /** The state of the browser channel of an Electron window. */
-export const useBrowserChannelStatus = (channel: BrowserChannel) =>
+export const useBrowserChannelStatus = (channel: Pick<BrowserChannel, "onStatus" | "status">) =>
   useSyncExternalStore(channel.onStatus, channel.status);
 
 /** The overlay element of a surface frame, for prompts and the comment box above the page. */

@@ -1,3 +1,5 @@
+import { useBrowserLinkSource } from "@/lib/use-browser-link-source";
+import { systemLink } from "@/lib/link-open";
 import { isBrowserNavigableUrl } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { Copy, ExternalLink, Pin } from "lucide-react";
@@ -88,7 +90,7 @@ function SessionPanelTabKindItems({
   model: SessionPanelModel;
 }): ReactElement | null {
   const fileTabs = useSessionFileTabs();
-  if (tab.kind === "browser") return <BrowserTabMenuItems url={tab.tab?.url ?? null} />;
+  if (tab.kind === "browser") return <BrowserTabMenuItems tab={tab.tab} />;
   if (tab.kind !== "file") return null;
   const runnerId = fileTabs?.context.runnerId ?? null;
   const keepOpen = tab.isPreview ? (
@@ -121,7 +123,13 @@ function SessionPanelTabKindItems({
 }
 
 /** `Open in system browser` and `Copy URL` for the current page of a browser tab. */
-function BrowserTabMenuItems({ url }: { url: string | null }): ReactElement {
+function BrowserTabMenuItems({
+  tab,
+}: {
+  tab: import("@openducktor/contracts").BrowserTabSummary | null;
+}): ReactElement {
+  const url = tab?.url ?? null;
+  const source = useBrowserLinkSource(tab?.runnerId, tab?.owner.workspaceId);
   const openExternalUrl = useOpenExternalUrl();
   const { copyToClipboard } = useCopyToClipboard({ successMessage: "URL copied" });
   const pageUrl = url !== null && isBrowserNavigableUrl(url) ? url : null;
@@ -131,9 +139,16 @@ function BrowserTabMenuItems({ url }: { url: string | null }): ReactElement {
         disabled={pageUrl === null}
         onSelect={() => {
           if (pageUrl === null) return;
-          void openExternalUrl(pageUrl).catch((cause: unknown) =>
-            toast.error("Could not open the page", { description: errorMessage(cause) }),
-          );
+          const link = systemLink(pageUrl, source);
+          if (link.blockedReason && !source) {
+            toast.error("Check the runner connection.");
+            return;
+          }
+          void link
+            .open(openExternalUrl)
+            .catch((cause: unknown) =>
+              toast.error("Could not open the page", { description: errorMessage(cause) }),
+            );
         }}
       >
         <ExternalLink />

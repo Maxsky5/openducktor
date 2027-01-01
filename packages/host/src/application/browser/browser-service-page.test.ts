@@ -65,6 +65,29 @@ const permissionRequest = (origin: string) => {
 };
 
 describe("browser service with a live page", () => {
+  test("an error page already loaded at attach keeps the failed address", async () => {
+    const url = "http://localhost:3000/";
+    const { session } = createBrowserPageSessionTestDouble();
+    const frame = { id: "T1", url: "chrome-error://chromewebdata/", unreachableUrl: url };
+    const { service, engine } = createBrowserServiceHarness({
+      engine: {
+        openSession: () =>
+          Effect.succeed({
+            ...session,
+            send: (method, params) =>
+              method === "Page.getFrameTree"
+                ? Effect.succeed({ frameTree: { frame } })
+                : session.send(method, params),
+          }),
+      },
+    });
+    await run(service.openTab(openInput(taskOwner, 1, url)));
+    engine.emit({ type: "tab_attached", tabId: tabId(1) });
+    const tab = () => Effect.runSync(service.listTabs())[0];
+    await waitUntil(() => !!tab()?.live);
+    expect(tab()).toMatchObject({ url, error: { kind: "load_failed", url } });
+  });
+
   test("a request whose document ends during the saved read gets no prompt and no grant", async () => {
     const read = Deferred.makeUnsafe<void>();
     // The tab is not attached yet: the request comes while the page loads.
@@ -138,6 +161,8 @@ describe("browser service with a live page", () => {
     const navigated = permissionRequest("http://localhost:3000");
     harness.engine.emit(navigated.event);
     await waitUntil(() => summary()?.prompts.length === 1);
+    page.emit("Page.fileChooserOpened", { frameId: "T1", mode: "selectSingle", backendNodeId: 4 });
+    expect(summary()?.prompts.map((prompt) => prompt.kind)).toEqual(["permission", "file_chooser"]);
     page.emit("Page.frameNavigated", { frame: { id: "T1", url: "http://localhost:3000/next" } });
 
     expect(summary()?.prompts).toEqual([]);

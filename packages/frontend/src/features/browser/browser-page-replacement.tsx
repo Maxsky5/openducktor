@@ -1,3 +1,4 @@
+import { answerBrowserPrompt } from "@openducktor/frontend-core/browser/browser-prompts";
 import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import { useRef } from "react";
@@ -81,12 +82,7 @@ export const pageReplacement = (
   );
   if (certificate) {
     const answer = (proceed: boolean) =>
-      client.browserPromptAnswer({
-        runnerId: tab.runnerId,
-        tabId: tab.tabId,
-        promptId: certificate.promptId,
-        answer: { kind: "certificate", proceed },
-      });
+      answerBrowserPrompt(client, tab, certificate.promptId, { kind: "certificate", proceed });
     return (
       <BrowserCertificateView
         prompt={certificate}

@@ -20,7 +20,7 @@ import {
 } from "./file-actions";
 
 /** The items of the file menu and the action of each one. */
-const useFileMenu = (target: FileActionTarget) => {
+export const useFileMenu = (target: FileActionTarget) => {
   const session = useActiveSession();
   const host = useHostClient();
   const files = useResourceFiles();

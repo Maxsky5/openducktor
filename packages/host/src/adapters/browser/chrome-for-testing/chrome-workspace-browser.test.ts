@@ -1,3 +1,7 @@
+import { createTabDownloads } from "./chrome-downloads";
+import { z } from "zod";
+import { join } from "node:path";
+import { writeFile, readFile } from "node:fs/promises";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import type { BrowserEngineEvent, CdpPayload } from "../../../ports/browser-engine-port";
@@ -17,6 +21,7 @@ const start = async () => {
     startChromeWorkspaceBrowser({
       workspaceId: "acme",
       chrome: fake.chrome,
+      files: createTabDownloads(),
       emit: (event) => events.push(event),
       onUnexpectedExit: () => {
         unexpectedExits += 1;
@@ -52,7 +57,7 @@ const startWithTab = async () => {
 };
 
 describe("startChromeWorkspaceBrowser", () => {
-  test("sets up browser-level auto-attach and denies downloads", async () => {
+  test("sets up browser-level auto-attach and stages downloads", async () => {
     const { fake } = await start();
     expect(fake.sent("Target.setAutoAttach")[0]?.params).toEqual({
       autoAttach: true,
@@ -60,8 +65,52 @@ describe("startChromeWorkspaceBrowser", () => {
       flatten: true,
       filter: [{ type: "page" }],
     });
-    expect(fake.sent("Browser.setDownloadBehavior")[0]?.params).toEqual({ behavior: "deny" });
+    expect(fake.sent("Browser.setDownloadBehavior")[0]?.params).toEqual({
+      behavior: "allowAndName",
+      eventsEnabled: true,
+      downloadPath: expect.any(String),
+    });
   });
+
+  test.each(["T1", "subframe"])(
+    "a finished download from %s belongs to its tab until close",
+    async (frameId) => {
+      const { fake, browser, events } = await startWithTab();
+      const directory = z
+        .string()
+        .parse(fake.sent("Browser.setDownloadBehavior")[0]?.params?.downloadPath);
+      const guid = crypto.randomUUID();
+      try {
+        if (frameId === "subframe") fake.emit("Page.frameAttached", { frameId }, "S1");
+        fake.emit("Browser.downloadWillBegin", {
+          frameId,
+          guid,
+          suggestedFilename: "result.txt",
+          url: ORIGIN + "/result.txt",
+        });
+        const updates = () =>
+          events.flatMap((event) => (event.type === "download_updated" ? [event.download] : []));
+        expect(updates()[0]?.file).toBeUndefined();
+        await writeFile(join(directory, guid), "ok");
+        fake.emit("Browser.downloadProgress", {
+          guid,
+          totalBytes: 2,
+          receivedBytes: 2,
+          state: "completed",
+        });
+        await expect.poll(() => updates().at(-1)?.state).toBe("completed");
+        const file = updates().at(-1)?.file;
+        if (!file) throw new Error("A completed download must have a file.");
+        const path = join(file.rootPath, file.relativePath);
+        expect(file.relativePath).toBe("result.txt");
+        expect(await readFile(path, "utf8")).toBe("ok");
+        await Effect.runPromise(browser.closeTab(TAB_ID));
+        await expect(readFile(path)).rejects.toMatchObject({ code: "ENOENT" });
+      } finally {
+        await Effect.runPromise(browser.stop());
+      }
+    },
+  );
 
   test("createTab prepares a blank page in a new window before it loads the URL", async () => {
     const { fake, events, browser } = await start();
@@ -271,12 +320,14 @@ describe("startChromeWorkspaceBrowser", () => {
     expect(browser.knowsTab(TAB_ID)).toBe(false);
   });
 
-  test("an unexpected Chrome exit ends every tab, so the host removes the tabs that lost their page", async () => {
+  test("an unexpected Chrome exit detaches each tab for Retry", async () => {
     const started = await startWithTab();
 
     started.fake.exit();
 
-    expect(started.events).toEqual([{ type: "tab_ended", tabId: TAB_ID }]);
+    expect(started.events).toEqual([
+      { type: "tab_detached", tabId: TAB_ID, error: expect.stringContaining("Retry") },
+    ]);
     expect(started.unexpectedExits()).toBe(1);
   });
 

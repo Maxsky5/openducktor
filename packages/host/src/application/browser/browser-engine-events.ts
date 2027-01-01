@@ -187,7 +187,7 @@ export const createBrowserEngineEvents = ({
         runJob(tabs.attach(event.tabId));
         return;
       case "tab_detached":
-        runJob(tabs.detach(event.tabId));
+        runJob(tabs.detach(event.tabId, event.error));
         return;
       case "tab_ended":
         runJob(
@@ -202,6 +202,10 @@ export const createBrowserEngineEvents = ({
         runJob(handlePopup(event));
         return;
       case "permission_requested":
+        if (engine.kind === "chrome_for_testing") {
+          event.respond(false);
+          return;
+        }
         runJob(handlePermission(event));
         return;
       case "certificate_error":
@@ -228,6 +232,7 @@ export const createBrowserEngineEvents = ({
         publishNotice(event.tabId, { kind: "scheme_refused", scheme: event.scheme });
         return;
       case "state_changed":
+        if (event.state.kind === "ready") tabs.startWaiting();
         registry.publish({ type: "engine_changed", state: event.state });
         return;
     }

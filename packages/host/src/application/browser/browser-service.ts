@@ -1,3 +1,5 @@
+import type { BrowserVideoPort } from "../../ports/browser-video-port";
+import { createBrowserView } from "./browser-view";
 import type { BrowserFailureCode, BrowserHostEvent } from "@openducktor/contracts";
 import { Effect, Exit, FiberSet, Scope } from "effect";
 import type { BrowserAutomationPort } from "../../ports/browser-automation-port";
@@ -16,7 +18,7 @@ import { guardBrowserEngineListeners } from "./browser-engine-listener-guard";
 import type { BrowserOwnerAccess } from "./browser-owner-access";
 import { createBrowserPanelReveals } from "./browser-panel-reveals";
 import { createBrowserPicker } from "./browser-picker";
-import { createBrowserPromptBook } from "./browser-prompt-book";
+import { createBrowserPromptBook, type BrowserUploadFiles } from "./browser-prompt-book";
 import { createBrowserSavedTabs } from "./browser-saved-tabs";
 import { BrowserServiceError } from "./browser-service-error";
 import type { BrowserService } from "./browser-service-types";
@@ -25,8 +27,13 @@ import { createBrowserTabRegistry } from "./browser-tab-registry";
 import { createBrowserTabService } from "./browser-tab-service";
 
 export type CreateBrowserServiceInput = {
+  video?: BrowserVideoPort | undefined;
   /** The runner that shows the tabs. */
   runnerId: string;
+  runnerName?: () => string | undefined;
+  files: BrowserUploadFiles & {
+    close(tabId: string): Effect.Effect<void, BrowserServiceError>;
+  };
   engine: BrowserEnginePort;
   automation: BrowserAutomationPort;
   sitePermissions: BrowserSitePermissionPort;
@@ -49,7 +56,7 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
   // Owns the background work of the feature. Dispose closes the scope, which interrupts it.
   const jobsScope = Scope.makeUnsafe();
   const jobs = Effect.runSync(Scope.provide(FiberSet.make<void>(), jobsScope));
-  const runJob = (job: Effect.Effect<void>): void => {
+  const runJob = (job: Effect.Effect<void, BrowserServiceError>): void => {
     Effect.runFork(
       FiberSet.run(
         jobs,
@@ -64,12 +71,23 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
 
   const registry = createBrowserTabRegistry(input.publish);
   const savedTabs = createBrowserSavedTabs({
+    defaultUserPage: engine.defaultUserPage,
     store: input.savedTabs,
     registry,
     runJob,
     onSaveFailed: (message) => registry.publish({ type: "tabs_not_saved", message }),
   });
-  const prompts = createBrowserPromptBook(registry, newId);
+  const prompts = createBrowserPromptBook(registry, newId, input.files, runJob);
+  registry.onTabChange((prev, next) => {
+    if (prev && !next)
+      runJob(
+        input.files
+          .close(prev.tabId)
+          .pipe(
+            Effect.catch((error) => Effect.sync(() => input.reportFailure("browser.files", error))),
+          ),
+      );
+  });
   const sitePermissions = createBrowserSitePermissions(input.sitePermissions, engine);
   const reveals = createBrowserPanelReveals(engine.panels);
   const tabs = createBrowserTabService({
@@ -187,6 +205,8 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
   ) => withTab(tabId, operation, call.pipe(Effect.mapError(engineFailure(operation, tabId))));
 
   return {
+    stageUpload: prompts.stageUpload,
+    view: createBrowserView({ engine, registry, tabs, picker, video: input.video }),
     state: () => engine.state(),
     listTabs: () => afterLoad(Effect.sync(() => registry.list())),
     openTab: (request) =>
@@ -194,6 +214,7 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
         tabs.openTab({
           tabId: request.tabId,
           owner: request.owner,
+          page: request.page,
           address: request.address,
           createdBy: "user",
           draft: request.draft,
@@ -294,7 +315,14 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
           }),
       ),
     runAgentTool: (owner, name, toolInput) =>
-      afterLoad(Effect.suspend(() => agentTools.run(owner, name, toolInput))),
+      afterLoad(Effect.suspend(() => agentTools.run(owner, name, toolInput))).pipe(
+        Effect.mapError((error) => {
+          const runner = input.runnerName?.();
+          return runner
+            ? new BrowserServiceError({ ...error, message: runner + " · " + error.message })
+            : error;
+        }),
+      ),
     closeOwnerTabs: (owner, onClosed) =>
       afterLoad(
         tabs
@@ -327,6 +355,18 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
         unsubscribeEngine();
         yield* pages.dispose();
         yield* tabs.dispose();
+        yield* Effect.forEach(
+          registry.list(),
+          (tab) =>
+            input.files
+              .close(tab.tabId)
+              .pipe(
+                Effect.catch((error) =>
+                  Effect.sync(() => input.reportFailure("browser.files", error)),
+                ),
+              ),
+          { discard: true },
+        );
         yield* savedTabs.flush;
         yield* Scope.close(jobsScope, Exit.void);
         yield* engine.dispose();

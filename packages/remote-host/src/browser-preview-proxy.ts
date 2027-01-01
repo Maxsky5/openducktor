@@ -1,6 +1,7 @@
 import {
   createServer,
   request as httpRequest,
+  type ClientRequest,
   type IncomingHttpHeaders,
   type IncomingMessage,
   type OutgoingHttpHeaders,
@@ -23,7 +24,7 @@ export const APP_SESSION_COOKIE_NAME = "openducktor_web_session";
 const RESOURCE_QUERY = "__openducktor_resource";
 
 /** Headers of one connection, which a proxy never forwards. */
-const HOP_BY_HOP_HEADERS = [
+export const HOP_BY_HOP_HEADERS = [
   "connection",
   "keep-alive",
   "proxy-authenticate",
@@ -155,28 +156,8 @@ export const createBrowserPreviewProxies = (input: {
       );
       upstreamResponse.resume();
     });
-    upstream.on("upgrade", (upstreamResponse, upstreamSocket, upstreamHead) => {
-      socket.write(
-        `HTTP/1.1 101 Switching Protocols\r\n${headerLines(upstreamResponse.rawHeaders)}\r\n`,
-      );
-      if (upstreamHead.length > 0) socket.write(upstreamHead);
-      if (head.length > 0) upstreamSocket.write(head);
-      upstreamSocket.pipe(socket).pipe(upstreamSocket);
-      const close = () => {
-        socket.destroy();
-        upstreamSocket.destroy();
-      };
-      socket.on("error", close);
-      upstreamSocket.on("error", close);
-      socket.on("close", close);
-      upstreamSocket.on("close", close);
-    });
     upstream.on("error", () => socket.destroy());
-    socket.on("error", () => upstream.destroy());
-    // Upgrade sockets stay half-open after client EOF, so close them to cancel the handshake.
-    socket.once("end", () => socket.destroy());
-    socket.once("close", () => upstream.destroy());
-    upstream.end();
+    relayWebSocketUpgrade(upstream, socket, head);
   };
 
   /** Sends a client request to the dev server, as if the client had sent it there. */
@@ -188,7 +169,13 @@ export const createBrowserPreviewProxies = (input: {
   ) => {
     const { target } = preview;
     const upgrade = request.headers.upgrade !== undefined;
-    const headers = upstreamHeaders(request.headers, preview, upgrade);
+    const headers = proxyRequestHeaders(
+      request.headers,
+      preview.target,
+      (url) => isPreviewUrl(url, preview),
+      upgrade,
+    );
+    headers["accept-encoding"] = "identity";
     const options = {
       hostname: target.hostname.replace(/^\[|\]$/g, ""),
       port: target.port || (target.protocol === "https:" ? 443 : 80),
@@ -264,27 +251,6 @@ export const createBrowserPreviewProxies = (input: {
     upstream.pipe(withFrameScript(nonce)).pipe(response);
   };
 
-  const upstreamHeaders = (
-    incoming: IncomingHttpHeaders,
-    preview: Preview,
-    upgrade: boolean,
-  ): OutgoingHttpHeaders => {
-    const headers: OutgoingHttpHeaders = { ...incoming, host: preview.target.host };
-    if (!upgrade) {
-      for (const name of HOP_BY_HOP_HEADERS) delete headers[name];
-    }
-    // The proxy reads each page as it is, so it can add the frame script.
-    headers["accept-encoding"] = "identity";
-    if (isPreviewUrl(incoming.origin, preview)) headers.origin = preview.target.origin;
-    if (incoming.referer !== undefined) {
-      headers.referer = toTargetUrl(incoming.referer, preview);
-    }
-    const cookie = withoutSessionCookies(incoming.cookie);
-    if (cookie === null) delete headers.cookie;
-    else headers.cookie = cookie;
-    return headers;
-  };
-
   const downstreamHeaders = (
     incoming: IncomingHttpHeaders,
     preview: Preview,
@@ -313,12 +279,6 @@ export const createBrowserPreviewProxies = (input: {
   /** True for a URL of the preview origin itself, such as the origin of a preview page request. */
   const isPreviewUrl = (url: string | undefined, preview: Preview): url is string =>
     url !== undefined && URL.canParse(url) && isPreviewHost(new URL(url).host, preview.port);
-
-  const toTargetUrl = (url: string, preview: Preview): string => {
-    if (!isPreviewUrl(url, preview)) return url;
-    const parsed = new URL(url);
-    return `${preview.target.origin}${parsed.pathname}${parsed.search}${parsed.hash}`;
-  };
 
   /**
    * A redirect stays in the preview for the dev server, and goes to the leave page otherwise. A
@@ -469,6 +429,30 @@ const withFrameScript = (nonce: string | null): Transform => {
   });
 };
 
+export function relayWebSocketUpgrade(upstream: ClientRequest, socket: Duplex, head: Buffer) {
+  upstream.on("upgrade", (upstreamResponse, upstreamSocket, upstreamHead) => {
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\n${headerLines(upstreamResponse.rawHeaders)}\r\n`,
+    );
+    if (upstreamHead.length > 0) socket.write(upstreamHead);
+    if (head.length > 0) upstreamSocket.write(head);
+    upstreamSocket.pipe(socket).pipe(upstreamSocket);
+    const close = () => {
+      socket.destroy();
+      upstreamSocket.destroy();
+    };
+    socket.on("error", close);
+    upstreamSocket.on("error", close);
+    socket.on("close", close);
+    upstreamSocket.on("close", close);
+  });
+  socket.on("error", () => upstream.destroy());
+  // Upgrade sockets stay half-open after client EOF, so close them to cancel the handshake.
+  socket.once("end", () => socket.destroy());
+  socket.once("close", () => upstream.destroy());
+  upstream.end();
+}
+
 const headerLines = (rawHeaders: readonly string[]): string => {
   let lines = "";
   for (let index = 0; index + 1 < rawHeaders.length; index += 2) {
@@ -523,4 +507,26 @@ const sendLeavePage = (response: ServerResponse, url: string) => {
         host,
       )}...</p></main></body></html>`,
     );
+};
+
+export const proxyRequestHeaders = (
+  incoming: IncomingHttpHeaders,
+  target: URL,
+  matches: (url: string | undefined) => boolean,
+  upgrade: boolean,
+): OutgoingHttpHeaders => {
+  const headers: OutgoingHttpHeaders = { ...incoming, host: target.host };
+  if (!upgrade) {
+    for (const name of HOP_BY_HOP_HEADERS) delete headers[name];
+  }
+  delete headers["x-openducktor-app-token"];
+  if (incoming.origin && matches(incoming.origin)) headers.origin = target.origin;
+  if (incoming.referer !== undefined && matches(incoming.referer)) {
+    const ref = new URL(incoming.referer);
+    headers.referer = target.origin + ref.pathname + ref.search;
+  }
+  const cookie = withoutSessionCookies(incoming.cookie);
+  if (cookie === null) delete headers.cookie;
+  else headers.cookie = cookie;
+  return headers;
 };

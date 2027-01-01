@@ -92,6 +92,8 @@ export type FrameBrowserBridge = {
 export type BrowserBridge = ElectronBrowserBridge | FrameBrowserBridge;
 
 export type ShellBridge = HostConnection & {
+  portForwards?: import("@openducktor/contracts").PortForwardBridge | undefined;
+  forwardServer?: string;
   shortcuts?: import("@openducktor/contracts").ElectronShortcutBridge;
   dispose?: () => Promise<void>;
   setActive?: (active: boolean) => void;

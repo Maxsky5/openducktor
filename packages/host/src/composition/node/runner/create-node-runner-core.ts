@@ -4,6 +4,7 @@ import { transferFiles } from "../../../adapters/attachments/transfer-files";
 import { transferGit } from "../../../adapters/git/transfer-git";
 import { createTransferStream } from "../../../adapters/runner-link/runner-side/runner-transfer-stream";
 import { runPreparation } from "../../../interface/runner-link/runner/worktree-start-operation-handlers";
+import { servePortStream } from "../../../adapters/runner-link/runner-side/runner-port-stream";
 import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
 import type { RelayedRunnerCommandName } from "@openducktor/contracts";
 import { RUNNER_OPERATIONS } from "@openducktor/contracts/runner-link";
@@ -210,10 +211,15 @@ export const createNodeRunnerCore = (
     browser: browser.browserService,
     previews: browser.previews,
   });
+  const publishHostEvent: ServerLinkPort["publishHostEvent"] = (event) => {
+    if (event.channel === "openducktor://agent-session-live-event")
+      mcpBridge.observeSession(event.payload);
+    link.publishHostEvent(event);
+  };
   const live = liveSessions.bind(
     createLive({
       link,
-      inputs: liveInputs,
+      inputs: { ...liveInputs, publishHostEvent },
       worktreeGates,
       runtimeInputs: runtimeSettings.runtimeInputs,
       machine,
@@ -469,6 +475,8 @@ export const createNodeRunnerCore = (
       ...operationResponder(RUNNER_OPERATIONS, operations, commands.invokeCommand),
       stream: createRunnerResourceStreams({
         transfer: createTransferStream(transfer.resources),
+        servePortStream,
+        browser: browser.browserService,
         commands,
         openMediaFileStream,
         attachments: workspaceTools.attachments,

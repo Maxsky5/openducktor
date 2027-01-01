@@ -166,7 +166,7 @@ export const createRunnerNetwork = (deps: {
         const { gated, release } = holdWelcome(transport);
         const connect = async () => {
           const link = await openServerLinkEnd(gated, () => side.get().side, report, {
-            admission: { serverId, runnerId, appliedCursor },
+            admission: { serverId, runnerId, appliedCursor, displayName: authority.displayName },
             readCommitted: () => journal.applied(runnerId),
             onClose: detach,
             onRecoveryFault: recoveryFault,

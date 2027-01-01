@@ -35,7 +35,6 @@ describe("launchChromeProcess", () => {
       );
       expect(failure.missingLibraries).toEqual(["libgbm.so.1"]);
       expect(failure.message).toContain("libgbm.so.1");
-      expect(failure.message).toContain("sudo apt-get install -y");
     },
   );
 
@@ -55,6 +54,15 @@ describe("launchChromeProcess", () => {
     },
   );
 
+  test.skipIf(process.platform === "win32")(
+    "classifies sandbox failures independently of the displayed message",
+    async () => {
+      expect((await launchWithStderr("No usable sandbox!", 1)).failure.reason).toBe("sandbox");
+      expect((await launchWithStderr("Could not read /tmp/sandbox/config", 1)).failure.reason).toBe(
+        "launch",
+      );
+    },
+  );
   test("reports the start error when the browser file is missing", async () => {
     const folder = await mkdtemp(path.join(tmpdir(), "odt-cft-launch-"));
 

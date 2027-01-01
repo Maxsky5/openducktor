@@ -25,6 +25,7 @@ import { parseHostEffect, parseHttpOriginEffect } from "@openducktor/remote-host
 
 type CliOptions = {
   workspaceMode: boolean;
+  noSandbox?: true;
   allowProductionConfig?: true;
   frontendPort: number;
   backendPort: number;
@@ -67,13 +68,14 @@ const serviceUsage = `
   openducktor server pair|stop-pairing [--config-dir <root>] [--instance <id>]
   openducktor server token create [--runner <revoked-id>] [--config-dir <root>] [--instance <id>]
   openducktor server token revoke <token-id> [--config-dir <root>] [--instance <id>]
-  openducktor runner [--profile <name> | --config-dir <root>] [--server <url> [--token <token>]] [--allow-http] [--secret-key-file <path>]
+  openducktor browser setup [--profile <name> | --config-dir <root>]
+  openducktor runner [--no-browser-sandbox] [--profile <name> | --config-dir <root>] [--server <url> [--token <token>]] [--allow-http] [--secret-key-file <path>]
     With --server, paste the token at the hidden prompt or supply --token for automation.
     Restart the same profile without --server or --token.`;
 
 const printHelp = (): void => {
   console.log(
-    `Usage: openducktor-web [options]\n\nOptions:\n  --port <port>           Frontend port; 0 lets the OS assign it (workspace default 0, installed default ${DEFAULT_FRONTEND_PORT})\n  --backend-port <port>   Local host port; 0 lets the OS assign it (workspace default 0, installed default ${DEFAULT_BACKEND_PORT})\n  --host <host>           Bind address for the frontend and host; wrap IPv6 addresses in brackets, for example [::1]; use a Tailscale IP or 0.0.0.0 to reach them from another machine (default 127.0.0.1)\n  --external-url <origin> URL browsers use to reach the frontend, for example https://host.example; use an HTTPS proxy for network access\n  --base-path <path>      Serve the host under this path on the same origin, for example /api; use with a reverse proxy or Tailscale Serve\n  --remote-endpoint <url> Complete remote work endpoint for a proxy layout\n  --workspace             Serve the repo-local frontend with Vite for development\n  ${ALLOW_PRODUCTION_CONFIG_FLAG}  Acknowledge use of the production config directory in workspace mode\n  -h, --help              Show this help\n\nHeadless commands${serviceUsage}`,
+    `Usage: openducktor-web [options]\n\nOptions:\n  --port <port>           Frontend port; 0 lets the OS assign it (workspace default 0, installed default ${DEFAULT_FRONTEND_PORT})\n  --backend-port <port>   Local host port; 0 lets the OS assign it (workspace default 0, installed default ${DEFAULT_BACKEND_PORT})\n  --host <host>           Bind address for the frontend and host; wrap IPv6 addresses in brackets, for example [::1]; use a Tailscale IP or 0.0.0.0 to reach them from another machine (default 127.0.0.1)\n  --external-url <origin> URL browsers use to reach the frontend, for example https://host.example; use an HTTPS proxy for network access\n  --base-path <path>      Serve the host under this path on the same origin, for example /api; use with a reverse proxy or Tailscale Serve\n  --remote-endpoint <url> Complete remote work endpoint for a proxy layout\n  --no-browser-sandbox    Disable the browser sandbox for this run only\n  --workspace             Serve the repo-local frontend with Vite for development\n  ${ALLOW_PRODUCTION_CONFIG_FLAG}  Acknowledge use of the production config directory in workspace mode\n  -h, --help              Show this help\n\nHeadless commands${serviceUsage}`,
   );
 };
 
@@ -85,6 +87,7 @@ const invalidPortError = (raw: string, flag: string): WebValidationError =>
   });
 
 const isKnownCliFlag = (value: string): boolean =>
+  value === "--no-browser-sandbox" ||
   value === "--workspace" ||
   value === ALLOW_PRODUCTION_CONFIG_FLAG ||
   value === "--port" ||
@@ -143,6 +146,10 @@ export const parseCliArgsEffect = (
 
     for (let index = 0; index < args.length; index += 1) {
       const arg = args[index];
+      if (arg === "--no-browser-sandbox") {
+        options.noSandbox = true;
+        continue;
+      }
       if (arg === "--workspace") {
         continue;
       }
@@ -207,7 +214,7 @@ export const parseCliArgsEffect = (
 
 const runCli = async (): Promise<void> => {
   const args = process.argv.slice(2);
-  if (args[0] === "server" || args[0] === "runner") {
+  if (args[0] === "server" || args[0] === "runner" || args[0] === "browser") {
     process.title = `openducktor ${args[0]}`;
     process.argv.splice(3);
     if (args.includes("-h") || args.includes("--help")) {

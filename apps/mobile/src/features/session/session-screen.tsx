@@ -1,3 +1,4 @@
+import { BrowserOwner } from "@/rich-content/links/browser-owner";
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { UnavailableHistory } from "@/features/runners/unavailable-history";
 import type {
@@ -459,7 +460,9 @@ function SessionTargetResolver({
       focusPendingInput={route.focusPendingInput}
       startupAttemptId={route.startupAttemptId}
     >
-      <SessionView parent={parent} task={task} routeSideChatId={route.sideChatId} />
+      <BrowserOwner value={target.workOwner}>
+        <SessionView parent={parent} task={task} routeSideChatId={route.sideChatId} />
+      </BrowserOwner>
     </SessionInteractionProvider>
   );
 }

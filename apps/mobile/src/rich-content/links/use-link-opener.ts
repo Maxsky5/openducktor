@@ -1,3 +1,4 @@
+import { useBrowserLink } from "@/rich-content/links/browser-owner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useCallback } from "react";
 import { Linking } from "react-native";
@@ -23,6 +24,7 @@ export const useLinkOpener = (
   const { feedback } = useFeedbackStore();
   const demo = useOptionalIsDemo();
   const notice = useDemoNotice();
+  const openBrowser = useBrowserLink();
   const sessionLinks = useSessionLinks();
   return useCallback(
     (href: string) => {
@@ -42,6 +44,7 @@ export const useLinkOpener = (
             notice(demoNotice);
             return;
           }
+          if (openBrowser(target.url)) return;
           Linking.openURL(target.url).catch((cause) =>
             feedback.show("error", "Could not open link", { description: errorMessage(cause) }),
           );
@@ -60,6 +63,6 @@ export const useLinkOpener = (
           return;
       }
     },
-    [demo, demoNotice, feedback, notice, onFileLinkPress, sessionLinks],
+    [openBrowser, demo, demoNotice, feedback, notice, onFileLinkPress, sessionLinks],
   );
 };

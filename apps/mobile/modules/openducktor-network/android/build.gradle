@@ -15,6 +15,7 @@ android {
 }
 
 dependencies {
+  implementation "androidx.webkit:webkit:1.14.0"
   // react-android supplies WebSocketModule. It also exposes OkHttp and Okio through its `api`
   // dependencies, so this module compiles and runs against the OkHttp version that React Native
   // ships. The React Native Gradle plugin resolves the react-android version, as it does for the

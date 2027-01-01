@@ -27,6 +27,7 @@
  * has no file access or storage, and starts no navigation after the first load. Links go to the
  * app through page messages; they never open in the WebView.
  */
+import { requireNativeModule } from "expo";
 import type { ComponentRef, Ref } from "react";
 import { type ReactElement, useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import { findNodeHandle, Platform, type StyleProp, View, type ViewStyle } from "react-native";
@@ -43,6 +44,7 @@ import { PAGE_BASE_URL } from "./web-view-bases";
 
 export type IsolatedPageHandle<Inbound> = {
   /** Sends a message to the page. Call it only after `onReady`. */
+  postBinary?: ((bytes: Uint8Array) => Promise<void>) | undefined;
   post(message: Inbound): void;
   /**
    * Gives the WebView native input focus and opens the keyboard. Call it before a message that
@@ -105,6 +107,8 @@ export function IsolatedPageView<Inbound, Outbound>({
   keyboardInput = false,
   revealed = true,
 }: IsolatedPageViewProps<Inbound, Outbound>): ReactElement {
+  const binary = Platform.OS === "android" && page.name === "browser";
+  const baseUrl = binary ? "https://browser.openducktor.invalid/" : PAGE_BASE_URL;
   const pageHtml = useIsolatedPageHtml(page, onFailure);
   const webView = useRef<PageWebView>(null);
   // The WebView ref is a handle of commands, not a view, so the keyboard module gets this view.
@@ -128,6 +132,16 @@ export function IsolatedPageView<Inbound, Outbound>({
       return webView.current;
     };
     return {
+      postBinary: binary
+        ? async (bytes: Uint8Array) => {
+            readyWebView();
+            const tag = findNodeHandle(container.current);
+            if (tag == null) throw new Error("Missing browser view.");
+            await requireNativeModule<{ picture(tag: number, bytes: Uint8Array): Promise<void> }>(
+              "OpenDucktorPreview",
+            ).picture(tag, bytes);
+          }
+        : undefined,
       post: (message: Inbound) => {
         readyWebView().postMessage(encodePageMessage(channel.inbound, message));
       },
@@ -140,11 +154,11 @@ export function IsolatedPageView<Inbound, Outbound>({
         void showKeyboard(viewTag);
       },
     };
-  }, [channel, page.name]);
+  }, [binary, channel, page.name]);
 
   const allowRequest = useCallback(
-    (request: WebViewNavigation) => !firstLoadDone.current && request.url === PAGE_BASE_URL,
-    [],
+    (request: WebViewNavigation) => !firstLoadDone.current && request.url === baseUrl,
+    [baseUrl],
   );
   const markLoaded = useCallback(() => {
     firstLoadDone.current = true;
@@ -173,10 +187,14 @@ export function IsolatedPageView<Inbound, Outbound>({
 
   if (pageHtml.status !== "ready") return <View style={style} />;
   return (
-    <Animated.View ref={container} style={[style, revealed ? REVEALED : HIDDEN]}>
+    <Animated.View
+      collapsable={false}
+      ref={container}
+      style={[style, revealed ? REVEALED : HIDDEN]}
+    >
       <WebView<NoExtraProps>
         ref={webView}
-        source={{ html: pageHtml.html, baseUrl: PAGE_BASE_URL }}
+        source={{ html: pageHtml.html, baseUrl }}
         onShouldStartLoadWithRequest={allowRequest}
         onLoadEnd={markLoaded}
         onMessage={receive}

@@ -10,6 +10,7 @@ import type { BrowserTabRegistry } from "./browser-tab-registry";
  * whole list. Writes run one at a time, and a write that waits writes the newest list.
  */
 export const createBrowserSavedTabs = (input: {
+  defaultUserPage: "frame" | "host";
   store: BrowserTabStorePort;
   registry: BrowserTabRegistry;
   runJob(job: Effect.Effect<void>): void;
@@ -53,6 +54,7 @@ export const createBrowserSavedTabs = (input: {
 
   input.registry.subscribe((event) => {
     if (event.type === "tab_upserted") {
+      if (event.tab.createdBy === "user" && event.tab.page !== input.defaultUserPage) return;
       const previous = saved.get(event.tab.tabId);
       const next = toSavedTab(event.tab, previous);
       if (previous && sameSavedTab(previous, next)) return;

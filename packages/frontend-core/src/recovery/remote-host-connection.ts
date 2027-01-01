@@ -1,3 +1,4 @@
+import { REMOTE_BROWSER_CAPABILITY } from "@openducktor/contracts";
 import { isConnectionFailure, runnerUnavailableFor } from "../lib/command-outcome";
 import { errorMessage } from "../lib/errors";
 import { runtimeCatalogQueryKeys } from "../queries/runtime-catalog";
@@ -130,6 +131,7 @@ const remoteClientHello = (version: string, clientKind: RemoteClientKind) => ({
     REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
     REMOTE_SESSION_MENTIONS_CAPABILITY,
     REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
+    REMOTE_BROWSER_CAPABILITY,
     REMOTE_SUBAGENTS_CAPABILITY,
     REMOTE_MODEL_SELECTION_CAPABILITY,
     REMOTE_SIDE_CHATS_CAPABILITY,
@@ -381,6 +383,8 @@ export const createRemoteHostConnection = ({
   });
   return {
     client: remote.client,
+    connectRunnerStream: (signal, frame, closed) =>
+      remote.connectRunnerStream(signal, frame, closed),
     connectionState: remoteConnectionState(remote),
     hasCapability: (capability) => remote.readState().capabilities?.includes(capability) === true,
     remote,

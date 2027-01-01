@@ -84,6 +84,7 @@ export type TaskStreamSubscription = {
 
 /** The typed commands and the event streams of one host. */
 export type HostConnection = {
+  connectRunnerStream?: import("@openducktor/host-client/remote").RemoteHostClient["connectRunnerStream"];
   /** Whether the host is reachable. A lost connection lets background work wait quietly. */
   connectionState: HostConnectionStateSource;
   /**

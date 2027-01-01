@@ -43,6 +43,7 @@ export type BrowserTabView = (props: BrowserTabViewProps) => ReactNode;
 
 /** The browser tabs of the selected owner, from the browser feature. */
 export type SessionPanelBrowserModel = {
+  source?: import("@openducktor/frontend-core/browser/browser-links").BrowserLinkSource | undefined;
   /** The `sessionPanelOwnerKey` of the owner of `tabs`. */
   scopeKey: string;
   /** Renders the content of a browser tab. */
@@ -130,7 +131,7 @@ export function useSessionPanelBrowserTabs({
     const started = startedTabIds.current;
     for (const tab of browser.tabs) {
       // A frame page loads in the app, so only host pages start.
-      if (tab.started || tab.page === "frame") {
+      if (tab.started || tab.error || tab.page === "frame") {
         started.delete(tab.tabId);
         continue;
       }
@@ -234,12 +235,13 @@ export function useSessionPanelBrowserTabs({
   );
 
   // Links of the shown page, such as chat and terminal links, can open in its browser tabs.
+  const source = browser?.source;
   const hasTabs = browser !== null;
   const blockedReason = browser?.startBlockedReason ?? null;
   useEffect(() => {
     if (!hasTabs || !isActive) return;
-    return registerInAppLinkTarget({ blockedReason, open: openBrowserPage });
-  }, [blockedReason, hasTabs, isActive, openBrowserPage]);
+    return registerInAppLinkTarget({ source, blockedReason, open: openBrowserPage });
+  }, [blockedReason, hasTabs, isActive, openBrowserPage, source]);
 
   const actions = useMemo<HostTabActions<"browser">>(
     () => ({ pick: pickBrowser, close: (panel, tab) => void closeBrowserTab(panel, tab) }),

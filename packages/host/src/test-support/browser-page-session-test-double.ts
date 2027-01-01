@@ -19,6 +19,8 @@ export const createBrowserPageSessionTestDouble = (url = "about:blank") => {
 
   const answer = (method: string): CdpPayload => {
     switch (method) {
+      case "Runtime.evaluate":
+        return { result: { type: "undefined" } };
       case "Page.getFrameTree":
         return { frameTree: { frame: { id: "T1", url } } };
       case "Page.getNavigationHistory":

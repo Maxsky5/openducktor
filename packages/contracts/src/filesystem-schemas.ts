@@ -1,3 +1,4 @@
+import { browserUploadSchema } from "./browser-tab-schemas";
 import { mediaPreviewMimeSchema } from "./media-preview";
 import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
@@ -284,6 +285,7 @@ export type StagedLocalAttachment = z.output<typeof stagedLocalAttachmentSchema>
 
 /** A file that a client copies to a runner, so an agent of that runner can read it. */
 export const localAttachmentStageInputSchema = z.strictObject({
+  browserUpload: browserUploadSchema.optional(),
   runnerId: runnerIdSchema,
   name: z.string(),
   mime: z.string().optional(),

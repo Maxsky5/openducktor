@@ -41,9 +41,9 @@ export const workflowQueryKeys = {
 export const workflowCatalogQueryOptions = () =>
   queryOptions({
     queryKey: workflowQueryKeys.catalog,
-    queryFn: async ({ client }) => {
+    queryFn: async ({ client, signal }) => {
       try {
-        return compileWorkflowCatalog(await connectionHost(client).workflowCatalogGet());
+        return compileWorkflowCatalog(await connectionHost(client).workflowCatalogGet(signal));
       } catch (cause) {
         throw new Error(
           `Workflow catalog could not load. Check the host connection and version, then restart the host and refresh tasks. ${cause instanceof Error ? cause.message : String(cause)}`,
@@ -114,12 +114,13 @@ const fetchAgain = <T, K extends QueryKey>(
 export const workspaceWorkflowQueryOptions = (scope: WorkspaceRef, runnerId?: string) =>
   queryOptions<WorkspaceWorkflows, Error, WorkspaceWorkflows, QueryKey>({
     queryKey: workflowQueryKeys.workspace(scope, runnerId),
-    queryFn: async ({ client }) => {
+    queryFn: async ({ client, signal }) => {
       const [cached, context] = await Promise.all([
         // A library change marks the catalog stale, so the next workspace read gets current roles.
         client.fetchQuery(workflowCatalogQueryOptions()),
         connectionHost(client).workspaceWorkflowGet(
           runnerId ? { workspaceId: scope.workspaceId, targetRunnerId: runnerId } : scope,
+          signal,
         ),
       ]);
       const complete = contextReferences(context).every((reference) =>

@@ -1,3 +1,4 @@
+import { useTerminalLinks } from "@/lib/content-runner";
 import "@xterm/xterm/css/xterm.css";
 import type { TerminalRef } from "@openducktor/contracts";
 import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -25,6 +26,7 @@ export function StartupActionOutput({
   presentation: StartupPresentation;
 }): ReactElement {
   const { controller, transportError } = useStartupTerminalOutput(useShellPlatform().terminals);
+  const links = useTerminalLinks(runnerId);
   const openExternalUrl = useOpenExternalUrl();
   const container = useRef<HTMLDivElement>(null);
   const bindingRef = useRef<TerminalBinding | null>(null);
@@ -58,6 +60,7 @@ export function StartupActionOutput({
         }),
         report,
         openExternalUrl,
+        links,
       );
     } catch (cause) {
       report(cause);
@@ -145,7 +148,7 @@ export function StartupActionOutput({
       binding.dispose();
       bindingRef.current = null;
     };
-  }, [controller, openExternalUrl, presentation, runnerId, terminalId]);
+  }, [links, controller, openExternalUrl, presentation, runnerId, terminalId]);
 
   return (
     <div className="flex min-w-0 max-w-full flex-col overflow-hidden rounded-md border border-border">

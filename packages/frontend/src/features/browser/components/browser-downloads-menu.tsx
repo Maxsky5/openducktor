@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { BrowserProgressBar } from "./browser-progress-bar";
 
 export type BrowserDownloadsMenuProps = {
+  save?: boolean;
   downloads: readonly BrowserDownload[];
   /** Shows the finished file in the OS file manager. */
   onReveal: (downloadId: string) => void;
@@ -22,6 +23,7 @@ const STATE_CLASS_NAMES = {
 
 /** The downloads of one browser tab, newest last, with progress and a file action. */
 export function BrowserDownloadsMenu({
+  save,
   downloads,
   onReveal,
 }: BrowserDownloadsMenuProps): ReactElement {
@@ -30,7 +32,12 @@ export function BrowserDownloadsMenu({
       <h2 className="px-2 pt-1 text-xs font-medium text-foreground">Downloads</h2>
       <ul className="flex max-h-80 flex-col gap-0.5 overflow-y-auto">
         {downloads.map((download) => (
-          <DownloadRow key={download.downloadId} download={download} onReveal={onReveal} />
+          <DownloadRow
+            save={!!save}
+            key={download.downloadId}
+            download={download}
+            onReveal={onReveal}
+          />
         ))}
       </ul>
     </section>
@@ -38,9 +45,11 @@ export function BrowserDownloadsMenu({
 }
 
 function DownloadRow({
+  save,
   download,
   onReveal,
 }: {
+  save: boolean;
   download: BrowserDownload;
   onReveal: BrowserDownloadsMenuProps["onReveal"];
 }): ReactElement {
@@ -72,11 +81,11 @@ function DownloadRow({
               type="button"
               size="xs"
               variant="ghost"
-              aria-label={`Show in folder: ${download.fileName}`}
+              aria-label={`${save ? "Save" : "Show in folder"}: ${download.fileName}`}
               onClick={() => onReveal(download.downloadId)}
             >
               <FolderOpen className="size-3.5" aria-hidden="true" />
-              Show in folder
+              {save ? "Save" : "Show in folder"}
             </ShortcutButton>
           ) : null}
         </div>

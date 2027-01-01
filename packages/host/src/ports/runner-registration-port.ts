@@ -19,6 +19,7 @@ type Registration = Pick<
 export type RemoteRunnerAuthority = {
   readonly kind: "remote";
   readonly runnerId: string;
+  readonly displayName?: string;
   readonly proof: Redacted.Redacted;
 };
 export type RunnerAuthority =

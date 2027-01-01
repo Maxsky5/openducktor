@@ -1,3 +1,6 @@
+import { useBrowserLinkSource } from "@/lib/use-browser-link-source";
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { browserUnavailable } from "@openducktor/frontend-core/browser/browser-view";
 import { embeddedRunner } from "@openducktor/frontend-core/connection/runner-selection";
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import {
@@ -15,9 +18,9 @@ import {
   sessionPanelOwnerKey,
 } from "@/features/session-panels";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import type { BrowserBridge } from "@/lib/shell-bridge";
-import { BROWSER_TABS_NEED_LOCAL_APP } from "./browser-frame-display";
-import { useBrowserRuntime, useBrowserTabs } from "./browser-runtime";
+import { BrowserLauncher } from "./browser-new-tab";
+
+import { BrowserRuntimeScope, useBrowserRunners, type BrowserRuntime } from "./browser-runtime";
 import { BrowserTabContent } from "./browser-tab-content";
 import { browserTabPanelOwner } from "./browser-tab-placement";
 import type { BrowserTabsSnapshot } from "@openducktor/frontend-core/browser/browser-tabs-store";
@@ -27,74 +30,106 @@ export const useBrowserPanelModel = (
   owner: BrowserTabOwner | null,
   runnerId?: string | null,
 ): SessionPanelBrowserModel | null => {
-  const runtime = useBrowserRuntime();
-  const local = embeddedRunner(useRunners().data)?.runnerId;
-  const onMachine = runnerId === undefined || (!!runnerId && runnerId === local);
-  const snapshot = useBrowserTabs();
+  const { data } = useRunners();
+  const { host } = useClientConnection();
+  const runner =
+    runnerId === undefined
+      ? embeddedRunner(data)
+      : data?.runners.find((r) => r.runnerId === runnerId);
+  const runtimes = useBrowserRunners();
+  const runtime = runner && runtimes.get(runner.runnerId);
+  const source = useBrowserLinkSource(runner?.runnerId, owner?.workspaceId);
+  const blocked = !runner
+    ? "Select a runner for this work."
+    : runtime && runtime.surface !== "live"
+      ? null
+      : browserUnavailable(host, runner);
+  const snapshot = useSyncExternalStore(
+    runtime?.store.subscribe ?? subscribeNone,
+    runtime?.store.getSnapshot ?? noSnapshot,
+  );
   const ownerKey = owner === null ? null : browserTabOwnerKey(owner);
   const closingTabIds = useSyncExternalStore(
-    runtime.closingTabs.subscribe,
-    runtime.closingTabs.ids,
+    runtime?.closingTabs.subscribe ?? subscribeNone,
+    runtime?.closingTabs.ids ?? noIds,
   );
   const readOpeningTabIds = useCallback(
-    (): ReadonlySet<string> => (ownerKey === null ? NO_TAB_IDS : runtime.openingTabs.ids(ownerKey)),
+    (): ReadonlySet<string> =>
+      !runtime || ownerKey === null ? NO_TAB_IDS : runtime.openingTabs.ids(ownerKey),
     [ownerKey, runtime],
   );
-  const openingTabIds = useSyncExternalStore(runtime.openingTabs.subscribe, readOpeningTabIds);
-
-  const openTab = useCallback(
-    (tabId: string, address: string | null, tabOwner: BrowserTabOwner): Promise<void> => {
-      const tabOwnerKey = browserTabOwnerKey(tabOwner);
-      runtime.openingTabs.add(tabOwnerKey, tabId);
-      return runtime.requests
-        .open({ owner: tabOwner, tabId, address })
-        .then(() => runtime.store.untilListed(tabId))
-        .catch((cause: unknown) => {
-          runtime.openingTabs.remove(tabOwnerKey, tabId);
-          toast.error("Could not open the browser tab", { description: errorMessage(cause) });
-          throw cause;
-        });
-    },
-    [runtime],
-  );
-
-  // A closed tab stays hidden in every view: it leaves when the host list no longer has it.
-  const closeTab = useCallback(
-    (tabId: string): Promise<void> => {
-      runtime.closingTabs.add(tabId);
-      return runtime.requests.close(tabId).catch((cause: unknown) => {
-        runtime.closingTabs.remove(tabId);
-        throw cause;
-      });
-    },
-    [runtime],
+  const openingTabIds = useSyncExternalStore(
+    runtime?.openingTabs.subscribe ?? subscribeNone,
+    readOpeningTabIds,
   );
 
   const tabs = useMemo(
     () =>
-      ownerKey === null
+      !snapshot || ownerKey === null
         ? []
         : Array.from(snapshot.tabs.values()).filter(
             (tab) => browserTabOwnerKey(tab.owner) === ownerKey,
           ),
-    [snapshot.tabs, ownerKey],
+    [snapshot, ownerKey],
   );
 
   return useMemo(() => {
-    if (owner === null) return null;
+    if (!owner || !runtime || !snapshot || !ownerKey) return null;
+    const { openingTabs, closingTabs, requests, store } = runtime;
+    const openTab = async (tabId: string, address: string | null) => {
+      const choose = address === null && !!source?.preview;
+      openingTabs.add(ownerKey, tabId, choose);
+      if (choose) return;
+      try {
+        await requests.open({ owner, tabId, address });
+        await store.untilListed(tabId);
+      } catch (cause) {
+        openingTabs.remove(ownerKey, tabId);
+        toast.error("Could not open the browser tab", { description: errorMessage(cause) });
+        throw cause;
+      }
+    };
+    const closeTab = async (tabId: string) => {
+      if (openingTabs.choosing(tabId)) {
+        openingTabs.remove(ownerKey, tabId);
+        return;
+      }
+      closingTabs.add(tabId);
+      try {
+        await requests.close(tabId);
+      } catch (cause) {
+        closingTabs.remove(tabId);
+        throw cause;
+      }
+    };
     const panelOwner = browserTabPanelOwner(owner);
     const engine = snapshot.engine;
     return {
+      source,
       scopeKey: sessionPanelOwnerKey(panelOwner),
-      tabView: renderBrowserPanelTab,
+      tabView: (props) => (
+        <BrowserRuntimeScope runtime={runtime}>
+          {openingTabs.choosing(props.tab.entry.tabId) ? (
+            <BrowserLauncher
+              tabId={props.tab.entry.tabId}
+              workspaceId={owner.workspaceId}
+              addressFocusRequest={props.addressFocusRequest}
+              preview={source?.preview}
+              blocked={blocked}
+              open={(url) => openTab(props.tab.entry.tabId, url)}
+            />
+          ) : (
+            renderBrowserPanelTab(props)
+          )}
+        </BrowserRuntimeScope>
+      ),
       tabs,
-      isSynced: snapshot.status === "ready" && engine !== null,
-      startBlockedReason: onMachine
-        ? browserStartBlockedReason(snapshot, tabs.length, runtime.bridge)
-        : "Browser tabs need a repository folder on the host computer.",
+      isSynced: !!runner && snapshot.status === "ready" && engine !== null,
+      startBlockedReason:
+        blocked ?? browserStartBlockedReason(snapshot, tabs.length, runtime.surface),
       openingTabIds,
       closingTabIds,
-      openTab: (tabId, address) => openTab(tabId, address, owner),
+      openTab,
       startTab: (tabId) => {
         runtime.requests.start(tabId).catch((cause: unknown) => {
           // The tab shows a host failure, and a missing tab leaves the panel.
@@ -104,9 +139,23 @@ export const useBrowserPanelModel = (
       },
       closeTab,
     } satisfies SessionPanelBrowserModel;
-  }, [onMachine, closeTab, closingTabIds, openTab, openingTabIds, owner, runtime, snapshot, tabs]);
+  }, [
+    source,
+    ownerKey,
+    runner,
+    blocked,
+    closingTabIds,
+    openingTabIds,
+    owner,
+    runtime,
+    snapshot,
+    tabs,
+  ]);
 };
 
+const subscribeNone = () => () => {};
+const noSnapshot = () => null;
+const noIds = () => NO_TAB_IDS;
 const NO_TAB_IDS: ReadonlySet<string> = new Set();
 
 /**
@@ -116,19 +165,17 @@ const NO_TAB_IDS: ReadonlySet<string> = new Set();
 const browserStartBlockedReason = (
   snapshot: BrowserTabsSnapshot,
   ownerTabCount: number,
-  bridge: BrowserBridge,
+  surface: BrowserRuntime["surface"],
 ): string | null => {
   const { engine } = snapshot;
-  if (bridge.surface === "frame" && bridge.frames === null) {
-    return BROWSER_TABS_NEED_LOCAL_APP;
-  }
+
   if (snapshot.status === "error") {
     return `Browser tabs are not available: ${snapshot.error ?? "the host did not answer."}`;
   }
   if (snapshot.status === "loading" || engine === null) {
     return "Browser tabs are loading.";
   }
-  if (bridge.surface === "electron" && engine.kind !== "ready") {
+  if (surface === "electron" && engine.kind !== "ready") {
     return browserEngineNotReadyMessage(engine);
   }
   if (ownerTabCount >= BROWSER_TAB_LIMIT) {

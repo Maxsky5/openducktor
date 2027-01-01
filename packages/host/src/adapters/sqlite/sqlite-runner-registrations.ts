@@ -354,7 +354,7 @@ export const createSqliteRunnerRegistrations = (
           const [match] = yield* session.execute(
             (db) =>
               db
-                .select({ runnerId: credentials.runnerId })
+                .select({ runnerId: credentials.runnerId, displayName: runners.displayName })
                 .from(credentials)
                 .innerJoin(runners, eq(runners.runnerId, credentials.runnerId))
                 .where(

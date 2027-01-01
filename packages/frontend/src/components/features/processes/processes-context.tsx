@@ -1,17 +1,16 @@
+import { browserLinkSource } from "@openducktor/frontend-core/browser/browser-links";
+import { useShellPlatform } from "@/lib/shell-platform";
+import { showLinkMenu } from "@/lib/link-open";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
-import {
-  REMOTE_PROCESSES_CAPABILITY,
-  type RunnerSummary,
-  type WorkspaceProcessList,
-} from "@openducktor/contracts";
-import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
+import { REMOTE_PROCESSES_CAPABILITY, type RunnerSummary } from "@openducktor/contracts";
+import { useHostConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import {
   workspaceProcessQueryKeys,
   workspaceProcessesQueryOptions,
 } from "@openducktor/frontend-core/queries/workspace-processes";
-import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   type PropsWithChildren,
@@ -53,10 +52,9 @@ export type ProcessesActions = {
   detach(rect: FloatingWindowRect): void;
   /** Turns the floating window back into the flyout of the rail. */
   attach(): void;
-  runnerId: string;
-  /** The runner of the list, when there are several. */
-  runner: RunnerSummary | null;
-  openUrl: ((url: string) => void) | null;
+  runners: readonly RunnerSummary[];
+  showRunner: boolean;
+  openUrl: (runner: RunnerSummary, url: string, workspaceId: string) => void;
 };
 
 /**
@@ -107,29 +105,78 @@ function useAgentStudioTaskId(): string | null {
   return new URLSearchParams(location.search).get("task");
 }
 
+function useProcessLink() {
+  const host = useHostConnection();
+  const localHost = useLocalHost();
+  const { portForwards, forwardServer } = useShellPlatform();
+  const localId = useLocalRunner()?.runnerId;
+  const openExternalUrl = useOpenExternalUrl();
+  const openUrl = useCallback(
+    (runner: RunnerSummary, url: string, workspaceId: string) => {
+      if (runner.runnerId !== localId) {
+        const anchor = document.activeElement?.getBoundingClientRect() ?? {
+          x: innerWidth / 2,
+          y: innerHeight / 2,
+          width: 0,
+          height: 0,
+        };
+        showLinkMenu(url, anchor, {
+          processPort: true,
+          ...browserLinkSource(
+            host,
+            runner,
+            workspaceId,
+            false,
+            portForwards,
+            forwardServer ?? "local",
+            (text) => toast.info(text),
+          ),
+        });
+        return;
+      }
+      void (async () => {
+        try {
+          // The web runner asks its host for the system browser, so a failure has a reason.
+          if (localHost === "web") await host.client.openExternalUrl(runner.runnerId, url);
+          else await openExternalUrl(url);
+        } catch (error) {
+          toast.error(`Could not open ${url}`, { description: errorMessage(error) });
+        }
+      })();
+    },
+    [host, localHost, openExternalUrl, localId, portForwards, forwardServer],
+  );
+  return openUrl;
+}
+
 /**
- * Owns the Processes view: the flyout of the rail, the floating window, and the one live read that
- * every reader shares. The read runs often only while the view is open. Readers take the actions,
- * the view state, and the window placement from separate contexts, so each one renders again only
- * for its own part.
+ * The rail and the floating window share one read per online runner.
+ * Separate contexts keep window moves from rendering the list again.
  */
 export function ProcessesProvider({ children }: PropsWithChildren): ReactElement {
-  const localHost = useLocalHost();
-  const hostClient = useHostClient();
-  const openExternalUrl = useOpenExternalUrl();
-  const { activeWorkspace } = useWorkspaceScope();
+  const { activeWorkspace, workspaces } = useWorkspaceScope();
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const studioTaskId = useAgentStudioTaskId();
   const choice = useRunnerSelection(activeWorkspace);
   const supported = useHostCapability(REMOTE_PROCESSES_CAPABILITY);
-  const runner = supported && activeWorkspace && choice.ready ? choice.runner : null;
-  const runnerId = runner?.runnerId;
-  const localRunner = useLocalRunner();
-  const canOpen = !!runnerId && localRunner?.runnerId === runnerId;
+  const runners = useMemo(
+    () =>
+      supported
+        ? (choice.list?.runners.filter(
+            (runner) =>
+              runner.status === "online" &&
+              workspaces.some((w) =>
+                w.checkouts.some((c) => c.runnerId === runner.runnerId && c.checkout),
+              ),
+          ) ?? [])
+        : [],
+    [choice.list, supported, workspaces],
+  );
+  const openUrl = useProcessLink();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"flyout" | "floating">("flyout");
   const [floatingRect, setFloatingRect] = useState<FloatingWindowRect | null>(null);
-  const view: ProcessesView = runner && open ? mode : "closed";
+  const view: ProcessesView = runners.length && open ? mode : "closed";
   const focus = useMemo(
     () =>
       studioTaskId && activeWorkspaceId
@@ -153,39 +200,23 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
     setMode("flyout");
     setOpen(true);
   }, []);
-  const openUrl = useCallback(
-    (url: string) => {
-      if (!canOpen) return;
-      void (async () => {
-        try {
-          // The web runner asks its host for the system browser, so a failure has a reason.
-          if (localHost === "web") await hostClient.openExternalUrl(runnerId, url);
-          else await openExternalUrl(url);
-        } catch (error) {
-          toast.error(`Could not open ${url}`, { description: errorMessage(error) });
-        }
-      })();
-    },
-    [hostClient, localHost, openExternalUrl, canOpen, runnerId],
-  );
   const actions = useMemo(
     (): ProcessesActions | null =>
-      runner
+      runners.length
         ? {
-            runnerId: runner.runnerId,
-            runner: choice.showRunner ? runner : null,
+            runners,
+            showRunner: choice.showRunner,
             activeWorkspaceId,
             toggleProcesses,
             closeProcesses,
             detach,
             attach,
-            openUrl: canOpen ? openUrl : null,
+            openUrl,
           }
         : null,
     [
-      runner,
+      runners,
       choice.showRunner,
-      canOpen,
       activeWorkspaceId,
       toggleProcesses,
       closeProcesses,
@@ -194,7 +225,8 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
       openUrl,
     ],
   );
-  const unavailable = activeWorkspace && !choice.isPending ? choice.reason : null;
+  const unavailable =
+    !runners.length && activeWorkspace && !choice.isPending ? choice.reason : null;
   const rail = useMemo(
     () => (supported ? { unavailable, toggleProcesses, closeProcesses, detach } : null),
     [supported, unavailable, toggleProcesses, closeProcesses, detach],
@@ -209,7 +241,9 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
       <RailContext value={rail}>
         <ViewStateContext value={viewState}>
           <PlacementContext value={placement}>
-            {runnerId ? <LiveProcessRead runnerId={runnerId} open={view !== "closed"} /> : null}
+            {runners.map(({ runnerId }) => (
+              <LiveProcessRead key={runnerId} runnerId={runnerId} open={view !== "closed"} />
+            ))}
             {children}
           </PlacementContext>
         </ViewStateContext>
@@ -288,20 +322,6 @@ function useRefreshWhenWorkspacesClose(runnerId: string): void {
     if (closed)
       void queryClient.invalidateQueries({ queryKey: workspaceProcessQueryKeys.list(runnerId) });
   }, [ids, queryClient, runnerId]);
-}
-
-/**
- * The shared list of all open workspaces, without a read of its own. `select` keeps a reader
- * from rendering again when its part of the list stays the same.
- */
-export function useProcessList<T>(select: (list: WorkspaceProcessList) => T): UseQueryResult<T> {
-  // The options keep the read, because the query takes the options of its last reader.
-  const actions = useProcessesActions();
-  return useQuery({
-    ...workspaceProcessesQueryOptions(actions?.runnerId ?? null),
-    enabled: false,
-    select,
-  });
 }
 
 /** The actions of the Processes view, or null without a selected checkout. */

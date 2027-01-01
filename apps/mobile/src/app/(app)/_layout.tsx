@@ -94,7 +94,10 @@ const scopePreloads: NonNullable<ComponentProps<typeof Stack>["UNSTABLE_router"]
  */
 function AppStack({ children }: PropsWithChildren): ReactElement {
   const theme = useNativeStackTheme();
-  const swipeBack = useSwipeBackNativeProps(isPushedScreen);
+  // A horizontal drag in the browser can select text or move a page element.
+  const swipeBack = useSwipeBackNativeProps(
+    (name) => name !== "work/browser" && isPushedScreen(name),
+  );
   const navigation = useNavigation();
   const { key: layoutKey } = useRoute();
   const attachedSnapshot = useNavigationState((state) => {
@@ -233,6 +236,7 @@ export default function AppLayout(): ReactElement {
           <Stack.Screen name={TASK_DETAILS_SCREEN} options={taskScreenOptions} />
           <Stack.Screen name="work/file" options={detailScreenOptions} />
           <Stack.Screen name="work/documents" options={detailScreenOptions} />
+          <Stack.Screen name="work/browser" options={{ headerShown: false }} />
           <Stack.Screen name="work/terminal" options={{ animation: "none" }} />
           <Stack.Screen name="workspace-switcher" options={sheetOptions("Workspaces")} />
           <Stack.Screen name="link-runner" options={fullSheetOptions("Link another runner")} />

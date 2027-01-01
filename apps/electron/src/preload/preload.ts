@@ -48,6 +48,7 @@ import {
   ELECTRON_NOTIFICATION_REQUEST_PERMISSION_CHANNEL,
   ELECTRON_NOTIFICATION_SHOW_CHANNEL,
   ELECTRON_OPEN_EXTERNAL_URL_CHANNEL,
+  ELECTRON_PORT_FORWARD_CHANNEL,
   ELECTRON_REMOTE_ACCESS_CHANNEL,
   ELECTRON_SHORTCUT_APPLY_CHANNEL,
   ELECTRON_SHORTCUT_EVENT_CHANNEL,
@@ -255,6 +256,14 @@ const electronApi: OpenDucktorElectronApi = {
   selectHost: () => ipcRenderer.invoke(ELECTRON_HOST_SELECT_CHANNEL),
   setNativeTheme: (theme) =>
     ipcRenderer.invoke(ELECTRON_NATIVE_THEME_CHANNEL, themePreferenceSchema.unwrap().parse(theme)),
+  async previewPort(input) {
+    const failure = z
+      .string()
+      .nullable()
+      .parse(await ipcRenderer.invoke(ELECTRON_PORT_FORWARD_CHANNEL, { type: "preview", input }));
+    if (failure !== null) throw new Error(failure);
+  },
+  forwardPort: async (command) => ipcRenderer.invoke(ELECTRON_PORT_FORWARD_CHANNEL, command),
   hostChannelEndpoint: async () =>
     electronHostChannelEndpointSchema.parse(
       await ipcRenderer.invoke(ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL),

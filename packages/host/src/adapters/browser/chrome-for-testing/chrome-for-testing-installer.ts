@@ -40,7 +40,7 @@ type ChromeForTestingInstallationInput = {
   readonly configRoot: string;
   readonly archive: ChromeForTestingArchive;
   readonly fetch: ChromeForTestingFetch;
-  readonly extract: ChromeArchiveExtractor;
+  readonly resolveExtractor: Effect.Effect<ChromeArchiveExtractor, ChromeForTestingInstallError>;
 };
 
 /** The install of the pinned version on this host. */
@@ -65,7 +65,10 @@ export const createChromeForTestingInstallation = (
   const root = path.join(input.configRoot, "browser", "chrome-for-testing");
   const versionDirectory = path.join(root, CHROME_FOR_TESTING_VERSION);
   const markerFile = path.join(versionDirectory, INSTALL_MARKER);
-  const stagingDirectory = path.join(root, `.download-${CHROME_FOR_TESTING_VERSION}`);
+  const stagingDirectory = path.join(
+    root,
+    `.download-${CHROME_FOR_TESTING_VERSION}-${crypto.randomUUID()}`,
+  );
   const archiveFile = path.join(stagingDirectory, `chrome-${archive.platform}.zip`);
   const extractDirectory = path.join(stagingDirectory, "extract");
   const executable = path.join(versionDirectory, ...archive.executable);
@@ -180,7 +183,8 @@ export const createChromeForTestingInstallation = (
   const removeOtherVersions = Effect.gen(function* () {
     const entries = yield* fileOperation(`Could not read ${root}`, () => readdir(root));
     for (const entry of entries) {
-      if (entry === CHROME_FOR_TESTING_VERSION) continue;
+      if (entry === CHROME_FOR_TESTING_VERSION || /^\.download-.*-[a-f0-9]{8}-/.test(entry))
+        continue;
       const folder = path.join(root, entry);
       yield* fileOperation(
         `Chrome for Testing ${CHROME_FOR_TESTING_VERSION} is installed, but OpenDucktor could not remove the old folder ${folder}. Remove it, then retry`,
@@ -197,6 +201,7 @@ export const createChromeForTestingInstallation = (
       yield* fileOperation(`Could not create ${extractDirectory}`, () =>
         mkdir(extractDirectory, { recursive: true }),
       );
+      const extract = yield* input.resolveExtractor;
       const downloaded = yield* download(report);
       report({ kind: "verifying", version: CHROME_FOR_TESTING_VERSION });
       if (downloaded.receivedBytes !== archive.sizeBytes || downloaded.sha256 !== archive.sha256) {
@@ -204,7 +209,7 @@ export const createChromeForTestingInstallation = (
           `The Chrome for Testing download does not match the pinned SHA-256 checksum (expected ${archive.sha256}, got ${downloaded.sha256}). OpenDucktor deleted the file. Retry the download.`,
         );
       }
-      yield* input.extract(archiveFile, extractDirectory);
+      yield* extract(archiveFile, extractDirectory);
       const extractedExecutable = path.join(extractDirectory, ...archive.executable);
       yield* fileOperation(
         `The Chrome for Testing archive has no browser file ${archive.executable.join("/")}`,
@@ -220,6 +225,7 @@ export const createChromeForTestingInstallation = (
           }),
         ),
       );
+      if (yield* isInstalled) return;
       yield* fileOperation(`Could not replace ${versionDirectory}`, () =>
         rm(versionDirectory, { recursive: true, force: true }),
       );

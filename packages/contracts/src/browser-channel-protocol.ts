@@ -106,3 +106,79 @@ export const decodeBrowserClientMessage = (bytes: Uint8Array): BrowserClientMess
 
 export const decodeBrowserServerMessage = (bytes: Uint8Array): BrowserServerMessage =>
   browserServerMessageSchema.parse(JSON.parse(decodeText(bytes)));
+
+export const BROWSER_VIDEO_CAPABILITY = "browser.video.vp8.v1";
+
+const modifiers = z.strictObject({
+  ctrl: z.boolean(),
+  alt: z.boolean(),
+  shift: z.boolean(),
+  meta: z.boolean(),
+});
+const point = { x: coordinateSchema, y: coordinateSchema, modifiers };
+export const BROWSER_TEXT_LIMIT = 65_536;
+export const BROWSER_TEXT_LIMIT_MESSAGE =
+  "Select or paste less text. The limit is 65,536 UTF-16 units.";
+const text = z.string().max(BROWSER_TEXT_LIMIT);
+const id = z.int().nonnegative();
+export const browserViewClientSchema = z.discriminatedUnion("type", [
+  ...browserClientMessageSchema.options,
+  z.strictObject({ type: z.literal("video"), codec: z.literal("vp8") }),
+  z.strictObject({ type: z.literal("picture_shown"), pictureId: id }),
+  z.strictObject({
+    type: z.literal("page_area"),
+    width: z.int().positive().max(3840),
+    height: z.int().positive().max(2160),
+    claim: z.boolean(),
+  }),
+  z.strictObject({
+    type: z.literal("pointer"),
+    action: z.enum(["move", "down", "up"]),
+    ...point,
+    button: z.enum(["none", "left", "middle", "right"]),
+    clickCount: z.int().nonnegative(),
+    /** A mobile tap requests a focus result on release, on this view only. */
+    tapId: id.optional(),
+  }),
+  z.strictObject({ type: z.literal("wheel"), ...point, deltaX: z.number(), deltaY: z.number() }),
+  z.strictObject({
+    type: z.literal("key"),
+    action: z.enum(["down", "up"]),
+    key: z.string().max(128),
+    code: z.string().max(128),
+    text: text.nullable(),
+    repeat: z.boolean(),
+    modifiers,
+  }),
+  z.strictObject({ type: z.literal("compose"), text, selectionStart: id, selectionEnd: id }),
+  z.strictObject({ type: z.literal("insert_text"), text }),
+  z.strictObject({ type: z.literal("copy"), requestId: id, cut: z.boolean() }),
+  z.strictObject({ type: z.literal("cut_result"), requestId: id, written: z.boolean() }),
+  z.strictObject({ type: z.literal("picker"), enabled: z.boolean() }),
+]);
+export type BrowserViewClientMessage = z.infer<typeof browserViewClientSchema>;
+export const browserViewServerSchema = z.discriminatedUnion("type", [
+  ...browserServerMessageSchema.options,
+  z.strictObject({ type: z.literal("tap_result"), tapId: id, editable: z.boolean() }),
+  z.strictObject({
+    type: z.literal("picture"),
+    codec: z.literal("vp8").optional(),
+    pictureId: id,
+    width: z.number().positive(),
+    height: z.number().positive(),
+  }),
+  z.strictObject({
+    type: z.literal("page_state"),
+    cursor: z.string(),
+    editable: z.boolean(),
+    acceptsInput: z.boolean(),
+  }),
+  z.strictObject({
+    type: z.literal("copied"),
+    requestId: id,
+    text,
+    cut: z.literal(true).optional(),
+  }),
+  z.strictObject({ type: z.literal("reveal"), box: browserBoxSchema }),
+]);
+export type BrowserViewServerMessage = z.infer<typeof browserViewServerSchema>;

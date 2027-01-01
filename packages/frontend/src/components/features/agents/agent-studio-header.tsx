@@ -106,7 +106,11 @@ export const AgentStudioHeader = memo(function AgentStudioHeader({
       }
       actions={
         <>
-          <TaskServerPortsMenu taskId={model.taskId} className="shrink-0" />
+          <TaskServerPortsMenu
+            taskId={model.taskId}
+            runnerId={model.taskRunnerId}
+            className="shrink-0"
+          />
           {model.pullRequest ? (
             <PullRequestLink pullRequest={model.pullRequest} className="shrink-0" />
           ) : null}

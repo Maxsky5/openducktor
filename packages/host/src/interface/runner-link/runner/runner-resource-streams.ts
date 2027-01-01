@@ -1,3 +1,5 @@
+import type { ServePortStream } from "../../../ports/runner-stream-port";
+import type { BrowserService } from "../../../application/browser/browser-service-types";
 import { LOCAL_ATTACHMENT_BYTE_LIMIT, REMOTE_MAX_REPLY_BYTES } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { RunnerAttachments } from "../../../application/attachments/local-attachment-service";
@@ -13,12 +15,16 @@ import { serveTerminalStream } from "./runner-terminal-stream";
 export const createRunnerResourceStreams =
   ({
     transfer,
+    browser,
+    servePortStream,
     attachments,
     commands,
     openMediaFileStream,
     terminals,
   }: {
     transfer: RunnerStreamHandler;
+    browser: BrowserService;
+    servePortStream: ServePortStream;
     attachments: RunnerAttachments;
     commands: RunnerCommandRunner;
     openMediaFileStream: OpenMediaFileStream;
@@ -29,6 +35,14 @@ export const createRunnerResourceStreams =
       switch (resource.purpose) {
         case "runner_transfer":
           return await transfer(resource, stream, signal);
+        case "port":
+          await servePortStream(resource, stream, signal);
+          return { result: null };
+        case "browser_view":
+          await Effect.runPromise(browser.view(resource.tabId, resource.clientId, stream), {
+            signal,
+          });
+          return { result: null };
         case "terminal":
           await serveTerminalStream(terminals, stream, signal);
           return { result: null };
@@ -42,12 +56,11 @@ export const createRunnerResourceStreams =
             throw new HostValidationError({
               message: "The attachment transfer ended before the file was complete.",
             });
-          return {
-            result: await Effect.runPromise(
-              attachments.stageBytes({ name: resource.name, bytes }),
-              { signal },
-            ),
-          };
+          const file = { name: resource.name, bytes };
+          const result = resource.browserUpload
+            ? await Effect.runPromise(browser.stageUpload(resource.browserUpload, file), { signal })
+            : await Effect.runPromise(attachments.stageBytes(file), { signal });
+          return { result };
         }
         case "preview": {
           const { bytes, name } = await Effect.runPromise(attachments.preview(resource.path), {

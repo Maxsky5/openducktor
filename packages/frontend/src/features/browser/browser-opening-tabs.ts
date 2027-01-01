@@ -3,11 +3,12 @@ import type { BrowserTabsStore } from "@openducktor/frontend-core/browser/browse
 import { withId, withoutId } from "./tab-id-set";
 
 /**
- * The browser tabs that this client asked to open and that the host has not listed yet. All views
+ * New tabs on this client, including tabs that still need a destination. All views
  * of an owner share them, so every view keeps a new browser tab in its layout. A tab leaves the set
  * when the host lists it, when it closes before the list shows it, or when the open fails.
  */
 export const createBrowserOpeningTabs = (store: Pick<BrowserTabsStore, "onChange">) => {
+  const choosing = new Set<string>();
   const empty: ReadonlySet<string> = new Set();
   /** One set for each owner. A change replaces the set of its owner. */
   const idsByOwner = new Map<string, ReadonlySet<string>>();
@@ -24,6 +25,7 @@ export const createBrowserOpeningTabs = (store: Pick<BrowserTabsStore, "onChange
   const remove = (ownerKey: string, tabId: string): void => {
     const current = idsByOwner.get(ownerKey);
     if (!current?.has(tabId)) return;
+    choosing.delete(tabId);
     set(ownerKey, withoutId(current, tabId));
   };
   store.onChange((change) => {
@@ -36,9 +38,12 @@ export const createBrowserOpeningTabs = (store: Pick<BrowserTabsStore, "onChange
       return () => listeners.delete(listener);
     },
     ids,
-    add(ownerKey: string, tabId: string): void {
+    choosing: (tabId: string) => choosing.has(tabId),
+    add(ownerKey: string, tabId: string, choose = false): void {
       const current = ids(ownerKey);
-      if (current.has(tabId)) return;
+      if (current.has(tabId) && choosing.has(tabId) === choose) return;
+      if (choose) choosing.add(tabId);
+      else choosing.delete(tabId);
       set(ownerKey, withId(current, tabId));
     },
     remove,

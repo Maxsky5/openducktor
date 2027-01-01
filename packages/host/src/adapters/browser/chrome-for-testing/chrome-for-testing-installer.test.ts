@@ -7,6 +7,7 @@ import type { BrowserEngineState } from "@openducktor/contracts";
 import { Cause, Effect, Exit, Fiber } from "effect";
 import {
   type ChromeArchiveExtractor,
+  ChromeForTestingInstallError,
   type ChromeForTestingFetch,
   createChromeForTestingInstallation,
 } from "./chrome-for-testing-installer";
@@ -45,7 +46,11 @@ const fakeExtract: ChromeArchiveExtractor = (_archive, destination) =>
   });
 
 const setUp = async (
-  options: { fetch?: ChromeForTestingFetch; archive?: ChromeForTestingArchive } = {},
+  options: {
+    fetch?: ChromeForTestingFetch;
+    archive?: ChromeForTestingArchive;
+    resolveExtractor?: Effect.Effect<ChromeArchiveExtractor, ChromeForTestingInstallError>;
+  } = {},
 ) => {
   const configRoot = await mkdtemp(path.join(tmpdir(), "odt-cft-install-"));
   const states: BrowserEngineState[] = [];
@@ -53,7 +58,7 @@ const setUp = async (
     configRoot,
     archive: options.archive ?? archiveFor(ARCHIVE_BYTES),
     fetch: options.fetch ?? serve(ARCHIVE_BYTES),
-    extract: fakeExtract,
+    resolveExtractor: options.resolveExtractor ?? Effect.succeed(fakeExtract),
   });
   return {
     configRoot,
@@ -66,6 +71,14 @@ const setUp = async (
 };
 
 describe("createChromeForTestingInstallation", () => {
+  test("checks the archive tool before starting a download", async () => {
+    const { install, states } = await setUp({
+      resolveExtractor: Effect.fail(new ChromeForTestingInstallError({ message: "Missing unzip" })),
+    });
+    await expect(Effect.runPromise(install())).rejects.toThrow("Missing unzip");
+    expect(states).toEqual([]);
+  });
+
   test("downloads, checks, and installs the pinned version, then reports it as installed", async () => {
     const { installation, states, root, install } = await setUp();
     expect(await Effect.runPromise(installation.isInstalled)).toBe(false);

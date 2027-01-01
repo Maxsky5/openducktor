@@ -1,3 +1,6 @@
+import { useContentLinks } from "@/lib/content-runner";
+import { showLinkMenu } from "@/lib/link-open";
+import { loopbackLink } from "@openducktor/frontend-core/browser/browser-links";
 import { HtmlPreviewViewport } from "../../file-preview/html-preview-viewport";
 import type { ArtifactPreviewEnvironment } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -139,6 +142,7 @@ function HtmlPreviewContent({
   contentKey: string;
   environment: PreviewEnvironmentState;
 }): ReactElement {
+  const source = useContentLinks();
   const openExternalUrl = useOpenExternalUrl();
   const [mode, setMode] = useState<PreviewMode | null>(null);
   const [fullscreenHtml, setFullscreenHtml] = useState<string | null>(null);
@@ -176,6 +180,11 @@ function HtmlPreviewContent({
   };
 
   const handleOpenLink = (url: string) => {
+    if (loopbackLink(url)) {
+      const frame = document.activeElement;
+      if (frame) showLinkMenu(url, frame.getBoundingClientRect(), source);
+      return;
+    }
     void openExternalUrl(url).catch((cause: unknown) => {
       toast.error("Failed to open link", { description: errorMessage(cause) });
     });

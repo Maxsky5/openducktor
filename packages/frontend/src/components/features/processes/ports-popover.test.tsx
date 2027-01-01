@@ -48,7 +48,7 @@ test("enters the ports from the list with the arrow keys", async () => {
 test("opens a port and closes the list", async () => {
   const { view, onOpenUrl } = await openList();
   fireEvent.click(view.getByRole("button", { name: "Open :8080" }));
-  expect(onOpenUrl).toHaveBeenCalledWith("http://127.0.0.1:8080/");
+  expect(onOpenUrl).toHaveBeenCalledWith("http://127.0.0.1:8080/", items[2]);
   await waitFor(() => expect(view.queryByRole("dialog", { name: "Ports of web" })).toBeNull());
 });
 

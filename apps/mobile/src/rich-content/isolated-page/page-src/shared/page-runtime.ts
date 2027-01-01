@@ -42,9 +42,14 @@ export type PageElement = {
   getBoundingClientRect(): PageRect;
   addEventListener(type: "click", listener: (event: PageClickEvent) => void): void;
   addEventListener(
-    type: "mousedown" | "pointerdown",
-    listener: (event: PagePointerEvent) => void,
+    type: "mousedown",
+    listener: (event: PageMouseEvent) => void,
     options: { capture: boolean },
+  ): void;
+  addEventListener(
+    type: "pointerdown" | "pointermove" | "pointerrawupdate" | "pointerup" | "pointercancel",
+    listener: (event: PagePointerEvent) => void,
+    options: { capture: boolean; passive?: boolean },
   ): void;
   addEventListener(
     type: "touchstart" | "touchmove" | "touchend" | "touchcancel",
@@ -53,12 +58,20 @@ export type PageElement = {
   ): void;
 };
 
-type PagePointerEvent = {
+type PageMouseEvent = {
   preventDefault(): void;
   stopPropagation(): void;
 };
 
+type PagePointerEvent = PageMouseEvent & {
+  readonly pointerId: number;
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly timeStamp: number;
+};
+
 type PageTouchEvent = {
+  readonly timeStamp: number;
   readonly type: string;
   readonly target: object | null;
   readonly touches: ArrayLike<{ readonly clientX: number; readonly clientY: number }>;
@@ -68,14 +81,27 @@ type PageTouchEvent = {
 };
 
 type PageClickEvent = { readonly target: PageElement | null; preventDefault(): void };
-type PageMessageEvent = { readonly data: string };
+type PageMessageEvent = { readonly data: string | ArrayBuffer };
 type PageErrorEvent = { readonly message: string };
 type PageRejectionEvent = { readonly reason: Error | string | null };
 
+type PageTextArea = PageElement & {
+  value: string;
+  focus(): void;
+  blur(): void;
+  addEventListener(type: "focus" | "blur" | "compositionstart", listener: () => void): void;
+  addEventListener(type: "compositionend", listener: (event: { data: string }) => void): void;
+  addEventListener(
+    type: "input" | "beforeinput",
+    listener: (event: { inputType: string; isComposing: boolean; preventDefault(): void }) => void,
+  ): void;
+};
 type PageDocument = {
   readonly documentElement: PageElement;
   readonly fonts: { load(font: string): Promise<readonly object[]> };
   getElementById(id: string): PageElement | null;
+  createElement(tagName: "textarea"): PageTextArea;
+  createElement(tagName: "canvas"): PageCanvas;
   createElement(tagName: string): PageElement;
   addEventListener(type: "message", listener: (event: PageMessageEvent) => void): void;
 };
@@ -89,23 +115,47 @@ type PageWindow = {
 };
 
 type PageResizeObserver = { observe(target: PageElement): void };
+type PageBitmap = { width: number; height: number; close(): void };
 type PageImage = { src: string; decode(): Promise<void> };
-type PageCanvas = {
+type PageCanvas = PageElement & {
   width: number;
   height: number;
+  getContext(
+    type: "bitmaprenderer",
+    options: { alpha: boolean },
+  ): {
+    transferFromImageBitmap(bitmap: PageBitmap): void;
+  } | null;
   getContext(type: "2d"): {
     drawImage(image: PageImage, x: number, y: number, width: number, height: number): void;
   } | null;
   toDataURL(type: "image/png"): string;
 };
 
-declare const document: PageDocument & { createElement(tagName: "canvas"): PageCanvas };
+declare const document: PageDocument;
 declare const window: PageWindow & { readonly devicePixelRatio: number };
 declare const ResizeObserver: new (callback: () => void) => PageResizeObserver;
 declare const Image: new () => PageImage;
+declare function createImageBitmap(blob: Blob): Promise<PageBitmap>;
+declare function atob(encoded: string): string;
+declare class Blob {
+  constructor(parts: Uint8Array[], options: { type: string });
+}
 declare const XMLSerializer: new () => { serializeToString(node: PageElement): string };
 
 export const pageDocument: PageDocument = document;
+
+function jpegBytes(jpeg: string) {
+  const raw = atob(jpeg);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+export function decodePagePicture(jpeg: string | Uint8Array): Promise<PageBitmap> {
+  const bytes = jpeg instanceof Uint8Array ? jpeg : jpegBytes(jpeg);
+  return createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+}
 
 /**
  * Draws an element, such as a diagram SVG, into a PNG data URL of `size` at the screen pixel
@@ -140,6 +190,7 @@ export const pageRoot = (): PageElement => {
 };
 
 export type PageChannelHandlers<Inbound> = {
+  decodeBinary?: (bytes: ArrayBuffer) => Inbound;
   onMessage: (message: Inbound) => void;
   /** An app message or a page script failed. The text says what failed. */
   onFailure: (message: string) => void;
@@ -160,6 +211,14 @@ export const startPageChannel = <Inbound, Outbound>(
   const receive = (event: PageMessageEvent): void => {
     if (event === lastEvent) return;
     lastEvent = event;
+    if (event.data instanceof ArrayBuffer && handlers.decodeBinary) {
+      try {
+        handlers.onMessage(handlers.decodeBinary(event.data));
+      } catch {
+        handlers.onFailure("The browser picture is invalid.");
+      }
+      return;
+    }
     const decoded = decodePageMessage(channel.inbound, String(event.data));
     if (decoded.ok) handlers.onMessage(decoded.message);
     else handlers.onFailure(`The page cannot read an app message: ${decoded.error}`);

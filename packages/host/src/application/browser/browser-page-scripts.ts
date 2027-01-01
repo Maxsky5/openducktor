@@ -1,9 +1,40 @@
+import { BROWSER_TEXT_LIMIT, browserBoxSchema } from "@openducktor/contracts";
+import { z } from "zod";
+
 /**
  * Scripts that the host runs in an isolated world of each page. Page code cannot see an isolated
  * world, but the world shares the DOM. Each script reports through one binding of that world.
  */
 export const BROWSER_HOST_WORLD = "__openducktor_host";
 export const BROWSER_HOST_BINDING = "__openducktorHost";
+
+export const hostWorldMessageSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("view_state"), cursor: z.string(), editable: z.boolean() }),
+  z.object({
+    type: z.literal("page_info"),
+    title: z.string(),
+    icon: z.string().nullable(),
+    origin: z.string(),
+  }),
+  z.object({
+    type: z.literal("anchor_boxes"),
+    boxes: z.array(
+      z.object({
+        view: z.string().default(""),
+        annotationId: z.string(),
+        box: browserBoxSchema.nullable(),
+      }),
+    ),
+  }),
+  /** `innerWidth` and `innerHeight` of the top document. */
+  z.object({
+    type: z.literal("page_size"),
+    width: z.number().nonnegative(),
+    height: z.number().nonnegative(),
+  }),
+  /** The viewport box of an element that the page scrolled to. */
+  z.object({ type: z.literal("reveal_box"), view: z.string().optional(), box: browserBoxSchema }),
+]);
 
 /** The agent marker is a ring of this size, and its pulse grows to 1.5 times this size. */
 const AGENT_MARKER_PX = 28;
@@ -109,6 +140,40 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
       marker.style.setProperty("visibility", markerVisibility(), "important");
     }
   };
+  let watching = false;
+  let previousState = "";
+  const textFields = "textarea,input:not([type]),input:is([type=text],[type=search],[type=email],[type=password],[type=url],[type=tel],[type=number])";
+  const focusedField = () => {
+    let field = document.activeElement;
+    while (field) {
+      // Only open shadow roots and same-origin documents expose their focused element.
+      if (field.localName === "iframe") field = field.contentDocument?.activeElement;
+      else if (field.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
+      else break;
+    }
+    return field;
+  };
+  globalThis.__odtEditable = () => {
+    const field = focusedField();
+    return !!field && (field.isContentEditable ||
+      (field.matches(textFields) && !field.disabled && !field.readOnly));
+  };
+  const reportState = (event) => {
+    if (!watching) return;
+    const editable = globalThis.__odtEditable();
+    const cursor = event?.target instanceof Element
+      ? getComputedStyle(event.target).cursor.split(",").pop().trim()
+      : "default";
+    const state = { type: "view_state", cursor, editable };
+    const encoded = JSON.stringify(state);
+    if (previousState !== encoded) {
+      previousState = encoded;
+      send(state);
+    }
+  };
+  for (const name of ["pointermove", "focusin", "focusout", "pointerup"]) {
+    addEventListener(name, reportState, true);
+  }
   let anchors = [];
   let anchorFrame = 0;
   let lastAnchorReport = "";
@@ -160,11 +225,11 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
   const reportAnchors = () => {
     anchorFrame = 0;
     const boxes = anchors.map((anchor) => ({
-      annotationId: anchor.annotationId,
+      view: anchor.view, annotationId: anchor.annotationId,
       box: boxOf(anchor.selectors),
     }));
     const shown = new Set();
-    for (let index = 0; index < anchors.length; index += 1) {
+    for (let index = 0; !watching && index < anchors.length; index += 1) {
       const anchor = anchors[index];
       const box = boxes[index].box;
       if (!box) continue;
@@ -196,7 +261,9 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
     if (!overlayHost.isConnected) raiseOverlay();
     scheduleAnchors();
   }).observe(document, { subtree: true, childList: true, attributes: true });
-  globalThis.__odtSetAnchors = (next) => {
+  globalThis.__odtSetAnchors = (next, live) => {
+    watching = live;
+    reportState();
     anchors = next;
     raiseOverlay();
     // Report the boxes of a new anchor set even when they match the last report, so a client that
@@ -204,8 +271,8 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
     lastAnchorReport = "";
     reportAnchors();
   };
-  globalThis.__odtRevealAnchor = (annotationId) => {
-    const anchor = anchors.find((candidate) => candidate.annotationId === annotationId);
+  globalThis.__odtRevealAnchor = (annotationId, view = "") => {
+    const anchor = anchors.find((candidate) => (candidate.view ?? "") === view && candidate.annotationId === annotationId);
     let element = null;
     try { element = anchor ? document.querySelector(anchor.selectors[0]) : null; } catch (error) { element = null; }
     if (!element) return;
@@ -213,17 +280,51 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
     // scroll. The panel can clip a page that is wider than its area, so the host pans to this box.
     element.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
     const rect = element.getBoundingClientRect();
-    send({ type: "reveal_box", box: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } });
+    send({ type: "reveal_box",view, box: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } });
   };
 
-  globalThis.__odtSelectedText = () => {
-    const active = document.activeElement;
-    if ((active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) &&
-        active.selectionStart !== null && active.selectionStart !== active.selectionEnd) {
+  const selectedText = (active) => {
+    if (active?.matches("input,textarea") && active.selectionStart !== null &&
+        active.selectionStart !== active.selectionEnd) {
       return active.value.slice(active.selectionStart, active.selectionEnd);
     }
-    const text = String(getSelection() || "");
+    const text = String(active?.ownerDocument.getSelection() || "");
     return text.length > 0 ? text : null;
+  };
+  globalThis.__odtSelectedText = () => selectedText(focusedField());
+
+  // Keep the selection identity in the isolated world. A navigation drops it.
+  const cuts = new Map();
+  globalThis.__odtPrepareCut = (view, requestId) => {
+    const field = focusedField();
+    const text = selectedText(field);
+    cuts.delete(view);
+    if (!text || text.length > ${BROWSER_TEXT_LIMIT}) return text;
+    const doc = field.ownerDocument;
+    const selection = doc.getSelection();
+    const input = field?.matches("input,textarea");
+    const start = input ? field.selectionStart : selection?.anchorOffset;
+    const end = input ? field.selectionEnd : selection?.focusOffset;
+    const anchor = selection?.anchorNode;
+    const focus = selection?.focusNode;
+    cuts.set(view, {requestId, remove() {
+      if (field !== focusedField() || selectedText(field) !== text) return false;
+      if (input) {
+        if (field.readOnly || field.disabled || start !== field.selectionStart || end !== field.selectionEnd) return false;
+      } else {
+        const current = doc.getSelection();
+        if (!field?.isContentEditable || !current || anchor !== current.anchorNode || focus !== current.focusNode ||
+            start !== current.anchorOffset || end !== current.focusOffset) return false;
+      }
+      return doc.execCommand("delete");
+    }});
+    return text;
+  };
+  globalThis.__odtFinishCut = (view, requestId, written) => {
+    const cut = cuts.get(view);
+    if (requestId !== null && cut?.requestId !== requestId) return false;
+    cuts.delete(view);
+    return written && cut.remove();
   };
 
   /* The page size, for the size report of the agent tools. Chromium fires one resize per frame. */

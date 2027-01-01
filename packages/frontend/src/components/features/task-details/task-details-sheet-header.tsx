@@ -196,7 +196,7 @@ export function TaskDetailsSheetHeader({
         {/* As tall as the PR buttons, so the badges line up with them. */}
         <TaskHeaderBadges task={task} className="min-h-8">
           <TaskRunnerOwner task={task} />
-          <TaskServerPortsMenu taskId={task.id} />
+          <TaskServerPortsMenu taskId={task.id} runnerId={task.runnerId} />
         </TaskHeaderBadges>
         {showDetectPullRequest || showUnlinkPullRequest ? (
           <TaskPullRequestActions

@@ -1,3 +1,4 @@
+import { portForwardBridge } from "@openducktor/contracts";
 import {
   MEDIA_PREVIEW_PATH,
   themePreferenceSchema,
@@ -109,6 +110,10 @@ export const createElectronShellBridge = (): ShellBridge => {
 
   return {
     ...hostConnection,
+    portForwards: {
+      ...portForwardBridge(electronApi.forwardPort),
+      preview: electronApi.previewPort,
+    },
     remoteAccess: { ...electronApi.remoteAccess, subscribeState: observeRemoteAccess },
     getArtifactPreviewEnvironment: () => electronApi.getArtifactPreviewEnvironment(),
     capabilities: {

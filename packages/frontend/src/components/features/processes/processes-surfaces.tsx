@@ -1,3 +1,5 @@
+import { useQueries } from "@tanstack/react-query";
+import { workspaceProcessesQueryOptions } from "@openducktor/frontend-core/queries/workspace-processes";
 import { Cpu, PictureInPicture, PictureInPicture2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { type KeyboardEvent, type ReactElement, useEffect, useRef, useState } from "react";
@@ -7,7 +9,6 @@ import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import {
   PROCESSES_SURFACE,
   useFloatingPlacement,
-  useProcessList,
   useProcessesActions,
   useProcessesRail,
   useProcessesViewState,
@@ -24,7 +25,14 @@ import { runningCommandCount } from "./processes-view";
 export function ProcessesRailButton(): ReactElement | null {
   const rail = useProcessesRail();
   const { view } = useProcessesViewState();
-  const { data: running = 0 } = useProcessList(runningCommandCount);
+  const actions = useProcessesActions();
+  const running = useQueries({
+    queries: (actions?.runners ?? []).map(({ runnerId }) => ({
+      ...workspaceProcessesQueryOptions(runnerId),
+      enabled: false,
+      select: runningCommandCount,
+    })),
+  }).reduce((total, query) => total + (query.data ?? 0), 0);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const filterRef = useRef<HTMLInputElement | null>(null);
   const [filter, setFilter] = useState("");

@@ -77,6 +77,7 @@ export const createNodeStandaloneRunner = (input: StandaloneRunnerInput) =>
       yield* initializeRunnerProfiles(store, machine, environment);
       const durable = createRunnerSessionJournal(createSqliteJournalStore(store.manager));
       const network = createStandaloneLink({
+        browserVideo: !!machine.browserVideo,
         connector: input.connector,
         registration,
         instanceId,

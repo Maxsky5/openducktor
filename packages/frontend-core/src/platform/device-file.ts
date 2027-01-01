@@ -1,3 +1,4 @@
+import type { BrowserUpload } from "@openducktor/contracts";
 /**
  * A file that the user picked on this device. Only the platform reads its bytes. It is not a host
  * path. Staging it on the host returns a host path.
@@ -10,7 +11,11 @@ export type DeviceFileReference = {
 };
 
 /** Copies a device file to the selected runner at submission. */
-export type AttachmentStager = (file: DeviceFileReference, runnerId: string) => Promise<string>;
+export type AttachmentStager = (
+  file: DeviceFileReference,
+  runnerId: string,
+  browserUpload?: BrowserUpload,
+) => Promise<string>;
 
 type DeviceFileMetadata = { name: string; mime?: string | undefined };
 

@@ -1,3 +1,4 @@
+import { browserPackageNames, missingBrowserPackages } from "./browser-setup";
 import { expect, test } from "bun:test";
 import { randomUUID, randomBytes } from "node:crypto";
 import { parseServiceOptions } from "./service-options";
@@ -75,4 +76,39 @@ test("standalone profiles separate registration and reconnect and never echo a t
   ).toThrow("profile");
   expect(() => parseServiceOptions(["runner", "--token", token])).toThrow("--server");
   expect(() => parseServiceOptions(["runner", "--token", token])).not.toThrow(token);
+});
+
+test("browser setup uses the runner folder options and always checks the sandbox", () => {
+  expect(parseServiceOptions(["browser", "setup", "--profile", "team"])).toMatchObject({
+    mode: "browser",
+    profile: "team",
+  });
+  expect(() =>
+    parseServiceOptions(["browser", "setup", "--profile", "team", "--config-dir", "/config"]),
+  ).toThrow();
+  expect(() => parseServiceOptions(["browser", "setup", "--no-browser-sandbox"])).toThrow();
+  expect(parseServiceOptions(["runner", "--no-browser-sandbox"])).toMatchObject({
+    noSandbox: true,
+  });
+  expect(parseServiceOptions(["runner"])).not.toHaveProperty("noSandbox");
+});
+
+test("browser setup accepts installed libraries under either Debian name", () => {
+  const installed = new Set(["libglib2.0-0t64", "libgbm1"]);
+  const missing = missingBrowserPackages(installed, true);
+  expect(missing).toContain("unzip");
+  expect(missingBrowserPackages(installed, false)).not.toContain("unzip");
+  expect(missing).toContain("libcups2");
+  expect(missing).not.toContain("libglib2.0-0");
+  expect(missing).not.toContain("libgbm1");
+});
+
+test("browser setup needs an index and prefers real t64 packages over virtual names", () => {
+  const missing = ["libasound2", "libnspr4"];
+  expect(browserPackageNames(missing, new Set())).toBeNull();
+  expect(browserPackageNames(missing, new Set(missing))).toEqual(missing);
+  expect(browserPackageNames(missing, new Set([...missing, "libasound2t64"]))).toEqual([
+    "libasound2t64",
+    "libnspr4",
+  ]);
 });

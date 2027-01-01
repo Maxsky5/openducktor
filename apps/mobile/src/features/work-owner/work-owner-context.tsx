@@ -426,11 +426,7 @@ function TaskOwnerSource({
   return <WorkOwnerContext value={state}>{children}</WorkOwnerContext>;
 }
 
-function ChatOwnerSource({
-  ownerRef,
-  diffs,
-  children,
-}: PropsWithChildren<{ ownerRef: Extract<WorkOwnerRef, { kind: "chat" }>; diffs: boolean }>) {
+export function useChatOwnerResolution(ownerRef: Extract<WorkOwnerRef, { kind: "chat" }>) {
   const workspaces = useWorkspaceListRead();
   const recordsQuery = useQuery(workspaceSessionListQueryOptions(ownerRef.workspaceId));
   const resolution = useMemo(
@@ -449,6 +445,15 @@ function ChatOwnerSource({
     void refetchRecords();
   }, [refetchRecords, refetchWorkspaces]);
   const workspace = resolution.status === "ready" ? resolution.owner.workspace : null;
+  return { resolution, workspace, retry };
+}
+
+function ChatOwnerSource({
+  ownerRef,
+  diffs,
+  children,
+}: PropsWithChildren<{ ownerRef: Extract<WorkOwnerRef, { kind: "chat" }>; diffs: boolean }>) {
+  const { resolution, workspace, retry } = useChatOwnerResolution(ownerRef);
   const runner = useRunnerSelection(workspace, null, ownerRef.runnerId);
   const checkout = useSelectedCheckout(workspace, runner);
   if (resolution.status !== "ready") {

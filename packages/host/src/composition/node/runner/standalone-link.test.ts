@@ -30,6 +30,7 @@ test("a runner that cannot replay waits longer each time, and starts again at th
   const pauses: string[] = [];
   const paused = Promise.withResolvers<void>();
   const network = createStandaloneLink({
+    browserVideo: false,
     connector: {
       endpoint: unexpectedEffectCall("connector", "endpoint"),
       discover: unexpectedEffectCall("connector", "discover"),

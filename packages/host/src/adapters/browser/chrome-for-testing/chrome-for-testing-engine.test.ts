@@ -1,5 +1,6 @@
+import { z } from "zod";
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, stat } from "node:fs/promises";
+import { writeFile, readFile, mkdir, mkdtemp, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
@@ -81,6 +82,42 @@ const createTab = (engine: BrowserEnginePort, tabId = TAB_ID, url = "http://loca
   engine.createTab({ tabId, workspaceId: "acme", url, viewport: null });
 
 describe("makeChromeForTestingBrowserEngine", () => {
+  test("completed files survive a crash and restart until the tab closes", async () => {
+    const { engine, chromes, events } = await makeEngine();
+    await Effect.runPromise(createTab(engine));
+    const fake = chromes[0]!;
+    const directory = z
+      .string()
+      .parse(fake.sent("Browser.setDownloadBehavior")[0]?.params?.downloadPath);
+    const guid = crypto.randomUUID();
+    fake.emit("Browser.downloadWillBegin", {
+      frameId: "T1",
+      guid,
+      suggestedFilename: "result.txt",
+      url: "http://localhost/result.txt",
+    });
+    await writeFile(path.join(directory, guid), "ok");
+    fake.emit("Browser.downloadProgress", {
+      guid,
+      totalBytes: 2,
+      receivedBytes: 2,
+      state: "completed",
+    });
+    const finished = () =>
+      events.flatMap((event) =>
+        event.type === "download_updated" && event.download.file ? [event.download.file] : [],
+      )[0];
+    await expect.poll(finished).toBeDefined();
+    const file = finished()!;
+    fake.exit();
+    await Effect.runPromise(createTab(engine));
+    const saved = path.join(file.rootPath, file.relativePath);
+    expect(await readFile(saved, "utf8")).toBe("ok");
+    await Effect.runPromise(engine.closeTab(TAB_ID));
+    await expect(readFile(saved)).rejects.toMatchObject({ code: "ENOENT" });
+    await Effect.runPromise(engine.dispose());
+  });
+
   test("a host without a pinned build reports the supported platforms", async () => {
     const { engine } = await makeEngine({ installation: null });
 
@@ -193,6 +230,7 @@ describe("makeChromeForTestingBrowserEngine", () => {
           launches += 1;
           return Effect.fail(
             new ChromeLaunchError({
+              reason: "missing_libraries",
               message: "Chrome for Testing cannot start because libnss3.so is missing.",
               missingLibraries: ["libnss3.so"],
             }),

@@ -19,6 +19,7 @@ import {
   createCallerChainResolver,
 } from "../../../application/agent-sessions/caller-chain-resolver";
 import { composeManagedCallerResolver } from "../../../application/agent-sessions/managed-caller-resolver";
+import { createRunnerBrowserCallers } from "../../../application/browser/runner-browser-callers";
 import { createBrowserCallerResolver } from "../../../application/browser/browser-caller-resolver";
 import type { BrowserService } from "../../../application/browser/browser-service-types";
 import { createSessionHtmlPreviewPublisher } from "../../../application/html-previews/session-html-preview-publisher";
@@ -84,7 +85,7 @@ export const createMcpBridgeRunnerServices = ({
   browser,
   previews,
 }: {
-  link: Pick<ServerLinkPort, "server" | "publishHostEvent">;
+  link: Pick<ServerLinkPort, "server" | "publishHostEvent" | "connection">;
   ports: NodeRunnerMcpBridgePorts;
   /** The checkouts and the path rules of the runner, for the workspace reads of the bridge. */
   settings: RunnerLocalCheckouts;
@@ -97,13 +98,12 @@ export const createMcpBridgeRunnerServices = ({
   const designerApprovals = createWorkflowDesignerApprovalLedger();
   const workflowsReadiness = createWorkflowsMcpReadiness();
   const callerChains = createCallerChainResolver({ runnerId, liveSessions });
-  const managedCallers = composeManagedCallerResolver(
-    callerChains,
-    createServerSavedOwners(link.server),
-  );
+  const owners = createServerSavedOwners(link.server);
+  const managedCallers = composeManagedCallerResolver(callerChains, owners);
+  const browserCallers = createRunnerBrowserCallers(callerChains, owners, link);
   const local = {
     browserAgentTools: browser,
-    browserCallers: createBrowserCallerResolver(managedCallers),
+    browserCallers: createBrowserCallerResolver(browserCallers),
     sessionHtmlPreviews: createSessionHtmlPreviewPublisher(managedCallers, previews),
   };
   const forward = createServerMcpToolForwarder(link.server);
@@ -141,6 +141,7 @@ export const createMcpBridgeRunnerServices = ({
   });
   return {
     bridge,
+    observeSession: browserCallers.observe,
     runtimeParts: {
       designerApprovals,
       workflowsReadiness,

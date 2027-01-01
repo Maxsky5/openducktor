@@ -10,7 +10,7 @@ export type BrowserTabOpenInput = {
 };
 
 export type BrowserTabRequestPorts = {
-  /** False when new tabs get no host page, so opening them needs no ready engine. */
+  /** Only native pages wait for readiness in this queue. The runner starts live pages. */
   hostPage: boolean;
   open(request: BrowserTabOpenInput): Promise<void>;
   start(tabId: string): Promise<void>;
@@ -20,8 +20,7 @@ export type BrowserTabRequestPorts = {
 type TabQueue = { tail: Promise<void>; canceled: boolean };
 
 /**
- * Open, start, and close requests of browser tabs. Open and start wait until the engine is ready,
- * for example until the user installs the browser. Requests of one tab run in order, and a close
+ * Open, start, and close requests of browser tabs. Requests of one tab run in order, and a close
  * cancels an open or start that still waits.
  */
 export const createBrowserTabRequests = (
@@ -59,7 +58,7 @@ export const createBrowserTabRequests = (
     return next;
   };
 
-  const whenReady =
+  const whenOpen =
     (operation: () => Promise<void>) =>
     async (queue: TabQueue): Promise<void> => {
       if (ports.hostPage) await engineReady();
@@ -71,12 +70,12 @@ export const createBrowserTabRequests = (
     open: (request: BrowserTabOpenInput) =>
       enqueue(
         request.tabId,
-        whenReady(() => ports.open(request)),
+        whenOpen(() => ports.open(request)),
       ),
     start: (tabId: string) =>
       enqueue(
         tabId,
-        whenReady(() => ports.start(tabId)),
+        whenOpen(() => ports.start(tabId)),
       ),
     close(tabId: string): Promise<void> {
       queueOf(tabId).canceled = true;

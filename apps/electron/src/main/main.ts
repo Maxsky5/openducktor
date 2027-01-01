@@ -115,6 +115,7 @@ import {
 import { createMainWindowIpcRegistrar } from "./electron-ipc-admission";
 import {
   ELECTRON_ARTIFACT_PREVIEW_PROTOCOL,
+  ELECTRON_PORT_FORWARD_CHANNEL,
   ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL,
   ELECTRON_HTML_PREVIEW_PROTOCOL,
 } from "../shared/electron-bridge-contract";
@@ -122,6 +123,7 @@ import { resolveElectronWindowChromeOptions } from "./electron-window-chrome";
 import { installApplicationMenu } from "./main-menu";
 import { createElectronBrowserRuntime } from "./browser/electron-browser-runtime";
 import { registerElectronTerminalIpc } from "./terminals/electron-terminal-ipc";
+import { openDevicePreview } from "./browser/device-preview";
 import { createNodePtyPort } from "@openducktor/host/node-pty";
 
 const {
@@ -596,6 +598,7 @@ const startHostChannelServer = (
   return startElectronHostChannelServer({
     rendererOrigins: resolveElectronRendererSocketOrigins(rendererDevUrl),
     streamMedia: hostCommandRouter.streamMedia,
+    streamRunner: hostCommandRouter.streamRunner,
     onError: (cause) => reportElectronNonFatalFailure("Desktop host channel failed.", cause),
     channel: {
       hostEvents: hostEventBus.stream(),
@@ -616,6 +619,21 @@ const registerIpcHandlers = (
   appUpdateService: ElectronAppUpdateService,
   hostChannelServer: ElectronHostChannelServer,
 ): void => {
+  ipcMain.handle(
+    ELECTRON_PORT_FORWARD_CHANNEL,
+    (
+      event,
+      command:
+        | import("@openducktor/contracts").ForwardCommand
+        | { type: "preview"; input: import("@openducktor/contracts").PortForwardInput },
+    ) =>
+      command.type === "preview"
+        ? openDevicePreview(event.sender, hostChannelServer.forwards, command.input).then(
+            () => null,
+            (cause: unknown) => errorMessage(cause),
+          )
+        : hostChannelServer.forwards.command(command),
+  );
   ipcMain.handle(ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL, () => hostChannelServer.endpoint);
   registerElectronEditorClipboardIpc({ clipboard, ipcMain });
   registerElectronShortcutIpc(ipcMain, (contents) => BrowserWindow.fromWebContents(contents));

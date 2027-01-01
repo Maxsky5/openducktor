@@ -30,6 +30,7 @@ export const openRunnerLinkEnd = async (
     runnerId: string;
     appVersion: string;
     instanceId?: string;
+    browserVideo?: boolean;
     platform?: string;
     serverId?: string;
   },

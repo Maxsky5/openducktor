@@ -19,13 +19,14 @@ export const toBrowserFile = (file: DeviceFileReference): File => {
 /** Stages files that the user picked in this browser on the selected runner. */
 export const createBrowserAttachmentStager =
   (host: Pick<HostClient, "workspaceStageLocalAttachment">): AttachmentStager =>
-  async (deviceFile, runnerId) => {
+  async (deviceFile, runnerId, browserUpload) => {
     const file = toBrowserFile(deviceFile);
     if (file.size > LOCAL_ATTACHMENT_BYTE_LIMIT) {
       throw new Error("Attachments must total 32 MiB or less.");
     }
     const input: Parameters<HostClient["workspaceStageLocalAttachment"]>[0] = {
       runnerId,
+      ...(browserUpload && { browserUpload }),
       name: file.name,
       base64Data: await readFileAsBase64(file),
     };

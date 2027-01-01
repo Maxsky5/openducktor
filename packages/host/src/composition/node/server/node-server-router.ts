@@ -171,6 +171,7 @@ export function createNodeServerRouter(
     openTerminalSession: createTerminalRelay(ports.runners),
     previewAttachment: resources.preview,
     streamMedia: resources.streamMedia,
+    streamRunner: resources.streamRunner,
   });
   return { server, transfers: handlers.transfers };
 }

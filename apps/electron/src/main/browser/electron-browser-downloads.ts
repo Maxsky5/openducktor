@@ -82,6 +82,9 @@ export const createBrowserDownloads = (input: BrowserDownloadsInput) => {
         downloadId,
         url: item.getURL(),
         fileName: path.basename(savePath),
+        ...(state === "completed" && {
+          file: { rootPath: path.dirname(savePath), relativePath: path.basename(savePath) },
+        }),
         state,
         receivedBytes: item.getReceivedBytes(),
         totalBytes: totalBytes > 0 ? totalBytes : null,

@@ -20,6 +20,7 @@ import type { NodeRunnerCore } from "./create-node-runner-core";
 /** The runner owns one journal and all machine services for the life of the process. */
 export const createStandaloneLink = ({
   connector,
+  browserVideo,
   registration,
   instanceId,
   appVersion,
@@ -28,6 +29,7 @@ export const createStandaloneLink = ({
   report,
 }: {
   connector: RunnerConnectorPort;
+  browserVideo: boolean;
   registration: { binding: RunnerBinding; credential: string; runnerId: string };
   instanceId: string;
   appVersion: string;
@@ -36,11 +38,19 @@ export const createStandaloneLink = ({
   report(error: HostOperationErrorAggregate): Effect.Effect<void>;
 }) => {
   const { binding, credential, runnerId } = registration;
+  let displayName: string | undefined;
+  let connection = { online: false };
   let active: ServerLinkPort | undefined;
   let batch: { target: ServerLinkPort | undefined; count: number } | undefined;
   // Offline appends are durable. A peer without replay gets its own link-relative journal.
   const journal = () => (active ? active.journal : durable.journal);
   const link: ServerLinkPort = {
+    get connection() {
+      return connection;
+    },
+    get displayName() {
+      return displayName;
+    },
     journal: {
       append: (fact) => Effect.suspend(() => journal().append(fact)),
       lastCursor: () => Effect.suspend(() => journal().lastCursor()),
@@ -85,6 +95,7 @@ export const createStandaloneLink = ({
           Effect.gen(function* () {
             const closed = Promise.withResolvers<unknown>();
             const peer = {
+              browserVideo,
               runnerId,
               appVersion,
               instanceId,
@@ -108,6 +119,9 @@ export const createStandaloneLink = ({
                     },
                     onClose: (cause) => {
                       active = undefined;
+                      if (cause instanceof RunnerConnectionError && !cause.retryable)
+                        connection = { online: false };
+                      else connection.online = false;
                       closed.resolve(cause);
                     },
                   },
@@ -135,7 +149,9 @@ export const createStandaloneLink = ({
               }),
             );
             if (transport.isClosed()) return;
+            displayName = opened.welcome.displayName;
             active = runnerLinkPort(opened);
+            connection = { online: true };
             yield* Effect.tryPromise({
               try: opened.startJournal,
               catch: (cause) =>
@@ -151,12 +167,16 @@ export const createStandaloneLink = ({
         (transport) =>
           Effect.sync(() => {
             active = undefined;
+            connection.online = false;
             transport.close(new Error("The runner connection ended."));
           }).pipe(Effect.andThen(runner.disconnect())),
       );
       for (;;) {
         const result = yield* Effect.result(session);
-        if (result._tag === "Failure" && !result.failure.retryable) return yield* result.failure;
+        if (result._tag === "Failure" && !result.failure.retryable) {
+          connection = { online: false };
+          return yield* result.failure;
+        }
         const reason =
           result._tag === "Failure" ? result.failure.message : "The connection closed.";
         status(`${reason} Reconnecting in ${backoff / 1000} seconds.`);

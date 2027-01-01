@@ -32,7 +32,7 @@ import {
 } from "@openducktor/remote-host/node-fetch-server";
 import { allowedHostnamesFor, parseHostEffect } from "@openducktor/remote-host/http-origin";
 import { createBrowserServiceFake } from "./browser-tabs/browser-service-test-fake";
-import type { BrowserPreviewProxies } from "./browser-tabs/browser-preview-proxy";
+import type { BrowserPreviewProxies } from "@openducktor/remote-host/browser-preview-proxy";
 import { validateLauncherNetworkOptionsEffect } from "./launcher";
 import {
   buildBackendUrl,

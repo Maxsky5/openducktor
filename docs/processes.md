@@ -178,14 +178,14 @@ The user checks the processes while working on something else, so no surface tak
 
 ## Browser links
 
-Only a local client with the embedded runner can open a listener URL. The server does not tunnel ports. The runner builds the URL from the listener address and port. It maps `0.0.0.0` to `127.0.0.1` and `::` to `[::1]`.
+The Processes view reads each online runner with a checkout in an open workspace. A task keeps its ports when another runner goes offline. A listener link uses the runner that reported it. The runner maps `0.0.0.0` to `127.0.0.1` and `::` to `[::1]`.
 
 - Python `http.server` is HTTP, or HTTPS with `--tls-cert` in any form that argparse accepts.
 - A PostgreSQL server is not a web server.
 - Any other listener gets an HTTP suggestion. The button shows the address and the port that it opens, because a wildcard bind opens a loopback URL. Its title says when HTTP is a guess.
 - A port that browsers block, from the Fetch standard list, has no link.
 
-Electron opens the URL with its shell. The web runner sends `open_external_url`, so the host reports a failure. On Windows, the host opens URLs with `ShellExecuteExW` from the native module.
+A local port opens directly. For another runner, open a local preview in the desktop or mobile app or a live tab in the web client. For a loopback address, you can also use the system browser through a [forward](mcp-runtime-security.md#port-forwards). A forward serves one port. Use a live tab for pages that call a second loopback port. A remote web client and the mobile app use live tabs only.
 
 ## Native module
 

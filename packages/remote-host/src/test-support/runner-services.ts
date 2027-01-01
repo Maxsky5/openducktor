@@ -6,7 +6,7 @@ export const testRunnerServices = (
   terminalService?: TerminalService,
 ): Pick<
   RemoteHostServices,
-  "runnerNetwork" | "openTerminalSession" | "previewAttachment" | "streamMedia"
+  "runnerNetwork" | "openTerminalSession" | "previewAttachment" | "streamMedia" | "streamRunner"
 > => ({
   runnerNetwork: {
     serverId: "20000000-0000-4000-8000-000000000002",
@@ -17,6 +17,7 @@ export const testRunnerServices = (
     }),
   },
   previewAttachment: () => Effect.die("Unexpected attachment preview."),
+  streamRunner: () => Effect.die("Unexpected runner stream."),
   streamMedia: () => Effect.die("Unexpected media preview."),
   openTerminalSession: (send) =>
     terminalService

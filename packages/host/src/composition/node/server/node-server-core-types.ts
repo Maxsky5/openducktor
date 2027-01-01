@@ -32,6 +32,7 @@ export type NodeServerCoreInput = {
 export type NodeServerCore = EffectHostCommandRouter & {
   readonly openTerminalSession: OpenTerminalSession;
   readonly previewAttachment: ReturnType<typeof createRunnerResources>["preview"];
+  readonly streamRunner: ReturnType<typeof createRunnerResources>["streamRunner"];
   readonly streamMedia: ReturnType<typeof createRunnerResources>["streamMedia"];
   readonly taskAssetReadService: TaskAssetReadService;
   readonly notificationStream: NotificationStream;

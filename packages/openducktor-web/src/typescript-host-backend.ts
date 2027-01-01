@@ -1,3 +1,4 @@
+import { createPortForwards } from "@openducktor/remote-host/port-forwards";
 import { MEDIA_PREVIEW_PATH } from "@openducktor/contracts";
 import { createMediaPreviews, type MediaPreviews } from "@openducktor/remote-host/media-preview";
 import { createHash } from "node:crypto";
@@ -46,7 +47,7 @@ import {
   APP_SESSION_COOKIE_NAME,
   type BrowserPreviewProxies,
   createBrowserPreviewProxies,
-} from "./browser-tabs/browser-preview-proxy";
+} from "@openducktor/remote-host/browser-preview-proxy";
 import { checkSiteFraming } from "./browser-tabs/browser-frame-check";
 import { routeBrowserFrameHttpRequest } from "./browser-tabs/browser-frame-routes";
 import { type WebLogger, writeWebLogEffect } from "./logger";
@@ -87,6 +88,7 @@ export type TypescriptHostBackendOptions = {
   configDirScope: OpenDucktorConfigDirScope;
   mcpBridgeDiscoveryMode: McpBridgeDiscoveryMode;
   onBackgroundFailure(cause: unknown): void;
+  noSandbox?: boolean;
   processEnv?: NodeJS.ProcessEnv;
 };
 
@@ -176,14 +178,16 @@ const tryUpgradeHostWebSocket = ({
     return reject("Socket protocol version is unsupported.", 426);
   const upgraded = server.upgrade({
     data:
-      path === "/channel"
-        ? createChannel(origin)
-        : createSocketData({
-            connectionId: globalThis.crypto.randomUUID(),
-            openTerminalSession: hostCommandRouter.openTerminalSession,
-            logger,
-            onBackgroundFailure,
-          }),
+      path === "/runner-stream"
+        ? { kind: "client_stream", streamRunner: hostCommandRouter.streamRunner }
+        : path === "/channel"
+          ? createChannel(origin)
+          : createSocketData({
+              connectionId: globalThis.crypto.randomUUID(),
+              openTerminalSession: hostCommandRouter.openTerminalSession,
+              logger,
+              onBackgroundFailure,
+            }),
   });
   return {
     handled: true,
@@ -332,6 +336,7 @@ type HostRequestInput = {
   allowedOrigins: Set<string>;
   appSessionCookieName: string;
   appToken: string;
+  forwards?: ReturnType<typeof createPortForwards> | undefined;
   browserPreviews: BrowserPreviewProxies;
   controlToken: string;
   taskAssetReadService: TaskAssetReadService;
@@ -348,6 +353,7 @@ type HostRequestInput = {
 const routeCorsRequest = ({
   appSessionCookieName,
   appToken,
+  forwards,
   browserPreviews,
   controlToken,
   corsHeaders,
@@ -448,6 +454,25 @@ const routeCorsRequest = ({
       return taskAssetResponse;
     }
 
+    if (requestUrl.pathname === "/browser/forward" && request.method === "POST" && forwards) {
+      yield* validateAppTokenHeader(request, appToken);
+      const origin = request.headers.get("origin");
+      if (
+        !origin ||
+        !URL.canParse(origin) ||
+        !["127.0.0.1", "localhost", "[::1]"].includes(new URL(origin).hostname)
+      )
+        return yield* rejectWebHostRequest("Use the local web app.", 403);
+      const result = yield* Effect.tryPromise({
+        try: async () => forwards.command(await request.json()),
+        catch: () =>
+          new WebHostRequestError({
+            message: "Could not configure the forward. Check the server and address.",
+            status: 400,
+          }),
+      });
+      return jsonResponse(result, undefined, corsHeaders);
+    }
     const browserFrameResponse = yield* routeBrowserFrameHttpRequest({
       appToken,
       corsHeaders,
@@ -561,6 +586,7 @@ export const startTypescriptHostBackendEffect = ({
   configDirScope,
   mcpBridgeDiscoveryMode,
   onBackgroundFailure,
+  noSandbox,
   processEnv,
 }: TypescriptHostBackendOptions): Effect.Effect<TypescriptHostBackend, WebOperationError> =>
   Effect.gen(function* () {
@@ -629,6 +655,7 @@ export const startTypescriptHostBackendEffect = ({
       processNativeDirectory: path.join(path.dirname(fileURLToPath(import.meta.url)), "native"),
       browserEngine: ({ configRoot }) =>
         createChromeForTestingBrowserEngine({
+          noSandbox: noSandbox === true,
           configRoot,
           platform: process.platform,
           arch: process.arch,
@@ -695,6 +722,7 @@ export const startTypescriptHostBackendEffect = ({
         ),
       taskEventStream: hostCommandRouter.taskEventStream,
     });
+    const forwards = createPortForwards(hostCommandRouter.streamRunner);
     const mediaPreviews = createMediaPreviews(hostCommandRouter.streamMedia);
     const createChannel = (origin: string): HostChannelSocketData =>
       createHostChannelSocketData({
@@ -726,6 +754,7 @@ export const startTypescriptHostBackendEffect = ({
       if (stopPromise) {
         return stopPromise;
       }
+      forwards.close();
       beginShutdown();
       taskEventLeaseManager.dispose();
       stopPromise = (async () => {
@@ -796,6 +825,7 @@ export const startTypescriptHostBackendEffect = ({
                   allowedOrigins,
                   appSessionCookieName,
                   appToken,
+                  forwards,
                   browserPreviews,
                   controlToken,
                   mediaPreviews,

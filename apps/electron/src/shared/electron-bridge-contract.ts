@@ -17,6 +17,7 @@ import type {
 import { browserTabIdSchema } from "@openducktor/contracts";
 import { z } from "zod";
 
+export const ELECTRON_PORT_FORWARD_CHANNEL = "openducktor:browser:forward";
 export const ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL = "openducktor:host-channel:endpoint";
 export const electronHostChannelEndpointSchema = z.strictObject({
   url: z.string().startsWith("ws://127.0.0.1:"),
@@ -177,6 +178,10 @@ export type OpenDucktorElectronApi = {
   selectHost(): Promise<void>;
   setNativeTheme(theme: ThemePreference): Promise<void>;
   /** The address and per-launch token of the desktop host channel. */
+  previewPort(input: import("@openducktor/contracts").PortForwardInput): Promise<void>;
+  forwardPort(
+    command: import("@openducktor/contracts").ForwardCommand,
+  ): Promise<{ url: string; nameResolves: boolean } | null>;
   hostChannelEndpoint(): Promise<ElectronHostChannelEndpoint>;
   /** Remote control operations. The host channel carries its live state. */
   remoteAccess: Omit<import("@openducktor/contracts").RemoteAccessBridge, "subscribeState">;

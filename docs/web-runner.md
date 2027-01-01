@@ -274,7 +274,7 @@ Without `--base-path`, the browser reaches the host on the backend port, so the 
 - `packages/openducktor-web` implements the bridge with one host channel WebSocket per browser tab, and HTTP for files and operator actions.
 - `packages/openducktor-web/src/typescript-host-backend.ts` owns its host and private browser backend.
 - `packages/remote-host` attaches the shared network work interface to either shell.
-- `packages/openducktor-web/src/browser-tabs` holds the browser tab routes, the preview proxy, and the browser part of the web shell bridge.
+- `packages/openducktor-web/src/browser-tabs` holds the frame routes and the browser part of the shell bridge. The preview proxy and the forward owner are in `packages/remote-host`.
 
 Shared frontend code cannot import shell internals. `getShellBridge()` returns `ShellPlatform`, which has no host members, so production frontend code reaches the host only through its client connection. `bun run lint` checks the import boundaries with two rules: `no-restricted-imports` for shell imports in the shared frontend, and `architecture/allowed-imports` for the frontend core.
 
@@ -290,16 +290,22 @@ The tab opens the channel when the first listener, subscription, or command need
 
 ## Browser tabs
 
-The web runner shows each user browser tab in an iframe of the browser of the user. Only an app at `http://localhost`, `http://127.0.0.1`, or `http://[::1]` shows pages. Agent tabs run in a headless Chrome for Testing on the host, and the web runner does not show them. [Browser tabs](browser-tabs.md#web-runner-tabs) describes the frames.
+The local web app keeps user tabs on its own runner in frames. Agent tabs and remote pages use [live views](browser-tabs.md#live-views).
 
-### Install the agent browser on first use
+### Browser setup
 
-The host downloads the pinned Chrome for Testing, about 120 MB, when an agent first needs a browser page. On a host platform without a pinned build, agents get no browser tools. On Linux, install the system libraries that the agent tool error names. [Browser tabs](browser-tabs.md#chrome-for-testing) describes the install.
+The first live page starts the Chrome for Testing download. To prepare it before use, run `npx @openducktor/web browser setup` on the runner. If you installed the CLI, use `openducktor browser setup`. Use the same `--profile <name>` or `--config-dir <root>` as the runner. For a web runner, specify its config root. Registration is optional.
+
+On Linux x64 and ARM64, setup checks libraries and fonts and tries a sandboxed start. The first download needs `unzip`. On Debian and Ubuntu, setup can install it with the other dependencies. Setup asks before it updates the APT lists. It uses those lists to select the package names and asks before it installs the packages. Other distributions and noninteractive runs need manual installation. Missing fonts give a warning. A failed start returns an error. For a sandbox error, follow the instructions for the runner account, container or [AppArmor profile](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). Setup never changes a security rule.
+
+Keep the sandbox on. The runner and web runner accept `--no-browser-sandbox` for one run only. A harmful page can then get the access of the runner account.
 
 ### Routes
 
 | Route | Access | Use |
 | --- | --- | --- |
+| `GET /runner-stream` | Local channel session | Relay a live view or port stream |
+| `POST /browser/forward` | Local shell with app token | Manage port forwards |
 | `POST /browser/frame-source` | `x-openducktor-app-token`, and an `Origin` of `http://localhost`, `http://127.0.0.1`, or `http://[::1]` | Tells the app how to show a page in the iframe of a tab |
 
 - For a page of the host, the route starts the preview proxy of its dev server and returns its origin.

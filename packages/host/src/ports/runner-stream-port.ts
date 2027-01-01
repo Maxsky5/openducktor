@@ -20,3 +20,9 @@ export type ExchangeRunnerStream = <A>(
   resource: RunnerStreamResource,
   transfer: (stream: RunnerStream, signal: AbortSignal) => Promise<A>,
 ) => Effect.Effect<{ result: JSONType; value: A }, Error>;
+
+export type ServePortStream = (
+  resource: Extract<RunnerStreamResource, { purpose: "port" }>,
+  stream: RunnerStream,
+  signal: AbortSignal,
+) => Promise<void>;

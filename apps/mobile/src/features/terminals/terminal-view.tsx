@@ -1,3 +1,4 @@
+import { useBrowserLink } from "@/rich-content/links/browser-owner";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { TerminalTouchKey } from "@openducktor/frontend-core/terminals/terminal-keyboard-policy";
@@ -78,6 +79,7 @@ export type TerminalViewProps = TerminalViewModel & {
 
 const useTerminalLinkOpener = (): ((url: string) => void) => {
   const { feedback } = useClientConnection();
+  const openBrowser = useBrowserLink();
   const confirm = useConfirm();
   const demo = useIsDemo();
   const demoNotice = useDemoNotice();
@@ -101,12 +103,13 @@ const useTerminalLinkOpener = (): ((url: string) => void) => {
         icon: "external-link",
       }).then((confirmed) => {
         if (!confirmed) return;
+        if (openBrowser(href)) return;
         Linking.openURL(href).catch((cause) =>
           feedback.show("error", "Could not open link", { description: errorMessage(cause) }),
         );
       });
     },
-    [confirm, demo, demoNotice, feedback],
+    [openBrowser, confirm, demo, demoNotice, feedback],
   );
 };
 

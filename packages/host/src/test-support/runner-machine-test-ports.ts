@@ -36,6 +36,7 @@ export const createRunnerBrowserTestDouble = (
   overrides: Partial<NodeRunnerBrowserPorts> = {},
 ): NodeRunnerBrowserPorts => ({
   engine: createBrowserEngineTestDouble().engine,
+  video: undefined,
   automation: { connect: unexpectedEffectCall("browser automation", "connect") },
   configRoot: "/nonexistent/odt-test-runner-config",
   lifecycleLogger: silentLogger,

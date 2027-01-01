@@ -1,4 +1,6 @@
 import { transferStreamSchema } from "./runner-operations/transfer-schemas";
+import { browserUploadSchema } from "./browser-tab-schemas";
+import { clientStreamResourceSchema } from "./runner-stream";
 import {
   runnerIdSchema,
   RUNNER_SUBAGENTS_CAPABILITY,
@@ -11,6 +13,7 @@ import { HOST_CHANNEL_REPLY_SCHEMAS, hostChannelRequestIdSchema } from "./host-c
 import {
   RUNNER_TRANSFER_CAPABILITY,
   GIT_FILE_PATCH_CAPABILITY,
+  REMOTE_BROWSER_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
   USAGE_SOURCES_CAPABILITY,
 } from "./remote-host-schemas";
@@ -48,6 +51,7 @@ export const RUNNER_SIDE_CHAT_START_ID = "live.side_chat_start_id.v1";
 export const RUNNER_CAPABILITIES = [
   RUNNER_TRANSFER_CAPABILITY,
   GIT_FILE_PATCH_CAPABILITY,
+  REMOTE_BROWSER_CAPABILITY,
   RUNNER_SIDE_CHATS_CAPABILITY,
   RUNNER_BRANCH_INCLUDED_CAPABILITY,
   RUNNER_WORKTREE_FETCH_CAPABILITY,
@@ -133,6 +137,7 @@ export const runnerChannelInputSchema = z.union([
 
 /** The answer of the server to `runner.hello`. */
 export const runnerWelcomeSchema = z.object({
+  displayName: z.string().min(1).optional(),
   protocolVersion: z.number().int().min(1),
   serverId: z.uuid().optional(),
   appliedCursor: z.number().int().nonnegative().optional(),
@@ -156,11 +161,13 @@ const mediaRange = z.strictObject({
 export type RunnerMediaRange = z.infer<typeof mediaRange>;
 export const runnerStreamResourceSchema = z.discriminatedUnion("purpose", [
   transferStreamSchema,
+  ...clientStreamResourceSchema.options,
   z.strictObject({ purpose: z.literal("terminal") }),
   z.strictObject({ purpose: z.literal("preview"), path: z.string().min(1) }),
   mediaRange.extend({ purpose: z.literal("media") }),
   z.strictObject({
     purpose: z.literal("attachment"),
+    browserUpload: browserUploadSchema.optional(),
     name: z.string().trim().min(1),
     size: z.number().int().positive(),
   }),
@@ -188,7 +195,16 @@ export const runnerStreamSchemas = [
   streamHeader.extend({
     type: z.literal("open"),
     requestId: hostChannelRequestIdSchema,
-    purpose: z.enum(["terminal", "file", "preview", "attachment", "media", "runner_transfer"]),
+    purpose: z.enum([
+      "browser_view",
+      "port",
+      "terminal",
+      "file",
+      "preview",
+      "attachment",
+      "media",
+      "runner_transfer",
+    ]),
   }),
   streamHeader.extend({ type: z.literal("credit"), bytes: z.number().int().positive() }),
   streamHeader.extend({ type: z.literal("data") }),

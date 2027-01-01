@@ -1,15 +1,14 @@
 import type { WorkspaceProcessList } from "@openducktor/contracts";
-import { type ReactElement, useCallback } from "react";
-import { useProcessList, useProcessesActions } from "./processes-context";
+import { type ReactElement } from "react";
+import { useQueries } from "@tanstack/react-query";
+import { workspaceProcessesQueryOptions } from "@openducktor/frontend-core/queries/workspace-processes";
+import { type ProcessesActions, useProcessesActions } from "./processes-context";
 import { PortsPopover } from "./ports-popover";
-import { type TaskServerLink, taskServerLinks } from "./processes-view";
-
-const NO_LINKS: TaskServerLink[] = [];
-
-const linkTitle = (link: TaskServerLink): string => `Open ${link.url} · ${link.name}`;
+import { taskServerLinks } from "./processes-view";
 
 type TaskServerPortsMenuProps = {
   taskId: string | null;
+  runnerId?: string | null | undefined;
   className?: string;
 };
 
@@ -19,53 +18,60 @@ type TaskServerPortsMenuProps = {
  */
 export function TaskServerPortsMenu({
   taskId,
+  runnerId,
   className,
 }: TaskServerPortsMenuProps): ReactElement | null {
-  const target = useTaskPortsTarget(taskId);
-  return target ? <ServerPortsMenu target={target} className={className} /> : null;
-}
-
-/** The task whose ports show, and the action that opens a port. */
-type PortsTarget = { workspaceId: string; taskId: string; openUrl: (url: string) => void };
-
-/** Null for a remote host, outside the app shell, or without a task. */
-function useTaskPortsTarget(taskId: string | null): PortsTarget | null {
   const actions = useProcessesActions();
-  const workspaceId = actions?.activeWorkspaceId ?? null;
-  // Outside the app shell, such as in a test of a header, no list exists to read.
-  if (!actions?.openUrl || !workspaceId || !taskId) return null;
-  return { workspaceId, taskId, openUrl: actions.openUrl };
-}
-
-function useTaskServerLinks({ workspaceId, taskId }: PortsTarget): readonly TaskServerLink[] {
-  const select = useCallback(
-    (list: WorkspaceProcessList) => taskServerLinks(list, workspaceId, taskId),
-    [workspaceId, taskId],
+  const workspaceId = actions?.activeWorkspaceId;
+  if (!actions || !taskId || !workspaceId) return null;
+  return (
+    <ServerPortsMenu
+      actions={actions}
+      workspaceId={workspaceId}
+      taskId={taskId}
+      runnerId={runnerId}
+      className={className}
+    />
   );
-  const { data: links = NO_LINKS } = useProcessList(select);
-  return links;
 }
 
 function ServerPortsMenu({
-  target,
+  actions,
+  workspaceId,
+  taskId,
+  runnerId,
   className,
 }: {
-  target: PortsTarget;
+  actions: ProcessesActions;
+  workspaceId: string;
+  taskId: string;
+  runnerId: string | null | undefined;
   className: string | undefined;
-}): ReactElement | null {
-  const links = useTaskServerLinks(target);
+}) {
+  const runners = actions.runners.filter((r) => !runnerId || r.runnerId === runnerId);
+  const queries = useQueries({
+    queries: runners.map((r) => ({
+      ...workspaceProcessesQueryOptions(r.runnerId),
+      enabled: false,
+      select: (list: WorkspaceProcessList) => taskServerLinks(list, workspaceId, taskId),
+    })),
+  });
+  const items = runners.flatMap((runner, i) =>
+    (queries[i]?.data ?? []).map((link) => ({
+      key: runner.runnerId + link.url,
+      port: link.port,
+      detail: actions.showRunner ? runner.displayName + " · " + link.name : link.name,
+      url: link.url,
+      title: `Open ${link.url} · ${actions.showRunner ? runner.displayName + " · " : ""}${link.name}`,
+      runner,
+    })),
+  );
   return (
     <PortsPopover
-      items={links.map((link) => ({
-        key: link.url,
-        port: link.port,
-        detail: link.name,
-        url: link.url,
-        title: linkTitle(link),
-      }))}
+      items={items}
       listLabel="Ports of this task"
       className={className}
-      onOpenUrl={target.openUrl}
+      onOpenUrl={(url, item) => actions.openUrl(item.runner, url, workspaceId)}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { setupBrowser } from "./browser-setup";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
@@ -93,7 +94,10 @@ export const runServiceCli = async (args: string[], packageRoot: string) => {
   admitConfigDirScope("production", false, environment);
   const base = resolveOpenDucktorBaseDir("production", environment);
   const root =
-    options.mode === "runner" && !options.configDir ? join(base, "runners", options.profile) : base;
+    (options.mode === "runner" || options.mode === "browser") && !options.configDir
+      ? join(base, "runners", options.profile)
+      : base;
+  if (options.mode === "browser") return setupBrowser(resolve(root));
   if (options.mode === "owner") {
     const reply = await Effect.runPromise(
       runServerOwnerCommand(root, options.command, options.instance),
@@ -147,6 +151,8 @@ export const runServiceCli = async (args: string[], packageRoot: string) => {
               processNativeDirectory: join(packageRoot, "dist", "native"),
               browserEngine: ({ configRoot }) =>
                 createChromeForTestingBrowserEngine({
+                  defaultUserPage: "host",
+                  noSandbox: options.noSandbox === true,
                   configRoot,
                   platform: process.platform,
                   arch: process.arch,

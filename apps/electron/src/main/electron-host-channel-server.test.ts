@@ -41,6 +41,7 @@ const startServer = async (
   });
   const server = await startElectronHostChannelServer({
     rendererOrigins,
+    streamRunner: () => Effect.die("Unexpected stream."),
     streamMedia: () => Effect.die("Unexpected media preview."),
     onError: () => {},
     channel: {
@@ -59,6 +60,7 @@ const startServer = async (
     await Effect.runPromise(notifications.dispose());
   });
   return {
+    forwards: server.forwards,
     endpoint: server.endpoint,
     stop: async () => {
       stopped = true;
