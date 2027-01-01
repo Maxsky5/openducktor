@@ -4,6 +4,8 @@ The Processes view shows the commands that run in the checkouts of the open work
 
 Local and paired clients with `processes.v1` can use `workspace_processes_list` and `workspace_process_stop`. Both commands name a runner. The server checks access to the selected runner. The runner checks checkout ownership and process identity before it stops a command. Cached lists and pending actions stay separate for each runner.
 
+The view also shows the CPU, the memory, and the disks of each machine. See [Machine resources](#machine-resources).
+
 ## Parts
 
 The diagram shows the modules that read and stop processes.
@@ -149,6 +151,7 @@ The user checks the processes while working on something else, so no surface tak
 | Level | Surface | What it shows |
 | --- | --- | --- |
 | Ambient | Badge on the Processes button of the rail | The number of running commands, while the flyout and the window are closed |
+| Ambient | Warning mark on the Processes button, separate from the badge | A covered machine has a [resource problem](#machine-resources) that the user did not see in the view, while the flyout and the window are closed |
 | Ambient | Ports button in the task sheet and the Agent Studio header | The number of web ports of the task. A click lists the ports, and each one opens its URL. ArrowUp and ArrowDown move between the ports. Without a web port, the button does not show. |
 | Glance | Flyout beside the rail button | The list. The app stays usable. A click outside or Escape closes it. |
 | Detach | Floating window over the app | The same list, until the user closes it or attaches it back to the rail |
@@ -187,6 +190,75 @@ The Processes view reads each online runner with a checkout in an open workspace
 
 A local port opens directly. For another runner, open a local preview in the desktop or mobile app or a live tab in the web client. For a loopback address, you can also use the system browser through a [forward](mcp-runtime-security.md#port-forwards). A forward serves one port. Use a live tab for pages that call a second loopback port. A remote web client and the mobile app use live tabs only.
 
+## Machine resources
+
+Each runner measures its own machine and decides when its alerts start and end. `runner_resources_read` gives the measures and the alerts. The clients and the server read the same command, so every view shows the same alert. OpenDucktor saves no measure, no alert, and no seen alert.
+
+```mermaid
+flowchart TD
+  Views["Desktop, web, and mobile views"] --> Query["frontend-core query"]
+  Query --> Relay["Server relay"]
+  Observer["Server alert observer"] --> Relay
+  Relay --> Service["Runner machine resources service"]
+  Service --> Port["MachineResourcesPort"]
+  Port --> Native["packages/process-native"]
+  Observer --> Notifications["Notification stream"]
+```
+
+| Module | Path |
+| --- | --- |
+| Contracts | `packages/contracts/src/machine-resource-schemas.ts` |
+| Runner service | `packages/host/src/application/machine-resources` |
+| Alert limits | `packages/host/src/domain/machine-resources/machine-alert-rules.ts` |
+| Server observer | `packages/host/src/application/notifications/runner-resource-observer.ts` |
+| Alert messages and sizes | `packages/core/src/services/machine-resources.ts` |
+| Client state, the rows of the views, and the disk of a small view | `packages/frontend-core/src/queries/runner-resources.ts`, `packages/frontend-core/src/runners` |
+| Mark of the Processes button, and the alerts that the user saw | `packages/frontend/src/components/features/processes/resource-alerts.ts` |
+
+### Measures
+
+- The runner measures only when a client or the server reads, and it has no timer. Readers within 1 second share one measure.
+- The CPU value compares two samples that are 0.5 to 5 seconds apart. Without a recent sample, the read takes two samples 0.5 seconds apart.
+- Available memory includes what the system can reclaim at once, such as the file cache: `MemAvailable` on Linux, the memory outside app, wired, and compressed memory on macOS, and `ullAvailPhys` on Windows.
+- 1 GB is 1024³ bytes and 1 MB is 1024² bytes, in the limits and on screen. Finder on macOS uses decimal units, so it shows a number about 7 percent larger.
+- On Windows, the CPU time covers all processor groups. `GetSystemTimes` covers only the group of its thread, so on a machine with several groups a short-lived thread visits each one.
+- A measure that the system does not report is `unavailable` with its reason. The other measures stay. Only a native module that is missing or stops fails the whole command.
+
+### Disks
+
+- The runner watches the disks of its checkouts, of their managed worktree folders, and of its config root. In WSL, it also watches the WSL disk and each mounted Windows drive, also when every folder is on a Windows drive.
+- It reads each folder on each measure and groups the folders by volume ID. `readVolume` gives the ID and the space from one opened folder, because after an unmount the same path belongs to the parent disk.
+- A missing folder adds no disk. A disk that no watched folder leads to leaves the list, and its alert ends.
+- A disk that does not answer within 1 second is `unavailable`. Each folder has one waiting read at most, and the next measures do not wait for it. Each native read has its own thread, so a disconnected network drive holds no thread of the libuv pool.
+- When the runner cannot list its checkouts or the Windows drives, the last known disks of that list become `unavailable` and keep their alerts. A list that was never read has an entry in `unreadLists`, and the views show its name and the reason.
+- A view with room for one disk shows the disk with an alert and the least free space, or else the disk with the least free space.
+
+### Alerts
+
+| Alert | Start | End |
+| --- | --- | --- |
+| Disk | Free space below 10 GB or 5 percent of the size, whichever is smaller | Free space above 1.25 times that limit |
+| Memory on macOS | `kern.memorystatus_vm_pressure_level` is 4 | The level is 1 or 2 |
+| Memory on Linux and WSL | `full avg10` of `/proc/pressure/memory` is at least 10, and less than 10 percent of the memory is available | `full avg10` is below 4, or at least 10 percent of the memory is available |
+| Memory on Windows | Less than 400 MB of free physical memory, or less than 400 MB left to commit | Both values are above 1,000 MB |
+
+- There is no CPU alert.
+- A failed read never starts or ends an alert. The alert stays with `freeBytes: null`, and its message has no value. The same is true for a memory alert when only the memory pressure cannot be read.
+- `startedAtMs` tells two episodes of one problem apart. It is `null` when the first good read of the memory or of a disk already has the problem. This is also true for the disk of a repository that the user adds later, and for a disk that comes back.
+- `memoryAlerts` is `unavailable` when the system does not report its memory pressure, such as a Linux kernel without pressure stall information.
+
+### Reads and notifications
+
+- A visible view reads at once and then every 2 seconds. `AmbientResourceRead` reads each covered machine every 10 seconds for the mark. Both reads stop while the app is hidden. All views of one runner share one query.
+- The pointer on the Processes button or on the button of the session details starts a read before the click, because a machine needs 0.5 seconds to measure its CPU.
+- A value shows for at most 4 seconds after the start of its request. Then the view shows that it loads, and keeps the last rows and alerts without their values. A failed read has no value that gets old, so its reason shows until the next read ends.
+- A runner that goes offline takes its measures and its alerts out of the cache.
+- The open view marks the alerts of its machines as seen, and the mark of the button leaves. The app keeps the seen alerts in memory, by runner and problem. A new `startedAtMs` shows the mark again. Only a good read without the problem forgets it.
+- The server observer reads every 10 seconds while a client reads the notification stream, because a browser can slow the timers of a hidden tab. The first good read of a runner connection sends nothing. A problem without a start time sends nothing either. Later, each new problem of a covered machine sends one `runner.resources_low` notification. A machine is covered when it has a saved binding of an open workspace and the runner reports the checkout.
+- **Open** on the notification opens the view and never closes it. When no machine is covered, the app gives the reason.
+
+A client shows the resources only when the server and the runner have `runner.resources.v1`. An older runner shows an update message.
+
 ## Native module
 
 `packages/process-native` is a Rust Node-API module. It reports system facts and does the checked stop. The host makes every decision.
@@ -198,6 +270,7 @@ The module also holds shell helpers that need native code: `openUrl` and `reveal
 | `src/lib.rs` | The Node-API functions. Each one turns a panic into an error, because a panic in a Node-API callback stops the host process. |
 | `src/model.rs` | The values that cross the boundary. `src/index.ts` declares the same shapes. |
 | `src/issues.rs` | The issue and outcome texts of system errors. |
+| `src/unix/linux_machine.rs`, `src/unix/macos_machine.rs`, `src/windows_machine.rs` | The load, the memory pressure, and the volumes of the machine. |
 | `src/parse` | The pure parsers of the system data formats. Every target builds and tests them with byte fixtures. |
 | `src/unix` | The list loop, the details cache, and the inspection that Linux and macOS share, and the system calls of each. |
 | `src/windows.rs` | The Windows system calls. Compile-time checks compare the port table layout with the `windows-sys` structs. |

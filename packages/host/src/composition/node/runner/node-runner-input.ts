@@ -108,8 +108,10 @@ export const createNodeRunnerMachinePorts = ({
       queueAttachments: createNodeQueueAttachments(machine.localAttachments, configDir),
     },
     localTools: {
+      configDir,
       openInTools: machine.openInTools,
       processInspector: machine.processInspector,
+      machineResources: machine.machineResources,
       shellProcessIds: machine.shellProcessIds,
       systemCommands: machine.systemCommands,
       toolDiscovery: machine.toolDiscovery,

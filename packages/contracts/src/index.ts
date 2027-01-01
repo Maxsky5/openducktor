@@ -176,6 +176,7 @@ export * from "./workspace-identity-schemas";
 export * from "./subagent-schemas";
 export * from "./system-open-schemas";
 export * from "./workspace-process-schemas";
+export * from "./machine-resource-schemas";
 export * from "./task-asset-schemas";
 export * from "./task-merge-status-schemas";
 export * from "./branch-auto-update-schemas";

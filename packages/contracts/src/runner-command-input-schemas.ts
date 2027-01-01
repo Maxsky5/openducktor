@@ -268,6 +268,7 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   local_image_read: localImageReadInputSchema,
   open_external_url: openExternalUrlInputSchema,
   path_check: pathCheckInputSchema,
+  runner_resources_read: runnerRefSchema,
   runtime_executables_check: runtimeExecutableCheckInputSchema,
   runtime_require: runtimeKindInputSchema,
   runtime_restart: runtimeRestartInputSchema,

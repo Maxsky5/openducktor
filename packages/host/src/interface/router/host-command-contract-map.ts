@@ -61,6 +61,7 @@ import type { createWorkspaceLifecycleCommandHandlers } from "../commands/worksp
 import type { createWorkspaceSettingsCommandHandlers } from "../commands/workspace-settings-command-handlers";
 import type { createWorkspaceSessionDraftCommandHandlers } from "../commands/workspace-session-draft-command-handlers";
 import type { createWorkspaceSessionCommandHandlers } from "../commands/workspace-session-command-handlers";
+import type { createMachineResourcesCommandHandlers } from "../commands/machine-resources-command-handlers";
 import type { createWorkspaceProcessCommandHandlers } from "../commands/workspace-process-command-handlers";
 import type { createUsageCommandHandlers } from "../commands/usage-command-handlers";
 import type { createRunnerCommandHandlers } from "../commands/runner-command-handlers";
@@ -113,6 +114,7 @@ type AllHostCommandHandlers = {
   ReturnType<typeof createSessionDirectoryCommandHandlers> &
   ReturnType<typeof createSystemDiagnosticsCommandHandlers> &
   ReturnType<typeof createSystemPlatformCommandHandlers> &
+  ReturnType<typeof createMachineResourcesCommandHandlers> &
   ReturnType<typeof createTaskStoreCheckCommandHandlers> &
   ReturnType<typeof createTaskAssetCommandHandlers> &
   ReturnType<typeof createTaskCommandHandlers> &

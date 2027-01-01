@@ -62,6 +62,7 @@ describe("Workspace Session notifications", () => {
           throw new Error(message);
         },
         openSettings: () => {},
+        openProcesses: () => null,
         openArchivedSession: () => {},
       },
     );

@@ -17,30 +17,32 @@ import {
 const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 
 describe("settings snapshot edits", () => {
-  test.each(["snoozeEnded", "sessionAutoArchived", "sessionAutoArchiveBlocked"] as const)(
-    "saves the %s notification rule into a config from before it",
-    (rule) => {
-      const current = globalConfigSchema.parse({ version: 4 });
-      const older = structuredClone(current.notifications);
-      delete older[rule];
-      const before = settingsSnapshotSchema.parse({ theme: "light", notifications: older });
-      const after = structuredClone(before);
-      after.notifications[rule] = { enabled: false, target: "os", sound: "none" };
+  test.each([
+    "snoozeEnded",
+    "sessionAutoArchived",
+    "sessionAutoArchiveBlocked",
+    "runnerResourcesLow",
+  ] as const)("saves the %s notification rule into a config from before it", (rule) => {
+    const current = globalConfigSchema.parse({ version: 4 });
+    const older = structuredClone(current.notifications);
+    delete older[rule];
+    const before = settingsSnapshotSchema.parse({ theme: "light", notifications: older });
+    const after = structuredClone(before);
+    after.notifications[rule] = { enabled: false, target: "os", sound: "none" };
 
-      const edits = diffSettingsSnapshot(before, after);
+    const edits = diffSettingsSnapshot(before, after);
 
-      expect(edits.global?.notifications).toEqual({
-        [rule]: { type: "set", value: { enabled: false, target: "os", sound: "none" } },
-      });
-      expect(
-        applyGlobalSettingsPatch(
-          { ...current, notifications: older },
-          globalSettingsPatchSchema.parse(edits.global),
-          "request",
-        ).notifications[rule],
-      ).toEqual({ enabled: false, target: "os", sound: "none" });
-    },
-  );
+    expect(edits.global?.notifications).toEqual({
+      [rule]: { type: "set", value: { enabled: false, target: "os", sound: "none" } },
+    });
+    expect(
+      applyGlobalSettingsPatch(
+        { ...current, notifications: older },
+        globalSettingsPatchSchema.parse(edits.global),
+        "request",
+      ).notifications[rule],
+    ).toEqual({ enabled: false, target: "os", sound: "none" });
+  });
 
   test("a clear sends an empty exclusion list but leaves no empty field in the acknowledged profile", () => {
     const before = settingsSnapshotSchema.parse({

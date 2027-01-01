@@ -65,6 +65,7 @@ Each event has a rule. Turn on its **Enabled** switch, then choose its **Deliver
 | **Session archived** | OpenDucktor archived a [workspace session](/workspace-sessions/#merged-pull-request) because its pull request merged. **Open** shows the session in **Archived sessions**. | **In-app** |
 | **Session not archived** | The pull request of a workspace session merged, but the archive or the worktree removal failed. It names the session and the reason. | **Both** |
 | **Snooze ended** | The wake time of a [snoozed session](/coding-sessions/#snooze) arrives. | **Both** |
+| **Runner low on memory or disk** | A computer that runs your agents is almost out of memory or disk space. It names the computer. **Open** shows the [Processes view](/coding-sessions/processes/#resources). | **In-app** |
 | **Spec Ready**, **Ready for Dev**, **In Progress**, **AI Review**, **Human Review** | A task moves to this lane of [Spec, Plan, Build](/tasks-and-workflows/spec-plan-build/#lanes). Each workflow declares its own lane events. | **Both** |
 | **Task Blocked** | The Builder [blocks a task](/tasks-and-workflows/spec-plan-build/#blocked-work). | **Both**, **Open** sound |
 | **Task Closed** | A task moves to **Done**. | **In-app** |
@@ -82,6 +83,8 @@ The end or the failure of a [subagent](/coding-sessions/subagents/#delegate) sen
 - You archive the session before its wake time.
 
 **Session not archived** shows when a failure first happens. While the same failure repeats, it does not show again. After OpenDucktor restarts, a repeated failure shows once more.
+
+**Runner low on memory or disk** shows once when a problem starts. It does not show for a problem that was already there when you open the app, when the computer connects, or when you add a repository on a full disk.
 
 A rule with no sound in the table uses **Use global sound**. It plays the **Default sound**, which is **Success** at 30% volume until you change it.
 

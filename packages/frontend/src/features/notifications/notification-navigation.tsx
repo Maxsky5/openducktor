@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
+import { useProcessesRail } from "@/components/features/processes/processes-context";
 import { useSettingsModal } from "@/components/features/settings/settings-modal";
 import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspace-preview-transition-guard";
 import {
@@ -33,6 +34,7 @@ export function NotificationNavigationRegistrar(): null {
   const { workspaces, activeWorkspace, selectWorkspace } = useWorkspaceState();
   const { registerNavigator } = useNotificationContext();
   const { openWorkspaceDialog } = useWorkspaceDialogs();
+  const processes = useProcessesRail();
 
   useEffect(() => {
     return registerNavigator(async (target) => {
@@ -85,6 +87,10 @@ export function NotificationNavigationRegistrar(): null {
         reportStale: reportStaleNotificationTarget,
         openSettings: () =>
           openSettings({ deepLink: { kind: "global", section: "notifications" } }),
+        openProcesses: () =>
+          processes
+            ? processes.openProcesses()
+            : "Update the OpenDucktor host to open the Processes view.",
       };
       if (beforeNavigate) dependencies.beforeNavigate = beforeNavigate;
       await openNotificationTarget(target, dependencies, (message) =>
@@ -102,6 +108,7 @@ export function NotificationNavigationRegistrar(): null {
     location.search,
     navigate,
     openSettings,
+    processes,
     queryClient,
     registerNavigator,
     selectWorkspace,

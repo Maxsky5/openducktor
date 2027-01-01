@@ -75,4 +75,46 @@ describe("local tool runner commands", () => {
       }),
     ).toMatchObject({ message: "Correct config.json and restart OpenDucktor." });
   });
+
+  test("relays the resources of the runner machine", async () => {
+    const volume = { id: "root", name: "/", freeBytes: 4, totalBytes: 1_000 };
+    let busy = 0;
+    const tools = await openLocalTools({
+      machineResources: {
+        readLoad: () =>
+          Effect.sync(() => {
+            busy += 25;
+            return {
+              cpuTicks: { value: { busy, total: busy * 4 } },
+              memory: { value: { totalBytes: 100, availableBytes: 40 } },
+              memoryPressure: { error: "No pressure data." },
+            };
+          }),
+        readVolume: () => Effect.succeed(volume),
+        listWslDrives: () => Effect.succeed(null),
+      },
+    });
+    expect(await tools.invoke("runner_resources_read")).toEqual({
+      cpu: { status: "ok", value: { usedPercent: 25 } },
+      memory: { status: "ok", value: { usedBytes: 60, totalBytes: 100 } },
+      memoryAlerts: { status: "unavailable", reason: "No pressure data." },
+      wsl: false,
+      disks: [
+        {
+          id: "root",
+          name: "/",
+          space: { status: "ok", value: { freeBytes: 4, totalBytes: 1_000 } },
+        },
+      ],
+      unreadLists: [],
+      alerts: [
+        {
+          kind: "disk",
+          disk: { id: "root", name: "/" },
+          startedAtMs: null,
+          freeBytes: 4,
+        },
+      ],
+    });
+  });
 });

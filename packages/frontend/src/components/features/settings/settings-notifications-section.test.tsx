@@ -4,6 +4,8 @@ import {
   AGENT_NOTIFICATION_KIND_VALUES,
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
+  RUNNER_NOTIFICATION_KIND_VALUES,
+  RUNNER_RESOURCES_CAPABILITY,
   SESSION_NOTIFICATION_KIND_VALUES,
   TASK_NOTIFICATION_KIND_VALUES,
   type NotificationSettings,
@@ -312,6 +314,7 @@ describe("SettingsNotificationsSection", () => {
     expect(screen.getAllByRole("switch")).toHaveLength(
       AGENT_NOTIFICATION_KIND_VALUES.length +
         SESSION_NOTIFICATION_KIND_VALUES.length +
+        RUNNER_NOTIFICATION_KIND_VALUES.length +
         TASK_NOTIFICATION_KIND_VALUES.length +
         Object.keys(specPlanBuildWorkflow.notificationDefaults()).length,
     );
@@ -486,7 +489,12 @@ describe("SettingsNotificationsSection", () => {
     {
       snoozeSupported = true,
       pullRequestsSupported = true,
-    }: { snoozeSupported?: boolean; pullRequestsSupported?: boolean } = {},
+      resourcesSupported = true,
+    }: {
+      snoozeSupported?: boolean;
+      pullRequestsSupported?: boolean;
+      resourcesSupported?: boolean;
+    } = {},
   ) => {
     const onUpdate = mock(
       (_updater: (current: NotificationSettings) => NotificationSettings) => {},
@@ -495,7 +503,8 @@ describe("SettingsNotificationsSection", () => {
       host: createTestHostConnection({
         hasCapability: (capability) =>
           (snoozeSupported || capability !== REMOTE_SESSION_SNOOZE_CAPABILITY) &&
-          (pullRequestsSupported || capability !== REMOTE_SESSION_PULL_REQUESTS_CAPABILITY),
+          (pullRequestsSupported || capability !== REMOTE_SESSION_PULL_REQUESTS_CAPABILITY) &&
+          (resourcesSupported || capability !== RUNNER_RESOURCES_CAPABILITY),
       }),
     });
     connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
@@ -575,6 +584,34 @@ describe("SettingsNotificationsSection", () => {
       target: "both",
       sound: "inherit",
     });
+  });
+
+  test("saves the runner resource rule in its own field", async () => {
+    const notifications = createSpecPlanBuildNotificationSettings();
+    const onUpdate = renderSnoozeSettings(notifications);
+    const enabled = await screen.findByRole("switch", {
+      name: "Enable Runner low on memory or disk",
+    });
+    expect(enabled.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(enabled);
+    const [disable] = onUpdate.mock.calls.map(([updater]) => updater(notifications));
+    expect(disable?.runnerResourcesLow).toEqual({
+      enabled: false,
+      target: "in_app",
+      sound: "inherit",
+    });
+    expect(disable?.kinds).toEqual(notifications.kinds);
+  });
+
+  test.each([
+    ["a host without runner resources", false, true],
+    ["settings without its field", true, false],
+  ])("hides the runner resource rule for %s", async (_name, resourcesSupported, hasField) => {
+    const notifications = createSpecPlanBuildNotificationSettings();
+    if (!hasField) delete notifications.runnerResourcesLow;
+    renderSnoozeSettings(notifications, { resourcesSupported });
+    await screen.findByText("Allow notifications to receive alerts outside the app.");
+    expect(screen.queryByText("Runner low on memory or disk")).toBeNull();
   });
 
   test("hides the session pull request rules for a host without session pull requests", async () => {

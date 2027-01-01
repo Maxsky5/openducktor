@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  SESSION_NOTIFICATION_RULES,
+  OWN_FIELD_NOTIFICATION_RULES,
   createDefaultNotificationSettings,
   notificationKindSettingOf,
   notificationOccurrenceSchema,
@@ -80,7 +80,7 @@ describe("notification contracts", () => {
     const { snoozeEnded, ...older } = settings;
     const setting = { enabled: true, target: "both", sound: "inherit" };
 
-    expect(snoozeEnded).toEqual(SESSION_NOTIFICATION_RULES["session.snooze_ended"].default);
+    expect(snoozeEnded).toEqual(OWN_FIELD_NOTIFICATION_RULES["session.snooze_ended"].default);
     expect(notificationSettingsSchema.parse(older)).toEqual(older);
     expect(
       notificationSettingsSchema.safeParse({
@@ -113,6 +113,19 @@ describe("notification contracts", () => {
       ...older
     } = settings;
     expect(notificationSettingsSchema.parse(older)).toEqual(older);
+  });
+
+  test("keeps the runner resource rule outside kinds, with In-app as its default", () => {
+    const { runnerResourcesLow, ...older } = createDefaultNotificationSettings();
+
+    expect(runnerResourcesLow).toEqual({ enabled: true, target: "in_app", sound: "inherit" });
+    expect(notificationSettingsSchema.parse(older)).toEqual(older);
+    expect(
+      notificationSettingsSchema.safeParse({
+        ...older,
+        kinds: { ...older.kinds, "runner.resources_low": runnerResourcesLow },
+      }).success,
+    ).toBe(false);
   });
 
   test("accepts a Snooze ended occurrence", () => {

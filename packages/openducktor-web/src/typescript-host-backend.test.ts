@@ -139,6 +139,7 @@ const createTestNodeHostCommandRouter = (): EffectNodeHostCommandRouter => ({
   notificationStream: {
     publishOccurrence: () => {},
     publishHealth: () => {},
+    hasSubscribers: () => false,
     dispose: () => Effect.void,
     subscribe: () => Stream.empty,
   },

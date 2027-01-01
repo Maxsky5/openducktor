@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import {
   DEFAULT_AGENT_RUNTIMES,
   AGENT_NOTIFICATION_KIND_VALUES,
+  RUNNER_NOTIFICATION_KIND_VALUES,
   SESSION_NOTIFICATION_KIND_VALUES,
   TASK_NOTIFICATION_KIND_VALUES,
   type SettingsSnapshotSaveInput,
@@ -49,6 +50,7 @@ describe("onboarding notifications", () => {
     expect(screen.getAllByRole("switch", { name: /^Enable / })).toHaveLength(
       AGENT_NOTIFICATION_KIND_VALUES.length +
         SESSION_NOTIFICATION_KIND_VALUES.length +
+        RUNNER_NOTIFICATION_KIND_VALUES.length +
         TASK_NOTIFICATION_KIND_VALUES.length +
         Object.keys(specPlanBuildWorkflow.notificationDefaults()).length,
     );

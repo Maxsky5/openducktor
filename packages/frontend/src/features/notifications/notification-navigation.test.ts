@@ -26,6 +26,7 @@ const createDependencies = (
   navigate: () => {},
   openArchivedSession: () => {},
   openSettings: () => {},
+  openProcesses: () => null,
   reportStale: (message) => {
     throw new Error(`Unexpected stale target: ${message}`);
   },
@@ -62,6 +63,27 @@ test("opens test notification settings without workspace or task reads", async (
   expect(openSettings).toHaveBeenCalledTimes(1);
   expect(loadTasks).not.toHaveBeenCalled();
   expect(selectWorkspace).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["opens the Processes view", null, []],
+  ["tells why the Processes view cannot open", "Runner offline.", ["Runner offline."]],
+])("%s without a change of the content", async (_name, reason, expected) => {
+  const openProcesses = mock(() => reason);
+  const stale: string[] = [];
+  const selectWorkspace = mock(async () => {});
+  await navigateToNotificationTarget(
+    { type: "processes" },
+    createDependencies({
+      openProcesses,
+      selectWorkspace,
+      reportStale: (message) => void stale.push(message),
+    }),
+  );
+  expect(openProcesses).toHaveBeenCalledTimes(1);
+  expect(stale).toEqual(expected);
+  expect(selectWorkspace).not.toHaveBeenCalled();
+  expect(notificationTargetReplacesContent({ type: "processes" }, "one", "task")).toBe(false);
 });
 
 describe("notification navigation", () => {

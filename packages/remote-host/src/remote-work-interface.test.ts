@@ -664,6 +664,7 @@ test("negotiates across app releases and refuses bypass, origins, missing capabi
       for (const command of [
         "open_external_url",
         "usage_sources_list",
+        "runner_resources_read",
         "workspace_processes_list",
         "workspace_process_stop",
       ])

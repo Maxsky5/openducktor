@@ -73,6 +73,12 @@ export const createRunnerLocalToolsTestDouble = (
     stopProcess: unexpectedEffectCall("process inspector", "stopProcess"),
     readStandardInputs: unexpectedEffectCall("process inspector", "readStandardInputs"),
   },
+  machineResources: {
+    readLoad: unexpectedEffectCall("machine resources", "readLoad"),
+    readVolume: unexpectedEffectCall("machine resources", "readVolume"),
+    listWslDrives: unexpectedEffectCall("machine resources", "listWslDrives"),
+  },
+  configDir: { root: "/nonexistent/odt-test-runner-config", scope: "production" },
   // The source checkout of this repository.
   shellProcessIds: () => [],
   systemCommands: {

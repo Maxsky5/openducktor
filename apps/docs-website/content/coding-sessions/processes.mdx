@@ -1,10 +1,10 @@
 ---
 icon: Cpu
 title: Processes and ports
-description: See the commands that run in your checkouts, open their ports in the browser, and stop them.
+description: See the commands that run in your checkouts and the CPU, memory, and disk space of your computers.
 ---
 
-The Processes view lists the commands that run in the checkouts of your open workspaces, such as a dev server that an agent started. You can open a port in your browser or stop a command without a terminal.
+The Processes view lists the commands that run in the checkouts of your open workspaces, such as a dev server that an agent started. You can open a port in your browser or stop a command without a terminal. It also shows the [CPU, memory, and disk space](#resources) of each computer that runs them.
 
 <ProductDemo id="processes" />
 
@@ -34,6 +34,16 @@ Each row is one command: its folder, the command, its ports, and <Action>Stop</A
 
 OpenDucktor stops every process that the command started, as <kbd>Ctrl</kbd>+<kbd>C</kbd> stops a command in a terminal. The row then leaves the list.
 
+## CPU, memory, and disk space [#resources]
+
+Each computer has one line above its commands. It shows the CPU, the memory in use, and the used space of the disk with the least free space. Select the line to see each value with a bar, and every disk.
+
+- OpenDucktor watches the disks that hold your repositories, your worktrees, and its own data.
+- On a computer that runs OpenDucktor in WSL, the CPU and the memory are those of the WSL virtual machine. The disks are the WSL disk and your Windows drives.
+- The details of a session show the same values for the computer that runs it. Each page in **Settings**, then **Runners**, shows every disk.
+
+When a computer is almost out of memory or disk space, the value turns red, and a mark shows on the **Processes** button until you open the view. The mark comes back if the problem ends and starts again, or after a reload of the app. OpenDucktor can also send a [notification](/notifications/#events).
+
 ## Keep the list open [#detach]
 
 To watch the list while you work, select <Action>Detach into a floating window</Action> in its toolbar. The window stays over the app when you open other pages. Drag its title bar to move it, or drag an edge to change its size.
@@ -48,13 +58,13 @@ When a command of a task listens on a web port, a ports button shows in the head
 
 ## Processes and background tasks [#background-tasks]
 
-The Processes view lists the processes of all your checkouts on that computer, also the commands that you started yourself. The **Background tasks** bar of a session lists only the work that its agent waits on. See [Background tasks](/coding-sessions/#background-tasks).
+The Processes view lists the processes of all your checkouts, also the commands that you started yourself. The **Background tasks** bar of a session lists only the work that its agent waits on. See [Background tasks](/coding-sessions/#background-tasks).
 
 ## Limits [#limits]
 
-- The view lists the commands of one computer, the [runner](/settings-reference/#runners) of the selected workspace. To see another computer, right-click the workspace icon and select its runner.
+- The view covers each online [runner](/settings-reference/#runners) with a repository of an open workspace.
 - To open a preview or a live tab, show a task or session on the same runner.
-- The [mobile app](/mobile/) does not show the view.
+- The [mobile app](/mobile/) does not show the view. It shows the CPU, memory, and disk space on the page of a runner.
 - The view does not show the harnesses, their MCP servers and tools, or OpenDucktor itself.
 - On Windows, a stop is forced. The processes cannot save their work.
 

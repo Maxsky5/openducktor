@@ -5,7 +5,10 @@ import {
   createNotificationService,
   type NotificationService,
 } from "../../../application/notifications/notification-service";
+import { createRunnerCommandRelay } from "../../../interface/runner-link/server/runner-command-relay";
+import type { RunnerLinkPort } from "../../../ports/runner-port";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
+import type { RunnerSettingsReadPort } from "../../../ports/runner-settings-port";
 import type { SettingsConfigPort, SettingsConfigView } from "../../../ports/settings-config-port";
 
 export const createNodeNotificationServices = (
@@ -37,15 +40,28 @@ export const createNodeNotificationServices = (
       service?.acceptTask(...args),
     acceptAutoCloseBlocked: (...args: Parameters<NotificationService["acceptAutoCloseBlocked"]>) =>
       service?.acceptAutoCloseBlocked(...args),
-    attach(
-      dependencies: Pick<
-        Parameters<typeof createNotificationService>[0],
-        "tasks" | "registry" | "live" | "workspaceSessions" | "taskWorkflows" | "readReply"
-      >,
-    ) {
+    attach({
+      runner,
+      ...dependencies
+    }: Pick<
+      Parameters<typeof createNotificationService>[0],
+      "tasks" | "registry" | "live" | "workspaceSessions" | "taskWorkflows" | "readReply"
+    > & {
+      runner: Pick<RunnerLinkPort, "relayCommand"> & {
+        runnerSettings: Pick<RunnerSettingsReadPort, "readValues">;
+      };
+    }) {
+      const relay = createRunnerCommandRelay(runner, ["runner_resources_read"]);
       const notifications = createNotificationService({
         ...dependencies,
         settingsConfig,
+        runnerMachines: {
+          resources: (runnerId) => relay.runner_resources_read({ runnerId }),
+          checkouts: () =>
+            runner.runnerSettings
+              .readValues()
+              .pipe(Effect.map(({ checkouts }) => new Set(checkouts.keys()))),
+        },
         boundIdentity: (identity) =>
           identity.length <= 1024
             ? identity

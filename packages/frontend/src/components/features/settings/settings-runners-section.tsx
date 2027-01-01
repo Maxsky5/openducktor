@@ -19,6 +19,7 @@ import { RunnerForgetDialog } from "./runner-forget-dialog";
 import { SettingsRunnerRow } from "./settings-runner-row";
 import { SettingsListEditor } from "./settings-list-editor";
 import { RunnerIcon } from "@/components/features/runners/runner-owner";
+import { RunnerResourcesSection } from "@/components/features/runners/runner-resources";
 import { runnerStatusLabel } from "@openducktor/frontend-core/connection/runner-selection";
 import { RunnerRepositories, type RunnerRepositorySettings } from "./settings-runner-repositories";
 
@@ -198,6 +199,7 @@ function RunnerList({
             onRecover={connect}
             onForget={forget}
           />
+          <RunnerResourcesSection runner={selected} />
           <RunnerRepositories key={selected.runnerId} runner={selected} settings={repositories} />
           {children}
         </div>

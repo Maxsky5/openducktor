@@ -3,6 +3,7 @@ import {
   type HostCommandArgs,
   type HostCommandName,
   type HostCommandResult,
+  type MachineResources,
   autopilotRecoveryClaimInputSchema,
   autopilotStateReadInputSchema,
   type AutopilotRecoveryClaimInput,
@@ -70,6 +71,7 @@ export type HostClient = {
   autopilotRecoveryClaim(input: AutopilotRecoveryClaimInput): Promise<AutopilotRecoveryClaimResult>;
   usageReportRead(input: UsageReportReadInput, signal?: AbortSignal): Promise<AggregateUsageReport>;
   usageSourcesList(runnerId: RunnerId): Promise<UsageSource[]>;
+  runnerResourcesRead(runnerId: RunnerId, options?: InvokeOptions): Promise<MachineResources>;
 } & PublicMethods<HostWorkspaceClient> &
   PublicMethods<HostWorkspaceSessionClient> &
   PublicMethods<HostFilesystemClient> &
@@ -133,6 +135,8 @@ export const createHostClient = (invokeWithSchema: InvokeFn): HostClient => {
     autopilotRecoveryClaim: (input: AutopilotRecoveryClaimInput) =>
       invokeFn("autopilot_recovery_claim", autopilotRecoveryClaimInputSchema.parse(input)),
     usageSourcesList: (runnerId) => invokeFn("usage_sources_list", { runnerId }),
+    runnerResourcesRead: (runnerId, options) =>
+      invokeFn("runner_resources_read", { runnerId }, options),
     usageReportRead: (input: UsageReportReadInput, signal?: AbortSignal) =>
       invokeFn(
         "usage_report_read",

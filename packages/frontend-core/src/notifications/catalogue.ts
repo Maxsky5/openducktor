@@ -1,7 +1,7 @@
 import type {
   AgentNotificationKind,
   TaskNotificationKind,
-  SessionNotificationKind,
+  OwnFieldNotificationKind,
 } from "@openducktor/contracts";
 
 export const NOTIFICATION_KIND_LABELS = {
@@ -14,7 +14,8 @@ export const NOTIFICATION_KIND_LABELS = {
   "session.snooze_ended": "Snooze ended",
   "session.auto_archived": "Session archived",
   "session.auto_archive_blocked": "Session not archived",
-} satisfies Record<AgentNotificationKind | TaskNotificationKind | SessionNotificationKind, string>;
+  "runner.resources_low": "Runner low on memory or disk",
+} satisfies Record<AgentNotificationKind | TaskNotificationKind | OwnFieldNotificationKind, string>;
 
 export const NOTIFICATION_KIND_DESCRIPTIONS = {
   "agent.permission_requested": "The agent needs permission to continue.",
@@ -28,4 +29,5 @@ export const NOTIFICATION_KIND_DESCRIPTIONS = {
   "session.auto_archived": "OpenDucktor archived a session because its pull request merged.",
   "session.auto_archive_blocked":
     "The pull request of a session merged, but the archive or the worktree removal failed.",
-} satisfies Record<AgentNotificationKind | TaskNotificationKind | SessionNotificationKind, string>;
+  "runner.resources_low": "A machine that runs your agents is low on memory or disk space.",
+} satisfies Record<AgentNotificationKind | TaskNotificationKind | OwnFieldNotificationKind, string>;

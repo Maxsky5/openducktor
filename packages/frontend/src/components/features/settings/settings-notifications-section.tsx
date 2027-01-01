@@ -2,8 +2,9 @@ import {
   AGENT_NOTIFICATION_KIND_VALUES,
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
-  SESSION_NOTIFICATION_RULES,
-  type SessionNotificationKind,
+  OWN_FIELD_NOTIFICATION_RULES,
+  type OwnFieldNotificationKind,
+  RUNNER_RESOURCES_CAPABILITY,
   notificationKindSettingOf,
   TASK_NOTIFICATION_KIND_VALUES,
   type NotificationCue,
@@ -64,22 +65,24 @@ const AGENT_NOTIFICATION_KINDS = AGENT_NOTIFICATION_KIND_VALUES.map((id) =>
   kindEntry(id, NOTIFICATION_KIND_LABELS[id], NOTIFICATION_KIND_DESCRIPTIONS[id]),
 );
 
-/** A session rule. It has its own settings field, which only a host with its capability has. */
-const sessionKindEntry = (kind: SessionNotificationKind): NotificationKindEntry => ({
+/** A rule with its own settings field, which only a host with its capability has. */
+const ownFieldEntry = (kind: OwnFieldNotificationKind): NotificationKindEntry => ({
   key: kind,
   label: NOTIFICATION_KIND_LABELS[kind],
   description: NOTIFICATION_KIND_DESCRIPTIONS[kind],
   read: (settings) => notificationKindSettingOf(settings, kind),
   write: (settings, setting) => ({
     ...settings,
-    [SESSION_NOTIFICATION_RULES[kind].field]: setting,
+    [OWN_FIELD_NOTIFICATION_RULES[kind].field]: setting,
   }),
 });
 
 const AGENT_NOTIFICATION_KINDS_WITH_SNOOZE = [
   ...AGENT_NOTIFICATION_KINDS,
-  sessionKindEntry("session.snooze_ended"),
+  ownFieldEntry("session.snooze_ended"),
 ];
+
+const RUNNER_NOTIFICATION_KINDS = [ownFieldEntry("runner.resources_low")];
 
 type SegmentedOption<Value extends string> = {
   value: Value;
@@ -305,8 +308,8 @@ const TASK_NOTIFICATION_KINDS = TASK_NOTIFICATION_KIND_VALUES.map((id) =>
 
 const PULL_REQUEST_NOTIFICATION_KINDS_WITH_SESSIONS = [
   ...TASK_NOTIFICATION_KINDS,
-  sessionKindEntry("session.auto_archived"),
-  sessionKindEntry("session.auto_archive_blocked"),
+  ownFieldEntry("session.auto_archived"),
+  ownFieldEntry("session.auto_archive_blocked"),
 ];
 
 /**
@@ -320,7 +323,10 @@ function useHostNotificationKinds(notifications: NotificationSettings) {
     supportsSessionPullRequests &&
     notifications.sessionAutoArchived !== undefined &&
     notifications.sessionAutoArchiveBlocked !== undefined;
+  const supportsRunnerResources = useHostCapability(RUNNER_RESOURCES_CAPABILITY);
   return {
+    runnerKinds:
+      supportsRunnerResources && notifications.runnerResourcesLow ? RUNNER_NOTIFICATION_KINDS : [],
     agentKinds:
       supportsSnooze && notifications.snoozeEnded
         ? AGENT_NOTIFICATION_KINDS_WITH_SNOOZE
@@ -345,7 +351,7 @@ export function SettingsNotificationsSection({
       ) ?? [],
     [workflowNotifications],
   );
-  const { agentKinds, pullRequestKinds } = useHostNotificationKinds(notifications);
+  const { agentKinds, pullRequestKinds, runnerKinds } = useHostNotificationKinds(notifications);
   const notificationRuntime = useNotificationContext();
   const {
     capability,
@@ -529,6 +535,16 @@ export function SettingsNotificationsSection({
         onUpdate={onUpdateNotifications}
         onPreview={previewCue}
       />
+      {runnerKinds.length > 0 ? (
+        <NotificationKindGroup
+          title="Runners"
+          kinds={runnerKinds}
+          settings={notifications}
+          disabled={disabled}
+          onUpdate={onUpdateNotifications}
+          onPreview={previewCue}
+        />
+      ) : null}
     </div>
   );
 }

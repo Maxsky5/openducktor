@@ -1,3 +1,4 @@
+import { unusedRunnerMachines } from "../../../test-support/runner-machine-reads";
 import { workspaceSessionRecord } from "../../../test-support/workspace-session-fixture";
 import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { BUILTIN_TASK_ASSIGNMENT } from "../../../application/tasks/task-workflows";
@@ -167,6 +168,7 @@ test.each([
       live,
       workspaceSessions: store,
       readReply: () => Effect.succeed(null),
+      runnerMachines: unusedRunnerMachines,
       boundIdentity: (identity) => identity,
     });
     try {

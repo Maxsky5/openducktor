@@ -1,4 +1,6 @@
+import type { RunnerSummary } from "@openducktor/contracts";
 import { useQueries } from "@tanstack/react-query";
+import { useResourcesRefresh } from "@openducktor/frontend-core/queries/runner-resources";
 import { workspaceProcessesQueryOptions } from "@openducktor/frontend-core/queries/workspace-processes";
 import { Cpu, PictureInPicture, PictureInPicture2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,11 +18,15 @@ import {
 import { ProcessesPanel } from "./processes-panel";
 import { countLabel } from "./processes-labels";
 import { runningCommandCount } from "./processes-view";
+import { useUnseenProblems } from "./resource-alerts";
+
+const NO_RUNNERS: readonly RunnerSummary[] = [];
 
 /**
  * The Processes button of the rail. Its badge counts the running commands of all open
- * workspaces. It opens the list as a flyout beside the rail, which leaves the app usable: a
- * click elsewhere or Escape closes it, and Detach turns it into a floating window.
+ * workspaces, and a second mark tells that a machine is low on memory or disk space. It opens the
+ * list as a flyout beside the rail, which leaves the app usable: a click elsewhere or Escape closes
+ * it, and Detach turns it into a floating window.
  */
 export function ProcessesRailButton(): ReactElement | null {
   const rail = useProcessesRail();
@@ -33,14 +39,25 @@ export function ProcessesRailButton(): ReactElement | null {
       select: runningCommandCount,
     })),
   }).reduce((total, query) => total + (query.data ?? 0), 0);
+  // The open view shows each problem, so the mark waits until it closes.
+  const problems = useUnseenProblems(actions?.runners ?? NO_RUNNERS, view !== "closed");
+  const refreshResources = useResourcesRefresh();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const filterRef = useRef<HTMLInputElement | null>(null);
   const [filter, setFilter] = useState("");
   if (!rail) return null;
   const { unavailable } = rail;
   const open = view === "flyout";
-  const label =
+  const name =
     running > 0 ? `Processes, ${countLabel(running, "command", "commands")} running` : "Processes";
+  // Each problem is a sentence with its own period.
+  const label = problems.length > 0 ? `${name}. ${problems.join(" ")}` : name;
+  const title =
+    problems.length > 0
+      ? problems.join("\n")
+      : running > 0
+        ? `${label} · Running processes and ports`
+        : "Running processes and ports";
   return (
     <Popover
       open={open}
@@ -63,10 +80,8 @@ export function ProcessesRailButton(): ReactElement | null {
           aria-disabled={unavailable !== null}
           aria-expanded={view !== "closed"}
           data-open={view !== "closed"}
-          title={
-            unavailable ??
-            (running > 0 ? `${label} · Running processes and ports` : "Running processes and ports")
-          }
+          title={unavailable ?? title}
+          onPointerEnter={refreshResources}
           onClick={unavailable === null ? rail.toggleProcesses : undefined}
         >
           <Cpu aria-hidden="true" />
@@ -78,6 +93,16 @@ export function ProcessesRailButton(): ReactElement | null {
               aria-hidden="true"
             >
               {running}
+            </span>
+          ) : null}
+          {problems.length > 0 ? (
+            <span
+              data-testid="processes-resource-alert"
+              // The ring in the color of the rail cuts the mark out of the icon.
+              className="process-badge-enter pointer-events-none absolute right-0 bottom-0 flex size-3.5 items-center justify-center rounded-full bg-destructive-fill text-[10px] leading-none font-bold text-destructive-foreground ring-[1.5px] ring-workspace-rail"
+              aria-hidden="true"
+            >
+              !
             </span>
           ) : null}
         </ShortcutButton>

@@ -103,6 +103,7 @@ export const createNotificationStream = (): NotificationStream => {
         }),
       );
     },
+    hasSubscribers: () => subscribers.size > 0,
     dispose: () =>
       Effect.gen(function* () {
         stopped = true;
@@ -124,6 +125,8 @@ export type NotificationStream = {
   subscribe(input: {
     cursor: NotificationCursor | null;
   }): Stream.Stream<NotificationStreamFrame, HostOperationErrorAggregate>;
+  /** True while a client reads the stream. */
+  hasSubscribers(): boolean;
   dispose(): Effect.Effect<void>;
 };
 
