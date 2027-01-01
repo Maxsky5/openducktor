@@ -34,7 +34,7 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { useDialogPresence } from "@/components/ui/dialog";
-import { returnFocusOnClose } from "@/components/ui/open-dialogs";
+import { focusedElement, returnFocusOnClose } from "@/components/ui/open-dialogs";
 import { ToolbarSearchField } from "@/components/ui/search-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -63,11 +63,6 @@ const byKindOf = <Value,>(valueOf: (kind: AgentAssetKind) => Value) =>
     skill: valueOf("skill"),
     subagent: valueOf("subagent"),
   }) satisfies Record<AgentAssetKind, Value>;
-
-const focusedElement = (): HTMLElement | null => {
-  const focused = document.activeElement;
-  return focused instanceof HTMLElement ? focused : null;
-};
 
 export function AgentAssetsPage(): ReactElement | null {
   const activeWorkspace = useActiveWorkspace();

@@ -2,7 +2,7 @@ import { type RepoAction, type RepoActions, withLocalAction } from "@openducktor
 import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { useSettingsEditor } from "./use-settings-editor";
+import { useDialogEditor } from "@/components/ui/use-dialog-editor";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DefaultActionButton, RowButton } from "./settings-row-button";
 import {
@@ -45,7 +45,7 @@ export function RepoActionsList({
   onUpdateActions,
   runnerActions = null,
 }: Props): ReactElement {
-  const { editor, show: openEditor, close: closeEditor } = useSettingsEditor<RepoAction | null>();
+  const { editor, show: openEditor, close: closeEditor } = useDialogEditor<RepoAction | null>();
   const sharingOf = useSharedSettings();
   const hasActions = actions.items.length > 0;
   const rows = actions.items.map((action) => ({

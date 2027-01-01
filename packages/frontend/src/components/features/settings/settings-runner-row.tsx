@@ -7,7 +7,7 @@ import {
 import { Copy, EllipsisVertical, FolderGit2, KeyRound, Pencil, Trash2, Unplug } from "lucide-react";
 import { useId, useState } from "react";
 import { useSettingsDialogFocus } from "./use-settings-dialog-focus";
-import { useSettingsEditor } from "./use-settings-editor";
+import { useDialogEditor } from "@/components/ui/use-dialog-editor";
 import {
   runnerDetails,
   runnerStatusLabel,
@@ -128,7 +128,7 @@ export function SettingsRunnerRow({
   repositories,
 }: RowProps) {
   const { trigger, onCloseAutoFocus } = useSettingsDialogFocus();
-  const { editor, show, close } = useSettingsEditor<"rename" | "revoke">();
+  const { editor, show, close } = useDialogEditor<"rename" | "revoke">();
   const { runnerId, kind, displayName, status } = runner;
   const { copyToClipboard } = useCopyToClipboard({ successMessage: "Runner ID copied" });
   const canRevoke = kind === "remote" && status !== "revoked";

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useDialogPresence } from "@/components/ui/dialog";
 
-export function useSettingsEditor<T>() {
+/** The value of a dialog that stays mounted until its close animation ends. */
+export function useDialogEditor<T>() {
   const [editor, setEditor] = useState<{ value: T; open: boolean; key: number }>();
   const mounted = useDialogPresence(editor?.open ?? false);
   return {

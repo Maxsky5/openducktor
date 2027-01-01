@@ -13,7 +13,7 @@ import { WorkspaceTile } from "@/components/layout/workspace-tile";
 import { Button } from "@/components/ui/button";
 import { PathText } from "@/components/ui/path-text";
 import { RunnerRepositoryDialog } from "./settings-runner-repository-dialog";
-import { useSettingsEditor } from "./use-settings-editor";
+import { useDialogEditor } from "@/components/ui/use-dialog-editor";
 
 export type RunnerRepositorySettings = {
   workspaces: readonly WorkspaceRecord[];
@@ -30,7 +30,7 @@ export function RunnerRepositories({ runner, settings }: Props) {
   const online = runner.status === "online";
   const entries = repositoriesForRunner(settings.workspaces, runner.runnerId);
   const branchUpdates = useBranchUpdates(entries.map(({ workspace }) => workspace.workspaceId));
-  const { editor: link, show: showLink, close: closeLink } = useSettingsEditor<string>();
+  const { editor: link, show: showLink, close: closeLink } = useDialogEditor<string>();
   const linkWorkspace = settings.workspaces.find((row) => row.workspaceId === link?.value);
   return (
     <section className="@container grid min-w-0 gap-3">
