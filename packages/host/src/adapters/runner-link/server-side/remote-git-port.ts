@@ -40,7 +40,8 @@ export const createRemoteGitPort = (
       ),
     listRemotes: (workingDir) => call("git.listRemotes", { workingDir }),
     listRemoteEndpoints: (workingDir) => call("git.listRemoteEndpoints", { workingDir }),
-    listBranches: (workingDir) => call("git.listBranches", { workingDir }),
+    listBranches: (workingDir, remote) =>
+      call("git.listBranches", { workingDir, ...(remote && { remote }) }),
     readBranchRefs: (repoPath) => call("git.readBranchRefs", { repoPath }),
     getCurrentBranch: (workingDir, readContext) =>
       call("git.getCurrentBranch", { workingDir, readContext }),

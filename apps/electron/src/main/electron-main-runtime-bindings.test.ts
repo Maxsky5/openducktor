@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CodexSessionHistoryError, OpenDucktorLogPersistenceError } from "@openducktor/host";
+import {
+  CodexSessionHistoryError,
+  LocalImageUnavailableError,
+  OpenDucktorLogPersistenceError,
+} from "@openducktor/host";
 import { Effect } from "effect";
 import { createElectronMainLogger, type ElectronMainLogger } from "./electron-main-logger";
 import { createElectronMainRuntimeBindings } from "./electron-main-runtime-bindings";
@@ -16,6 +20,23 @@ const logPersistenceError = (message: string) =>
   });
 
 describe("createElectronMainRuntimeBindings", () => {
+  test("returns both image failures and logs an unknown failure even with the same message", async () => {
+    const errors: unknown[] = [];
+    const bindings = createElectronMainRuntimeBindings({
+      error: (_, error) => Effect.sync(() => errors.push(error)),
+      info: () => Effect.void,
+      warn: () => Effect.void,
+    });
+    const unavailable = new LocalImageUnavailableError({ message: "Missing file" });
+    const unexpected = new Error(unavailable.message);
+    for (const error of [unavailable, unexpected]) {
+      await expect(bindings.runHostCommand("local_image_read", Effect.fail(error))).rejects.toBe(
+        error,
+      );
+    }
+    expect(errors).toEqual([unexpected]);
+  });
+
   test("writes app update logs to the main logger", async () => {
     const infos: string[] = [];
     const logger: ElectronMainLogger = {

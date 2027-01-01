@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import {
   getKnownLocalImageDimensions,
   localImageQueryOptions,
+  LocalImageReadsEnabledContext,
   localImageUrl,
 } from "@/state/queries/local-images";
 import {
@@ -31,7 +32,8 @@ export function MarkdownLocalImage({
 }): ReactElement {
   const queryClient = useContext(QueryClientContext);
   const { runnerId, reason } = useLocalImageRunner(explicitRunnerId);
-  const image = useQuery(localImageQueryOptions(runnerId, path));
+  const enabled = useContext(LocalImageReadsEnabledContext);
+  const image = useQuery({ ...localImageQueryOptions(runnerId, path), enabled });
 
   if (reason !== null || image.isError) {
     return (

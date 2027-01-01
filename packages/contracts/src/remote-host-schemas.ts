@@ -47,9 +47,11 @@ export const REMOTE_SIDE_CHAT_START_ID_CAPABILITY = "session.side_chat_start_id.
  */
 export const REMOTE_CLONE_REPOSITORIES_CAPABILITY = "workspace.cloneRepositories.v1";
 
+export const TASK_WORKTREE_RESTORE_CAPABILITY = "task.restore_worktree.v1";
 export const GIT_FILE_PATCH_CAPABILITY = "git.file_patch.v1";
 export const REMOTE_RUNNER_CAPABILITIES = [
   RUNNER_TRANSFER_CAPABILITY,
+  TASK_WORKTREE_RESTORE_CAPABILITY,
   GIT_FILE_PATCH_CAPABILITY,
   REMOTE_RUNNERS_CAPABILITY,
   REMOTE_CHECKOUTS_CAPABILITY,
@@ -565,6 +567,10 @@ export const runnerCommandCapability = (
       return USAGE_SOURCES_CAPABILITY;
     case "workspace_update_agent_model_favorites":
       return REMOTE_RUNNER_FAVORITES_CAPABILITY;
+    case "task_worktree_restore":
+    case "task_worktree_recovery_required":
+    case "task_worktree_restore_options":
+      return TASK_WORKTREE_RESTORE_CAPABILITY;
     case "side_chat_start":
       return args.sideChatId !== undefined ? REMOTE_SIDE_CHAT_START_ID_CAPABILITY : undefined;
     default:

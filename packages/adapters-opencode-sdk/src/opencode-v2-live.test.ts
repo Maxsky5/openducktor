@@ -1025,6 +1025,44 @@ describe("OpenCode V2 live observation", () => {
     },
   );
 
+  test("skips a missing task folder during refresh and reads its conversation after restoration", async () => {
+    let present = false;
+    const fixture = prepareFixture(undefined, undefined, async (_, read) =>
+      present ? read() : null,
+    );
+    const runtime = await fixture.prepare();
+    const root = {
+      ...sessionInput,
+      sessionScope: {
+        kind: "workflow" as const,
+        workspaceId: ref.workspaceId,
+        taskId: "task-1",
+        role: "build",
+      },
+    };
+    try {
+      expect(await runtime.connection.readSessionSources(ref, [root])).toMatchObject({
+        sources: [],
+        failures: [],
+      });
+      const other = await runtime.connection.readSessionSources(ref, [sessionInput]);
+      expect(other.failures).toHaveLength(1);
+      expect(fixture.requests.some(({ url }) => url.pathname.endsWith("/ses_saved"))).toBe(false);
+      present = true;
+      const restored = await runtime.connection.readSessionSources(ref, [root]);
+      expect(restored.failures).toEqual([]);
+      expect(restored.sources).toHaveLength(1);
+      present = false;
+      expect(await runtime.connection.readSessionSources(ref, [root])).toEqual({
+        sources: [],
+        failures: [],
+        unread: [root],
+      });
+    } finally {
+      await runtime.release();
+    }
+  });
+
   test.each([
     {
       label: "session metadata HTTP failure",

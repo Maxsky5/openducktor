@@ -8,6 +8,8 @@ import {
   taskCreateInputSchema,
   taskDirectMergeInputSchema,
   taskCloseInputSchema,
+  taskWorktreeRecoveryInputSchema,
+  taskWorktreeRestoreInputSchema,
   type TaskStopImpactRequest,
   taskStopImpactRequestSchema,
   taskUpdatePatchSchema,
@@ -72,6 +74,12 @@ export const parseTaskStopImpactInput = (input: HostCommandArgs): TaskStopImpact
     field: "input",
   });
 };
+
+export const parseTaskWorktreeRecoveryInput = (input: HostCommandArgs) =>
+  parseCommandInput(taskWorktreeRecoveryInputSchema, input, "task_worktree_recovery_required");
+
+export const parseTaskWorktreeRestoreInput = (input: HostCommandArgs) =>
+  parseCommandInput(taskWorktreeRestoreInputSchema, input, "task_worktree_restore");
 
 export const parseTaskWorktreeOwnersInput = (input: HostCommandArgs): TaskWorktreeOwnersRequest =>
   parseCommandInput(taskWorktreeOwnersRequestSchema, input, "task_worktree_owners_get");

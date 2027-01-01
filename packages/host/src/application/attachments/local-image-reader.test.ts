@@ -6,7 +6,8 @@ import path from "node:path";
 import { LOCAL_IMAGE_MAX_BYTES } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createLocalAttachmentAdapter } from "../../adapters/attachments/local-attachment-adapter";
-import { readLocalImage } from "./local-image-reader";
+import { LocalImageUnavailableError, readLocalImage } from "./local-image-reader";
+import { HostOperationError } from "../../effect/host-errors";
 
 const PNG_SIG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG = new Uint8Array([
@@ -89,6 +90,33 @@ describe("readLocalImage", () => {
     await expect(read(wrongContent)).rejects.toThrow("is not a PNG, JPEG, GIF, or WebP image.");
     await expect(read(folderNamedLikeImage)).rejects.toThrow("is not a file.");
     await expect(read(large)).rejects.toThrow("is larger than 20 MB");
-    await expect(read(path.join(folder, "missing.png"))).rejects.toThrow();
+    await expect(read(path.join(folder, "missing.png"))).rejects.toBeInstanceOf(
+      LocalImageUnavailableError,
+    );
   });
+
+  test.each(["ENOENT", "EACCES"])(
+    "keeps the distinction between removal and a read failure (%s)",
+    async (code) => {
+      const error = new HostOperationError({
+        operation: "readFile",
+        message: "Failed to read",
+        cause: { code },
+      });
+      const result = await Effect.runPromise(
+        Effect.flip(
+          readLocalImage(
+            {
+              isAbsolutePath: () => true,
+              fileInfo: () => Effect.succeed({ isFile: true, byteSize: 100 }),
+              readFile: () => Effect.fail(error),
+            },
+            { runnerId: TEST_RUNNER_ID, path: "/shot.png" },
+          ),
+        ),
+      );
+      if (code === "ENOENT") expect(result).toBeInstanceOf(LocalImageUnavailableError);
+      else expect(result).toBe(error);
+    },
+  );
 });

@@ -20,7 +20,7 @@ export const createGitOperationHandlers = (
   "git.referenceExists": ({ workingDir, reference }) => git.referenceExists(workingDir, reference),
   "git.listRemotes": ({ workingDir }) => git.listRemotes(workingDir),
   "git.listRemoteEndpoints": ({ workingDir }) => git.listRemoteEndpoints(workingDir),
-  "git.listBranches": ({ workingDir }) => git.listBranches(workingDir),
+  "git.listBranches": ({ workingDir, remote }) => git.listBranches(workingDir, remote),
   "git.readBranchRefs": ({ repoPath }) => git.readBranchRefs(repoPath),
   "git.getCurrentBranch": ({ workingDir, readContext }) =>
     git.getCurrentBranch(workingDir, readContext),

@@ -7,6 +7,9 @@ const unexpectedTaskServiceCall = (methodName: keyof TaskCommandService) => () =
 
 const createTaskServiceDefaults = () =>
   ({
+    taskWorktreeRecoveryRequired: unexpectedTaskServiceCall("taskWorktreeRecoveryRequired"),
+    getTaskWorktreeRestoreOptions: unexpectedTaskServiceCall("getTaskWorktreeRestoreOptions"),
+    restoreTaskWorktree: unexpectedTaskServiceCall("restoreTaskWorktree"),
     listTaskArtifacts: unexpectedTaskServiceCall("listTaskArtifacts"),
     readTaskArtifact: unexpectedTaskServiceCall("readTaskArtifact"),
     createTaskArtifact: unexpectedTaskServiceCall("createTaskArtifact"),

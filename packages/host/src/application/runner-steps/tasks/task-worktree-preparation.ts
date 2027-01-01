@@ -1,17 +1,21 @@
-import type { RepoActions } from "@openducktor/contracts";
 import { Cause, Effect, Exit, Option } from "effect";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { MachineGitPort, OwnedTrackingRef } from "../../../ports/git-port";
 import type { RunnerTaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
-import type { TaskWorktreeSetup } from "../../../ports/worktree-start-port";
+import { HostValidationError, toHostOperationError } from "../../../effect/host-errors";
+import type { TaskWorktreeSetup, WorktreeStartPort } from "../../../ports/worktree-start-port";
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import { startupStep, updateStartupSteps } from "../../agent-sessions/session-startup-progress";
 import { copyWorktreeConfiguredFiles } from "../../agent-sessions/worktree-setup-plan";
 import { requireRemoteUpstreamFetchMapping } from "../git/worktree-target-fetch";
-import { createTaskBranch } from "./task-branch-claims";
+import { claimTaskBranch, createTaskBranch } from "./task-branch-claims";
 import { failOperationAfterRollback } from "../../tasks/support/start-rollback-failure";
-import { rollbackFailedTaskWorktree, type TaskStartRollbackError } from "./task-worktree-rollback";
+import {
+  rollbackFailedTaskWorktree,
+  type BranchRollback,
+  type TaskStartRollbackError,
+} from "./task-worktree-rollback";
 
 /** The machine ports of a task worktree preparation and its rollback. */
 type TaskWorktreePreparationPorts = {
@@ -35,12 +39,13 @@ type TaskWorktreePreparationPorts = {
     | "resolvePathWithinRoot"
     | "resolveWorktreePath"
   >;
-  branchClaims: Pick<RunnerTaskBranchClaimsPort, "claim" | "release">;
+  branchClaims: Pick<RunnerTaskBranchClaimsPort, "claim" | "release" | "readTask">;
   worktreeActions: WorktreeActionRunner;
 };
 
 /** A new task worktree to roll back, as its preparation set it up. */
 type TaskWorktreeRollbackInput = TaskWorktreeSetup & {
+  branchRollback?: BranchRollback;
   workspaceId: string;
   repoPath: string;
   worktreeBase: string;
@@ -78,12 +83,17 @@ export const rollbackTaskWorktree = (
         branch,
         input.ownedTrackingRef,
         input.worktreeBase,
+        input.branchRollback,
       );
     }),
     () => ({
       resources: [
         { kind: "worktree", value: worktreePath, state: "removed" },
-        { kind: "branch", value: branch, state: "removed" },
+        {
+          kind: "branch",
+          value: branch,
+          state: input.branchRollback === "keep" ? "retained" : "removed",
+        },
       ],
     }),
   );
@@ -99,17 +109,9 @@ export const rollbackTaskWorktree = (
  */
 export const prepareTaskWorktree = (
   ports: TaskWorktreePreparationPorts,
-  input: {
-    workspaceId: string;
-    taskId: string;
-    repoPath: string;
+  input: Parameters<WorktreeStartPort["prepareTask"]>[0] & {
     worktreeBase: string;
     worktreePath: string;
-    branch: string;
-    startPoint: string;
-    upstreamRemote: string | null;
-    copyPaths: readonly string[];
-    actions: RepoActions;
   },
   actionRun: WorktreeActionRun,
 ) =>
@@ -118,6 +120,40 @@ export const prepareTaskWorktree = (
       const { workspaceId, taskId, repoPath, worktreePath, branch, upstreamRemote } = input;
       if (upstreamRemote) {
         yield* requireRemoteUpstreamFetchMapping(ports.git, repoPath, upstreamRemote, branch);
+      }
+      const reuseBranch = input.restoreFrom === "local";
+      let branchRollback: BranchRollback = "deleteAndRelease";
+      if (reuseBranch) branchRollback = "keep";
+      else if (input.restoreFrom) {
+        const claims = yield* ports.branchClaims
+          .readTask({ workspaceId, taskId })
+          .pipe(
+            Effect.mapError((error) =>
+              toHostOperationError(error, "worktreeStart.readBranchClaims"),
+            ),
+          );
+        if (claims.includes(branch)) branchRollback = "delete";
+      }
+      if (input.restoreFrom) {
+        if (yield* ports.filesystem.exists(worktreePath)) {
+          return yield* new HostValidationError({
+            field: "worktreePath",
+            message: `The folder ${worktreePath} already exists. Refresh the task before restoring.`,
+          });
+        }
+        // The registration can be the only link between the task and a branch that the user renamed.
+        if (reuseBranch)
+          yield* claimTaskBranch(
+            ports.branchClaims,
+            { workspaceId, repoPath, taskId },
+            branch,
+          ).pipe(
+            Effect.mapError((error) => toHostOperationError(error, "worktreeStart.claimBranch")),
+          );
+        // Removing the folder outside Git can leave its registration behind.
+        if (yield* ports.git.isRegisteredWorktree(repoPath, worktreePath)) {
+          yield* ports.git.removeWorktree(repoPath, worktreePath, false);
+        }
       }
       // A failure of the folder setup created nothing, so it fails without a rollback.
       yield* ports.worktreeFiles.ensureDirectory(input.worktreeBase);
@@ -128,6 +164,7 @@ export const prepareTaskWorktree = (
         created
           ? rollbackTaskWorktree(ports, {
               ...input,
+              branchRollback,
               ownedTrackingRef,
               terminalIds: actionRun.terminalIds(),
             })
@@ -144,10 +181,13 @@ export const prepareTaskWorktree = (
           // claim also leaves the worktree for the rollback.
           yield* startupStep(
             { id: "checkout", label: "Create task worktree", details: [worktreePath, branch] },
-            createTaskBranch(
-              { gitPort: ports.git, branchClaims: ports.branchClaims },
-              { workspaceId, repoPath, taskId },
-              { branch, worktreePath, startPoint: input.startPoint },
+            (reuseBranch
+              ? ports.git.createWorktree(repoPath, worktreePath, branch, false)
+              : createTaskBranch(
+                  { gitPort: ports.git, branchClaims: ports.branchClaims },
+                  { workspaceId, repoPath, taskId },
+                  { branch, worktreePath, startPoint: input.startPoint },
+                )
             ).pipe(
               Effect.tap(() => markCreated),
               Effect.catchTag("TaskBranchClaimError", ({ cause }) =>
@@ -157,7 +197,7 @@ export const prepareTaskWorktree = (
             () => ({
               resources: [
                 { kind: "worktree", value: worktreePath, state: "created" },
-                { kind: "branch", value: branch, state: "created" },
+                { kind: "branch", value: branch, state: reuseBranch ? "retained" : "created" },
               ],
             }),
           );
@@ -171,7 +211,7 @@ export const prepareTaskWorktree = (
                 worktreePath,
                 branch,
                 upstreamRemote,
-                true,
+                input.restoreFrom !== "remote",
               ),
             );
           }

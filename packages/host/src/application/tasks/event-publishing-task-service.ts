@@ -109,6 +109,10 @@ export const createEventPublishingTaskService = ({
     getTaskStopImpact: (input) => taskService.getTaskStopImpact(input),
     getTaskWorktreeCleanupImpact: (input) => taskService.getTaskWorktreeCleanupImpact(input),
     getTaskWorktreeOwners: (input) => taskService.getTaskWorktreeOwners(input),
+    taskWorktreeRecoveryRequired: (input) => taskService.taskWorktreeRecoveryRequired(input),
+    getTaskWorktreeRestoreOptions: (input) => taskService.getTaskWorktreeRestoreOptions(input),
+    restoreTaskWorktree: (input) =>
+      taskSyncService.runCleanup(input, taskService.restoreTaskWorktree(input)),
     // The task record does not change, so no task event follows.
     removeTaskWorktree: (input) =>
       taskSyncService.runCleanup(input, taskService.removeTaskWorktree(input)),

@@ -27,6 +27,9 @@ import {
   type TaskWorktreeCleanupImpact,
   type TaskWorktreeOwners,
   type TaskWorktreeOwnersRequest,
+  type TaskWorktreeRestoreOption,
+  type TaskWorktreeRecoveryInput,
+  type TaskWorktreeRestoreInput,
   type WorkspaceRef,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -60,6 +63,7 @@ import {
 import { createTaskStopImpactUseCase } from "./use-cases/get-task-stop-impact";
 import { createTaskWorktreeOwnersUseCase } from "./use-cases/get-task-worktree-owners";
 import type { CreateTaskServiceInput, TaskServiceUseCaseInput } from "./task-dependencies";
+import { createTaskWorktreeRestore } from "./use-cases/restore-task-worktree";
 import { createTaskWorktreeUseCases } from "./use-cases/manage-task-worktree";
 import type {
   AgentSessionUpdateModelInput,
@@ -156,6 +160,13 @@ export type TaskService = {
   getTaskWorktreeOwners(
     input: TaskWorktreeOwnersRequest,
   ): Effect.Effect<TaskWorktreeOwners, TaskServiceError>;
+  taskWorktreeRecoveryRequired(
+    input: TaskWorktreeRecoveryInput,
+  ): Effect.Effect<boolean, TaskServiceError>;
+  getTaskWorktreeRestoreOptions(
+    input: TaskIdInput,
+  ): Effect.Effect<TaskWorktreeRestoreOption[], TaskServiceError>;
+  restoreTaskWorktree(input: TaskWorktreeRestoreInput): Effect.Effect<void, TaskServiceError>;
   /** Removes the worktree and local branches of a closed task. */
   removeTaskWorktree(input: TaskIdInput): Effect.Effect<void, TaskServiceError>;
   getTaskMetadata(
@@ -298,6 +309,7 @@ export const createTaskServiceWithMutationProgress = (
     ...createTaskStopImpactUseCase(useCaseInput),
     ...createTaskWorktreeOwnersUseCase(useCaseInput),
     ...createTaskWorktreeUseCases(useCaseInput),
+    ...createTaskWorktreeRestore(useCaseInput),
     ...createTaskApprovalContextUseCase(useCaseInput),
     ...createTaskPullRequestDetectionUseCase(useCaseInput),
     ...createTaskPullRequestManagementUseCases(useCaseInput),
@@ -361,6 +373,14 @@ export const createTaskServiceWithMutationProgress = (
     getTaskWorktreeCleanupImpact: (input) =>
       mapTaskServiceErrors(service.getTaskWorktreeCleanupImpact(input)),
     getTaskWorktreeOwners: (input) => mapTaskServiceErrors(service.getTaskWorktreeOwners(input)),
+    taskWorktreeRecoveryRequired: (input) =>
+      mapTaskServiceErrors(service.taskWorktreeRecoveryRequired(input)),
+    getTaskWorktreeRestoreOptions: (input) =>
+      mapTaskServiceErrors(service.getTaskWorktreeRestoreOptions(input)),
+    restoreTaskWorktree: (input) =>
+      mapTaskServiceErrors(
+        requireTaskNotMoving(input).pipe(Effect.andThen(service.restoreTaskWorktree(input))),
+      ),
     removeTaskWorktree: (input) =>
       mapTaskServiceErrors(
         requireTaskNotMoving(input).pipe(Effect.andThen(service.removeTaskWorktree(input))),

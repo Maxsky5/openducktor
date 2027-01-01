@@ -162,6 +162,6 @@ export const hostErrorResponse = (cause: unknown): HostErrorResponse => {
 };
 
 /** The reply of a command that ran and failed. */
-export const hostCommandFailure = (cause: unknown) => ({
-  error: { kind: "host" as const, response: hostErrorResponse(cause) },
+export const hostCommandFailure = (cause: unknown, encode = hostErrorResponse) => ({
+  error: { kind: "host" as const, response: encode(cause) },
 });

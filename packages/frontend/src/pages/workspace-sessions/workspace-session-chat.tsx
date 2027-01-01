@@ -61,6 +61,7 @@ import {
   useRuntimeHandoff,
 } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
 import { useToolCompletionRefresh } from "@/features/agent-studio-build-tools/use-tool-completion-refresh";
+import { LocalImageReadsEnabledContext } from "@/state/queries/local-images";
 
 type WorkspaceSessionChatProps = {
   isActive: boolean;
@@ -138,7 +139,8 @@ function useWorkspaceSessionChatSurface({
   const identity = useStableAgentSessionIdentity(workspaceSessionIdentity(record));
   const session = useAgentSession(identity);
   const composerPrediction = useSessionComposerPrediction(identity);
-  useToolCompletionRefresh(session, onToolRefresh);
+  const activeSession = isActive ? session : null;
+  useToolCompletionRefresh(activeSession, onToolRefresh);
   const sessionMentionScope = useSessionMentionScope(
     workspace.workspaceId,
     {
@@ -187,7 +189,6 @@ function useWorkspaceSessionChatSurface({
       workspace.workspaceId,
     ],
   );
-  const canLoadRuntime = isActive && !isStarting;
   const runtimeData = useSessionRuntimeData({
     workspaceId: workspace.workspaceId,
     selectedSession:
@@ -212,6 +213,7 @@ function useWorkspaceSessionChatSurface({
   });
   const modelTarget = useWorkspaceSessionModelTarget({
     workspaceId: workspace.workspaceId,
+    enabled: isActive,
     record,
     identity,
     // A draft model that still saves shows over the saved record.
@@ -223,11 +225,11 @@ function useWorkspaceSessionChatSurface({
   });
   const { catalog: modelCatalog, error: catalogError } = modelTarget;
   useSelectedSessionHistoryLoad({
-    session: isActive ? session : null,
+    session: activeSession,
     runtimeReadinessState: runtimeReadiness.state,
   });
   const contextError = useSelectedSessionContextLoad({
-    session: canLoadRuntime ? session : null,
+    session: isStarting ? null : activeSession,
     runtimeReadinessState: runtimeReadiness.state,
   });
   const picker = useWorkspaceSessionModelPicker(workspace.workspaceId, modelTarget);
@@ -241,6 +243,7 @@ function useWorkspaceSessionChatSurface({
   );
   const promptInput = useSessionPromptInput({
     checkout,
+    enabled: isActive,
     runtimeKind: record.runtimeKind,
     runtimeProfileId: record.runtimeProfileId,
     workingDirectory: record.executionTarget.workingDirectory,
@@ -524,5 +527,9 @@ export function WorkspaceSessionChat(props: WorkspaceSessionChatProps): ReactEle
     }),
     [fork.actions, fork.dialog, pendingFirstMessage, record.id, surface, topContent],
   );
-  return <AgentChatSurface model={model} />;
+  return (
+    <LocalImageReadsEnabledContext value={props.isActive}>
+      <AgentChatSurface model={model} />
+    </LocalImageReadsEnabledContext>
+  );
 }

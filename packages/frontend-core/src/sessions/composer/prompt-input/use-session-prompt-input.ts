@@ -22,6 +22,7 @@ import { useRuntimeGoalAvailability } from "../../goals/use-runtime-goal-availab
  */
 export function useSessionPromptInput({
   checkout,
+  enabled = true,
   runtimeKind,
   runtimeProfileId,
   workingDirectory,
@@ -31,6 +32,7 @@ export function useSessionPromptInput({
 }: {
   /** The checkout of the workspace, a stable object. Null without a workspace. */
   checkout: WorkspaceCheckoutRef | null;
+  enabled?: boolean;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | null | undefined;
   workingDirectory: string;
@@ -49,6 +51,7 @@ export function useSessionPromptInput({
       : { kind: "repo", runtimeKind, runtimeProfileId };
     const resolved = resolveChatComposerPromptInputRuntime({
       checkout,
+      enabled,
       runtimeReadinessState,
       source,
     });
@@ -60,7 +63,15 @@ export function useSessionPromptInput({
         workingDirectory,
       },
     };
-  }, [identity, runtimeProfileId, runtimeReadinessState, checkout, runtimeKind, workingDirectory]);
+  }, [
+    identity,
+    runtimeProfileId,
+    runtimeReadinessState,
+    checkout,
+    runtimeKind,
+    workingDirectory,
+    enabled,
+  ]);
   const support = useMemo(
     () =>
       resolveRuntimePromptInputSupport({

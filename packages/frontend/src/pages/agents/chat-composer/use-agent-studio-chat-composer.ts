@@ -391,10 +391,16 @@ export function useAgentStudioChatComposer({
     () =>
       resolveChatComposerPromptInputRuntime({
         checkout: workspaceCheckout,
+        enabled: !selectedSession.worktreeUnavailable,
         runtimeReadinessState,
         source: promptInputRuntimeSource,
       }),
-    [promptInputRuntimeSource, runtimeReadinessState, workspaceCheckout],
+    [
+      promptInputRuntimeSource,
+      runtimeReadinessState,
+      selectedSession.worktreeUnavailable,
+      workspaceCheckout,
+    ],
   );
   const promptInputRuntimeKind =
     promptInputRuntime.state === "available"

@@ -64,6 +64,16 @@ describe("resolveChatComposerPromptInputRuntime", () => {
     });
   });
 
+  test("waits for the session folder even when the runtime is ready", () => {
+    const input = resolveChatComposerPromptInputRuntime({
+      checkout: testWorkspaceCheckout("/repo"),
+      enabled: false,
+      runtimeReadinessState: "ready",
+      source: sessionSource(),
+    });
+    expect(input.state).toBe("waiting");
+  });
+
   test("reports invalid selected session runtime context as unavailable", () => {
     const runtime = resolveChatComposerPromptInputRuntime({
       checkout: null,

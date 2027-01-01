@@ -20,6 +20,7 @@ import type { GitReadContext, GitCurrentBranch } from "@openducktor/contracts";
 import type { GitFileStatus, GitChangedFile, GitPortError } from "../../ports/git-port";
 import { loadChangedFiles } from "../../infrastructure/git/git-changed-files";
 import {
+  combineOutput,
   createDefaultGitRunner,
   type GitCommandRunner,
   type ResolveGitCommand,
@@ -41,7 +42,10 @@ import {
 } from "../../infrastructure/git/git-merge";
 import { createGitMergeDetectionMethods } from "../../infrastructure/git/git-merge-detection";
 import { createGitCloneMethods } from "../../infrastructure/git/git-clone";
-import { createGitRemoteFetchMethods } from "../../infrastructure/git/git-remote-fetch";
+import {
+  createGitRemoteFetchMethods,
+  readNoPromptEnvironment,
+} from "../../infrastructure/git/git-remote-fetch";
 import { restoreWorktreeToReference } from "../../infrastructure/git/git-reset";
 import {
   getCurrentBranchUnchecked,
@@ -310,7 +314,27 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
         return remotes;
       });
     },
-    listBranches(workingDirectory) {
+    listBranches(workingDirectory, remote) {
+      if (remote) {
+        return Effect.gen(function* () {
+          const env = yield* readNoPromptEnvironment(runner, readEnv(), workingDirectory);
+          const result = yield* runner(workingDirectory, ["ls-remote", "--heads", "--", remote], {
+            env,
+            allowFailure: true,
+          });
+          if (!result.ok)
+            return yield* new HostOperationError({
+              operation: result.exitCode == null ? "git.execFile" : "git.ls-remote",
+              message: combineOutput(result.stdout, result.stderr),
+              details: { remote, workingDirectory },
+            });
+          return nonEmptyLines(result.stdout).map((line) => ({
+            name: line.slice(line.indexOf("\t") + "\trefs/heads/".length),
+            isRemote: true,
+            isCurrent: false,
+          }));
+        });
+      }
       return listBranchesUnchecked(runner, workingDirectory);
     },
     readBranchRefs(repoPath) {

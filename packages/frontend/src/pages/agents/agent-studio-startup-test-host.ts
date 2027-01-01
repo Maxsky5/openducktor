@@ -26,10 +26,7 @@ export function createAgentStudioStartupTestHost(
     feedback: sonnerFeedback,
     scheduleTask: () => () => {},
     client: {
-      taskWorktreeGet: async () => ({
-        workingDirectory: "/repo/worktrees/task-1",
-        source: "builder_session",
-      }),
+      taskWorktreeRecoveryRequired: async () => false,
       workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
       workspaceGetRepoConfig: async () =>
         effectiveRepoConfigFixture({

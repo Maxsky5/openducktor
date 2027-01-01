@@ -24,6 +24,7 @@ import type {
 import type { SpeedControlModel } from "../model-selection/use-speed-control";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
+import type { WorktreeBranchChoice } from "../../git/task/use-task-worktree-recovery";
 
 /** A session that a reuse or fork can start from. */
 export type SessionStartSourceOption = SelectOption & {
@@ -70,6 +71,8 @@ export type SessionStartModalModel = {
   checkoutError?: string | null;
   /** True during the first read of the checkout settings and branches. */
   checkoutPending?: boolean;
+  /** The branch question of a start that first restores a missing task worktree. */
+  worktreeChoice?: WorktreeBranchChoice | null;
   /** The checkout of the workspace on the runner that runs the session. */
   workspace?: WorkspaceCheckoutRef | null | undefined;
   requestId?: string | undefined;

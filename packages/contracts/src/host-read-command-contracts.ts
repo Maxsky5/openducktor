@@ -73,6 +73,8 @@ export const HOST_READ_COMMAND_NAMES = [
   "task_stop_impact_get",
   "task_worktree_get",
   "task_worktree_owners_get",
+  "task_worktree_recovery_required",
+  "task_worktree_restore_options",
   "workflow_catalog_get",
   "workflow_document_get",
   "workflow_export",

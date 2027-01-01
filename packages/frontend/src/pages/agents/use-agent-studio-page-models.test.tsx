@@ -1423,6 +1423,41 @@ describe("useAgentStudioPageModels", () => {
     await harness.unmount();
   });
 
+  test("shows a worktree problem in the chat and leaves the composer alone", async () => {
+    const session = createSession("external-1");
+    const args = createHookArgs({
+      selectedSessionCore: {
+        loadedSession: session,
+        sessionsForTask: summarizeSessions([session]),
+      },
+    });
+    const withWorktree = (
+      worktreeUnavailable: HookArgs["selectedSession"]["selectedSession"]["worktreeUnavailable"],
+    ): HookArgs => ({
+      ...args,
+      selectedSession: {
+        ...args.selectedSession,
+        selectedSession: { ...args.selectedSession.selectedSession, worktreeUnavailable },
+      },
+    });
+    const harness = createHookHarness(withWorktree("checking"));
+    try {
+      await harness.mount();
+      const { thread, composer } = harness.getLatest().agentChatModel;
+      expect(thread.worktreeIssue).toBeNull();
+
+      const scope = { workspaceId: "workspace-1", taskId: args.selectedSession.taskId };
+      for (const issue of ["missing", new Error("Cannot access the task folder.")] as const) {
+        await harness.update(withWorktree(issue));
+        const next = harness.getLatest().agentChatModel;
+        expect(next.thread.worktreeIssue).toEqual({ ...scope, issue });
+        expect(next.composer).toBe(composer);
+      }
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("keeps draft persistence stable for equivalent session identity objects", async () => {
     const session = createSession("external-1");
     const selectedSessionIdentity = toAgentSessionIdentity(session);

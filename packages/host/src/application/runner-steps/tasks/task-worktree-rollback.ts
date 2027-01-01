@@ -4,6 +4,7 @@ import type { GitPortError, MachineGitPort, OwnedTrackingRef } from "../../../po
 import type { TaskStoreError } from "../../../ports/task-repository-ports";
 import {
   deleteTaskBranch,
+  deleteTaskBranchInGit,
   type TaskBranchDeletePorts,
   type TaskBranchScope,
 } from "./task-branch-claims";
@@ -29,6 +30,8 @@ export class TaskWorktreeRollbackError extends Data.TaggedError("TaskWorktreeRol
   readonly cause: readonly TaskWorktreeRollbackStepError[];
 }> {}
 
+export type BranchRollback = "keep" | "delete" | "deleteAndRelease";
+
 /** Undoes a new task worktree. Each step runs, also after an earlier step fails. */
 export const rollbackFailedTaskWorktree = (
   dependencies: RemoveWorktreeAndFilesystemPathDependencies &
@@ -38,6 +41,7 @@ export const rollbackFailedTaskWorktree = (
   branch: string,
   ownedTrackingRef: OwnedTrackingRef | null,
   managedWorktreeBasePath: string,
+  branchRollback: BranchRollback = "deleteAndRelease",
 ): Effect.Effect<void, TaskWorktreeRollbackError> =>
   Effect.gen(function* () {
     const { repoPath } = scope;
@@ -63,11 +67,19 @@ export const rollbackFailedTaskWorktree = (
           missingOutsideManagedRootPathPolicy: "fail",
         }),
       },
-      {
-        description: `delete branch ${branch}`,
-        run: deleteTaskBranch(dependencies, scope, branch, { force: true }),
-      },
     ];
+    if (branchRollback !== "keep") {
+      steps.push({
+        description: `delete branch ${branch}`,
+        run:
+          branchRollback === "delete"
+            ? deleteTaskBranchInGit(dependencies.gitPort, repoPath, branch, {
+                force: true,
+                keepTip: false,
+              })
+            : deleteTaskBranch(dependencies, scope, branch, { force: true }),
+      });
+    }
     const [, failures] = yield* Effect.partition(steps, ({ description, run }) =>
       run.pipe(Effect.mapError((cause) => ({ description, cause }))),
     );

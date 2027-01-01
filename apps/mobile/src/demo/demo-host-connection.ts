@@ -16,6 +16,7 @@ import {
   taskEventStreamFrameSchema,
   REMOTE_RUNNERS_CAPABILITY,
   REMOTE_CHECKOUTS_CAPABILITY,
+  TASK_WORKTREE_RESTORE_CAPABILITY,
 } from "@openducktor/contracts";
 import type {
   HostConnection,
@@ -107,6 +108,7 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
     client,
     connectionState: connectedHostConnectionState,
     hasCapability: (capability) =>
+      capability !== TASK_WORKTREE_RESTORE_CAPABILITY &&
       capability !== REMOTE_RUNNERS_CAPABILITY &&
       capability !== REMOTE_CHECKOUTS_CAPABILITY &&
       capability !== REMOTE_AGENT_ASSETS_CAPABILITY &&

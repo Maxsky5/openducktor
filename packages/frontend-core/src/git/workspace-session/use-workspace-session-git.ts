@@ -82,7 +82,7 @@ export function useWorkspaceSessionGit({
 }: {
   /** The checkout of the workspace on the runner of the session, a stable object. */
   repo: WorkspaceCheckoutRef;
-  /** False while the runner of a draft is offline, so nothing reads from it. */
+  /** False while the runner is offline or the chat is inactive, including during archive. */
   isReadable?: boolean;
   folder: SessionWorkFolder;
   target: Pick<SessionTargetSource, "location" | "savedTarget">;
@@ -98,6 +98,7 @@ export function useWorkspaceSessionGit({
   const isWorktree = folder.kind === "available" && folder.checkout === "worktree";
   const branch = useWorkspaceSessionBranch({
     repo,
+    enabled: isReadable,
     workingDirectory,
     isWorktree,
     isSwitchingBranch,

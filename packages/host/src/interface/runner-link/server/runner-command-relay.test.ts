@@ -5,6 +5,7 @@ import { Deferred, Effect } from "effect";
 import { tabSummary } from "../../../application/browser/test-support/browser-service-harness";
 import { readRunnerFailure } from "../../../application/runners/runner-failure";
 import { TerminalServiceError } from "../../../application/terminals/terminal-service-error";
+import { LocalImageUnavailableError } from "../../../application/attachments/local-image-reader";
 import { HostValidationError } from "../../../effect/host-errors";
 import { hostErrorResponse } from "../../router/host-invoke-failure";
 import { openTestRunnerLink, type TestRunnerLink } from "../../../test-support/test-runner-link";
@@ -49,6 +50,22 @@ const closedTerminalError = new TerminalServiceError({
 });
 
 describe("runner command relay", () => {
+  test("keeps an unavailable image typed on the host and sends only the message to the client", async () => {
+    const failure = new LocalImageUnavailableError({ message: "The image no longer exists." });
+    const link = await openLink({ local_image_read: () => Effect.fail(failure) });
+    const relay = createRunnerCommandRelay(link.serverEnd, ["local_image_read"]);
+    const error = await Effect.runPromise(
+      Effect.flip(
+        relay.local_image_read({
+          runnerId: TEST_RUNNER_ID,
+          path: "/shot.png",
+        }),
+      ),
+    );
+    expect(error).toBeInstanceOf(LocalImageUnavailableError);
+    expect(hostErrorResponse(error)).toEqual({ message: failure.message });
+  });
+
   test("returns the result of the runner", async () => {
     const server = await openRelay(createSystemPlatformCommandHandlers(() => "linux"));
 

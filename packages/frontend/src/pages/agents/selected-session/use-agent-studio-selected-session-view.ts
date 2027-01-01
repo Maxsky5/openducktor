@@ -1,3 +1,5 @@
+import { useTaskSessionWorktree } from "@openducktor/frontend-core/git/task/use-task-worktree-recovery";
+import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import {
   resolveSessionContinuationLaunchAction,
@@ -244,24 +246,14 @@ export function useAgentStudioSelectedSessionView({
     selectedSessionFault,
     sessionReadModelLoadState,
   ]);
-  const taskId = selectedTask?.id ?? null;
-  const role = selection.role;
-  const prepare = useTaskReattach({
+  const { worktreeUnavailable, preparation } = useSelectedSessionPreparation({
     workspaceId,
-    identity: selectedSessionIdentity,
-    taskId,
-    role,
-  });
-  const preparation = useChatSessionPreparation({
-    workspaceId,
-    identity: selectedSessionIdentity,
-    targetKey: JSON.stringify([workspaceId, selectedSessionIdentity, taskId, role]),
-    enabled:
-      !pendingLink &&
-      loadedSession !== null &&
-      runtimeReadinessState === "ready" &&
-      sessionReadModelLoadState.kind === "ready",
-    prepare,
+    selectedTask,
+    hasSessions: sessionSummaries.length > 0,
+    selectedSessionIdentity,
+    role: selection.role,
+    canPrepare: !pendingLink && loadedSession !== null && runtimeReadinessState === "ready",
+    readModelReady: sessionReadModelLoadState.kind === "ready",
   });
   const selectedSessionActivityState = selectedSessionViewProjection.activityState;
   const selectedSessionModel = selectedSessionViewProjection.selectedModel;
@@ -274,6 +266,7 @@ export function useAgentStudioSelectedSessionView({
 
   const runtimeData = useSessionRuntimeData({
     workspaceId,
+    enabled: !worktreeUnavailable,
     sessionState: loadedSession,
     selectedSession: toSessionRuntimeDataTarget(
       loadedSession,
@@ -289,6 +282,7 @@ export function useAgentStudioSelectedSessionView({
   const selectedSession = useMemo<AgentStudioSelectedSessionState>(
     () => ({
       identity: selectedSessionIdentity,
+      worktreeUnavailable,
       runtimeProfileId: selectedSessionProfileId,
       handoffSource: pendingLink?.from,
       activityState: selectedSessionActivityState,
@@ -303,6 +297,7 @@ export function useAgentStudioSelectedSessionView({
     [
       transcriptState,
       preparation,
+      worktreeUnavailable,
       runtimeReadiness,
       runtimeData,
       selectedSessionActivityState,
@@ -323,6 +318,50 @@ export function useAgentStudioSelectedSessionView({
     }),
     [launchActionId, selectedSession, selection.role],
   );
+}
+
+function useSelectedSessionPreparation({
+  workspaceId,
+  selectedTask,
+  hasSessions,
+  selectedSessionIdentity,
+  role,
+  canPrepare,
+  readModelReady,
+}: {
+  workspaceId: string | null;
+  selectedTask: TaskCard | null;
+  hasSessions: boolean;
+  selectedSessionIdentity: AgentSessionIdentity | null;
+  role: AgentRole | null;
+  canPrepare: boolean;
+  readModelReady: boolean;
+}) {
+  const taskId = selectedTask?.id ?? null;
+  const active = useSessionViewActive();
+  const worktree = useTaskSessionWorktree(
+    workspaceId,
+    hasSessions ? selectedTask : null,
+    active && readModelReady,
+    selectedSessionIdentity?.workingDirectory,
+  );
+  // A new chat reads nothing from the worktree, so only a known problem stops it.
+  const worktreeUnavailable =
+    selectedSessionIdentity === null && worktree === "checking" ? undefined : worktree;
+  const prepare = useTaskReattach({
+    workspaceId,
+    identity: selectedSessionIdentity,
+    taskId,
+    role,
+  });
+  const preparation = useChatSessionPreparation({
+    workspaceId,
+    identity: selectedSessionIdentity,
+    targetKey: JSON.stringify([workspaceId, selectedSessionIdentity, taskId, role]),
+    enabled: !worktreeUnavailable && canPrepare && readModelReady,
+    prepare,
+  });
+  return { worktreeUnavailable, preparation };
 }
 
 const toSessionRuntimeDataTarget = (

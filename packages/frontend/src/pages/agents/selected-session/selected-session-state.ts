@@ -1,3 +1,4 @@
+import type { SessionWorktreeIssue } from "@openducktor/frontend-core/git/task/use-task-worktree-recovery";
 import type { RuntimeProfileId } from "@openducktor/contracts";
 import type { RuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import type { AgentSessionTranscriptState } from "@openducktor/frontend-core/sessions/agent-orchestrator/transcript/session-transcript-state";
@@ -10,6 +11,7 @@ import type { SelectedSessionRuntimeData } from "@openducktor/frontend-core/type
 
 export type AgentStudioSelectedSessionState = {
   identity: AgentSessionIdentity | null;
+  worktreeUnavailable?: SessionWorktreeIssue;
   /** The runtime profile of the session. Without it, the session uses the default profile. */
   runtimeProfileId?: RuntimeProfileId | undefined;
   handoffSource?: AgentSessionIdentity | undefined;

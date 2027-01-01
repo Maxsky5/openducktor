@@ -641,7 +641,12 @@ export const createPrepareOpencodeSessionRuntime =
         if (seen.has(id) || turn?.read.has(id) || turn?.failed.has(id)) return;
         seen.add(id);
         try {
-          const detail = await controller.readSession(ref, "restore the linked conversation");
+          const operation = "restore the linked conversation";
+          const detail =
+            scope.kind === "workflow"
+              ? await controller.readSessionIfPresent(ref, operation)
+              : await controller.readSession(ref, operation);
+          if (!detail) return;
           if (parent && detail.parentID !== parent)
             throw requester.operationError(
               ref,
@@ -687,7 +692,9 @@ export const createPrepareOpencodeSessionRuntime =
         selected.get(ownerOf(externalSessionId)),
       );
       for (const root of [...owners, ...picked]) if (root) await visit(root, root.sessionScope);
-      for (const id of seen) selected.delete(id);
+      // A missing worktree leaves the conversation and its children unread.
+      for (const source of result.sources) selected.delete(source.externalSessionId);
+      for (const failure of result.failures) selected.delete(failure.externalSessionId);
       if (selected.size > 0) {
         const children = [...controller.bindings.values()].filter(({ detail }) => {
           const root = background.chain(detail.id).at(-1);

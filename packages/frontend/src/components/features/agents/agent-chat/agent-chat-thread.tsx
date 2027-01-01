@@ -28,7 +28,9 @@ import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/us
 import { pendingInputIdentity } from "@openducktor/frontend-core/lib/pending-input-identity";
 import { approvalRejectScope } from "@openducktor/frontend-core/sessions/pending-input/agent-session-approval-card-model";
 import { AgentChatInterruptedTurnResume } from "./agent-chat-interrupted-turn-resume";
+import { AgentChatWorktreeNotice } from "./agent-chat-worktree-notice";
 import type { AgentChatThreadModel } from "./agent-chat.types";
+import type { TaskWorktreeIssue } from "@openducktor/frontend-core/git/task/use-task-worktree-recovery";
 import type { AgentChatUserMessageAnchor } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import { useAgentChatSettings } from "./agent-chat-settings-context";
 import { AgentChatTurnGroup } from "./agent-chat-turn-group";
@@ -129,6 +131,7 @@ const resolveThreadMeta = (model: AgentChatThreadModel, visitKey: number | strin
       sessionAuxiliaryError: model.sessionAuxiliaryError,
       runtimeStatusMessage,
       hasInterruptedTurnResume: model.interruptedTurnResume !== undefined,
+      hasWorktreeIssue: Boolean(model.worktreeIssue),
     }),
   };
 };
@@ -160,6 +163,7 @@ export function AgentChatThread({
     approvalReplyErrorByRequestId,
     onReplyApproval,
     interruptedTurnResume,
+    worktreeIssue = null,
     sessionAuxiliaryError,
     isSessionWorking,
     todoPanelCollapsed,
@@ -297,6 +301,7 @@ export function AgentChatThread({
                             sessionKey={sessionKey}
                             collapseResetKey={collapseResetKey}
                             interruptedTurnResume={interruptedTurnResume}
+                            worktreeIssue={worktreeIssue}
                             resumeDisabled={!isInteractionEnabled || isStarting}
                             pendingQuestions={pendingQuestionRequests}
                             pendingApprovals={pendingApprovalRequests}
@@ -543,6 +548,7 @@ type AgentChatBottomStackProps = {
   sessionKey: string;
   collapseResetKey: string;
   interruptedTurnResume: AgentChatThreadModel["interruptedTurnResume"];
+  worktreeIssue: TaskWorktreeIssue | null;
   resumeDisabled: boolean;
   pendingQuestions: AgentChatThreadModel["pendingQuestionRequests"];
   pendingApprovals: AgentChatThreadModel["pendingApprovalRequests"];
@@ -739,6 +745,7 @@ const AgentChatBottomStack = memo(function AgentChatBottomStack({
   sessionKey,
   collapseResetKey,
   interruptedTurnResume,
+  worktreeIssue,
   resumeDisabled,
   pendingQuestions,
   pendingApprovals,
@@ -768,7 +775,9 @@ const AgentChatBottomStack = memo(function AgentChatBottomStack({
         shouldAddComposerGap ? "pb-3" : "pb-0",
       )}
     >
-      {interruptedTurnResume ? (
+      {worktreeIssue ? (
+        <AgentChatWorktreeNotice key={worktreeIssue.taskId} {...worktreeIssue} />
+      ) : interruptedTurnResume ? (
         <AgentChatInterruptedTurnResume {...interruptedTurnResume} disabled={resumeDisabled} />
       ) : null}
 
@@ -840,8 +849,10 @@ const resolveHasBottomStack = (input: {
   sessionAuxiliaryError: string | null;
   runtimeStatusMessage: string | null;
   hasInterruptedTurnResume: boolean;
+  hasWorktreeIssue: boolean;
 }): boolean =>
   input.sessionAuxiliaryError !== null ||
+  input.hasWorktreeIssue ||
   (input.hasSession &&
     (input.hasWaitingInput ||
       input.hasVisibleTodo ||

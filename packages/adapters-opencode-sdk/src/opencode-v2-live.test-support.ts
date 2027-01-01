@@ -1,3 +1,4 @@
+import type { ReadOpencodeDirectory } from "./types";
 import type { SessionInfo, SessionMessageInfo } from "@opencode/client";
 import type { LoadAgentRuntimeCatalogInput, ManagedMcpServerResolver } from "@openducktor/core";
 import {
@@ -38,6 +39,7 @@ export const prepareFixture = (
       ODT_HOST_TOKEN: "token-1",
     },
   }),
+  readDirectory: ReadOpencodeDirectory = async (_directory, read) => read(),
 ): Fixture => {
   const channel = eventChannel();
   const requests: NativeRequest[] = [];
@@ -106,7 +108,7 @@ export const prepareFixture = (
     resolveWorkflowRolePolicy: testWorkflowRolePolicy,
     resolveMcpServerConfig,
     globalConfigDirectory: OPENCODE_GLOBAL_CONFIG_DIRECTORY,
-    readDirectory: async (_directory, read) => read(),
+    readDirectory,
   });
   return {
     requests,

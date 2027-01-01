@@ -131,7 +131,7 @@ export const GIT_OPERATIONS = {
     access: "read",
   },
   "git.listBranches": {
-    input: z.strictObject(workingDir),
+    input: z.strictObject({ ...workingDir, remote: z.string().min(1).optional() }),
     result: z.array(gitBranchSchema),
     access: "read",
   },

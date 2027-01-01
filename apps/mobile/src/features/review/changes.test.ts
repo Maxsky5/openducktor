@@ -176,8 +176,8 @@ describe("scope status", () => {
         changesScopeStatus(missing, scope, { ...worktree(0), directoryProblem: "No folder." }),
       ).toEqual({
         kind: "empty",
-        title: "No worktree yet",
-        message: "The first session of this task creates it.",
+        title: "No worktree",
+        message: "A session of this task creates or restores it.",
       });
       expect(changesNotices(missing, null, scope)).toEqual([]);
     }

@@ -62,6 +62,7 @@ export function SessionInteractionProvider({
   const preparation = useSessionPreparation(
     target,
     !isPreloaded &&
+      !target.worktreeUnavailable &&
       !closing &&
       gate.open &&
       access.sessionPresent &&

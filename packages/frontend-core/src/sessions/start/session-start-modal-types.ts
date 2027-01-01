@@ -13,6 +13,8 @@ export type SessionStartModalIntent = {
   taskWorkflow: import("@openducktor/workflows").TaskWorkflow;
   requestId?: string;
   kickoff?: SessionStartKickoffInput;
+  /** True when the task has a session of any role, so its worktree must exist before a start. */
+  hasSessions?: boolean;
   placement?: import("../../connection/runner-selection").TaskPlacement;
   taskId: string;
   role: AgentRole;

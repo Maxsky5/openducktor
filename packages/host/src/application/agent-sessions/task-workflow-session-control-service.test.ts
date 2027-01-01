@@ -804,7 +804,7 @@ describe("createAgentSessionCommandService", () => {
           naming: disabledNamingService,
           taskWorkflows: builtinTaskWorkflows,
           taskStore: createTaskStoreTestDouble({
-            getTask: () => Effect.succeed(harnessTask({ status: "ready_for_dev" })),
+            getTask: () => Effect.succeed(harnessTask({ status: "ready_for_dev", runnerId: null })),
           }),
           worktreeStart: createTestRunnerPorts({
             git: gitPort,
@@ -850,6 +850,8 @@ describe("createAgentSessionCommandService", () => {
     let currentTask = harnessTask({ status: "open", issueType: "bug" });
     const taskStore = createTaskStoreTestDouble({
       getTask: () => Effect.succeed(currentTask),
+      listAgentSessionsForTasks: () =>
+        Effect.succeed([{ taskId: currentTask.id, agentSessions: records }]),
     });
     const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const sessions = createTaskSessionOperations({

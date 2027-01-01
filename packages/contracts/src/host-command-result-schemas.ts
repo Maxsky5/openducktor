@@ -150,6 +150,7 @@ import {
   taskStopImpactSchema,
   taskWorktreeCleanupImpactSchema,
   taskWorktreeOwnersSchema,
+  taskWorktreeRestoreOptionSchema,
 } from "./task-schemas";
 import {
   terminalCloseResponseSchema,
@@ -422,6 +423,9 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   task_worktree_get: taskWorktreeSummarySchema.nullable(),
   task_worktree_owners_get: taskWorktreeOwnersSchema,
   task_worktree_remove: voidResultSchema,
+  task_worktree_recovery_required: z.boolean(),
+  task_worktree_restore_options: taskWorktreeRestoreOptionSchema.array(),
+  task_worktree_restore: voidResultSchema,
   tasks_list: z.array(taskCardSchema),
   tasks_list_all: z.array(taskCardSchema),
   terminal_close: terminalCloseResponseSchema,

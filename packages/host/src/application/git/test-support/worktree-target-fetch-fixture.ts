@@ -154,6 +154,7 @@ export const createRunnerEnvironment = (
   displayName: string,
   options?: {
     gitWrap?: (git: MachineGitPort) => MachineGitPort;
+    branchClaims?: ReturnType<typeof createTaskBranchClaimsTestDouble>;
   },
 ) => {
   const baseGit = createGitCliAdapter({
@@ -176,7 +177,7 @@ export const createRunnerEnvironment = (
       remoteFetch,
       filesystem,
       worktreeFiles,
-      branchClaims: createTaskBranchClaimsTestDouble(),
+      branchClaims: options?.branchClaims ?? createTaskBranchClaimsTestDouble(),
       worktreeActions: noOpWorktreeActions,
       locations,
     }),
@@ -221,7 +222,7 @@ export const createTaskPrep = (
             task({
               id: taskId,
               status: "ready_for_dev",
-              runnerId: env.runnerId,
+              runnerId: null,
               ...(options?.taskTargetBranch !== undefined && {
                 targetBranch: options.taskTargetBranch,
               }),

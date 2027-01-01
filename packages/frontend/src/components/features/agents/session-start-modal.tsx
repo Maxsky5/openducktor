@@ -3,6 +3,7 @@ import {
   transferLabel,
 } from "@openducktor/frontend-core/queries/runner-transfer";
 import { RunnerPicker, RunnerStatus } from "@/components/features/runners/runner-picker";
+import { WorktreeBranchDialog } from "./worktree-branch-dialog";
 import { SessionStartGoalField } from "./session-start-goal-field";
 import { SessionStartKickoffField } from "./session-start-kickoff-field";
 import { type AgentSessionStartMode } from "@openducktor/core";
@@ -130,6 +131,7 @@ export function SessionStartModal({ model }: { model: SessionStartModalModel }):
           />
         )}
       </DialogContent>
+      <WorktreeBranchDialog choice={model.worktreeChoice} />
     </Dialog>
   );
 }

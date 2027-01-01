@@ -235,21 +235,25 @@ export class OpencodeSdkAdapter {
     });
   }
 
-  async readSession(input: SessionRef, operation: string): Promise<SessionInfo> {
-    return this.request(input, operation, async () => {
-      const detail = await this.hooks.readDirectory(input.workingDirectory, async () =>
+  async readSessionIfPresent(input: SessionRef, operation: string): Promise<SessionInfo | null> {
+    return this.request(input, operation, () =>
+      this.hooks.readDirectory(input.workingDirectory, () =>
         this.readNativeSession(input, operation),
+      ),
+    );
+  }
+
+  async readSession(input: SessionRef, operation: string): Promise<SessionInfo> {
+    const detail = await this.readSessionIfPresent(input, operation);
+    if (!detail)
+      throw this.requester.operationError(
+        input,
+        operation,
+        "runtime_unavailable",
+        "The linked working directory is unavailable.",
+        "Restore the linked worktree or directory, then retry. The saved link is unchanged.",
       );
-      if (!detail)
-        throw this.requester.operationError(
-          input,
-          operation,
-          "runtime_unavailable",
-          "The linked working directory is unavailable.",
-          "Restore the linked worktree or directory, then retry. The saved link is unchanged.",
-        );
-      return detail;
-    });
+    return detail;
   }
 
   summary(

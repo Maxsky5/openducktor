@@ -1,5 +1,9 @@
 import { workspaceScopeValue } from "./workspace-scope";
-import type { TaskWorktreeSummary, WorkspaceRef } from "@openducktor/contracts";
+import type {
+  TaskWorktreeRecoveryInput,
+  TaskWorktreeSummary,
+  WorkspaceRef,
+} from "@openducktor/contracts";
 import { queryOptions } from "@tanstack/react-query";
 import type { ScheduleTask } from "../lib/scheduling";
 import { withTimeout } from "../lib/with-timeout";
@@ -18,6 +22,8 @@ export const TASK_WORKTREE_TIMEOUT_MS = 5_000;
 
 export const taskWorktreeQueryKeys = {
   all: ["task-worktree"] as const,
+  recovery: (input: TaskWorktreeQueryInput) =>
+    [...taskWorktreeQueryKeys.taskWorktree(input), "recovery"] as const,
   taskWorktree: ({ workspaceId, taskId, taskVersion = null }: TaskWorktreeQueryInput) =>
     taskVersion == null
       ? ([...taskWorktreeQueryKeys.all, workspaceScopeValue({ workspaceId }), taskId] as const)
@@ -46,4 +52,17 @@ export const taskWorktreeQueryOptions = ({
       ),
     retry: false,
     staleTime: TASK_WORKTREE_STALE_TIME_MS,
+  });
+
+export const taskWorktreeRecoveryQueryOptions = (input: TaskWorktreeRecoveryInput) =>
+  queryOptions({
+    queryKey: [...taskWorktreeQueryKeys.recovery(input), input.sessionDirectory ?? null] as const,
+    queryFn: ({ client }) =>
+      withTimeout(
+        connectionHost(client).taskWorktreeRecoveryRequired(input),
+        TASK_WORKTREE_TIMEOUT_MS,
+        "Timed out while checking the task worktree.",
+      ),
+    staleTime: 0,
+    retry: false,
   });

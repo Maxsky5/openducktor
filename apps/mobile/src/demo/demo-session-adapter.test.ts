@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   decodeTerminalProtocolFrame,
   encodeTerminalProtocolFrame,
+  TASK_WORKTREE_RESTORE_CAPABILITY,
   TERMINAL_PROTOCOL_VERSION,
   type TaskEventStreamFrame,
   type TerminalServerMessage,
@@ -25,6 +26,7 @@ import { SIMULATED_TERMINAL_NOTICE, UNKNOWN_COMMAND_TEXT } from "./demo-terminal
 describe("demo backend", () => {
   test("serves the sample data through the contract schemas of the host client", async () => {
     const demo = openDemo();
+    expect(demo.adapter.host.hasCapability?.(TASK_WORKTREE_RESTORE_CAPABILITY)).toBe(false);
     const { client } = demo;
     const workspaces = await client.workspaceList();
     expect(workspaces.map((workspace) => workspace.workspaceId)).toEqual([

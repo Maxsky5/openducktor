@@ -40,6 +40,8 @@ export type ChatComposerPromptInputRuntimeSource =
 type ResolveChatComposerPromptInputRuntimeArgs = {
   /** The checkout of the workspace. Null without a workspace. */
   checkout: WorkspaceCheckoutRef | null;
+  /** False when the composer cannot read the working directory. */
+  enabled?: boolean;
   runtimeReadinessState: RuntimeReadinessState;
   source: ChatComposerPromptInputRuntimeSource;
 };
@@ -48,25 +50,32 @@ const runtimeWaitingMessage = "File search is unavailable until the runtime is r
 
 export const resolveChatComposerPromptInputRuntime = ({
   checkout,
+  enabled = true,
   runtimeReadinessState,
   source,
 }: ResolveChatComposerPromptInputRuntimeArgs): ChatComposerPromptInputRuntime => {
+  if (!checkout) {
+    return {
+      state: "unavailable",
+      runtimeKind: source.kind === "session" ? source.session.runtimeKind : null,
+      error:
+        source.kind === "session"
+          ? "A workspace is required to read selected session runtime data."
+          : "No repository selected.",
+    };
+  }
+  const runtimeKind = source.kind === "session" ? source.session.runtimeKind : source.runtimeKind;
+  if (!runtimeKind) {
+    return {
+      state: "unavailable",
+      runtimeKind: null,
+      error: "Select a runtime before using prompt input.",
+    };
+  }
+  if (!enabled || runtimeReadinessState !== "ready") {
+    return { state: "waiting", runtimeKind, message: runtimeWaitingMessage };
+  }
   if (source.kind === "session") {
-    const runtimeKind = source.session.runtimeKind;
-    if (!checkout) {
-      return {
-        state: "unavailable",
-        runtimeKind,
-        error: "A workspace is required to read selected session runtime data.",
-      };
-    }
-    if (runtimeReadinessState !== "ready") {
-      return {
-        state: "waiting",
-        runtimeKind,
-        message: runtimeWaitingMessage,
-      };
-    }
     const session = source.session;
 
     return {
@@ -83,32 +92,11 @@ export const resolveChatComposerPromptInputRuntime = ({
     };
   }
 
-  if (!checkout) {
-    return {
-      state: "unavailable",
-      runtimeKind: null,
-      error: "No repository selected.",
-    };
-  }
-  if (!source.runtimeKind) {
-    return {
-      state: "unavailable",
-      runtimeKind: null,
-      error: "Select a runtime before using prompt input.",
-    };
-  }
-  if (runtimeReadinessState !== "ready") {
-    return {
-      state: "waiting",
-      runtimeKind: source.runtimeKind,
-      message: runtimeWaitingMessage,
-    };
-  }
   return {
     state: "available",
     scope: "repo",
     runtimeRef: checkoutRuntimeRef(checkout, {
-      runtimeKind: source.runtimeKind,
+      runtimeKind,
       runtimeProfileId: source.runtimeProfileId,
     }),
   };

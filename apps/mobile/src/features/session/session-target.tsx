@@ -7,6 +7,7 @@ import type {
   WorkspaceRecord,
   WorkspaceSession,
 } from "@openducktor/contracts";
+import type { SessionWorktreeIssue } from "@openducktor/frontend-core/git/task/use-task-worktree-recovery";
 import type { RuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import type { useRuntimeTranscriptSessionHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-session-history";
 import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
@@ -24,6 +25,7 @@ export type SessionOwner =
 /** The session that the session screen shows. These values change only when the target changes. */
 export type SessionTarget = {
   workspace: WorkspaceRecord;
+  worktreeUnavailable?: SessionWorktreeIssue;
   /** The checkout of the workspace, or null when the workspace has no repository folder. */
   checkout: WorkspaceCheckoutRef | null;
   /** A stable identity object. Pass it to store hooks as it is. */

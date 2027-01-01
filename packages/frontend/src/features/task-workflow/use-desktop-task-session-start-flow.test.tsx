@@ -242,6 +242,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
   beforeEach(() => {
     repoConfig = createRepoConfigFixture();
     hostClientFakes = {
+      taskWorktreeRecoveryRequired: async () => false,
       workspaceGetRepoConfig: async () => repoConfig,
       gitGetBranches: async () => [
         { name: "main", isCurrent: true, isRemote: false },
@@ -294,6 +295,64 @@ describe("useDesktopTaskSessionStartFlow", () => {
       });
     } finally {
       toastErrorSpy.mockRestore();
+      await harness.unmount();
+    }
+  });
+
+  test.each([
+    ["restores the only task branch", { kind: "local", branch: "odt/task", remote: null }],
+    ["asks before a new branch", { kind: "target", branch: "main", remote: "origin" }],
+  ] as const)("a QA start %s, then starts the session", async (_, source) => {
+    const calls: string[] = [];
+    Object.assign(hostClientFakes, {
+      taskWorktreeRecoveryRequired: async () => true,
+      taskWorktreeRestoreOptions: async () => [source],
+      taskWorktreeRestore: async () => void calls.push("restore"),
+    } satisfies Partial<HostClient>);
+    const args = createBaseArgs();
+    const start = args.runSessionStartWorkflow!;
+    args.runSessionStartWorkflow = mock((...input: Parameters<typeof start>) => {
+      calls.push("start");
+      return start(...input);
+    });
+    const harness = createHookHarness(args);
+    const confirm = () =>
+      harness.run(({ sessionStartModal }) => {
+        void sessionStartModal!.onConfirm({
+          runInBackground: false,
+          startMode: "fresh",
+          sourceSessionOptionValue: null,
+        });
+      });
+    try {
+      await harness.mount();
+      await harness.run((state) => {
+        state.onLaunch("TASK-1", "qa_review");
+      });
+      await harness.waitFor(
+        ({ sessionStartModal }) =>
+          sessionStartModal?.selectedModelSelection != null &&
+          !sessionStartModal.checkoutPending &&
+          !sessionStartModal.isKickoffPromptLoading,
+      );
+      await confirm();
+      if (source.kind === "target") {
+        await harness.waitFor(({ sessionStartModal }) => !!sessionStartModal?.worktreeChoice);
+        await harness.run(({ sessionStartModal }) =>
+          sessionStartModal!.worktreeChoice!.answer(null),
+        );
+        await harness.waitFor(({ sessionStartModal }) => sessionStartModal?.isStarting === false);
+        expect(calls).toEqual([]);
+
+        await confirm();
+        await harness.waitFor(({ sessionStartModal }) => !!sessionStartModal?.worktreeChoice);
+        await harness.run(({ sessionStartModal }) =>
+          sessionStartModal!.worktreeChoice!.answer(source),
+        );
+      }
+      await harness.waitFor(() => calls.includes("start"));
+      expect(calls).toEqual(["restore", "start"]);
+    } finally {
       await harness.unmount();
     }
   });
@@ -631,11 +690,8 @@ describe("useDesktopTaskSessionStartFlow", () => {
       runSessionStartWorkflow: createRunSessionStartWorkflow({ startAgentSession }),
     });
 
-    const taskWorktreeGet = mock(async () => ({
-      workingDirectory: "/repo/worktrees/task-1",
-      source: "builder_session" as const,
-    }));
-    hostClientFakes.taskWorktreeGet = taskWorktreeGet;
+    const checkWorktree = mock(async () => false);
+    hostClientFakes.taskWorktreeRecoveryRequired = checkWorktree;
 
     try {
       await harness.mount();
@@ -656,7 +712,6 @@ describe("useDesktopTaskSessionStartFlow", () => {
       expect(modal?.selectedStartMode).toBe("reuse");
       expect(modal?.selectedModelSelection).toBeNull();
       const selectedSourceSessionValue = modal?.selectedSourceSessionValue ?? null;
-
       await harness.run(async () => {
         modal?.onConfirm({
           runInBackground: false,
@@ -667,7 +722,13 @@ describe("useDesktopTaskSessionStartFlow", () => {
         await Promise.resolve();
       });
 
-      expect(taskWorktreeGet).not.toHaveBeenCalled();
+      await harness.waitFor(() => startAgentSession.mock.calls.length > 0);
+      expect(checkWorktree).toHaveBeenCalledTimes(1);
+      expect(checkWorktree).toHaveBeenCalledWith({
+        workspaceId: "workspace-1",
+        taskId: "TASK-1",
+        sessionDirectory: "/repo/worktrees/builder-session-2",
+      });
       expect(startAgentSession).toHaveBeenCalledWith(
         expect.objectContaining({
           taskId: "TASK-1",

@@ -273,7 +273,7 @@ export function useAgentStudioSessionActions({
     selectedTask,
     startPreparedSession,
     scheduleQueryUpdate,
-    canStartSession: role !== null && canStartRole(role),
+    canStartSession: role !== null && canStartRole(role) && !selectedSession.worktreeUnavailable,
     assertCanPrepareSession,
     agentStudioReady:
       agentStudioReady && (selectedSessionIdentity === null || selectedSession.preparation.ready),

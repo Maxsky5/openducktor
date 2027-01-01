@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { backgroundOperationStepSchema } from "../background-operation-schemas";
 import { repoActionsSchema, workspaceEnvironmentSchema } from "../config-schemas";
+import { taskWorktreeRestoreSourceSchema } from "../task-schemas";
 import { gitReadContextSchema } from "../git-schemas";
 import { startupOperationSnapshotSchema } from "../session-startup-schemas";
 import { workspaceSessionExecutionTargetSchema } from "../workspace-session-schemas";
@@ -171,6 +172,7 @@ export const WORKTREE_START_OPERATIONS = {
    */
   "worktreeStart.prepareTask": {
     input: taskWorktreeRefSchema.extend({
+      restoreFrom: taskWorktreeRestoreSourceSchema.shape.kind.optional(),
       repoPath: z.string(),
       branch: z.string(),
       startPoint: z.string(),

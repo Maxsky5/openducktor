@@ -1,3 +1,4 @@
+import { useStartWorktree } from "./use-start-worktree";
 import type { LaunchWorkspace } from "./use-session-start-target";
 import { useQueryClient } from "@tanstack/react-query";
 import { repoDefaultModelSelectionFor } from "../session-start-selection";
@@ -91,6 +92,7 @@ export function useSessionStartModalRunner({
   const { feedback, startupAttempts } = useClientConnection();
   const supportsSessionMcp = useSessionMcpCapability();
   const queryClient = useQueryClient();
+  const { ensureWorktree, worktreeChoice } = useStartWorktree();
   const scopeRef = useRef(scopeKey);
   const pendingRunRef = useRef<PendingModalRun | null>(null);
   const startupAttemptId =
@@ -407,6 +409,15 @@ export function useSessionStartModalRunner({
         }
 
         if (!workspaceCheckout) throw new Error("Select a workspace before starting the session.");
+        const isWorktreeReady =
+          !requestContext.hasSessions ||
+          (await ensureWorktree({
+            workspaceId: workspaceCheckout.workspaceId,
+            taskId: requestContext.taskId,
+            sessionDirectory:
+              decision.startMode === "fresh" ? undefined : decision.sourceSession.workingDirectory,
+          }));
+        if (!isWorktreeReady || pendingRunRef.current !== pendingRun) return;
         const roleLabel = requestContext.taskWorkflow.role(requestContext.role).label;
         const attemptId = startupAttempts.begin({
           origin: {
@@ -476,6 +487,7 @@ export function useSessionStartModalRunner({
       supportsSessionMcp,
       continueRunInBackground,
       releaseConfirmation,
+      ensureWorktree,
     ],
   );
 
@@ -502,6 +514,7 @@ export function useSessionStartModalRunner({
       checkoutError,
       checkoutPending,
       workspace: workspaceCheckout,
+      worktreeChoice,
       requestId: intent.requestId,
       taskId: intent.taskId,
       role: intent.role,
@@ -566,6 +579,7 @@ export function useSessionStartModalRunner({
     };
   }, [
     goalMode,
+    worktreeChoice,
     runnerChoice,
     checkoutError,
     checkoutPending,

@@ -19,6 +19,7 @@ export function useSessionSkills(): readonly AgentSkillReference[] {
     () =>
       resolveChatComposerPromptInputRuntime({
         checkout: target.checkout,
+        enabled: !target.worktreeUnavailable,
         runtimeReadinessState,
         source: {
           kind: "session",
@@ -26,7 +27,13 @@ export function useSessionSkills(): readonly AgentSkillReference[] {
           runtimeProfileId: target.runtimeProfileId,
         },
       }),
-    [runtimeReadinessState, target.checkout, target.identity, target.runtimeProfileId],
+    [
+      runtimeReadinessState,
+      target.checkout,
+      target.identity,
+      target.runtimeProfileId,
+      target.worktreeUnavailable,
+    ],
   );
   const support = resolveRuntimePromptInputSupport({
     runtimeDefinitions,

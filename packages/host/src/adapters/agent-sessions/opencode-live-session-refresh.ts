@@ -84,7 +84,9 @@ export const createOpenCodeSnapshotRefresh = ({
       };
       // A first restore has only sessions that no client shows yet, so it has one turn.
       const { unread } = yield* readTurn();
-      const queue = unread.map((root) => ({ root, last: false }));
+      const queue = unread
+        .filter((root) => state.readSnapshot(root).type !== "missing")
+        .map((root) => ({ root, last: false }));
       for (const { root, last } of queue) {
         // The turn of a parent also reads its children.
         if (read.has(root.externalSessionId) || failed.has(root.externalSessionId)) continue;

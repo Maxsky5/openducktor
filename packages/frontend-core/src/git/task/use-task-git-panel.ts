@@ -20,6 +20,7 @@ import type { GitRefreshView } from "../refresh/git-refresh-coordinator";
 import { type GitRefresh, type ManualRefresh, useGitRefresh } from "../refresh/use-git-refresh";
 import { useComparisonView } from "../session-comparison-view";
 import { useSessionComparison } from "../use-session-comparison";
+import type { SessionWorktreeIssue } from "./use-task-worktree-recovery";
 import type { TaskGitContextMode } from "./task-worktree-paths";
 import { type TaskWorktreeState, useTaskWorktree } from "./use-task-worktree";
 import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
@@ -34,6 +35,7 @@ export type TaskGitPanelInput = {
   contextMode: TaskGitContextMode;
   /** A session directory outside the repository root. It replaces the task worktree read. */
   sessionWorktreePath: string | null;
+  sessionIssue?: SessionWorktreeIssue;
   /** Identifies the view, so each task and session keeps its own comparison. */
   viewKey: string;
   /** The checkout key of the repository root. Null in a task worktree. */
@@ -96,6 +98,7 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
     taskId,
     contextMode,
     sessionWorktreePath: input.sessionWorktreePath,
+    sessionIssue: input.sessionIssue,
     isEnabled: input.isEnabled,
     resolveWorktree: input.resolveWorktree,
     hasSelectedTask: input.hasSelectedTask,
@@ -228,7 +231,6 @@ function useTaskSessionComparison(input: TaskComparisonInput) {
   const branch = useQuery({
     ...worktreeBranchQueryOptions(repo, directory),
     staleTime: Infinity,
-    refetchOnMount: false,
   });
   const { target, targetError, targetReadFailed, needsDefault } = taskComparisonTarget(input);
   const { loadRepoSettings } = input;

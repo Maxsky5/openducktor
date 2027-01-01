@@ -55,7 +55,7 @@ export function SessionLoaders(): ReactElement | null {
   const load = { session, runtimeReadinessState: interaction.runtimeReadiness.state };
   useSelectedSessionHistoryLoad(load);
   const contextError = useSelectedSessionContextLoad(
-    target.readOnly ? { ...load, session: null } : load,
+    target.readOnly || target.worktreeUnavailable ? { ...load, session: null } : load,
   );
   // Until the history shows, the transcript names this failure with its own Retry.
   const historyShown =
@@ -91,6 +91,8 @@ export function SessionLoaders(): ReactElement | null {
       </View>
     );
   }
+  // The notice of the missing worktree says why the session is paused.
+  if (target.worktreeUnavailable) return null;
   if (contextError) {
     return (
       <View style={styles.wrap}>

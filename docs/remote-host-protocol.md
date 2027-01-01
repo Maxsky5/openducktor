@@ -179,6 +179,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `checkouts.manage.v1` | Set up or attach folders and clones. Review and edit checkout settings and trust. |
 | `workspace.cloneRepositories.v1` | Use `workspace_clone_repositories_list` to search repositories before workspace setup. Call `gitlab_accounts_list` without `instanceUrl` to list the saved accounts of every instance. Use the `azure_organization_connection_*` commands to search one Azure DevOps Services organization and connect the new workspace. Use `git_cancel_clone` to stop a running clone. |
 | `theme.read.v1` | Read the server theme with `get_theme` without contacting a runner. |
+| `task.restore_worktree.v1` | Read the available task branches and [restore a missing worktree](task-workflow-actions.md#restore-a-missing-worktree). |
 | `workflow.source.v1` | Select a repository workflow by checkout and revision. |
 | `resources.streams.v1` | Stage attachments and request runner images and HTML previews. |
 | `processes.v1` | List and stop workspace processes on the authorized runner. |
@@ -521,6 +522,8 @@ The runner advertises `filesystem.media_stream.v1` for [media streams](#media-st
 The runner advertises `session.worktree_leftover.v1` for `sessionWorktree.readLeftover`. Without it, the server cannot archive a session with the removal of a folder that Git dropped. The user can still archive it and keep the folder.
 
 The runner advertises `git.branch_included.v1` for `git.isBranchIncluded`. Without it, the pull request sync keeps the worktree and branch of each session and task that it closes after a merge.
+
+The host advertises `task.restore_worktree.v1` for `task_worktree_recovery_required`, `task_worktree_restore_options`, and `task_worktree_restore`. The host checks a saved session directory against the task path on the runner. For a new role, it checks the saved root sessions of the task. The runner advertises `worktree.restore_task.v1` for `git.listBranches` with a remote and `worktreeStart.prepareTask` with `restoreFrom`. See [Restore a missing worktree](task-workflow-actions.md#restore-a-missing-worktree).
 
 The runner advertises `worktree.fetch_target.v1` for target-verified remote fetches on `worktreeStart.inspectTask`, `worktreeStart.inspectWorkspaceRepository`, and `worktreeStart.restoreWorkspace`. Without it, the server refuses new worktrees and restores that target a remote branch or `@{upstream}`, and asks the user to update the runner. Local targets, existing worktrees, existing branches, and pinned commits stay usable.
 

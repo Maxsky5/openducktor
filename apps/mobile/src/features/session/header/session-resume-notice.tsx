@@ -31,11 +31,9 @@ import type {
 import { type ReactElement, type ReactNode, useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { useAppTheme } from "@/theme/app-theme-context";
-import { Icon } from "@/ui/icon";
-import { Text } from "@/ui/text";
 import { SessionButton } from "../session-button";
 import { SessionNoticeRow } from "../session-notice-row";
+import { SessionOfferRow } from "../session-offer-row";
 import { useSessionScreen, useSessionTarget } from "../session-target";
 import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 
@@ -211,7 +209,6 @@ function ResumeOffer({
   errorTitle: string;
   renderActions: (notice: ReturnType<typeof buildInterruptedTurnNotice>) => ReactNode;
 }): ReactElement {
-  const theme = useAppTheme();
   const now = useInterruptedTurnClock(usageLimit, autoResume);
   const notice = buildInterruptedTurnNotice({
     usageLimit,
@@ -223,47 +220,12 @@ function ResumeOffer({
   const detail = interruptedTurnDetailText(notice.detail, (time) => time.toLocaleString());
   const error = notice.error ? `${errorTitle}: ${notice.error}` : cancelError;
   return (
-    <View style={styles.offer}>
-      <View style={styles.offerIcon}>
-        <Icon name="info" size={16} colorValue={theme.desktop.infoAccent} />
-      </View>
-      <View style={styles.offerText} accessible accessibilityLabel={`${notice.title} ${detail}`}>
-        <Text variant="callout" weight="medium" style={styles.offerForeground}>
-          {notice.title}
-        </Text>
-        <Text variant="footnote" style={styles.offerForeground}>
-          {detail}
-        </Text>
-      </View>
-      <View style={styles.offerAction}>{renderActions(notice)}</View>
-      {error ? (
-        <Text variant="footnote" selectable accessibilityRole="alert" style={styles.offerError}>
-          {error}
-        </Text>
-      ) : null}
-    </View>
+    <SessionOfferRow title={notice.title} detail={detail} error={error}>
+      {renderActions(notice)}
+    </SessionOfferRow>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
   wrap: { paddingHorizontal: theme.space.md, paddingTop: theme.space.sm },
-  offer: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: theme.space.md,
-    rowGap: theme.space.sm,
-    paddingHorizontal: theme.space.md,
-    paddingVertical: theme.space.sm,
-    borderRadius: theme.radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.infoBorder,
-    backgroundColor: theme.desktop.infoSurface,
-  },
-  offerIcon: { alignSelf: "flex-start", paddingTop: 2 },
-  offerText: { flex: 1, minWidth: 160 },
-  offerForeground: { color: theme.desktop.infoSurfaceForeground },
-  offerAction: { marginLeft: "auto", flexDirection: "row", gap: theme.space.sm },
-  offerError: { width: "100%", color: theme.desktop.destructiveMuted },
 }));

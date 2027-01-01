@@ -144,11 +144,11 @@ describe("AgentStudioGitPanel", () => {
       comparisonUnavailableReason: "The selected working directory is unavailable.",
     });
     render(createElement(AgentStudioGitPanel, { model }));
-    expect(screen.getByTestId("agent-studio-git-current-branch").textContent).toBe("No branch yet");
+    expect(screen.getByTestId("agent-studio-git-current-branch").textContent).toBe("No branch");
     for (const tab of screen.getAllByRole("tab")) {
       fireEvent.mouseDown(tab, { button: 0 });
-      expect(screen.getByText("No worktree yet")).toBeDefined();
-      expect(screen.getByText("The first session of this task creates it.")).toBeDefined();
+      expect(screen.getByText("No worktree")).toBeDefined();
+      expect(screen.getByText("A session of this task creates or restores it.")).toBeDefined();
     }
     expect(screen.queryByText("The selected working directory is unavailable.")).toBeNull();
   });

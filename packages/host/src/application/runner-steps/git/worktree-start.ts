@@ -55,7 +55,7 @@ export type WorktreeStartMachinePorts = {
     | "resolveWorktreePath"
     | "resolveWorktreeRemovalPath"
   >;
-  branchClaims: Pick<RunnerTaskBranchClaimsPort, "claim" | "release">;
+  branchClaims: Pick<RunnerTaskBranchClaimsPort, "claim" | "release" | "readTask">;
   /** Runs the worktree-creation actions in the terminals of the runner. */
   worktreeActions: WorktreeActionRunner;
   /** Resolves the worktree folders of the workspaces of this runner. */

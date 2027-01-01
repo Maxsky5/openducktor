@@ -27,6 +27,7 @@ import {
   RUNNER_SIDE_CHAT_START_ID,
   RUNNER_USAGE_WINDOW,
   RUNNER_WORKTREE_FETCH_CAPABILITY,
+  RUNNER_TASK_RESTORE_CAPABILITY,
 } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -54,6 +55,8 @@ const requiredCapabilities = (command: string, args: HostCommandInputRecord): re
       return args.page === "host" ? [REMOTE_BROWSER_CAPABILITY] : [];
     case "filesystem_read_text_file":
       return args.mediaPreview === true ? [MEDIA_PREVIEW_CAPABILITY] : [];
+    case "git.listBranches":
+      return args.remote !== undefined ? [RUNNER_TASK_RESTORE_CAPABILITY] : [];
     case "worktreeStart.inspectTask":
       return args.fetchRemote !== undefined ? [RUNNER_WORKTREE_FETCH_CAPABILITY] : [];
     case "worktreeStart.inspectWorkspaceRepository":
@@ -61,6 +64,10 @@ const requiredCapabilities = (command: string, args: HostCommandInputRecord): re
         ? [RUNNER_WORKTREE_FETCH_CAPABILITY]
         : [];
     case "worktreeStart.prepareTask":
+      return [
+        ...(args.restoreFrom !== undefined ? [RUNNER_TASK_RESTORE_CAPABILITY] : []),
+        ...(args.environment !== undefined ? [RUNNER_CHECKOUTS] : []),
+      ];
     case "worktreeStart.prepareWorkspace":
     case "taskCleanup.removeWorktrees":
     case "taskCleanup.removeMergedCloseState":

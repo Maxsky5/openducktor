@@ -27,7 +27,8 @@ export type TaskBranchScope = { readonly workspaceId: string; readonly repoPath:
 
 type TaskScope = TaskBranchScope & { readonly taskId: string };
 
-const claimTaskBranch = (
+/** Records that a task owns a branch. A branch that already has a claim keeps it. */
+export const claimTaskBranch = (
   branchClaims: Pick<RunnerTaskBranchClaimsPort, "claim">,
   { workspaceId, taskId }: TaskScope,
   branchName: string,

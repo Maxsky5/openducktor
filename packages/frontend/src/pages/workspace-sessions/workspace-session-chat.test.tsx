@@ -14,8 +14,10 @@ import {
 import { expect, mock, spyOn, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
+  testRunnersList,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import {
   DEFAULT_CHAT_SETTINGS,
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -27,7 +29,10 @@ import { act, type ComponentProps, type ReactElement, type ReactNode, useState }
 import { fireEvent, render, renderHook, waitFor, within } from "@testing-library/react";
 import { useIsFetching } from "@tanstack/react-query";
 import * as messageContent from "@/components/features/agents/agent-chat/agent-chat-message-card-content";
-import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
+import {
+  buildMessage,
+  createToolMeta,
+} from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
 import * as modelPickerModel from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { HostClient } from "@openducktor/host-client";
@@ -439,10 +444,12 @@ const createPresentationScenario = (
   messages: AgentSessionState["messages"]["items"] = [],
   {
     fault,
+    client = {},
     session: sessionOverrides = {},
     stageAttachment,
   }: {
     fault?: WorkspaceChatFault | undefined;
+    client?: Partial<HostClient>;
     session?: AgentSessionFixtureOverrides;
     stageAttachment?: AttachmentStager | undefined;
   } = {},
@@ -479,10 +486,71 @@ const createPresentationScenario = (
       session,
       store,
       fault,
+      client,
       stageAttachment,
     }),
   };
 };
+
+test("defers tool refresh and new local images until an archiving chat becomes active again", async () => {
+  const reads: string[] = [];
+  const refresh = mock(() => {});
+  const { Harness, workspace, entry, session, store, connection } = createPresentationScenario(
+    "opencode",
+    [],
+    {
+      client: {
+        localImageRead: async ({ path }) => {
+          reads.push(path);
+          return { mediaType: "image/png", bytesBase64: "AAAA" };
+        },
+      },
+    },
+  );
+  connection.queryClient.setQueryData(runnerQueryKeys.list, testRunnersList());
+  const chat = (isActive: boolean) => (
+    <Harness>
+      <WorkspaceSessionChat
+        workspace={workspace}
+        record={entry}
+        isActive={isActive}
+        chatSettings={DEFAULT_CHAT_SETTINGS}
+        reusablePrompts={[]}
+        onToolRefresh={refresh}
+        isMounted={() => true}
+      />
+    </Harness>
+  );
+  const view = render(chat(true));
+  try {
+    view.rerender(chat(false));
+    const messages = createSessionMessagesState(session.externalSessionId, [
+      buildMessage("tool", "", {
+        id: "edit",
+        meta: createToolMeta({ tool: "apply_patch", toolType: "file_edit" }),
+      }),
+      buildMessage("tool", "", {
+        id: "read",
+        meta: createToolMeta({
+          callId: "read",
+          partId: "read",
+          tool: "read",
+          toolType: "read",
+          input: { file_path: "/repo/tool.png" },
+        }),
+      }),
+      buildMessage("assistant", "![Screenshot](/repo/new.png)"),
+    ]);
+    await act(async () => store.replaceSession({ ...session, messages }));
+    expect(reads).toEqual([]);
+    expect(refresh).not.toHaveBeenCalled();
+    view.rerender(chat(true));
+    await waitFor(() => expect(reads.toSorted()).toEqual(["/repo/new.png", "/repo/tool.png"]));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+  }
+});
 
 test("keeps Stop available after an unconfirmed termination", async () => {
   const { Harness, session, store, operations } = createPresentationScenario("claude");
@@ -524,7 +592,7 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
     livePresence: "unobserved" as const,
   };
   store.replaceSession(coldSession);
-  definitions.loadRepoRuntimeCatalog = async () => ({
+  const loadCatalog = mock<typeof definitions.loadRepoRuntimeCatalog>(async () => ({
     models: {
       status: "available",
       catalog: {
@@ -534,7 +602,8 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
         defaultModelsByProvider: {},
       },
     },
-  });
+  }));
+  definitions.loadRepoRuntimeCatalog = loadCatalog;
   const preparation = Promise.withResolvers<void>();
   const start = mock(async () => {
     await preparation.promise;
@@ -586,10 +655,12 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
     expect(readHistory).not.toHaveBeenCalled();
     view.rerender(chat(true, true));
     await act(async () => {});
+    expect(loadCatalog).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
     expect(context).not.toHaveBeenCalled();
     view.rerender(chat(true));
     await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(loadCatalog).toHaveBeenCalled());
     await waitFor(() => expect(readHistory).toHaveBeenCalledTimes(1));
     expect(readHistory.mock.calls[0]?.[0]).toMatchObject({
       runnerId: TEST_RUNNER_ID,

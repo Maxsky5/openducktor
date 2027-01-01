@@ -8,6 +8,8 @@ import {
   HostResourceError,
   type HostResourceErrorAggregate,
   type HostValidationErrorAggregate,
+  isPathNotFoundError,
+  nodeErrorCode,
   toHostOperationError,
 } from "../../effect/host-errors";
 import { combineOutput, type GitCommandRunner } from "./git-command-runner";
@@ -144,6 +146,22 @@ const nestedRepositoryDiff = (file: string): GitFileDiff => ({
   diff: "",
 });
 
+const missingPath = (cause: unknown) => {
+  if (isPathNotFoundError(cause)) return null;
+  throw cause;
+};
+
+/** Git can show the link itself even when the target cannot be resolved. */
+const linksToDirectory = async (entryPath: string): Promise<boolean> => {
+  try {
+    return (await stat(entryPath)).isDirectory();
+  } catch (cause) {
+    const code = nodeErrorCode(cause);
+    if (isPathNotFoundError(cause) || code === "ELOOP" || code === "EACCES") return false;
+    throw cause;
+  }
+};
+
 export const expandUntrackedStatusPaths = (
   runner: GitCommandRunner,
   workingDirectory: string,
@@ -156,9 +174,9 @@ export const expandUntrackedStatusPaths = (
     const pathStats = yield* Effect.tryPromise({
       try: async () => {
         const entryPath = path.join(workingDirectory, statusPath);
-        const entry = await lstat(entryPath);
-        // A diff shows the path that a link holds, so a link is no file here.
-        return entry.isSymbolicLink() && (await stat(entryPath)).isDirectory()
+        const entry = await lstat(entryPath).catch(missingPath);
+        if (!entry) return null;
+        return entry.isSymbolicLink() && (await linksToDirectory(entryPath))
           ? { isDirectory: false, isFile: false, folderLinkTarget: await readlink(entryPath) }
           : { isDirectory: entry.isDirectory(), isFile: entry.isFile() };
       },
@@ -167,13 +185,14 @@ export const expandUntrackedStatusPaths = (
           statusPath,
           workingDirectory,
         }),
-    }).pipe(Effect.catch(() => Effect.succeed(undefined)));
-    if (pathStats?.folderLinkTarget !== undefined) {
+    });
+    if (!pathStats) return [];
+    if (pathStats.folderLinkTarget !== undefined) {
       const diff = folderLinkDiff(statusPath, pathStats.folderLinkTarget);
       return [{ path: statusPath, isFile: false, diff }];
     }
-    if (!pathStats?.isDirectory) {
-      return [{ path: statusPath, isFile: pathStats?.isFile ?? false }];
+    if (!pathStats.isDirectory) {
+      return [{ path: statusPath, isFile: pathStats.isFile }];
     }
     const result = yield* runner(
       workingDirectory,

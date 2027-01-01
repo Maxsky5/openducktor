@@ -1,4 +1,4 @@
-import type { RepoActions } from "@openducktor/contracts";
+import type { RepoActions, TaskWorktreeRestoreSource } from "@openducktor/contracts";
 import type { Effect, Result } from "effect";
 import type { HostError } from "../effect/host-errors";
 import type { GitPortError, OwnedTrackingRef } from "./git-port";
@@ -167,6 +167,7 @@ export type WorktreeStartPort = {
    * waits for.
    */
   prepareTask(input: {
+    restoreFrom?: TaskWorktreeRestoreSource["kind"] | undefined;
     workspaceId: string;
     taskId: string;
     repoPath: string;

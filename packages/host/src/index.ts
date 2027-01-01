@@ -127,6 +127,7 @@ export type { SystemCommandPort } from "./ports/system-command-port";
 export type { TerminalPtyPort } from "./ports/terminal-pty-port";
 
 export { HostOperationError } from "./effect/host-errors";
+export { LocalImageUnavailableError } from "./application/attachments/local-image-reader";
 export * from "./ports/remote-approval-store";
 export {
   createFilesystemRemoteApprovalStore,

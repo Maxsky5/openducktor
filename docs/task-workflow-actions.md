@@ -157,6 +157,16 @@ Reject it while a live role owns mutable task state.
 
 The task detail sheet, the command palette, and the mobile task details show Close Task and Reset Task for every task that is not `closed`. A Kanban card does not show them. A Kanban card and the session page header show Close Task as their main action, with a "Merged" marker, only for a merged task branch. Do not show them in a bulk action.
 
+## Restore a missing worktree
+
+If the folder of an open task is missing, each chat of the task shows **Worktree missing** above the message field. Select **Restore** to restore the folder. The conversation stays available. OpenDucktor keeps the task status and the saved session links. If OpenDucktor cannot check the folder, the chat shows the error. Select **Check again** to try again.
+
+OpenDucktor uses the local task branch. Without a local task branch, it checks the configured remotes, fetches the task branch and tracks it locally. If there are several task branches, select one. A remote that is not available does not hide the branches of the other remotes.
+
+If no task branch remains, OpenDucktor asks before it starts a new branch from the target of the task. It asks only after it checked all remotes. A new branch cannot recover the lost commits. Git cannot restore uncommitted changes from a deleted folder.
+
+**Start session** and **Run in background** restore a missing worktree before they start the next role. They ask the same questions. Autopilot does not restore a worktree. If it skips an action because the worktree is missing, restore the worktree and start the action again.
+
 ## Worktree cleanup on close
 
 The global setting `git.removeWorktreeOnClose` sets whether a close removes the task worktrees and related local branches. It is on by default. The task field `removeWorktreeOnClose` overrides it for one task: `true` removes, `false` keeps, and `null` follows the setting.

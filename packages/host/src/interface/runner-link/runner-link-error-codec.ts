@@ -15,6 +15,7 @@ import {
   SettingsFileError,
 } from "../../effect/host-errors";
 import { TaskAssetError } from "../../effect/task-asset-error";
+import { LocalImageUnavailableError } from "../../application/attachments/local-image-reader";
 import {
   WorktreeActionExitError,
   WorktreeActionStartError,
@@ -51,6 +52,7 @@ import { hostErrorResponse } from "../router/host-invoke-failure";
  */
 const LINK_ERROR_CLASS_BY_NAME = {
   HostValidationError,
+  LocalImageUnavailableError,
   HostDependencyError,
   HostOperationError,
   HostResourceError,
@@ -188,6 +190,12 @@ const decodeTyped = (value: JSONType): Error | null => {
 /** The error response of a failed operation, with the fields that rebuild its typed error. */
 export const encodeRunnerLinkError = (cause: unknown): HostErrorResponse =>
   Object.assign({}, hostErrorResponse(cause), encodeTyped(cause, new Set()));
+
+/** Relayed commands keep the client response unless the host needs the type for logging. */
+export const encodeRunnerCommandError = (cause: unknown): HostErrorResponse =>
+  cause instanceof LocalImageUnavailableError
+    ? encodeRunnerLinkError(cause)
+    : hostErrorResponse(cause);
 
 /**
  * The error of a failed `operation` of the other end, from its error response: the typed error

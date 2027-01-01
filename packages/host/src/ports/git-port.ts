@@ -257,7 +257,7 @@ export type MachineGitPort = {
   /** The names of the configured remotes, in one Git call. */
   listRemoteNames(workingDir: string): Effect.Effect<string[], GitPortError>;
   listRemoteEndpoints(workingDir: string): Effect.Effect<GitRemoteEndpoint[], GitPortError>;
-  listBranches(workingDir: string): Effect.Effect<GitBranch[], GitPortError>;
+  listBranches(workingDir: string, remote?: string): Effect.Effect<GitBranch[], GitPortError>;
   readBranchRefs(repoPath: string): Effect.Effect<GitBranchRefs, GitPortError>;
   listFiles(workingDir: string): Effect.Effect<GitFileListEntry[], GitPortError>;
   getFileTreeContext(

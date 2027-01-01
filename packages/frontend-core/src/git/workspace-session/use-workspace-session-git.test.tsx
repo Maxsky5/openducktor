@@ -21,6 +21,7 @@ import { requireWorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import { sessionWorkFolder } from "../../workspace-sessions/session-work-folder";
 import { useSessionTarget, useWorkspaceSessionGit } from "./use-workspace-session-git";
 import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
+import { resetGitWorkingDirectoryQueries } from "../../queries/git";
 
 const workspace: ActiveWorkspace = {
   workspaceId: "workspace-1",
@@ -57,10 +58,11 @@ const renderGit = (record: WorkspaceSession, client: Partial<HostClient>) => {
     <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
   );
   const view = renderHook(
-    ({ session }) => {
+    ({ session, isReadable }) => {
       const target = useSessionTarget(workspace.workspaceId, { kind: "session", record: session });
       const git = useWorkspaceSessionGit({
         repo: CHECKOUT,
+        isReadable,
         folder: sessionWorkFolder({ kind: "session", record: session }, "/repo"),
         target,
         activeBranch: { name: "feature/local", detached: false },
@@ -69,10 +71,40 @@ const renderGit = (record: WorkspaceSession, client: Partial<HostClient>) => {
       });
       return { ...git, applyTarget: target.applyTarget };
     },
-    { wrapper, initialProps: { session: record } },
+    { wrapper, initialProps: { session: record, isReadable: true } },
   );
   return { ...view, queryClient: connection.queryClient };
 };
+
+test("clearing an archiving chat's worktree does not read it again", async () => {
+  const directory = "/repo/worktree";
+  const session: WorkspaceSession = {
+    ...chat(null),
+    executionTarget: {
+      kind: "local_worktree",
+      workingDirectory: directory,
+      branchName: "feature",
+      worktreeState: "present",
+    },
+  };
+  let reads = 0;
+  const view = renderGit(session, {
+    gitGetCurrentBranch: async () => {
+      reads++;
+      return { name: "feature", detached: false };
+    },
+  });
+  try {
+    await waitFor(() => expect(view.result.current.branch.branchReady).toBe(true));
+    view.rerender({ session, isReadable: false });
+    await act(() => resetGitWorkingDirectoryQueries(view.queryClient, CHECKOUT, directory));
+    expect(reads).toBe(1);
+    view.rerender({ session, isReadable: true });
+    await waitFor(() => expect(reads).toBe(2));
+  } finally {
+    view.unmount();
+  }
+});
 
 test("a chat with a saved target compares with it", () => {
   const view = renderGit(chat({ branch: "release" }), {});
