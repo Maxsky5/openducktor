@@ -131,6 +131,15 @@ const divergeMain = async ({ repo, pushMain }: MergeFixture) => {
   await pushMain("remote.txt");
 };
 
+/** Makes `origin` push to a new mirror first, and then to the remote that it fetches. */
+const addPushMirror = ({ repo, bareRemote }: MergeFixture) => {
+  const mirror = `${bareRemote}-mirror`;
+  runGit(repo, ["clone", "--bare", bareRemote, mirror]);
+  runGit(repo, ["remote", "set-url", "--push", "origin", mirror]);
+  runGit(repo, ["remote", "set-url", "--push", "--add", "origin", bareRemote]);
+  return mirror;
+};
+
 describe("direct merge into a remote target (real Git)", () => {
   test.each(["merge_commit", "squash", "rebase"] as const)(
     "%s updates an old local target, so the merge can be pushed",
@@ -229,10 +238,7 @@ describe("direct merge into a remote target (real Git)", () => {
     const fixture = await createMergeFixture();
     const { repo, bareRemote } = fixture;
     await fixture.addTaskWorktree();
-    const mirror = `${bareRemote}-mirror`;
-    runGit(repo, ["clone", "--bare", bareRemote, mirror]);
-    runGit(repo, ["remote", "set-url", "--push", "origin", mirror]);
-    runGit(repo, ["remote", "set-url", "--push", "--add", "origin", bareRemote]);
+    const mirror = addPushMirror(fixture);
     await fixture.merge("squash");
     runGit(bareRemote, ["config", "receive.hideRefs", "refs/heads/main"]);
     await expect(fixture.publish()).rejects.toThrow("The destination refused publication");
@@ -244,6 +250,19 @@ describe("direct merge into a remote target (real Git)", () => {
     await expect(fixture.publish()).rejects.toThrow("The destination refused publication");
     expect(fixture.snapshot()).toEqual(before);
     expect(runGit(mirror, ["rev-parse", "main"])).toBe(before.main);
+  }, 20_000);
+
+  test("still pushes to a destination that the user did not push to", async () => {
+    const fixture = await createMergeFixture();
+    await fixture.addTaskWorktree();
+    const mirror = addPushMirror(fixture);
+    await fixture.merge("squash");
+    runGit(fixture.repo, ["push", fixture.bareRemote, "main"]);
+    await fixture.pushMain("after-push.txt");
+
+    await expect(fixture.publish()).rejects.toThrow("The destination refused publication");
+    expect(fixture.snapshot().directMerge).toBeDefined();
+    expect(runGit(mirror, ["rev-parse", "main"])).toBe(fixture.snapshot().main);
   }, 20_000);
 
   test("keeps the commits of a local target that is only ahead", async () => {

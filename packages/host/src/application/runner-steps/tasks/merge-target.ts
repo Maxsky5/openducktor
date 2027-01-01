@@ -90,7 +90,15 @@ export const updateMergeTarget = (
 
 /** Runs `TaskGitPort.undoOutdatedMerge` on the machine of the checkout. */
 export const undoOutdatedMerge = (
-  git: Pick<MachineGitPort, "getCurrentBranch" | "isAncestor" | "resetKeep">,
+  git: Pick<
+    MachineGitPort,
+    | "getCurrentBranch"
+    | "inspectPublication"
+    | "isAncestor"
+    | "readPublicationTarget"
+    | "referenceExists"
+    | "resetKeep"
+  >,
   remoteFetch: TargetFetch,
   input: Parameters<TaskGitPort["undoOutdatedMerge"]>[0],
 ) =>
@@ -103,8 +111,23 @@ export const undoOutdatedMerge = (
     if (
       (yield* git.isAncestor(repoPath, appliedTargetOid, trackingRef)) &&
       !(yield* git.isAncestor(repoPath, trackingRef, appliedTargetOid))
-    )
+    ) {
+      // The remote can push to other destinations than the one that it fetches.
+      const target = yield* git.readPublicationTarget({
+        repoPath,
+        sourceRef: branchRef(branch),
+        remote,
+        targetRef: branchRef(branch),
+      });
+      for (const { oid } of yield* git.inspectPublication(target))
+        if (
+          !oid ||
+          !(yield* git.referenceExists(repoPath, `${oid}^{commit}`)) ||
+          !(yield* git.isAncestor(repoPath, appliedTargetOid, oid))
+        )
+          return "kept";
       return "published";
+    }
     if (yield* git.isAncestor(repoPath, trackingRef, branchRef(branch))) return "kept";
     // Read the checkout after the fetch, which can take seconds, so the reset moves what it checked.
     const current = yield* git.getCurrentBranch(repoPath);
