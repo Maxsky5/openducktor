@@ -139,19 +139,18 @@ export const usageReportQueryOptions = (
       const host = connectionHost(client);
       const readRunners = () => client.getQueryData<RunnersListResult>(runnerQueryKeys.list);
       const before = readRunners();
-      let next = read;
-      let result: AggregateUsageReport | null = null;
       // A slow runner never holds up the first report: the other runners show meanwhile.
-      if (!shown && readsSeveralRunners(client, input)) {
-        const ready = await host.usageReportRead({ ...read, readyRunners: true }, signal);
-        if (stillReads(ready)) {
-          signal.throwIfAborted();
-          client.setQueryData(queryKey, ready);
-          // The first read checked the ready runners a moment ago.
-          next = input;
-        } else result = ready;
+      const readyRunners = !shown && readsSeveralRunners(client, input);
+      let result = await host.usageReportRead(
+        readyRunners ? { ...read, readyRunners } : read,
+        signal,
+      );
+      if (stillReads(result)) {
+        signal.throwIfAborted();
+        client.setQueryData(queryKey, result);
+        // The first read checked the ready runners a moment ago.
+        result = await host.usageReportRead(input, signal);
       }
-      result ??= await host.usageReportRead(next, signal);
       // A list that arrived during the read found no report to invalidate.
       const runners = readRunners();
       if (runners && runners !== before && reconnectedRunners(result, runners).length > 0)

@@ -59,13 +59,17 @@ export const readFirstJsonlLine = async (
  * The bytes of a plain file from `offset`, in one buffer that each chunk reuses. A new buffer for
  * each megabyte of a large history costs more in garbage collection than the read itself.
  */
-function* plainChunks(path: string, offset: number): Generator<Buffer> {
+export function* plainChunks(
+  path: string,
+  offset: number,
+  chunkBytes = CHUNK_BYTES,
+): Generator<Buffer> {
   const file = openSync(path, "r");
   try {
-    const buffer = Buffer.allocUnsafeSlow(CHUNK_BYTES);
+    const buffer = Buffer.allocUnsafeSlow(chunkBytes);
     let position = offset;
     for (;;) {
-      const length = readSync(file, buffer, 0, CHUNK_BYTES, position);
+      const length = readSync(file, buffer, 0, chunkBytes, position);
       if (length === 0) return;
       position += length;
       yield buffer.subarray(0, length);

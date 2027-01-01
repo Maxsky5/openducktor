@@ -464,6 +464,27 @@ describe("createUsageIndexReader", () => {
     await finish();
   });
 
+  test("commits a first read whose caller left, and builds no figures for it", async () => {
+    const input = await prepareSources(["claude"]);
+    const { pool, parsedJobs } = createRecordingPool({ respectCancel: true });
+    const reader = createUsageIndexReader({ store, pool });
+    const read = (isCancelled: () => boolean) =>
+      Effect.runPromise(
+        reader.read({
+          input,
+          pricing: emptyPricing(),
+          first: true,
+          isCancelled,
+          onProgress: () => {},
+        }),
+      );
+    expect(await read(() => true)).toEqual({ kind: "cancelled" });
+    const parsed = parsedJobs.length;
+    expect(parsed).toBeGreaterThan(0);
+    expect((await read(() => false)).kind).toBe("figures");
+    expect(parsedJobs).toHaveLength(parsed);
+  });
+
   test("stops a first read without recording a check when retired mid-parse", async () => {
     const input = await prepareSources(["claude", "opencode"]);
     let retired = false;

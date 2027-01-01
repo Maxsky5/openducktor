@@ -1,5 +1,6 @@
 import { pathStartsWith } from "@openducktor/path-support";
 import { normalizePathForComparison } from "../path-comparison";
+import { usageStableId } from "./usage-stable-id";
 
 /** A registered workspace and the folders that belong to it. */
 export type UsageWorkspace = {
@@ -17,14 +18,15 @@ const UNKNOWN_PROJECT: UsageProjectGroup = { key: "unknown", workspaceName: null
 
 const workspaceKey = (workspaceId: string): string => `workspace:${workspaceId}`;
 
+/** The ID of a project in a report. It does not show the key, which can be a path. */
+export const usageProjectId = (key: string): string => usageStableId(key);
+
 /**
- * The project keys that mean the same on every runner. A folder key does not: equal paths on two
- * computers can hold different projects.
+ * The IDs of the projects that are the same on every runner. The ID of a folder is not: equal
+ * paths on two computers can hold different projects.
  */
-export const sharedUsageProjectKeys = (workspaceIds: readonly string[]): string[] => [
-  UNKNOWN_PROJECT.key,
-  ...workspaceIds.map(workspaceKey),
-];
+export const sharedUsageProjectIds = (workspaceIds: readonly string[]): ReadonlySet<string> =>
+  new Set([UNKNOWN_PROJECT.key, ...workspaceIds.map(workspaceKey)].map(usageProjectId));
 
 /** The git repository of recorded folders. See `createUsageRepositoryResolver`. */
 export type UsageRepositoryEvidence = {

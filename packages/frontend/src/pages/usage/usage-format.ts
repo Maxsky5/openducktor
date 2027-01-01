@@ -353,27 +353,25 @@ export const sourcesToSeriesItems = (
 };
 
 /**
- * The series of a report that still misses runners: each runtime that they offer, so no row comes
- * in later. A runtime without a figure has no value yet.
+ * The series of a report, in display order: its runtimes, or the sources of one runner. See
+ * `splitsBySource`. `awaited` names the runtimes of all runners while some still read: each one is
+ * a series from the start, so no row comes in later.
  */
-export const pendingSeries = (
-  { byRuntime }: UsageReport,
-  offered: readonly RuntimeKind[],
-): UsageSeriesItem[] =>
-  USAGE_RUNTIMES.filter(
-    (runtime) => offered.includes(runtime) || byRuntime.some((row) => row.runtime === runtime),
-  ).map(runtimeToSeriesItem);
-
-/** Ordered series of a report: its runtimes, or the sources of one runner. See `splitsBySource`. */
-export const reportSeries = ({ sources, bySource, byRuntime }: UsageReport): UsageSeriesItem[] => {
-  if (sources && bySource && bySource.length > 0 && splitsBySource(sources)) {
+export const reportSeries = (
+  { sources, bySource, byRuntime }: UsageReport,
+  awaited: readonly RuntimeKind[] = [],
+): UsageSeriesItem[] => {
+  if (awaited.length === 0 && sources && bySource?.length && splitsBySource(sources)) {
     const presentIds = new Set(bySource.map((entry) => entry.source));
     return sourcesToSeriesItems(
       sources.filter((source) => presentIds.has(source.id)),
       sources,
     );
   }
-  return reportRuntimes(byRuntime).map(runtimeToSeriesItem);
+  const present = reportRuntimes(byRuntime);
+  return USAGE_RUNTIMES.filter(
+    (runtime) => present.includes(runtime) || awaited.includes(runtime),
+  ).map(runtimeToSeriesItem);
 };
 
 /** One series part of a period: its figure, or null without usage, and the value to show. */

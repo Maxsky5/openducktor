@@ -11,6 +11,7 @@ import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-st
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import { usageSourcesQueryOptions } from "@openducktor/frontend-core/queries/usage";
 import { useQueries } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { USAGE_RUNTIMES } from "./usage-format";
 
 const enabledUsageRuntimes = (
@@ -38,12 +39,15 @@ const usageSourcesScopeKey = (usageSources: readonly UsageSource[] | undefined):
     .join("|");
 };
 
+const registeredOf = (registry: RunnersListResult | undefined) =>
+  registry?.runners.filter((row) => row.status !== "revoked") ?? [];
+
 function reportScope(
-  registry: RunnersListResult | undefined,
+  hostInstanceId: string | undefined,
+  registered: ReturnType<typeof registeredOf>,
   inventory: readonly (readonly UsageSource[])[] | undefined,
   configured?: RuntimeKind[],
 ) {
-  const registered = registry?.runners.filter((row) => row.status !== "revoked") ?? [];
   const online = registered.filter((row) => row.status === "online");
   const sources = inventory?.flatMap((items, index) => {
     const runner = online[index]!;
@@ -56,7 +60,7 @@ function reportScope(
     runtimes: configured ?? USAGE_RUNTIMES.filter((kind) => kinds.has(kind)),
     sources,
     key: JSON.stringify([
-      registry?.hostInstanceId,
+      hostInstanceId,
       // Every registry change has a new revision. Only these fields can change the report.
       registered.map((row) => [
         row.runnerId,
@@ -76,6 +80,9 @@ export type UsageScope = ReturnType<typeof reportScope>;
 export function useUsageScope() {
   const machines = useRunners();
   const runtimes = useRuntimeAvailabilityContext();
+  // The memoized report view gets this list, so it changes only with the registry.
+  const registered = useMemo(() => registeredOf(machines.data), [machines.data]);
+  const hostInstanceId = machines.data?.hostInstanceId;
   const runners = machines.data?.runners ?? [];
   const single = runners.length === 1 && runners[0]?.status === "online";
   const targets = single ? [] : runners.filter((runner) => runner.status === "online");
@@ -86,14 +93,16 @@ export function useUsageScope() {
     settings: Pick<typeof runtimes, "agentRuntimes" | "runtimeProfiles" | "usageSources">,
   ) =>
     reportScope(
-      machines.data,
+      hostInstanceId,
+      registered,
       settings.usageSources && [settings.usageSources],
       enabledUsageRuntimes(settings.agentRuntimes, settings.runtimeProfiles),
     );
   const current = single
     ? singleScope(runtimes)
     : reportScope(
-        machines.data,
+        hostInstanceId,
+        registered,
         reads.map((read) => read.data ?? []),
       );
   const loaded = single
@@ -123,7 +132,7 @@ export function useUsageScope() {
       const sources = await Promise.all(
         reads.map(async (read) => (await read.refetch()).data ?? []),
       );
-      return reportScope(machines.data, sources);
+      return reportScope(hostInstanceId, registered, sources);
     },
   };
 }

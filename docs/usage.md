@@ -192,7 +192,7 @@ stateDiagram-v2
 - A first read of an OpenCode database reads the file once from its first to its last byte. The scan follows the rows in pages of 4 KB over the whole file, and it takes about 10 times as long when the system has not cached the file. A database above a quarter of the memory skips this pass.
 - A different time zone or rate digest rebuilds the whole rollup. So does a read that starts with an empty unit table. That read also drops the two unit lookup indexes and builds them again after its last insert, which is about 5 times faster for 1 million units.
 - Names come from the `name` table in that transaction. Before writes and rollups, each connection reads names that another host added and prices them.
-- A canceled read still commits the sources that its parsers finished, with their rollup.
+- A canceled read still commits the sources that its parsers finished, with their rollup. It builds no figures, because its caller no longer waits for them.
 - Reports read only the `day` table and the source issues. The periods sum in SQL, because sessions are distinct inside a period and do not add up from days.
 
 ## Coverage

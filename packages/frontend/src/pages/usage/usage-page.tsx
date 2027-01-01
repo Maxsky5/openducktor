@@ -1,10 +1,4 @@
-import {
-  REMOTE_USAGE_RUNNERS_CAPABILITY,
-  type RuntimeKind,
-  type UsageRangeInput,
-  type UsageReport,
-} from "@openducktor/contracts";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { type RuntimeKind, type UsageRangeInput, type UsageReport } from "@openducktor/contracts";
 import { describeRemoteConnectionFailure } from "@openducktor/frontend-core/lib/remote-connection-failure";
 import { LoaderCircle, ServerOff, TriangleAlert } from "lucide-react";
 import { memo, type ReactElement, type ReactNode, useMemo, useState } from "react";
@@ -23,13 +17,7 @@ import {
   RunnerFilter,
   RuntimeFilter,
 } from "./usage-filters";
-import {
-  formatRange,
-  formatTime,
-  pendingSeries,
-  reportSeries,
-  type UsageMetric,
-} from "./usage-format";
+import { formatRange, formatTime, reportSeries, type UsageMetric } from "./usage-format";
 import { UsagePageFrame } from "./usage-layout";
 import { UsageHighlights } from "./usage-highlights";
 import { UsageOverview } from "./usage-overview";
@@ -97,10 +85,7 @@ const UsageReportView = memo(function UsageReportView({
   selectedRunnerId: string | null;
   metric: UsageMetric;
 }): ReactElement {
-  const series = useMemo(
-    () => (pending.length > 0 ? pendingSeries(report, awaitedRuntimes) : reportSeries(report)),
-    [awaitedRuntimes, pending, report],
-  );
+  const series = useMemo(() => reportSeries(report, awaitedRuntimes), [awaitedRuntimes, report]);
   if (!hasActivity(report)) {
     // The only computer needs no name.
     const covered =
@@ -330,7 +315,6 @@ export function UsagePage(): ReactElement {
   const [rangeKind, setRangeKind] = useState<RangeKind>("last_30_days");
   const [metric, setMetric] = useState<UsageMetric>("tokens");
   const usage = useUsageReport();
-  const runnerFilter = useHostCapability(REMOTE_USAGE_RUNNERS_CAPABILITY);
   const { report, loadingSelection, offeredRuntimes, range, selectedRuntime } = usage;
 
   const chooseRange = (kind: RangeKind) => {
@@ -356,7 +340,7 @@ export function UsagePage(): ReactElement {
               onRuntime={usage.selectRuntime}
               onSource={usage.selectSource}
             />
-            {runnerFilter && usage.runners.length > 1 ? (
+            {usage.comparesRunners ? (
               <RunnerFilter
                 runners={usage.runners}
                 selectedRunnerId={usage.selectedRunnerId}

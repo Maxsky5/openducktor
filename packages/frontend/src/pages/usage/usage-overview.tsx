@@ -30,62 +30,67 @@ const otherMetricText = (figure: UsageFigure, metric: UsageMetric): string | nul
   return cost === null || figure.cost.state === "none" ? null : formatUsd(cost);
 };
 
-function RuntimeRow({
-  item,
-  figure,
-  totals,
-  metric,
-}: {
+type RuntimeRowProps = {
   item: UsageSeriesItem;
-  /** Null while the only runners that have the runtime still read. */
-  figure: UsageFigure | null;
+  /** Undefined while the only runners that have the runtime still read. */
+  figure: UsageFigure | undefined;
   totals: UsageFigure;
   metric: UsageMetric;
-}): ReactElement {
-  if (figure === null)
-    return (
-      <li className="flex flex-col gap-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <RuntimeDot color={item.color} />
-          <AgentRuntimeIcon runtimeKind={item.runtime} className="size-4 shrink-0" />
-          <span className="truncate text-sm font-medium">{item.label}</span>
-          <Skeleton className="ml-auto h-4 w-12" />
-        </div>
-        <Skeleton className="ml-4 h-4 w-40" />
-      </li>
-    );
-  const shareValue = shareOf(figure, shownValue(totals, metric), metric);
-  const share = shareValue === null ? null : formatShare(shareValue);
-  const other = otherMetricText(figure, metric);
+};
+
+function RuntimeRow({ item, figure, totals, metric }: RuntimeRowProps): ReactElement {
   return (
     <li className="flex flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2">
         <RuntimeDot color={item.color} />
         <AgentRuntimeIcon runtimeKind={item.runtime} className="size-4 shrink-0" />
         <span className="truncate text-sm font-medium">{item.label}</span>
-        <span className="ml-auto flex shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums">
-          <IncompleteMark figure={figure} />
-          <MetricValue figure={figure} metric={metric} />
-        </span>
-      </div>
-      {/* Each part keeps one line. A separator ends the part before it, so a wrapped line
-          never starts with one. */}
-      <span className="flex flex-wrap gap-x-1 pl-4 text-xs text-muted-foreground">
-        <span className="whitespace-nowrap">
-          {formatCountOf(figure.sessions, "session")}
-          {share || other ? " ·" : null}
-        </span>
-        {share ? (
-          <span className="whitespace-nowrap">
-            {share}
-            {/* Only the wide single column has room for the noun. */}
-            <span className="hidden @4xl:inline"> of {METRIC_TEXT[metric].noun}</span>
-            {other ? " ·" : null}
+        {figure ? (
+          <span className="ml-auto flex shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums">
+            <IncompleteMark figure={figure} />
+            <MetricValue figure={figure} metric={metric} />
           </span>
-        ) : null}
-        {other ? <span className="whitespace-nowrap">{other}</span> : null}
-      </span>
+        ) : (
+          <Skeleton className="ml-auto h-4 w-12" />
+        )}
+      </div>
+      {figure ? (
+        <RuntimeDetail figure={figure} totals={totals} metric={metric} />
+      ) : (
+        <Skeleton className="ml-4 h-4 w-40" />
+      )}
     </li>
+  );
+}
+
+/**
+ * The sessions, the share, and the other metric of a runtime. Each part keeps one line. A separator
+ * ends the part before it, so a wrapped line never starts with one.
+ */
+function RuntimeDetail({
+  figure,
+  totals,
+  metric,
+}: Pick<RuntimeRowProps, "totals" | "metric"> & { figure: UsageFigure }): ReactElement {
+  const shareValue = shareOf(figure, shownValue(totals, metric), metric);
+  const share = shareValue === null ? null : formatShare(shareValue);
+  const other = otherMetricText(figure, metric);
+  return (
+    <span className="flex flex-wrap gap-x-1 pl-4 text-xs text-muted-foreground">
+      <span className="whitespace-nowrap">
+        {formatCountOf(figure.sessions, "session")}
+        {share || other ? " ·" : null}
+      </span>
+      {share ? (
+        <span className="whitespace-nowrap">
+          {share}
+          {/* Only the wide single column has room for the noun. */}
+          <span className="hidden @4xl:inline"> of {METRIC_TEXT[metric].noun}</span>
+          {other ? " ·" : null}
+        </span>
+      ) : null}
+      {other ? <span className="whitespace-nowrap">{other}</span> : null}
+    </span>
   );
 }
 
@@ -140,7 +145,7 @@ export function UsageOverview({
               <RuntimeRow
                 key={item.id}
                 item={item}
-                figure={figure ?? null}
+                figure={figure}
                 totals={totals}
                 metric={metric}
               />

@@ -141,7 +141,7 @@ export function RuntimeFilter({
   sources: readonly UsageSource[];
   selectedSourceId: string | null;
   onRuntime: (runtime: RuntimeKind | null) => void;
-  onSource: (sourceId: string | null, runtimeKind: RuntimeKind | null) => void;
+  onSource: (sourceId: string, runtimeKind: RuntimeKind) => void;
 }): ReactElement {
   const showSources = splitsBySource(sources);
   const orderedSources = useMemo(

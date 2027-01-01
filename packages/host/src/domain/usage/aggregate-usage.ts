@@ -6,6 +6,7 @@ import type {
   UsageReport,
 } from "@openducktor/contracts";
 import { addUsageSums, EMPTY_USAGE_SUMS, usageFigure } from "./usage-figure";
+import { byProcessed } from "./usage-report";
 
 type Owner = Pick<RunnerSummary, "runnerId" | "displayName">;
 type Contribution = { owner: Owner; report: UsageReport };
@@ -49,21 +50,15 @@ const combine = <A extends { figure: UsageFigure }>(rows: A[], key: (item: A) =>
     figure: sum(group.map((row) => row.figure)),
   }));
 
-const byProcessed = (left: { figure: UsageFigure }, right: { figure: UsageFigure }): number =>
-  right.figure.tokens.processed - left.figure.tokens.processed;
-
 export const aggregateUsage = (
   entries: Contribution[],
   missing: AggregateUsageReport["missing"],
   {
-    pending = [],
-    showRunner,
+    pending,
     sharedProjectIds,
   }: {
     /** The runners that still read. */
-    pending?: NonNullable<AggregateUsageReport["pending"]>;
-    /** A rate problem of one runner among several names it. */
-    showRunner: boolean;
+    pending: NonNullable<AggregateUsageReport["pending"]>;
     /** The IDs of the projects that are the same on every runner, such as a workspace. */
     sharedProjectIds: ReadonlySet<string>;
   },
@@ -93,9 +88,10 @@ export const aggregateUsage = (
       sharedProjectIds.has(row.id) ? row : { ...row, id: qualified(owner, row.id) },
     ),
   );
+  const severalRunners = entries.length + missing.length + pending.length > 1;
   const issues = entries.flatMap(({ owner, report: { pricing } }) => {
     if (!pricing.issue) return [];
-    return [showRunner ? `${owner.displayName} · ${pricing.issue}` : pricing.issue];
+    return [severalRunners ? `${owner.displayName} · ${pricing.issue}` : pricing.issue];
   });
   // A runner without a selected source prices nothing, so it has no rates to name.
   const dates = reports

@@ -5,10 +5,11 @@ import type {
   UsageSource,
   UsageSourceCoverage,
 } from "@openducktor/contracts";
-import { CircleCheck, CircleDashed, LoaderCircle, TriangleAlert } from "lucide-react";
+import { CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
 import type { ReactElement } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
-import { RunnerIcon } from "@/components/features/runners/runner-owner";
+import { RunnerStatus } from "@/components/features/runners/runner-picker";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import {
   formatDateTime,
@@ -77,11 +78,7 @@ const coverageGroupsOf = (
     const runner = runners.find((entry) => entry.runnerId === runnerId) ?? null;
     return rows.length > 0 ? [{ key: runnerId, runner, rows }] : [];
   });
-  if (
-    groups.length > 1 ||
-    (groups.length === 1 && nameRunner) ||
-    (groups.length === 1 && splitsBySource(sources))
-  )
+  if (groups.length > 1 || (groups.length === 1 && (nameRunner || splitsBySource(sources))))
     return groups;
   const rows = USAGE_RUNTIMES.flatMap((runtime) =>
     report.coverage
@@ -124,20 +121,18 @@ function CoverageRows({ rows }: { rows: readonly CoverageRow[] }): ReactElement 
 const RUNNER_ROW =
   "grid grid-cols-1 items-center gap-x-6 gap-y-2 py-3 @2xl:grid-cols-[12rem_minmax(0,1fr)]";
 
+/** The runner of a line, or only its name when it left the registry after the read. */
 function CoverageRunner({
   name,
-  status,
+  runner,
 }: {
   name: string;
-  status: RunnerSummary["status"] | undefined;
+  runner: RunnerSummary | null | undefined;
 }): ReactElement {
-  return (
-    <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-      <RunnerIcon status={status} className="size-4" />
-      <span className="truncate" title={name}>
-        {name}
-      </span>
-    </span>
+  return runner ? (
+    <RunnerStatus runner={runner} compact className="text-sm" />
+  ) : (
+    <span className="truncate text-sm text-muted-foreground">{name}</span>
   );
 }
 
@@ -172,7 +167,7 @@ export function UsageCoverage({
         <ul className="flex flex-col divide-y divide-border/60">
           {groups.map(({ key, runner, rows: own }) => (
             <li key={key} className={RUNNER_ROW}>
-              <CoverageRunner name={runner?.displayName ?? key} status={runner?.status} />
+              <CoverageRunner name={key} runner={runner} />
               <CoverageRows rows={own} />
             </li>
           ))}
@@ -180,10 +175,10 @@ export function UsageCoverage({
             <li key={runnerId} className={RUNNER_ROW}>
               <CoverageRunner
                 name={displayName}
-                status={runners.find((runner) => runner.runnerId === runnerId)?.status}
+                runner={runners.find((runner) => runner.runnerId === runnerId)}
               />
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                <Spinner className="size-3.5" />
                 Reading history…
               </span>
             </li>

@@ -1,5 +1,6 @@
 import {
   type AggregateUsageReport,
+  REMOTE_USAGE_RUNNERS_CAPABILITY,
   type RunnerSummary,
   jsonValuesEqual,
   type RuntimeKind,
@@ -9,6 +10,7 @@ import {
 } from "@openducktor/contracts";
 import { useUsageScope, type UsageScope } from "./use-usage-scope";
 import { describeRemoteConnectionFailure } from "@openducktor/frontend-core/lib/remote-connection-failure";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
 import { useSingleFlight } from "@openducktor/frontend-core/lib/use-single-flight";
 import {
@@ -44,7 +46,9 @@ export type UsageReportState = {
   selectedSourceId: string | null;
   selectRange: (nextRange: UsageRangeInput) => void;
   selectRuntime: (nextRuntime: RuntimeKind | null) => void;
-  selectSource: (nextSourceId: string | null, runtimeKind: RuntimeKind | null) => void;
+  selectSource: (nextSourceId: string, runtimeKind: RuntimeKind) => void;
+  /** True when the host can tell several registered runners apart: filter them, or answer early. */
+  comparesRunners: boolean;
   /** The registered runners. */
   runners: readonly RunnerSummary[];
   /** The runner that the report is limited to, or null for all runners. */
@@ -217,6 +221,8 @@ export const useUsageReport = (): UsageReportState => {
     const enabled = new Set(configuredRuntimesKey.split(","));
     return USAGE_RUNTIMES.filter((candidate) => enabled.has(candidate));
   }, [configuredRuntimesKey]);
+  const canCompareRunners = useHostCapability(REMOTE_USAGE_RUNNERS_CAPABILITY);
+  const comparesRunners = canCompareRunners && registered.length > 1;
   const { selection, choose } = useUsageSelection(
     { registered, runtimes: configuredRuntimes, sources: hostUsageSources },
     hasRuntimeSettingsSnapshot,
@@ -242,7 +248,7 @@ export const useUsageReport = (): UsageReportState => {
     configuredRuntimes,
     sourceScopeKey,
     selection.runnerId,
-    selection.runnerId === null && registered.length > 1,
+    selection.runnerId === null && comparesRunners,
   );
   const usageSources =
     selection.offeredSources ??
@@ -273,6 +279,7 @@ export const useUsageReport = (): UsageReportState => {
     selectRange: (range) => change({ range }),
     selectRuntime: (runtime) => change({ runtime, sourceId: null }),
     selectSource: (sourceId, runtime) => change({ runtime, sourceId }),
+    comparesRunners,
     runners: registered,
     selectedRunnerId: selection.runnerId,
     selectRunner: (runnerId) => change({ runnerId }),

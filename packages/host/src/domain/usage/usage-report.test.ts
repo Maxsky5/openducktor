@@ -149,7 +149,7 @@ describe("combined runner reports", () => {
     },
     ["codex"],
   );
-  const named = { showRunner: true, sharedProjectIds: new Set<string>() };
+  const options = { pending: [], sharedProjectIds: new Set<string>() };
   const missing = [{ ...b, status: "offline" as const, message: "Reconnect the server." }];
 
   test("sums like periods and separates identical source IDs", () => {
@@ -160,7 +160,7 @@ describe("combined runner reports", () => {
           { owner: b, report: local },
         ],
         [],
-        named,
+        options,
       ),
     );
     expect(result.contributors).toEqual([a.runnerId, b.runnerId]);
@@ -182,19 +182,19 @@ describe("combined runner reports", () => {
 
   test("names the runner of a rate problem only when several runners exist", () => {
     const pricing = { ...local.pricing, issue: "No rates." };
-    const issue = (showRunner: boolean) =>
-      aggregateUsage([{ owner: a, report: { ...local, pricing } }], [], { ...named, showRunner })
-        .report?.pricing.issue;
-    expect(issue(false)).toBe("No rates.");
-    expect(issue(true)).toBe("Laptop · No rates.");
+    const entries = [{ owner: a, report: { ...local, pricing } }];
+    const issue = (others: typeof missing) =>
+      aggregateUsage(entries, others, options).report?.pricing.issue;
+    expect(issue([])).toBe("No rates.");
+    expect(issue(missing)).toBe("Laptop · No rates.");
   });
 
   test("a missing machine makes the report incomplete, not the figures of the other machines", () => {
-    const partial = aggregateUsage([{ owner: a, report: local }], missing, named);
+    const partial = aggregateUsage([{ owner: a, report: local }], missing, options);
     expect(partial).toMatchObject({ contributors: [a.runnerId], missing, incomplete: true });
     expect(partial.report?.totals).toMatchObject({ sessions: 1, complete: true });
     expect(partial.report?.coverage).toEqual([{ runtime: "codex", state: "complete", issues: [] }]);
-    expect(aggregateUsage([], missing, named)).toEqual({
+    expect(aggregateUsage([], missing, options)).toEqual({
       contributors: [],
       missing,
       report: null,

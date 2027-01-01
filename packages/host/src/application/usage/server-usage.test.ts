@@ -10,11 +10,8 @@ import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { usageReportPeriods } from "../../domain/usage/usage-calendar";
 import { EMPTY_USAGE_SUMS, usageFigure } from "../../domain/usage/usage-figure";
-import {
-  emptyUsageReport,
-  USAGE_RATES_SOURCE,
-  usageStableId,
-} from "../../domain/usage/usage-report";
+import { emptyUsageReport, USAGE_RATES_SOURCE } from "../../domain/usage/usage-report";
+import { usageProjectId } from "../../domain/usage/usage-projects";
 import type { RunnerPort } from "../../ports/runner-port";
 import type { RunnerRegistryPort } from "../../ports/runner-registry-port";
 import type { UsageSourceLocation } from "../../ports/usage-index-port";
@@ -309,8 +306,8 @@ describe("the runners of a report", () => {
       const report = emptyUsageReport({ timeZone, readRange: range, nowMs: NOW_MS });
       report.totals = usageOf(workspaceTokens + folderTokens);
       report.byProject = [
-        { id: usageStableId("workspace:repo"), label: "Repo", figure: usageOf(workspaceTokens) },
-        { id: usageStableId("path:/scratch"), label: "scratch", figure: usageOf(folderTokens) },
+        { id: usageProjectId("workspace:repo"), label: "Repo", figure: usageOf(workspaceTokens) },
+        { id: usageProjectId("path:/scratch"), label: "scratch", figure: usageOf(folderTokens) },
       ];
       return Effect.succeed(report);
     };

@@ -20,8 +20,8 @@ import {
   usageReportPeriods,
   type UsageDate,
 } from "../../domain/usage/usage-calendar";
-import { sharedUsageProjectKeys } from "../../domain/usage/usage-projects";
-import { USAGE_RUNTIME_NAMES, usageStableId } from "../../domain/usage/usage-report";
+import { sharedUsageProjectIds } from "../../domain/usage/usage-projects";
+import { USAGE_RUNTIME_NAMES } from "../../domain/usage/usage-report";
 import { HostValidationError, errorMessage } from "../../effect/host-errors";
 import type { RunnerConnection, RunnerRegistryPort } from "../../ports/runner-registry-port";
 import type { SettingsConfigError } from "../../ports/settings-config-port";
@@ -100,9 +100,10 @@ export const readServerUsage = (
         ),
       ),
       // A report without activity says nothing yet while another runner can have some.
-      input.readyRunners
-        ? (row) => Result.isSuccess(row) && row.success.report.totals.sessions > 0
-        : null,
+      (row) =>
+        input.readyRunners === true &&
+        Result.isSuccess(row) &&
+        row.success.report.totals.sessions > 0,
     );
     const reads = outcomes.flatMap((row, index) => (row ? [{ owner: eligible[index]!, row }] : []));
     const pending = eligible
@@ -115,7 +116,7 @@ export const readServerUsage = (
       .sort()[0];
     const results = yield* Effect.forEach(
       reads,
-      ({ row }) =>
+      ({ owner, row }) =>
         Effect.fromResult(row).pipe(
           Effect.flatMap(({ target, report }) =>
             first === undefined || report.range.start === first
@@ -123,13 +124,13 @@ export const readServerUsage = (
               : Effect.map(read(target, first), (aligned) => aligned.report),
           ),
           Effect.result,
+          Effect.map((result) => ({ owner, result })),
         ),
       { concurrency: 4 },
     );
     const missing: AggregateUsageReport["missing"] = [];
     const contributors: { owner: RunnerSummary; report: UsageReport }[] = [];
-    for (const [index, result] of results.entries()) {
-      const { owner } = reads[index]!;
+    for (const { owner, result } of results) {
       if (result._tag === "Success") contributors.push({ owner, report: result.success });
       else
         missing.push({
@@ -148,11 +149,9 @@ export const readServerUsage = (
         field: "runtime",
         message: `${USAGE_RUNTIME_NAMES[input.runtime]} is disabled or not configured. Enable and configure it in Settings, or select another runtime.`,
       });
-    const shared = sharedUsageProjectKeys(yield* workspaceIds());
     return aggregateUsage(contributors, missing, {
       pending,
-      showRunner: eligible.length > 1,
-      sharedProjectIds: new Set(shared.map(usageStableId)),
+      sharedProjectIds: sharedUsageProjectIds(yield* workspaceIds()),
     });
   });
 
@@ -160,14 +159,11 @@ export const readServerUsage = (
 const READY_WAIT_MS = 1_000;
 
 /**
- * Runs the reads at once. With `isReady`, it ends after `READY_WAIT_MS` when a ready result is
- * there by then, or else with the first ready one. The reads that still run stop, and have no
+ * Runs the reads at once. It ends with the last one, or earlier when a result is ready: after
+ * `READY_WAIT_MS`, or with the first ready one when that comes later. The reads that still run stop, and have no
  * result. A stopped runner keeps what it indexed, so its next read goes on from there.
  */
-const collectReads = <A>(
-  reads: readonly Effect.Effect<A>[],
-  isReady: ((result: A) => boolean) | null,
-) =>
+const collectReads = <A>(reads: readonly Effect.Effect<A>[], isReady: (result: A) => boolean) =>
   Effect.gen(function* () {
     const results = reads.map((): A | undefined => undefined);
     const ready = yield* Deferred.make<void>();
@@ -176,14 +172,15 @@ const collectReads = <A>(
       (read, index) =>
         Effect.flatMap(read, (result) => {
           results[index] = result;
-          return isReady?.(result) ? Deferred.succeed(ready, undefined) : Effect.void;
+          return isReady(result) ? Deferred.succeed(ready, undefined) : Effect.void;
         }),
       // One slow runner must not hold up the start of another.
       { concurrency: "unbounded", discard: true },
     );
-    yield* isReady
-      ? Effect.raceFirst(all, Effect.andThen(Effect.sleep(READY_WAIT_MS), Deferred.await(ready)))
-      : all;
+    yield* Effect.raceFirst(
+      all,
+      Effect.andThen(Effect.sleep(READY_WAIT_MS), Deferred.await(ready)),
+    );
     return results;
   });
 

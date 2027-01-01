@@ -380,9 +380,9 @@ export const createCodexRolloutParser = (state: CodexParserState): CodexRolloutP
       // can belong to the parent, so it is no evidence of a request. Usage records and
       // compactions there count: Codex never copies a parent's usage records, a guardian
       // subagent keeps its own measured history there, and copies with a response ID merge.
-      const ordinal = state.ownFromOrdinal === null ? null : linePrefixOf(line).ordinal;
       const inherited =
-        state.ownFromOrdinal !== null && ordinal !== null && ordinal < state.ownFromOrdinal;
+        state.ownFromOrdinal !== null &&
+        (linePrefixOf(line).ordinal ?? Number.POSITIVE_INFINITY) < state.ownFromOrdinal;
       if (kind?.record === "response_item") return inherited ? [] : readItem(line, kind.item);
       if (kind !== null && isReviewExit(line, kind)) {
         if (inherited) return [];

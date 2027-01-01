@@ -1,4 +1,4 @@
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { totalmem } from "node:os";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -9,6 +9,7 @@ import {
   type SqliteDatabase,
   type SqliteValue,
 } from "../../infrastructure/sqlite/sqlite-driver";
+import { plainChunks } from "./usage-jsonl-reader";
 import {
   createIdentityDigest,
   identityColumns,
@@ -229,13 +230,7 @@ const cacheDatabaseFile = (path: string) =>
   Effect.try({
     try: () => {
       if (statSync(path).size > totalmem() / CACHE_MEMORY_SHARE) return;
-      const file = openSync(path, "r");
-      try {
-        const buffer = Buffer.allocUnsafe(CACHE_READ_BYTES);
-        while (readSync(file, buffer, 0, buffer.length, null) > 0);
-      } finally {
-        closeSync(file);
-      }
+      for (const _ of plainChunks(path, 0, CACHE_READ_BYTES));
     },
     catch: (cause) => toHostOperationError(cause, "usage.opencode.cache", { path }),
   });
@@ -387,13 +382,13 @@ export const readOpenCodeUsage = (
     (database) =>
       Effect.gen(function* () {
         yield* database.exec("PRAGMA busy_timeout = 1000");
-        if (previous === null) yield* cacheDatabaseFile(path);
         // One read transaction: the table states and the rows come from the same snapshot.
         yield* database.exec("BEGIN");
         const v2 = yield* hasColumns(database, V2_COLUMNS);
         const v1 = yield* hasColumns(database, V1_COLUMNS);
         if (v2 === false || v1 === false || (v2 === "absent" && v1 === "absent"))
           return { kind: "unsupported" } as const;
+        if (previous === null) yield* cacheDatabaseFile(path);
         const tables: MessageTable[] = [];
         if (v2 === true)
           tables.push({

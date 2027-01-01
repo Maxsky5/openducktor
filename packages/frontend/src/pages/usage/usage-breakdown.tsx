@@ -400,16 +400,17 @@ const runnerRows = (
   report: UsageReport,
   byRunner: UsageReportState["byRunner"],
   runners: readonly RunnerSummary[],
-): RankedRow[] =>
-  byRunner.map(({ runnerId, figure }) => {
+): RankedRow[] => {
+  const active = new Set(
+    (report.bySource ?? []).filter((row) => row.figure.sessions > 0).map((row) => row.source),
+  );
+  return byRunner.map(({ runnerId, figure }) => {
     const runner = runners.find((row) => row.runnerId === runnerId);
-    const active = new Set(
-      (report.bySource ?? []).flatMap(({ source, figure: { sessions } }) =>
-        sessions > 0 && runnerOfId(source) === runnerId ? [source] : [],
-      ),
-    );
     const used = USAGE_RUNTIMES.filter((runtime) =>
-      report.sources?.some((source) => source.runtimeKind === runtime && active.has(source.id)),
+      report.sources?.some(
+        ({ id, runtimeKind }) =>
+          runtimeKind === runtime && runnerOfId(id) === runnerId && active.has(id),
+      ),
     );
     return {
       id: runnerId,
@@ -419,6 +420,7 @@ const runnerRows = (
       icon: <RunnerIcon status={runner?.status} className="size-4 text-muted-foreground" />,
     };
   });
+};
 
 /** Models, projects, runners, or periods of the report in one table. */
 export function UsageBreakdown({
