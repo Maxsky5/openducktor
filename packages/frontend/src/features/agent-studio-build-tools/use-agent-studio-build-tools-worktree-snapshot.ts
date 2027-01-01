@@ -72,9 +72,10 @@ export function useAgentStudioBuildToolsWorktreeSnapshot({
 }: UseAgentStudioBuildToolsWorktreeSnapshotArgs): AgentStudioBuildToolsWorktreeSnapshot {
   const workspaceRepoPath = workspaceCheckout?.repoPath ?? null;
   const sessionIdentity = selectedView.selectedSession.identity;
-  const sessionWorkingDirectory = workspaceRepoPath
-    ? (sessionIdentity?.workingDirectory ?? null)
-    : null;
+  const sessionWorkingDirectory =
+    workspaceRepoPath && !selectedView.selectedSession.worktreeUnavailable
+      ? (sessionIdentity?.workingDirectory ?? null)
+      : null;
   const {
     sessionWorktreePath,
     gitPanelContextMode,
@@ -90,6 +91,7 @@ export function useAgentStudioBuildToolsWorktreeSnapshot({
     taskId,
     contextMode: gitPanelContextMode,
     sessionWorktreePath,
+    sessionIssue: selectedView.selectedSession.worktreeUnavailable,
     viewKey: JSON.stringify([workspaceCheckout?.workspaceId ?? null, taskId, sessionIdentity]),
     repositoryBranchKey: repositoryBranchIdentityKey,
     savedTarget: selectedView.selectedTask?.targetBranch,

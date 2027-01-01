@@ -235,6 +235,7 @@ describe("useTaskSessionStartFlow", () => {
       const connection = createTestClientConnection({
         feedback,
         client: {
+          taskWorktreeRecoveryRequired: async () => false,
           workspaceGetRepoConfig: async () =>
             effectiveRepoConfigFixture({
               workspaceId: "workspace-1",

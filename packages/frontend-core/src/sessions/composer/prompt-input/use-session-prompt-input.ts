@@ -51,6 +51,7 @@ export function useSessionPromptInput({
       : { kind: "repo", runtimeKind, runtimeProfileId };
     const resolved = resolveChatComposerPromptInputRuntime({
       checkout,
+      enabled,
       runtimeReadinessState,
       source,
     });
@@ -62,7 +63,15 @@ export function useSessionPromptInput({
         workingDirectory,
       },
     };
-  }, [identity, runtimeProfileId, runtimeReadinessState, checkout, runtimeKind, workingDirectory]);
+  }, [
+    identity,
+    runtimeProfileId,
+    runtimeReadinessState,
+    checkout,
+    runtimeKind,
+    workingDirectory,
+    enabled,
+  ]);
   const support = useMemo(
     () =>
       resolveRuntimePromptInputSupport({
@@ -78,19 +87,19 @@ export function useSessionPromptInput({
   );
   const slashCommands = useChatComposerSlashCommands({
     promptInputRuntime,
-    runtimeSupportsSlashCommands: enabled && support.runtimeSupportsSlashCommands,
+    runtimeSupportsSlashCommands: support.runtimeSupportsSlashCommands,
     reusablePrompts,
     loadRuntimeCatalog: runtime.loadRepoRuntimeCatalog,
     goalsAvailable: goals?.available === true,
   });
   const skills = useChatComposerSkills({
     promptInputRuntime,
-    supportsSkillReferences: enabled && support.supportsSkillReferences,
+    supportsSkillReferences: support.supportsSkillReferences,
     loadRuntimeCatalog: runtime.loadRepoRuntimeCatalog,
   });
   const subagents = useChatComposerSubagents({
     promptInputRuntime,
-    supportsSubagentReferences: enabled && support.supportsSubagentReferences,
+    supportsSubagentReferences: support.supportsSubagentReferences,
     loadRuntimeCatalog: runtime.loadRepoRuntimeCatalog,
   });
   const searchFiles = useMemo(

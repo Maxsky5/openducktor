@@ -244,6 +244,8 @@ export const buildSessionStartModalRequest = ({
   };
 
   if (kickoff) modalRequest.kickoff = kickoff;
+  if (taskSessions.some((session) => session.taskId === selectedTask.id))
+    modalRequest.hasSessions = true;
 
   if (requestedRuntimeKind) {
     modalRequest.requestedRuntimeKind = requestedRuntimeKind;

@@ -1,7 +1,8 @@
 import type { TaskWorktreeSummary } from "@openducktor/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
-import { taskWorktreeQueryOptions } from "../../queries/build-runtime";
+import type { SessionWorktreeIssue } from "./use-task-worktree-recovery";
+import { taskWorktreeQueryKeys, taskWorktreeQueryOptions } from "../../queries/build-runtime";
 import {
   type TaskGitContextMode,
   type TaskWorktreeStatus,
@@ -20,6 +21,7 @@ export type TaskWorktreeState = {
 };
 
 export function useTaskWorktree({
+  sessionIssue,
   workspaceId,
   repoPath,
   taskId,
@@ -30,6 +32,7 @@ export function useTaskWorktree({
   hasSelectedTask,
   taskWorktreeVersion,
 }: {
+  sessionIssue?: SessionWorktreeIssue;
   workspaceId: string | null;
   repoPath: string | null;
   taskId: string | null;
@@ -40,6 +43,7 @@ export function useTaskWorktree({
   hasSelectedTask: boolean;
   taskWorktreeVersion: string | null;
 }) {
+  const queries = useQueryClient();
   const plan = planQuery({
     repoPath,
     taskId,
@@ -55,21 +59,34 @@ export function useTaskWorktree({
       taskId: taskId ?? "",
       taskVersion: plan.shouldQuery ? taskWorktreeVersion : null,
     }),
-    enabled: plan.queryEnabled && workspaceId !== null,
+    enabled: !sessionIssue && plan.queryEnabled && workspaceId !== null,
   });
+  const lookup = sessionIssue
+    ? {
+        data: sessionIssue === "missing" ? null : undefined,
+        error: sessionIssue instanceof Error ? sessionIssue : null,
+        isFetching: sessionIssue === "checking",
+      }
+    : query;
   const read = readWorktree({
     plan,
     repoPath,
     taskId,
     contextMode,
     isEnabled,
-    data: query.data,
-    queryError: query.error,
-    isFetching: query.isFetching,
+    data: lookup.data,
+    queryError: lookup.error,
+    isFetching: lookup.isFetching,
   });
   const refetch = query.refetch;
   const retry = useCallback(async (): Promise<void> => {
-    if (!plan.queryEnabled || repoPath === null || taskId === null) return;
+    if (!plan.queryEnabled || repoPath === null || taskId === null || !workspaceId) return;
+    if (sessionIssue) {
+      return queries.refetchQueries(
+        { queryKey: taskWorktreeQueryKeys.recovery({ workspaceId, taskId }), type: "active" },
+        { throwOnError: true },
+      );
+    }
     const { data } = await refetch({ throwOnError: true });
     const { error } = resolveQueriedBuildWorktreePath({
       repoPath,
@@ -77,7 +94,7 @@ export function useTaskWorktree({
       queriedWorkingDirectory: data?.workingDirectory ?? null,
     });
     if (error) throw new Error(error);
-  }, [plan.queryEnabled, refetch, repoPath, taskId]);
+  }, [plan.queryEnabled, refetch, repoPath, taskId, sessionIssue, queries, workspaceId]);
   const worktree = useMemo<TaskWorktreeState>(
     () => ({
       path: read.path,

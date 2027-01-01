@@ -53,13 +53,22 @@ import {
 } from "./shell/agent-studio-selection-state";
 import { useAgentStudioSelectionController } from "./use-agent-studio-selection-controller";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  seedTestRunner,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import {
+  taskWorktreeQueryKeys,
+  taskWorktreeRecoveryQueryOptions,
+} from "@openducktor/frontend-core/queries/build-runtime";
 
 const createdSessionStateByKey = new Map<string, AgentSessionState>();
 let sessionStore = createAgentSessionsStore(null);
 
 type HookArgs = Parameters<typeof useAgentStudioSelectionController>[0];
 type TestContextOverrides = {
+  worktreeExists?: () => boolean;
   sessionReadModelLoadState?: AgentSessionReadModelLoadState;
   loadAgentSessionHistory?: AgentSessionHistoryLoadContextValue["loadAgentSessionHistory"];
   readSessionTodos?: AgentOperationsContextValue["readSessionTodos"];
@@ -174,7 +183,24 @@ const createHookHarness = (initialProps: HookArgs, contextOverrides: TestContext
       </AgentSessionHistoryLoadContext.Provider>
     </AgentOperationsContext.Provider>
   );
+  const reattached: string[] = [];
+  const connection = createTestClientConnection({
+    client: {
+      taskWorktreeRecoveryRequired: async () => testContext.worktreeExists?.() === false,
+      agentSessionControlResume: async (input) => {
+        reattached.push(input.externalSessionId);
+        return {
+          ...input,
+          status: "idle",
+          startedAt: "2026-02-22T09:00:00.000Z",
+          sessionAssociation: input.sessionScope,
+        };
+      },
+    },
+  });
+  seedTestRunner(connection.queryClient);
   const harness = createSharedHookHarness(useAgentStudioSelectionController, initialProps, {
+    connection,
     wrapper,
     runtimeDefinitionsContextRef,
     checksStateContextRef,
@@ -183,6 +209,8 @@ const createHookHarness = (initialProps: HookArgs, contextOverrides: TestContext
 
   return {
     ...harness,
+    reattached,
+    queryClient: connection.queryClient,
     update: async (nextProps: HookArgs, nextContextOverrides: TestContextOverrides = {}) => {
       testContext = resolveTestContext(nextProps, nextContextOverrides);
       if ("runtimeDefinitionsContext" in nextContextOverrides) {
@@ -292,6 +320,70 @@ describe("useAgentStudioSelectionController", () => {
       await harness.unmount();
     }
   });
+
+  test.each([false, true])(
+    "reattaches a saved session only after its worktree returns (cached path: %p)",
+    async (cached) => {
+      const session = createSession("task-1", "saved", {
+        contextUsage: null,
+        workingDirectory: "/repo/task-1",
+      });
+      let present = false;
+      const loadAgentSessionContext = mock(async () => undefined);
+      const loadRepoRuntimeCatalog = mock(async () => emptyCatalog);
+      const args = createBaseArgs({
+        activeWorkspaceId,
+        sessions: [session],
+        taskIdParam: "task-1",
+        sessionExternalIdParam: session.externalSessionId,
+      });
+      const worktreeExists = mock(() => present);
+      const harness = createHookHarness(args, {
+        worktreeExists,
+        loadAgentSessionContext,
+        runtimeDefinitionsContext: { loadRepoRuntimeCatalog },
+      });
+      if (cached) {
+        harness.queryClient.setQueryData(
+          taskWorktreeRecoveryQueryOptions({
+            workspaceId: activeWorkspaceId,
+            taskId: "task-1",
+            sessionDirectory: session.workingDirectory,
+          }).queryKey,
+          false,
+        );
+      }
+      try {
+        await harness.mount();
+        await harness.waitFor(({ view }) => view.selectedSession.worktreeUnavailable === "missing");
+        expect(harness.getLatest().view.selectedSession.loadedSession?.externalSessionId).toBe(
+          "saved",
+        );
+        expect(harness.reattached).toEqual([]);
+        expect(loadAgentSessionContext).not.toHaveBeenCalled();
+        expect(loadRepoRuntimeCatalog).not.toHaveBeenCalled();
+        present = true;
+        await act(async () => {
+          await harness.queryClient.invalidateQueries({
+            queryKey: taskWorktreeQueryKeys.taskWorktree({
+              workspaceId: activeWorkspaceId,
+              taskId: "task-1",
+            }),
+          });
+        });
+        await harness.waitFor(({ view }) => view.selectedSession.preparation.ready);
+        await harness.update({
+          ...args,
+          tasks: [{ ...createTask("task-1"), updatedAt: "2026-03-01T10:00:00Z" }],
+        });
+        expect(worktreeExists).toHaveBeenCalledTimes(2);
+        expect(harness.reattached).toEqual(["saved"]);
+        expect(loadAgentSessionContext).toHaveBeenCalledTimes(1);
+      } finally {
+        await harness.unmount();
+      }
+    },
+  );
 
   test("surfaces context recovery failure without hiding pending input", async () => {
     const selectedSession = createSession("task-1", "session-with-approval", {

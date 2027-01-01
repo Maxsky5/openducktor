@@ -133,7 +133,9 @@ export function useAgentStudioSelectionController({
     runtimeReadinessState: selectedSessionView.selectedSession.runtimeReadiness.state,
   });
   const contextLoadError = useSelectedSessionContextLoad({
-    session: selectedSessionView.selectedSession.loadedSession,
+    session: selectedSessionView.selectedSession.worktreeUnavailable
+      ? null
+      : selectedSessionView.selectedSession.loadedSession,
     runtimeReadinessState: selectedSessionView.selectedSession.runtimeReadiness.state,
   });
   const selectedSessionViewWithContextError = useMemo<AgentStudioSelectedSessionView>(() => {

@@ -5,12 +5,12 @@ import type { DiffDataState } from "../contracts";
 /** Whether the Git and file views of a task read the repository root or the task worktree. */
 export type TaskGitContextMode = "repository" | "worktree";
 
-/** `missing`: the task has no worktree yet, because its first session creates it. */
+/** `missing`: no session created the worktree yet, or its folder was removed outside the app. */
 export type TaskWorktreeStatus = "idle" | "resolving" | "resolved" | "missing" | "failed";
 
 export const NO_TASK_WORKTREE = {
-  title: "No worktree yet",
-  description: "The first session of this task creates it.",
+  title: "No worktree",
+  description: "A session of this task creates or restores it.",
 };
 
 type QueriedBuildWorktreePathResult = {
@@ -49,7 +49,6 @@ export const resolveQueriedBuildWorktreePath = ({
   taskId: string;
   queriedWorkingDirectory: string | null;
 }): QueriedBuildWorktreePathResult => {
-  // The first session of a task creates its worktree, so this is not a failure.
   if (!queriedWorkingDirectory || queriedWorkingDirectory.trim().length === 0) {
     return { path: null, error: null };
   }

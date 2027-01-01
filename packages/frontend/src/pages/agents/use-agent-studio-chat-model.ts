@@ -37,6 +37,7 @@ import { useTranscriptStateOnScreen } from "@openducktor/frontend-core/sessions/
 import { useAgentChatPresentation } from "@openducktor/frontend-core/sessions/transcript/use-agent-chat-presentation";
 import { resolveAgentSessionAccentColor } from "@/components/features/agents/agent-accent-color";
 import { useAgentChatSurfaceModel } from "@/components/features/agents/agent-chat/use-agent-chat-surface-model";
+import { useWorktreeIssue } from "@openducktor/frontend-core/git/task/use-task-worktree-recovery";
 import type { AgentChatComposerConfig } from "@/components/features/agents/agent-chat/use-agent-chat-composer-model";
 import type { ComboboxOption } from "@/components/ui/combobox";
 import type { AgentStudioContextUsage } from "@openducktor/frontend-core/sessions/composer/context-usage/context-usage-resolution";
@@ -535,6 +536,11 @@ export function useAgentStudioChatModel({
   const { sessionMentionScope } = sessionActions;
 
   const composerPrediction = useSessionComposerPrediction(selectedSessionState.loadedSession);
+  const worktreeIssue = useWorktreeIssue(
+    workspaceId,
+    selectedTaskId,
+    selectedSessionState.worktreeUnavailable,
+  );
   const composerConfig = useMemo<AgentChatComposerConfig>(() => {
     const readOnlyState = resolveComposerReadOnlyState({
       historicalRuntimeReason,
@@ -717,11 +723,18 @@ export function useAgentStudioChatModel({
   const forkThread = useMemo(
     () => ({
       ...surfaceModel.thread,
+      worktreeIssue,
       pendingFirstMessage,
       forkActions: fork.actions,
       workflowTask: selectedSession.selectedTask,
     }),
-    [surfaceModel.thread, fork.actions, pendingFirstMessage, selectedSession.selectedTask],
+    [
+      surfaceModel.thread,
+      fork.actions,
+      pendingFirstMessage,
+      selectedSession.selectedTask,
+      worktreeIssue,
+    ],
   );
 
   return useMemo(

@@ -4,6 +4,7 @@ import type { PullRequestPickerSource } from "@openducktor/frontend-core/session
 import type { AgentSessionGoalRowModel } from "@openducktor/frontend-core/sessions/goals/use-agent-session-goal-row";
 import type { SessionBackgroundTasksModel } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
 import type { ReactNode } from "react";
+import type { TaskWorktreeIssue } from "@openducktor/frontend-core/git/task/use-task-worktree-recovery";
 import type { AgentChatForkActions } from "./agent-chat-fork-context";
 import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/send/agent-chat-send-result";
 import type {
@@ -70,6 +71,8 @@ export type AgentChatThreadModel = {
   approvalReplyErrorByRequestId: Record<string, string>;
   onReplyApproval: (requestId: string, outcome: RuntimeApprovalReplyOutcome) => Promise<void>;
   interruptedTurnResume?: AgentChatInterruptedTurnResumeModel | undefined;
+  /** Why the task worktree of the session cannot be used. */
+  worktreeIssue?: TaskWorktreeIssue | null;
   sessionAuxiliaryError: string | null;
   todoPanelCollapsed: boolean;
   onToggleTodoPanel: () => void;

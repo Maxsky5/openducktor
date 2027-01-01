@@ -194,7 +194,7 @@ export const getGitInfoHeaderState = (props: GitInfoHeaderProps) => {
 };
 
 function getBranchLabel(props: GitInfoHeaderProps): string {
-  if (props.worktreeMissing) return "No branch yet";
+  if (props.worktreeMissing) return "No branch";
   if (props.branchKnown === false)
     return props.isLoading ? "Reading branch..." : "Branch unavailable";
   return props.branch?.trim() ? props.branch : "Detached HEAD";

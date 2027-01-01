@@ -703,6 +703,42 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     }
   });
 
+  test.each([
+    ["checking", "resolving"],
+    ["missing", "missing"],
+    [new Error("Runner offline"), "failed"],
+  ] as const)(
+    "uses the session check instead of a cached task path for %s",
+    async (issue, status) => {
+      const queryClient = createClientQueryClient();
+      const selectedView = createSelectedView();
+      selectedView.selectedSession.worktreeUnavailable = issue;
+      queryClient.setQueryData(
+        taskWorktreeQueryKeys.taskWorktree({
+          workspaceId: "workspace-1",
+          taskId: "task-24",
+          taskVersion: selectedView.selectedTask?.updatedAt ?? null,
+        }),
+        { workingDirectory: "/repo/.worktrees/task-24" },
+      );
+      const harness = createHookHarness(createBaseArgs({ selectedView }), { queryClient });
+      try {
+        await harness.mount();
+        expect(harness.getLatest().worktree).toMatchObject({
+          status,
+          path: null,
+          shouldBlockDiffLoading: true,
+        });
+        expect(harness.getLatest().openInTarget.path).toBeNull();
+        expect(taskWorktreeGetMock).not.toHaveBeenCalled();
+        expect(readLocalChanges).not.toHaveBeenCalled();
+      } finally {
+        await harness.unmount();
+        queryClient.clear();
+      }
+    },
+  );
+
   test("keeps cached task worktree context while the git tab is inactive", async () => {
     const queryClient = createClientQueryClient();
     queryClient.setQueryData(
@@ -917,7 +953,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       expect(snapshot.worktree.shouldBlockDiffLoading).toBe(true);
       expect(snapshot.openInTarget).toEqual({
         path: null,
-        disabledReason: "No worktree yet. The first session of this task creates it.",
+        disabledReason: "No worktree. A session of this task creates or restores it.",
       });
       expect(readStatus).not.toHaveBeenCalled();
       expect(readLocalChanges).not.toHaveBeenCalled();
