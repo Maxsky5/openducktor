@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AgentSessionTranscriptEvent } from "@openducktor/contracts";
+import type { AgentSessionLiveEnvelope, AgentSessionTranscriptEvent } from "@openducktor/contracts";
 import { createRuntimeStatusPublisher } from "../composition/node/shared/runtime-lifecycle-publisher";
 import { TEST_RUNNER_ID } from "../test-support/runner-id";
 import { observeTurn } from "./turn";
@@ -66,6 +66,82 @@ test.each(["session_idle", "session_turn_finished"] as const)(
         completionId: "result",
       });
     turn.fail("Missed the turn outcome.");
-    expect(await turn.waitForAnswer()).toBe("Done");
+    expect(await turn.waitForAnswer()).toEqual({ answer: "Done", nativeSubagents: 0 });
   },
 );
+
+test("a finished native subagent counts as a launch and does not end the parent turn", async () => {
+  const turn = observeTurn("codex", (text) => text);
+  const publish = (payload: AgentSessionLiveEnvelope) =>
+    turn.eventBus.publish({ channel: "openducktor://agent-session-live-event", payload });
+  const emit = (event: AgentSessionTranscriptEvent) => publish({ type: "transcript_event", event });
+  const childRef = { ...ref, externalSessionId: "child" };
+  const child = { ...base, sessionRef: childRef, externalSessionId: "child" };
+  publish({
+    type: "session_upsert",
+    session: {
+      ref: childRef,
+      parentExternalSessionId: ref.externalSessionId,
+      activity: "running",
+      title: "Review",
+      startedAt: timestamp,
+      pendingApprovals: [],
+      pendingQuestions: [],
+      contextUsage: null,
+    },
+  });
+  for (const status of ["running", "completed"] as const)
+    emit({
+      ...base,
+      type: "assistant_part",
+      part: {
+        kind: "subagent",
+        messageId: "s",
+        partId: "s",
+        correlationKey: "s",
+        externalSessionId: "child",
+        status,
+      },
+    });
+  emit({ ...child, type: "assistant_message", messageId: "report", message: "Child report" });
+  emit({ ...child, type: "session_idle", turnOutcome: "completed" });
+  emit({ ...base, type: "assistant_message", messageId: "answer", message: "Done" });
+  emit({ ...base, type: "session_idle", turnOutcome: "completed" });
+  expect(await turn.waitForAnswer()).toEqual({ answer: "Done", nativeSubagents: 1 });
+});
+
+test("a native subagent that did not start is not a launch", async () => {
+  const turn = observeTurn("codex", (text) => text);
+  const emit = (event: AgentSessionTranscriptEvent) =>
+    turn.eventBus.publish({
+      channel: "openducktor://agent-session-live-event",
+      payload: { type: "transcript_event", event },
+    });
+  const row = { messageId: "s", partId: "s" };
+  const call = { ...row, callId: "t", tool: "invoke_subagent", toolType: "generic" } as const;
+  for (const status of ["running", "error"] as const) {
+    const part = { kind: "subagent", ...row, correlationKey: "s", status } as const;
+    emit({ ...base, type: "assistant_part", part });
+    emit({ ...base, type: "assistant_part", part: { kind: "tool", ...call, status } });
+  }
+  emit({ ...base, type: "session_idle", turnOutcome: "completed" });
+  expect(await turn.waitForAnswer()).toEqual({ answer: "", nativeSubagents: 0 });
+});
+
+test("counts an Antigravity subagent once from its tool call", async () => {
+  const turn = observeTurn("antigravity", (text) => text);
+  const emit = (event: AgentSessionTranscriptEvent) =>
+    turn.eventBus.publish({
+      channel: "openducktor://agent-session-live-event",
+      payload: { type: "transcript_event", event },
+    });
+  const call = { messageId: "t", partId: "t", callId: "t", toolType: "generic" } as const;
+  for (const status of ["running", "completed"] as const)
+    emit({
+      ...base,
+      type: "assistant_part",
+      part: { kind: "tool", ...call, tool: "invoke_subagent", status },
+    });
+  emit({ ...base, type: "session_idle", turnOutcome: "completed" });
+  expect(await turn.waitForAnswer()).toEqual({ answer: "", nativeSubagents: 1 });
+});

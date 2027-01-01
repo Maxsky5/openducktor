@@ -437,14 +437,18 @@ test("the rows after a session that leaves move at once and cover its copy", asy
     moved: number;
     covered: boolean;
     background: string;
-  }>(`(async () => {
+  }>(`(() => {
     const row = (title) =>
       [...document.querySelectorAll("li")].find(
         (item) => !item.closest("[inert]") && item.querySelector("button")?.getAttribute("aria-label")?.startsWith(title + ","),
       );
     const from = row("Chat gamma").getBoundingClientRect().top;
     setSessionGroups({ recent: ["alpha", "gamma"] });
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    // A slow computer can draw no frame in 60 ms, so the test sets the time of the motion.
+    for (const animation of document.getAnimations()) {
+      animation.pause();
+      animation.currentTime = 60;
+    }
     const gamma = row("Chat gamma").getBoundingClientRect();
     const background = getComputedStyle(row("Chat gamma")).backgroundColor;
     const copyItem = document.querySelector("li[inert]");

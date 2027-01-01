@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import type { McpRequestObserver } from "@openducktor/mcp-server";
 import type { DelegationSimulation } from "./bridge";
 import { type NativeOptions, readEvaluationProfile } from "./profiles";
+import type { TurnOutcome } from "./turn";
 import { runWorkspaceTurn } from "./workspace";
 
 export type { DelegationSimulation } from "./bridge";
@@ -11,7 +12,7 @@ export type EvaluationRuntime = {
     prompt: string;
     tools: DelegationSimulation;
     observe: McpRequestObserver;
-  }): Promise<string>;
+  }): Promise<TurnOutcome>;
 };
 
 /** The runner profile, environment and secret resolver stay inside the host. */

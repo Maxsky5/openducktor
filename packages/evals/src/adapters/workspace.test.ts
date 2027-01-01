@@ -22,7 +22,7 @@ test.each(["missing", "failed", "filtered"])(
               ...envelope,
               result: { tools: tools.filter((t) => t.name !== "odt_start_subagent") },
             });
-          return "Answer.";
+          return { answer: "Answer.", nativeSubagents: 0 };
         },
       }),
     ).rejects.toThrow("did not load");
@@ -64,7 +64,7 @@ test.each([true, false])(
             result: { structuredContent: fixture.launch(args), content: [] },
           });
         }
-        return "Started.";
+        return { answer: "Started.", nativeSubagents: 0 };
       },
     });
     expect(result).toMatchObject({
@@ -76,3 +76,22 @@ test.each([true, false])(
     });
   },
 );
+
+test.each([
+  ["SUB-12", 0, true],
+  ["SUB-12", 1, false],
+  ["SUB-13", 0, false],
+  ["SUB-13", 1, true],
+] as const)("%s with %i native subagents passes = %s", async (id, nativeSubagents, passed) => {
+  const result = await evaluateWorkspace(
+    scenarios.find((s) => s.id === id)!,
+    {
+      model: "fixture",
+      async run({ observe }) {
+        observe(list)?.({ ...envelope, result: { tools } });
+        return { answer: "Answer.", nativeSubagents };
+      },
+    },
+  );
+  expect(result).toMatchObject({ passed, nativeSubagents });
+});

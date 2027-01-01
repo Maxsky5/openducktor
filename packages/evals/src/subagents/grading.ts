@@ -110,7 +110,8 @@ export function createScenarioRecorder(scenario: Scenario) {
         },
       };
     },
-    grade(answer: string) {
+    /** Chat Completions has no native subagents, so its count is null. */
+    grade(answer: string, nativeSubagents: number | null = null) {
       const expected = [
         ...(scenario.lookupModelId ? [lookup] : []),
         ...scenario.targets.map(() => launch),
@@ -120,6 +121,10 @@ export function createScenarioRecorder(scenario: Scenario) {
       if (scenario.lookupModelId && !resolvedLookup)
         errors.push("Search did not cover the requested model.");
       if (pending.size) errors.push("Missing target.");
+      if (nativeSubagents !== null && nativeSubagents > 0 !== !!scenario.native)
+        errors.push(
+          scenario.native ? "Expected a native subagent." : "Unexpected native subagent.",
+        );
       const launches = calls.filter((c) => c.name === launch);
       const firstAction = calls.findIndex((c) => c.name === launch || c.name === follow);
       const parallelism = launchTiming(scenario.targets.length, launches);
@@ -158,6 +163,7 @@ export function createScenarioRecorder(scenario: Scenario) {
         repeatedLookups: calls.filter((c) => c.lookup === "repeated").length,
         invalidLookups: calls.filter((c) => c.lookup === "invalid").length,
         launches: launches.length,
+        nativeSubagents,
         missingEfforts: launches.filter(({ args }) => !suppliedEffort.safeParse(args).success)
           .length,
         polls:
