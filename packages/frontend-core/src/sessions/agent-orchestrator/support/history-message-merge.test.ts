@@ -551,17 +551,12 @@ describe("agent-orchestrator/support/history-message-merge", () => {
         ),
       ).toEqual([
         // The first part without a live row takes the row of the whole answer.
-        hasLivePart
-          ? livePart
-          : { ...firstPart, meta: { ...firstPart.meta, streamedMessageId: "response-1" } },
+        hasLivePart ? livePart : { ...firstPart, rowId: "response-1" },
         tool,
         {
           ...lastPart,
-          meta: {
-            ...lastPart.meta,
-            generationTokensPerSecond: 42.14,
-            ...(hasLivePart && { streamedMessageId: "response-1" }),
-          },
+          ...(hasLivePart && { rowId: "response-1" }),
+          meta: { ...lastPart.meta, generationTokensPerSecond: 42.14 },
         },
         otherMessage,
       ]);

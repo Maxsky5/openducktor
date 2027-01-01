@@ -28,7 +28,11 @@ const usePredictionHeightMotion = (sessionKey: string | null, predictionText: st
       isSameSession || predictionText !== null
         ? cell.getBoundingClientRect().height
         : COMPOSER_EDITOR_MIN_HEIGHT_PX;
-    shownRef.current = { sessionKey, height };
+    // A prediction comes only to an empty draft. The draft before it can have had more lines.
+    shownRef.current = {
+      sessionKey,
+      height: predictionText === null ? COMPOSER_EDITOR_MIN_HEIGHT_PX : height,
+    };
     if (!isSameSession || prefersReducedMotion()) return;
     if (Math.abs(height - previous.height) < MIN_HEIGHT_CHANGE_PX) return;
     // The transcript takes the room that the composer leaves, so the height itself has to move. It

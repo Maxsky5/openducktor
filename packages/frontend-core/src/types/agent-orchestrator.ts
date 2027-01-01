@@ -74,8 +74,6 @@ export type AgentChatMessageMeta =
       kind: "assistant";
       partId?: string;
       sourceMessageId?: string;
-      /** The ID of the streamed message that this part replaced. It keeps naming its row. */
-      streamedMessageId?: string;
       agentRole?: string;
       providerId?: string;
       modelId?: string;
@@ -200,6 +198,8 @@ export type RuntimeHandoffDirection = {
 
 export type AgentChatMessage = {
   id: string;
+  /** Names the row of a message that took another ID after its row showed. The default is `id`. */
+  rowId?: string;
   role: "user" | "assistant" | "system" | "thinking" | "tool";
   content: string;
   timestamp: string;

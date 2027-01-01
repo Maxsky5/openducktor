@@ -1,3 +1,4 @@
+import { MOTION_EASE_OUT_POINTS } from "@openducktor/theme/session-list-motion";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -26,8 +27,9 @@ type GlideTiming = { readonly duration: number; readonly easing: EasingFunction 
  * native translation then takes the view back by the same distance. The two stay, and cancel each
  * other at rest. Do not put the start offset in the transform: once a native animation ran on a
  * view, Android keeps its last transform over the one of a commit. Do not set the two back to zero:
- * the layout and the native translation change in different frames. Do not use a Reanimated layout
- * animation: each of its frames mounts the newest tree, also between two commits of the list.
+ * the layout and the native translation change in different frames. Do not use Reanimated. A shared
+ * value, a CSS animation, or a CSS transition can come a frame before or after the mount. Each
+ * frame of a layout animation mounts the newest tree, also between two commits of the list.
  */
 export const useGlideStyle = (top: number | null, timing: GlideTiming) => {
   const [translateY] = useState(() => new Animated.Value(0));
@@ -43,7 +45,7 @@ export const useGlideStyle = (top: number | null, timing: GlideTiming) => {
 };
 
 /** The time and the curve of the desktop transcript slide. */
-const SLIDE = { duration: 200, easing: Easing.bezier(0.23, 1, 0.32, 1) };
+const SLIDE = { duration: 200, easing: Easing.bezier(...MOTION_EASE_OUT_POINTS) };
 
 export type GlideHandle = {
   /**

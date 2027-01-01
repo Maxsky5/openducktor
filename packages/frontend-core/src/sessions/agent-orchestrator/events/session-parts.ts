@@ -118,7 +118,6 @@ const upsertLiveAssistantMessage = ({
     nextMeta = { ...assistantMeta };
     if (partId) nextMeta.partId = partId;
     if (sourceMessageId) nextMeta.sourceMessageId = sourceMessageId;
-    if (replacedMessageId) nextMeta.streamedMessageId = replacedMessageId;
   }
   const nextMessage: AgentChatMessage = {
     id: messageId,
@@ -127,6 +126,7 @@ const upsertLiveAssistantMessage = ({
     timestamp: existingMessage?.timestamp ?? timestamp,
     meta: nextMeta,
   };
+  if (replacedMessageId) nextMessage.rowId = replacedMessageId;
   const nextMessages = replacedMessageId
     ? replaceSessionMessageById(current, replacedMessageId, nextMessage)
     : upsertSessionMessage(current, nextMessage);

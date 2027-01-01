@@ -37,6 +37,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useScreenSettled } from "@/navigation/screen-settled";
+import { EASE_IN_OUT_POINTS } from "@/theme/tokens";
 import { KEYBOARD_DISMISS_ON_DRAG } from "@/ui/keyboard-dismiss";
 import { StyleSheet as ThemedStyleSheet } from "react-native-unistyles";
 import {
@@ -53,7 +54,7 @@ import {
 import { redrawOnScroll } from "../../../../modules/openducktor-scroll";
 import { BOTTOM_EDGE_HEIGHT } from "./transcript-follow";
 import { type GlideHandle, GlideView, useGlideStyle } from "./glide-view";
-import { useListFoldMotions, useTranscriptMotion } from "./use-transcript-motion";
+import { useTranscriptMotion } from "./use-transcript-motion";
 import { messageParts } from "./transcript-message-parts";
 import {
   createTranscriptListBuilder,
@@ -159,7 +160,7 @@ function TranscriptCell({
 const PIVOT_LAYER: ViewStyle = { zIndex: -1 };
 
 /** Starts and ends gently, so no frame moves the rows much more than its neighbors. */
-const FOLD_TIMING = { duration: FOLD_MOTION_MS, easing: Easing.bezier(0.4, 0, 0.2, 1) };
+const FOLD_TIMING = { duration: FOLD_MOTION_MS, easing: Easing.bezier(...EASE_IN_OUT_POINTS) };
 
 type CellSurfaceProps = {
   top: number | null;
@@ -263,14 +264,13 @@ export const TranscriptChatList = memo(function TranscriptChatList({
     });
   }, [items, kind, listRef, shown]);
 
-  const { motions, foldMotions } = useListFoldMotions(items);
   const glide = useRef<GlideHandle>(null);
-  const { foldList, onCommitLayout } = useTranscriptMotion({
+  const { motions, foldList, onCommitLayout } = useTranscriptMotion({
     kind,
+    items,
     listRef,
     itemsRef,
     glide,
-    foldMotions,
     // The list renders no row past this distance, so a longer glide would show empty space.
     maxGlide: DRAW_DISTANCE,
     moves: shown && settled,

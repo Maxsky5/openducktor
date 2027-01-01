@@ -3,12 +3,11 @@ import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { useReducedMotion } from "react-native-reanimated";
 import type { GlideHandle } from "./glide-view";
 import {
-  createFoldMotionController,
+  createFoldMotionStarter,
   type FoldMotion,
-  type FoldMotionController,
   type FoldMotionList,
   foldMotion,
-  followPivot,
+  followPivots,
 } from "./transcript-fold-motion";
 import { isAtTranscriptBottom } from "./transcript-follow";
 import { readTranscriptGrowth, readTranscriptTail, type TranscriptTail } from "./transcript-growth";
@@ -18,48 +17,40 @@ import type {
   TranscriptListKind,
 } from "./transcript-list-items";
 
-/** The fold motions of a list that run, and the way to start one. */
-export const useListFoldMotions = (items: readonly TranscriptListItem[]) => {
-  const [running, setRunning] = useState<readonly FoldMotion[]>([]);
-  const [foldMotions] = useState(() => createFoldMotionController(setRunning));
-  // A row that comes during a motion moves its pivot to another index.
-  const motions = useMemo(
-    () => running.flatMap((motion) => followPivot(motion, items) ?? []),
-    [items, running],
-  );
-  return { motions, foldMotions };
-};
-
 /**
- * Moves the rows of a list when the list changes its layout. `foldList` moves them for a row that
+ * Moves the rows of a list when the list changes its layout. `motions` are the fold motions that
+ * run, which the cells read. `foldList` moves them for a row that
  * opens or folds. `onCommitLayout` runs in each commit of the list layout: new content at the
  * latest message moves the rows above it up at once, so they start from their old place and glide
  * up, as the desktop transcript does.
  */
 export const useTranscriptMotion = ({
   kind,
+  items,
   listRef,
   itemsRef,
   glide,
-  foldMotions,
   maxGlide,
   moves,
 }: {
   kind: TranscriptListKind;
+  items: readonly TranscriptListItem[];
   listRef: RefObject<FlashListRef<TranscriptListItem> | null>;
   itemsRef: RefObject<TranscriptListItems | null>;
   glide: RefObject<GlideHandle | null>;
-  foldMotions: FoldMotionController;
   maxGlide: number;
   /** False for a list out of view and during the slide of its screen. */
   moves: boolean;
 }) => {
   const reducedMotion = useReducedMotion();
+  const [running, setRunning] = useState<readonly FoldMotion[]>([]);
+  const [startMotion] = useState(() => createFoldMotionStarter(setRunning));
+  const motions = useMemo(() => followPivots(running, items), [items, running]);
   // The latest rows at the last commit, which tell how far new content moves the rows.
   const tail = useRef<TranscriptTail | null>(null);
   const foldList = useMemo<FoldMotionList>(
     () => ({
-      motions: foldMotions,
+      startMotion,
       inverted: kind === "latest",
       keyAt: (index) => itemsRef.current?.items[index]?.key ?? null,
       firstVisibleIndex: () => listRef.current?.computeVisibleIndices().startIndex ?? 0,
@@ -69,7 +60,7 @@ export const useTranscriptMotion = ({
         listRef.current?.resizeItem(index, delta);
       },
     }),
-    [foldMotions, itemsRef, kind, listRef],
+    [itemsRef, kind, listRef, startMotion],
   );
   const onCommitLayout = useCallback(() => {
     const list = listRef.current;
@@ -83,17 +74,17 @@ export const useTranscriptMotion = ({
     const growth = readTranscriptGrowth(previous, items, layoutOf);
     if (!growth) return;
     if (growth.tail > 0) glide.current?.glideFrom(Math.min(growth.tail, maxGlide));
-    if (growth.aboveIndex === null) return;
+    if (!growth.above) return;
     // A row over the latest row, such as "Worked for", moves only the rows over it.
-    foldMotions.start(
+    startMotion(
       foldMotion({
-        pivot: growth.aboveIndex,
-        pivotKey: items[growth.aboveIndex]?.key ?? null,
+        pivot: growth.above.index,
+        pivotKey: previous.aboveKey,
         inverted: true,
         latestRowInView: true,
-        delta: growth.inserted,
+        delta: growth.above.inserted,
       }),
     );
-  }, [foldMotions, glide, itemsRef, kind, listRef, maxGlide, moves, reducedMotion]);
-  return { foldList, onCommitLayout };
+  }, [glide, itemsRef, kind, listRef, maxGlide, moves, reducedMotion, startMotion]);
+  return { motions, foldList, onCommitLayout };
 };

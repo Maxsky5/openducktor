@@ -121,16 +121,13 @@ describe("updateTranscriptModelAtOnce", () => {
       id: "response",
       meta: { kind: "assistant", isFinal: false },
     });
-    const finished = buildMessage("assistant", "Run the tests.", {
-      id: "text:response:part",
-      meta: {
-        kind: "assistant",
-        isFinal: false,
-        partId: "part",
-        sourceMessageId: "response",
-        streamedMessageId: "response",
-      },
-    });
+    const finished = {
+      ...buildMessage("assistant", "Run the tests.", {
+        id: "text:response:part",
+        meta: { kind: "assistant", isFinal: false, partId: "part", sourceMessageId: "response" },
+      }),
+      rowId: "response",
+    };
     const previous = cached(transcript([...base, streamed], 1), true);
     const next = transcript([...base, finished, message("tool", "tool-3")], 2);
     const model = updateTranscriptModelAtOnce({

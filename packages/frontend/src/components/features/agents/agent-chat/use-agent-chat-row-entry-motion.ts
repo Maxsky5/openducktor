@@ -372,14 +372,12 @@ export function useAgentChatRowEntryMotion({
         );
         const firstInserted = newlyMounted[0];
         const lastInserted = newlyMounted.at(-1);
-        if (lastInserted) {
+        const belowSlidePx = aboveSlidePx - insertedSpanPx;
+        if (lastInserted && belowSlidePx < -0.5) {
           // The part of the insertion that the scroll did not take, as in a transcript that does not
           // fill its view, moves the rows below it down. They glide to their new place.
           const mounted = readMountedRows(elements.turns);
-          slideController.slideRows(
-            mounted.slice(mounted.indexOf(lastInserted) + 1),
-            aboveSlidePx - insertedSpanPx,
-          );
+          slideController.slideRows(mounted.slice(mounted.indexOf(lastInserted) + 1), belowSlidePx);
         }
         if (firstInserted && aboveSlidePx > 0.5) {
           slideController.slideRows(

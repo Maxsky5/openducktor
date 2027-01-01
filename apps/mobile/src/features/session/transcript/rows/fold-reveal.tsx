@@ -61,7 +61,7 @@ export function FoldReveal({
     (delta: number) => {
       if (!list || cellIndex === null) return;
       const index = cellIndex.current;
-      list.motions.start(
+      list.startMotion(
         foldMotion({
           pivot: index,
           pivotKey: list.keyAt(index),

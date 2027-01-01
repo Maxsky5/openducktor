@@ -118,12 +118,11 @@ export const mergeHistoryMessages = (
         // The first part without a live row takes the row of the live answer, as it does when the
         // live part comes. So the row stays mounted when a reconnection loads the history.
         if (
-          message.meta?.kind === "assistant" &&
           !currentIndex.firstById.has(message.id) &&
           !replacedWholeMessageIds.has(wholeMessage.id)
         ) {
           replacedWholeMessageIds.add(wholeMessage.id);
-          message = { ...message, meta: { ...message.meta, streamedMessageId: wholeMessage.id } };
+          message = { ...message, rowId: wholeMessage.id };
         }
       }
       const sameIdCurrentMessage = currentIndex.firstById.get(message.id);

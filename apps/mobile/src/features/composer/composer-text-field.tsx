@@ -37,7 +37,7 @@ import { useAppTheme } from "@/theme/app-theme-context";
 import { focusWithKeyboard } from "@/ui/focus-with-keyboard";
 import { useKeepsKeyboardOnHandover } from "./composer-focus-handover";
 import { useCompactHeight, useFontScale } from "@/ui/window-metrics";
-import { motion, sansWeight } from "@/theme/tokens";
+import { EASE_IN_OUT_POINTS, motion, sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import {
   CHIP_MARGIN_END,
@@ -243,7 +243,7 @@ export function ComposerTextField({
  * Starts gently. Reanimated shows no frame while React commits the new placeholder, and with a fast
  * start the field would do most of its way in the first frame after that.
  */
-const HEIGHT_MOTION = { duration: motion.base, easing: Easing.bezier(0.4, 0, 0.2, 1) };
+const HEIGHT_MOTION = { duration: motion.base, easing: Easing.bezier(...EASE_IN_OUT_POINTS) };
 
 /**
  * The minimum height of the field. It changes smoothly after the field showed, as when a suggested

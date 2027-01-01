@@ -9,6 +9,7 @@ import type { AgentChatMessage } from "../../types/agent-orchestrator";
 import { isSessionSystemPromptMessage } from "../agent-orchestrator/support/session-prompt";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 
+import { awaitsRuntime } from "../messages/user-message-state";
 import { isAssistantMessageStreaming } from "./agent-chat-streaming";
 
 export type AgentChatTranscriptRow =
@@ -147,20 +148,18 @@ export const isVisibleTranscriptMessage = (
  * its own ID, and the row of a streamed answer keeps its name when its finished part replaces it.
  * So the row stays mounted with its entry motion, and only the rows from there build again.
  */
-export const transcriptRowId = ({ id, meta }: AgentChatMessage): string => {
-  if (meta?.kind === "user" && meta.submissionId !== undefined) {
-    return `submission:${meta.submissionId}`;
-  }
-  return meta?.kind === "assistant" ? (meta.streamedMessageId ?? id) : id;
-};
+export const transcriptRowId = ({ id, rowId, meta }: AgentChatMessage): string =>
+  meta?.kind === "user" && meta.submissionId !== undefined
+    ? `submission:${meta.submissionId}`
+    : (rowId ?? id);
 
 /**
  * The agent finished the text before a tool call or a user message that it read. Such a text never
  * turns final, so without this an answer of an earlier turn would stream again in the next turn. A
- * steer waits while the text still grows.
+ * message that waits for the agent comes while the text still grows.
  */
 const endsEarlierText = ({ role, meta }: AgentChatMessage): boolean =>
-  role === "tool" || (role === "user" && !(meta?.kind === "user" && meta.state === "pending"));
+  role === "tool" || (role === "user" && !(meta?.kind === "user" && awaitsRuntime(meta.state)));
 
 const updateAggregateMetadataForMessage = ({
   message,

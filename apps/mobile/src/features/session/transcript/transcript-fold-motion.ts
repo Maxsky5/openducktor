@@ -1,3 +1,4 @@
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import { createContext, use } from "react";
 
 /** How long the cells move after a row grows or shrinks. */
@@ -56,14 +57,26 @@ export const foldMotion = ({
   };
 };
 
-/** The motion with the index that its pivot has in `items` now, or null when the pivot is gone. */
-export const followPivot = (
+const followPivot = (
   motion: FoldMotion,
   items: readonly { readonly key: string }[],
 ): FoldMotion | null => {
   if (items[motion.pivot]?.key === motion.pivotKey) return motion;
   const pivot = items.findIndex((item) => item.key === motion.pivotKey);
   return pivot === -1 ? null : { ...motion, pivot };
+};
+
+/**
+ * The motions with the indices that their pivots have in `items` now, without the motions whose
+ * pivot is gone. Returns `motions` when no index changed: every cell reads the result, and streamed
+ * text gives new items many times a second.
+ */
+export const followPivots = (
+  motions: readonly FoldMotion[],
+  items: readonly { readonly key: string }[],
+): readonly FoldMotion[] => {
+  const followed = motions.flatMap((motion) => followPivot(motion, items) ?? []);
+  return sameItems(followed, motions) ? motions : followed;
 };
 
 /** Whether the cell at `index` is under the pivot on the screen. */
@@ -102,32 +115,29 @@ export const shiftCell = (
 /** Sets the motions that the cells of a list read, as a React state setter does. */
 type SetFoldMotions = (update: (current: readonly FoldMotion[]) => readonly FoldMotion[]) => void;
 
-/**
- * Starts and ends the motions of one list. The motions are React state of the list, so a motion
- * renders in the same batch as the new layout that the list commits for the resize.
- */
-export type FoldMotionController = {
-  start: (motion: Omit<FoldMotion, "id">) => void;
-};
+/** Starts a motion, which ends by itself. */
+type StartFoldMotion = (motion: Omit<FoldMotion, "id">) => void;
 
-export const createFoldMotionController = (setMotions: SetFoldMotions): FoldMotionController => {
+/**
+ * Makes the function that starts the motions of one list. The motions are React state of the list,
+ * so a motion renders in the same batch as the new layout that the list commits for the resize.
+ */
+export const createFoldMotionStarter = (setMotions: SetFoldMotions): StartFoldMotion => {
   let lastId = 0;
-  return {
-    start(motion) {
-      lastId += 1;
-      const started = { ...motion, id: lastId };
-      setMotions((current) => [...current, started]);
-      setTimeout(
-        () => setMotions((current) => current.filter((running) => running !== started)),
-        FOLD_MOTION_END_MS,
-      );
-    },
+  return (motion) => {
+    lastId += 1;
+    const started = { ...motion, id: lastId };
+    setMotions((current) => [...current, started]);
+    setTimeout(
+      () => setMotions((current) => current.filter((running) => running !== started)),
+      FOLD_MOTION_END_MS,
+    );
   };
 };
 
-/** The list that a row is in: its motions, whether it is inverted, and its visible rows. */
+/** The list that a row is in: how it moves, whether it is inverted, and its visible rows. */
 export type FoldMotionList = {
-  motions: FoldMotionController;
+  startMotion: StartFoldMotion;
   inverted: boolean;
   /** The list key of the row at `index`. */
   keyAt: (index: number) => string | null;

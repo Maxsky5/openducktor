@@ -140,9 +140,6 @@ export const handleAssistantMessage = (
       if (sourceTextMessage.meta.partId) {
         assistantMeta.partId = sourceTextMessage.meta.partId;
       }
-      if (sourceTextMessage.meta.streamedMessageId) {
-        assistantMeta.streamedMessageId = sourceTextMessage.meta.streamedMessageId;
-      }
       assistantMessage = {
         ...assistantMessage,
         id: sourceTextMessage.id,

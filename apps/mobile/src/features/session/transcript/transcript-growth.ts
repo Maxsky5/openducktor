@@ -13,10 +13,8 @@ export type TranscriptTail = {
 export type TranscriptGrowth = {
   /** How far the latest row moved up: the height of the rows under it, and its own growth. */
   readonly tail: number;
-  /** The height of the rows that came between the latest row and the row above it. */
-  readonly inserted: number;
-  /** The index of the row above the inserted rows, or null when no row came there. */
-  readonly aboveIndex: number | null;
+  /** The row over the rows that came on the latest row, and their height. Null when none came. */
+  readonly above: { readonly index: number; readonly inserted: number } | null;
 };
 
 type Items = readonly { readonly key: string }[];
@@ -52,10 +50,9 @@ export const readTranscriptGrowth = (
   layoutOf: LayoutOf,
 ): TranscriptGrowth | null => {
   const lastIndex = items.findIndex((item) => item.key === previous.lastKey);
-  const aboveIndex =
-    previous.aboveKey === null
-      ? -1
-      : items.findIndex((item, index) => index > lastIndex && item.key === previous.aboveKey);
+  const aboveIndex = items.findIndex(
+    (item, index) => index > lastIndex && item.key === previous.aboveKey,
+  );
   const last = lastIndex < 0 ? undefined : layoutOf(lastIndex);
   const above = aboveIndex < 0 ? undefined : layoutOf(aboveIndex);
   const aboveMoved = above ? above.y - previous.aboveBottom : null;
@@ -65,8 +62,7 @@ export const readTranscriptGrowth = (
   const inserted = last && aboveMoved !== null ? aboveMoved - tail : 0;
   const growth = {
     tail: tail > MIN_GROWTH ? tail : 0,
-    inserted: inserted > MIN_GROWTH ? inserted : 0,
-    aboveIndex: inserted > MIN_GROWTH ? aboveIndex : null,
+    above: inserted > MIN_GROWTH ? { index: aboveIndex, inserted } : null,
   };
-  return growth.tail > 0 || growth.inserted > 0 ? growth : null;
+  return growth.tail > 0 || growth.above ? growth : null;
 };

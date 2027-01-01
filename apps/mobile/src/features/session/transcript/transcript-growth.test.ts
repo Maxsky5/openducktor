@@ -32,22 +32,22 @@ describe("readTranscriptGrowth", () => {
     [
       "new rows under the latest row",
       [before[0], ["next", 33], ["tool", 50], ...before.slice(1)],
-      { tail: 83, inserted: 0, aboveIndex: null },
+      { tail: 83, above: null },
     ],
     [
       "a latest row that grows",
       [before[0], ["answer", 62], ...before.slice(2)],
-      { tail: 22, inserted: 0, aboveIndex: null },
+      { tail: 22, above: null },
     ],
     [
       "a row that comes over a latest row that grows",
       [before[0], ["answer", 68], ["answer:duration", 57], ...before.slice(2)],
-      { tail: 28, inserted: 57, aboveIndex: 3 },
+      { tail: 28, above: { index: 3, inserted: 57 } },
     ],
     [
       "a latest row that splits into parts",
       [before[0], ["answer:part-2", 30], ["answer:part-1", 50], ...before.slice(2)],
-      { tail: 40, inserted: 0, aboveIndex: null },
+      { tail: 40, above: null },
     ],
   ] as const)("measures %s", (_label, after, expected) => {
     expect(growthTo(after)).toEqual(expected);

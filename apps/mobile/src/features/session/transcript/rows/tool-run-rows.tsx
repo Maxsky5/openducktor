@@ -154,7 +154,7 @@ export const ToolRunListRow = memo(function ToolRunListRow({
  * desktop: a new call comes in at the bottom, and the oldest shown call goes out at the top.
  */
 function ToolRunCalls({
-  item: { runKey, rows },
+  item: { runKey, rows, settled },
   earlier: { earlierCallCount, shownEarlierCount },
   mountRowKeys,
 }: {
@@ -168,7 +168,8 @@ function ToolRunCalls({
   const leavingLine = useRef<ComponentRef<typeof View>>(null);
   const known = useRef({ runKey, callCount: rows.length });
   const showsLatestOnly = earlierCallCount > 0 && shownEarlierCount === 0;
-  const leavingIndex = showsLatestOnly ? earlierCallCount - 1 : -1;
+  // A settled run gets no new call, so no call leaves it.
+  const hasLeavingCall = showsLatestOnly && !settled;
   useLayoutEffect(() => {
     const previous = known.current;
     known.current = { runKey, callCount: rows.length };
@@ -181,8 +182,8 @@ function ToolRunCalls({
   return (
     <View style={showsLatestOnly ? styles.latestCalls : null}>
       <GlideView ref={glide}>
-        {rows.slice(showsLatestOnly ? leavingIndex : earlierCallCount).map((row, index) => {
-          const leaves = showsLatestOnly && index === 0;
+        {rows.slice(hasLeavingCall ? earlierCallCount - 1 : earlierCallCount).map((row, index) => {
+          const leaves = hasLeavingCall && index === 0;
           return (
             <View
               key={row.key}

@@ -1,9 +1,9 @@
 import { describe, expect, jest, test } from "bun:test";
 import {
-  createFoldMotionController,
+  createFoldMotionStarter,
   type FoldMotion,
   foldMotion,
-  followPivot,
+  followPivots,
   initialCellShift,
   isBelowPivot,
   shiftCell,
@@ -57,29 +57,29 @@ describe("shiftCell", () => {
 
 test("covers a row that comes under the pivot during a fold", () => {
   const items = ["bottom", "answer", "run", "question"].map((key) => ({ key }));
-  const motion: FoldMotion = {
-    ...motionOf(1, { inverted: true, latestRowInView: true, delta: -80 }),
-    pivot: 2,
-  };
-  expect(followPivot(motion, items)).toBe(motion);
-  const followed = followPivot(motion, items.toSpliced(2, 0, { key: "answer:duration" }));
+  const motions: FoldMotion[] = [
+    { ...motionOf(1, { inverted: true, latestRowInView: true, delta: -80 }), pivot: 2 },
+  ];
+  // Streamed text gives new items, and the cells render for each new list of motions.
+  expect(followPivots(motions, [...items])).toBe(motions);
+  const [followed] = followPivots(motions, items.toSpliced(2, 0, { key: "answer:duration" }));
   expect(followed).toMatchObject({ pivot: 3, pivotOffset: -80 });
   expect(followed && isBelowPivot(followed, 2)).toBe(true);
-  expect(followPivot(motion, items.toSpliced(2, 1))).toBeNull();
+  expect(followPivots(motions, items.toSpliced(2, 1))).toEqual([]);
 });
 
-test("the controller runs motions that overlap, and ends each after its own time", () => {
+test("a list runs motions that overlap, and ends each after its own time", () => {
   jest.useFakeTimers();
   try {
     let motions: readonly FoldMotion[] = [];
-    const controller = createFoldMotionController((update) => {
+    const startMotion = createFoldMotionStarter((update) => {
       motions = update(motions);
     });
     const ids = () => motions.map(({ id }) => id);
     const rule = { pivot: 2, pivotKey: null, inverted: true, latestRowInView: false, delta: 40 };
-    controller.start(foldMotion(rule));
+    startMotion(foldMotion(rule));
     jest.advanceTimersByTime(200);
-    controller.start(foldMotion(rule));
+    startMotion(foldMotion(rule));
     expect(ids()).toEqual([1, 2]);
     jest.advanceTimersByTime(200);
     expect(ids()).toEqual([2]);

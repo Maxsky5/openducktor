@@ -3,6 +3,7 @@ import {
   sessionMessagesToArray,
   lastSessionMessageForTest,
 } from "../../../test-support/session-message-test-helpers";
+import { waitForExpectation } from "../../../test-support/wait-for-expectation";
 import { transcriptRowId } from "../../transcript/agent-chat-transcript-model";
 import { applyLoadedSessionHistory } from "../support/session-history-page-messages";
 import {
@@ -326,9 +327,8 @@ describe("agent-orchestrator session transcript events", () => {
       timestamp: "2026-02-22T08:00:01.000Z",
       status: { type: "busy", message: null },
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await waitForExpectation(() => expect(rowIds()).toHaveLength(1));
     const streamedRowIds = rowIds();
-    expect(streamedRowIds).toHaveLength(1);
 
     handleEvent({
       type: "assistant_part",

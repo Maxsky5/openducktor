@@ -163,6 +163,9 @@ const shadows = {
   },
 } as const;
 
+/** A curve that starts and ends gently. Reanimated and React Native build their easing from it. */
+export const EASE_IN_OUT_POINTS = [0.4, 0, 0.2, 1] as const;
+
 /** Shared motion values, so animations across the app feel related. */
 export const motion = {
   /** Press feedback. */
