@@ -173,7 +173,7 @@ describe("createTaskService direct merge", () => {
       {
         type: "suggestedSquash",
         workingDir: "/repo",
-        sourceBranch: "odt/task-1",
+        sourceBranch: "refs/heads/odt/task-1",
         targetBranch: "refs/remotes/origin/main",
       },
       { type: "status", workingDir: "/repo" },

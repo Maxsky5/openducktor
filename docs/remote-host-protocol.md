@@ -528,7 +528,7 @@ The host advertises `task.restore_worktree.v1` for `task_worktree_recovery_requi
 
 The runner advertises `worktree.fetch_target.v1` for target-verified remote fetches on `worktreeStart.inspectTask`, `worktreeStart.inspectWorkspaceRepository`, and `worktreeStart.restoreWorkspace`. Without it, the server refuses new worktrees and restores that target a remote branch or `@{upstream}`, and asks the user to update the runner. Local targets, existing worktrees, existing branches, and pinned commits stay usable.
 
-The runner advertises `task_git.update_merge_target.v1` for `taskGit.updateMergeTarget`. Without it, the server refuses a direct merge into a target branch that has a remote, and asks the user to update the runner. Direct merges into a local target stay usable.
+The runner advertises `task_git.update_merge_target.v1` for `taskGit.updateMergeTarget` and for `localTargetBranch` in the request of `git.mergeBranch`. Without it, the server refuses a direct merge into a target branch that has a remote, and asks the user to update the runner. Direct merges into a local target stay usable, and the server omits `localTargetBranch`.
 
 The runner advertises `live.side_chats.v1` for `live.sideChatFork` and active fork targets. The server sends these requests only after it accepts the capability.
 

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { RUNNER_BRANCH_INCLUDED_CAPABILITY } from "@openducktor/contracts/runner-link";
+import {
+  RUNNER_BRANCH_INCLUDED_CAPABILITY,
+  RUNNER_MERGE_TARGET_CAPABILITY,
+} from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
@@ -125,6 +128,29 @@ describe("remote Git port", () => {
 
     await Effect.runPromise(git.mergeBranch("/repo", mergeRequest({ onApplied: () => {} })));
     expect(given).toEqual(["onApplied"]);
+  });
+
+  test.each([
+    { capabilities: [RUNNER_MERGE_TARGET_CAPABILITY], given: { localTargetBranch: "main" } },
+    { capabilities: [], given: {} },
+  ])("sends the local target branch to a runner with $capabilities", async (row) => {
+    let received: GitMergeBranchRequest | undefined;
+    const git = await remoteGit(
+      {
+        mergeBranch: (_workingDir, request) =>
+          Effect.sync(() => {
+            received = request;
+            return { outcome: "merged" as const, output: "Merged." };
+          }),
+      },
+      [...row.capabilities],
+    );
+
+    await Effect.runPromise(
+      git.mergeBranch("/repo", { ...mergeRequest({}), localTargetBranch: "main" }),
+    );
+
+    expect(received).toEqual({ ...mergeRequest({}), ...row.given });
   });
 
   test("reports the merge events also when the merge fails", async () => {

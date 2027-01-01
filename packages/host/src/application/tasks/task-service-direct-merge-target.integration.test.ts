@@ -172,6 +172,35 @@ describe("direct merge into a remote target (real Git)", () => {
     expect(runGit(fixture.repo, ["rev-parse", "main^"])).toBe(localMain);
   }, 20_000);
 
+  test.each(["merge_commit", "squash", "rebase"] as const)(
+    "%s merges the branches when tags have the same names",
+    async (method) => {
+      const fixture = await createMergeFixture();
+      const { repo } = fixture;
+      const worktree = await fixture.addTaskWorktree();
+      const remoteMain = await fixture.pushMain("after-task.txt");
+      runGit(repo, ["fetch", "origin"]);
+      const unrelated = ["commit-tree", "-p", remoteMain, "-m", "Unrelated", "develop^{tree}"];
+      runGit(repo, ["tag", "main", runGit(repo, unrelated)]);
+      runGit(repo, ["tag", sourceBranch, "develop"]);
+      const service = fixture.openService(worktree);
+
+      expect(await service.merge(method)).toMatchObject({ outcome: "completed" });
+      expect(await service.publish()).toMatchObject({ status: "closed" });
+      const published = runGit(fixture.bareRemote, ["rev-parse", "refs/heads/main"]);
+      expect(runGit(repo, ["diff", "--name-only", remoteMain, published])).toBe("task.txt");
+      expect(runGit(repo, ["log", "-1", "--format=%B", published])).toBe(
+        {
+          merge_commit: `Merge branch '${sourceBranch}'`,
+          squash: "Squash task",
+          rebase: "Task work",
+        }[method],
+      );
+    },
+    // Clones, a worktree, a merge, and a push run dozens of Git processes.
+    20_000,
+  );
+
   test("merges into the target when a local branch has the name of its tracking branch", async () => {
     const fixture = await createMergeFixture();
     const worktree = await fixture.addTaskWorktree();

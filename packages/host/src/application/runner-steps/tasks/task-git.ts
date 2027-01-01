@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { TRACKING_REF_PREFIX } from "../../../domain/task";
+import { targetBranchRef, TRACKING_REF_PREFIX } from "../../../domain/task";
 import { HostValidationError } from "../../../effect/host-errors";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { TaskGitPort } from "../../../ports/task-git-port";
@@ -41,7 +41,11 @@ export const createLocalTaskGit = (
         !(yield* git.referenceExists(repoPath, targetRef));
       const suggestedSquashCommitMessage = isPruned
         ? undefined
-        : yield* git.suggestedSquashCommitMessage(repoPath, sourceBranch, targetRef);
+        : yield* git.suggestedSquashCommitMessage(
+            repoPath,
+            targetBranchRef({ branch: sourceBranch }),
+            targetRef,
+          );
       return {
         sourceBranch,
         target: {
