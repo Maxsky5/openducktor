@@ -6,6 +6,8 @@ import type { BoundGitPublication, GitPublicationProgress } from "../../ports/gi
 export type TaskCompletionState = {
   merge?: DirectMergeRecord;
   appliedTargetOid?: string;
+  /** The commit of the local target branch before the merge. */
+  previousTargetOid?: string;
   mergeUncertain?: true;
   publication?: BoundGitPublication;
   progress?: GitPublicationProgress;

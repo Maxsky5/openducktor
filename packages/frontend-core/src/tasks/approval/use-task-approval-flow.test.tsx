@@ -13,7 +13,7 @@ import {
   type TaskApprovalContext,
   type TaskApprovalContextLoadResult,
 } from "@openducktor/contracts";
-import type { HostClient } from "@openducktor/host-client";
+import { type HostClient, HostUnreachableError } from "@openducktor/host-client";
 import { waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { act } from "react";
@@ -1822,6 +1822,95 @@ describe("useTaskApprovalFlow", () => {
     await harness.unmount();
   });
 
+  test("returns to the merge choices when the host undid the merge before the push", async () => {
+    const target = { remote: "origin", branch: "main" };
+    taskApprovalContextGetMock.mockResolvedValueOnce(
+      createReadyTaskApprovalContextResult({
+        targetBranch: target,
+        publishTarget: target,
+        directMerge: {
+          method: "squash",
+          sourceBranch: "odt/TASK-1",
+          targetBranch: target,
+          mergedAt: "2026-03-12T12:00:00Z",
+        },
+      }),
+    );
+    taskApprovalContextGetMock.mockResolvedValueOnce(
+      createReadyTaskApprovalContextResult({
+        targetBranch: target,
+        publishTarget: target,
+        suggestedSquashCommitMessage: "feat: task work",
+      }),
+    );
+    taskDirectMergeCompleteMock.mockRejectedValueOnce(new Error("Nothing was pushed."));
+
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
+    await act(async () => {
+      latestHarnessValue?.openTaskApproval("TASK-1");
+      await Promise.resolve();
+    });
+    await waitForTaskApprovalModalLoaded();
+
+    await act(async () => {
+      expectCompletionModal().onCompleteDirectMerge();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(latestHarnessValue?.taskApprovalModal?.stage).toBe("approval");
+    });
+
+    expect(expectApprovalModal()).toMatchObject({
+      isSubmitting: false,
+      isMergeUndone: true,
+      errorMessage: "Nothing was pushed.",
+      mode: "direct_merge",
+      mergeMethod: "squash",
+      squashCommitMessage: "feat: task work",
+    });
+    expect(toastErrorMock).not.toHaveBeenCalled();
+
+    await harness.unmount();
+  });
+
+  test("shows a lost connection at once instead of waiting for the reconnect", async () => {
+    const target = { remote: "origin", branch: "main" };
+    taskApprovalContextGetMock.mockResolvedValueOnce(
+      createReadyTaskApprovalContextResult({
+        targetBranch: target,
+        publishTarget: target,
+        directMerge: {
+          method: "squash",
+          sourceBranch: "odt/TASK-1",
+          targetBranch: target,
+          mergedAt: "2026-03-12T12:00:00Z",
+        },
+      }),
+    );
+    taskDirectMergeCompleteMock.mockRejectedValueOnce(
+      new HostUnreachableError(new TypeError("Failed to fetch")),
+    );
+
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
+    await act(async () => {
+      latestHarnessValue?.openTaskApproval("TASK-1");
+      await Promise.resolve();
+    });
+    await waitForTaskApprovalModalLoaded();
+    // As an offline query: it stays pending until the reconnect.
+    taskApprovalContextGetMock.mockImplementation(() => new Promise(() => {}));
+
+    await act(async () => {
+      expectCompletionModal().onCompleteDirectMerge();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(expectCompletionModal().errorMessage).not.toBeNull());
+    expect(expectCompletionModal().isSubmitting).toBe(false);
+
+    await harness.unmount();
+  });
+
   test("keeps direct-merge completion recoverable when publish configuration is incomplete", async () => {
     taskApprovalContextGetMock.mockResolvedValueOnce(
       createReadyTaskApprovalContextResult({
@@ -1856,13 +1945,8 @@ describe("useTaskApprovalFlow", () => {
     expect(latestHarnessValue?.taskApprovalModal?.errorMessage).toBe(
       "The push details are missing. Open the approval again, then choose Publish and complete.",
     );
-    expect(toastErrorMock).toHaveBeenCalledWith(
-      "Could not finish merge",
-      expect.objectContaining({
-        description:
-          "The push details are missing. Open the approval again, then choose Publish and complete.",
-      }),
-    );
+    // The modal shows the error, so no toast covers its actions.
+    expect(toastErrorMock).not.toHaveBeenCalled();
 
     await harness.unmount();
   });

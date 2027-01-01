@@ -41,6 +41,8 @@ export const closeMergedTask = (
   current: TaskRecord,
   state: TaskCompletionState,
   operation: "direct-merge" | "complete-direct-merge",
+  /** The remote already has the merge, so nothing is left to push. */
+  isPublished = false,
 ) =>
   Effect.uninterruptible(
     Effect.gen(function* () {
@@ -53,13 +55,14 @@ export const closeMergedTask = (
             state.observation.phase = "publishing";
             delete state.observation.failure;
             yield* completionState.publish(state);
-            yield* services.taskGit.completePublication({
-              repoPath,
-              intent: input,
-              merge,
-              appliedTargetOid: state.appliedTargetOid,
-              state,
-            });
+            if (!isPublished)
+              yield* services.taskGit.completePublication({
+                repoPath,
+                intent: input,
+                merge,
+                appliedTargetOid: state.appliedTargetOid,
+                state,
+              });
             state.observation.phase = "cleanup";
             yield* completionState.publish(state);
             // A cleanup that kept the worktree runs again when a retry removes it.

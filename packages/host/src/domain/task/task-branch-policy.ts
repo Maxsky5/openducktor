@@ -1,4 +1,5 @@
 import { DEFAULT_BRANCH_PREFIX, type GitTargetBranch } from "@openducktor/contracts";
+import { branchRef, TRACKING_REF_PREFIX } from "../git/branch-refs";
 import { TaskPolicyError } from "./task-policy-error";
 
 export const normalizeApprovalTargetBranch = (targetBranch: GitTargetBranch): GitTargetBranch => {
@@ -49,12 +50,6 @@ export const targetBranchName = (
   defaultTargetBranch: GitTargetBranch,
 ): string => checkoutBranch(owner.targetBranch ?? defaultTargetBranch);
 
-/** The ref prefix of local branches. */
-export const LOCAL_BRANCH_REF_PREFIX = "refs/heads/";
-
-/** The branch name of a local branch ref. */
-export const localBranchName = (ref: string): string => ref.slice(LOCAL_BRANCH_REF_PREFIX.length);
-
 /**
  * The full ref of a target branch. A short name such as `main` can also match a tag or a local
  * branch named `origin/main`, so Git operations that must use the selected branch use this ref.
@@ -62,7 +57,7 @@ export const localBranchName = (ref: string): string => ref.slice(LOCAL_BRANCH_R
 export const targetBranchRef = (targetBranch: GitTargetBranch): string => {
   const branch = checkoutBranch(targetBranch);
   const remote = targetBranch.remote?.trim();
-  return remote ? `refs/remotes/${remote}/${branch}` : `refs/heads/${branch}`;
+  return remote ? `${TRACKING_REF_PREFIX}${remote}/${branch}` : branchRef(branch);
 };
 
 export const canonicalTargetBranch = (targetBranch: GitTargetBranch): string => {

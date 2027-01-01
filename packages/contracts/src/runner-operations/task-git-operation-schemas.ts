@@ -60,6 +60,33 @@ export const TASK_GIT_OPERATIONS = {
     access: "read",
   },
   /**
+   * Fetches the remote target of a direct merge and fast-forwards the local target branch to it.
+   * It fails without a change to the local branch when the two branches diverged.
+   */
+  "taskGit.updateMergeTarget": {
+    input: z.strictObject({
+      repoPath: z.string(),
+      remote: z.string(),
+      branch: z.string(),
+    }),
+    result: voidOperationResultSchema,
+  },
+  /**
+   * Undoes a direct merge that nobody pushed when its remote target got commits that the merge does
+   * not have. The outcome is `published` when each push destination has the merge, and `kept` when
+   * the merge can be pushed, only some destinations have it, or the checkout changed after it.
+   */
+  "taskGit.undoOutdatedMerge": {
+    input: z.strictObject({
+      repoPath: z.string(),
+      remote: z.string(),
+      branch: z.string(),
+      previousTargetOid: z.string(),
+      appliedTargetOid: z.string(),
+    }),
+    result: z.object({ outcome: z.enum(["kept", "published", "undone"]) }),
+  },
+  /**
    * Checks and publishes the recorded target branch of a direct merge. The runner sends the last
    * publication state as one event before the result, also when the operation fails.
    */

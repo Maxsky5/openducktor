@@ -43,6 +43,7 @@ const model = (patch: Partial<TaskApprovalApprovalModalModel>): TaskApprovalAppr
   isSubmitting: false,
   errorMessage: null,
   errorOutcomeUnknown: false,
+  isMergeUndone: false,
   removeWorktree: true,
   onRemoveWorktreeChange: () => {},
   onOpenChange: () => {},

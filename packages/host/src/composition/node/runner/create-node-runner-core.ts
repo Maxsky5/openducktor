@@ -407,7 +407,7 @@ export const createNodeRunnerCore = (
       }),
     ),
     ...createTaskGitOperationHandlers(
-      createLocalTaskGit(machine.git),
+      createLocalTaskGit(machine.git, remoteFetch),
       createLocalTaskMergeGit({ gitPort: machine.git, branchClaims, locations: machine.locations }),
     ),
     ...createWorktreeStartOperationHandlers({

@@ -51,6 +51,16 @@ export type RunnerRemoteFetchService = RemoteFetchService & {
     sourceRef?: string | undefined;
     trackingRef: string;
   }): Effect.Effect<RemoteTargetFetchResult, RemoteFetchError>;
+  /**
+   * Fetches `sourceRef` of `remote` into `trackingRef` and changes no other branch. The shared fetch
+   * of the remote uses the configured refspecs, which can also overwrite local branches.
+   */
+  fetchOnlyRef(input: {
+    repoPath: string;
+    remote: string;
+    sourceRef: string;
+    trackingRef: string;
+  }): Effect.Effect<RemoteTargetFetchResult, RemoteFetchError>;
   /** Stops active background and shared fetches during runner shutdown. */
   stop(): Effect.Effect<void>;
 };
@@ -93,16 +103,19 @@ export const createRemoteFetchService = (
       Effect.tap(() => Clock.currentTimeMillis.pipe(Effect.map((now) => fetchedAt.set(key, now)))),
     );
 
-  const runTargetRefFetch = (
-    repoPath: string,
-    remote: string,
-    sourceRef: string,
-    trackingRef: string,
-  ) =>
-    withFetchTimeout(
-      gitPort.fetchRemoteTargetRef(repoPath, remote, sourceRef, trackingRef),
-      remote,
-      { repoPath, remote, sourceRef, trackingRef },
+  const fetchOnlyRef: RunnerRemoteFetchService["fetchOnlyRef"] = ({
+    repoPath,
+    remote,
+    sourceRef,
+    trackingRef,
+  }) =>
+    targetFlights.run(
+      `${remoteFlightKey(repoPath, remote)}\u0000${sourceRef}\u0000${trackingRef}`,
+      withFetchTimeout(
+        gitPort.fetchRemoteTargetRef(repoPath, remote, sourceRef, trackingRef),
+        remote,
+        { repoPath, remote, sourceRef, trackingRef },
+      ),
     );
 
   return {
@@ -139,12 +152,14 @@ export const createRemoteFetchService = (
           const output = yield* flights.run(remoteKey, runFetch(remoteKey, repoPath, remote));
           return { outcome: "fetched", output } as const;
         }
-        const targetKey = `${remoteFlightKey(repoPath, remote)}\u0000${resolvedSourceRef}\u0000${trackingRef}`;
-        return yield* targetFlights.run(
-          targetKey,
-          runTargetRefFetch(repoPath, remote, resolvedSourceRef, trackingRef),
-        );
+        return yield* fetchOnlyRef({
+          repoPath,
+          remote,
+          sourceRef: resolvedSourceRef,
+          trackingRef,
+        });
       }),
+    fetchOnlyRef,
     stop: () => Scope.close(scope, Exit.void),
   };
 };

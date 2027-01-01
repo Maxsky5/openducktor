@@ -1,5 +1,4 @@
 import type { GitMergeMethod, GitTargetBranch } from "@openducktor/contracts";
-import { canonicalTargetBranch } from "../../lib/target-branch";
 import { taskCloseConfirmLabel } from "../details/task-close-copy";
 import {
   closeChoiceState,
@@ -93,10 +92,8 @@ export const TASK_APPROVAL_COPY = {
   cancel: "Cancel",
   recoveryFailedTitle: "Could not finish this action",
   completionFailedTitle: "Could not finish the merge",
-  localMergeReadyTitle: "Local merge ready",
-  nextStepTitle: "Next step",
-  localBranchLabel: "Local branch",
-  remoteToUpdateLabel: "Push to",
+  mergeAgainTitle: "Merge again",
+  pushLabel: "Push details",
   finishLater: "Finish later",
 } as const;
 
@@ -234,29 +231,6 @@ export const getDirectMergeCompletionContextError = (
     : null;
 };
 
-export const taskApprovalLocalMergeReadyText = (
-  localBranchName: string,
-): TaskApprovalTextWithCode => ({
-  before: "The code is already merged into ",
-  code: localBranchName,
-  after: " on this computer.",
-});
-
-export const taskApprovalCompletionNextStepText = (
-  model: Pick<TaskApprovalCompletionModalModel, "targetBranch" | "publishTarget">,
-): TaskApprovalTextWithCode =>
-  model.publishTarget
-    ? {
-        before: "Push ",
-        code: canonicalTargetBranch(model.publishTarget),
-        after: " to publish the merged target branch, then move the task to Done.",
-      }
-    : {
-        before: "Move the task to Done. The merge is already applied locally on ",
-        code: model.targetBranch?.branch ?? "",
-        after: ".",
-      };
-
 export const taskApprovalPublicationCommitLabel = (sourceOid: string): string =>
   `Commit ${sourceOid.slice(0, 12)}`;
 
@@ -269,10 +243,3 @@ export const directMergeCompletionButtonLabel = (
   if (model.publishTarget) return `Push ${publishTargetBranchName} and mark done`;
   return "Mark task done";
 };
-
-export const directMergeCompletionStageDescription = (
-  model: Pick<TaskApprovalCompletionModalModel, "publishTarget">,
-): string =>
-  model.publishTarget
-    ? "Finish later to keep the task in Human Review while the local merge stays ready to publish."
-    : "Finish later to keep the task in Human Review until you are ready to close it.";

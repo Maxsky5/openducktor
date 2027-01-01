@@ -1,10 +1,6 @@
 import { normalizePathForComparison } from "../../../domain/path-comparison";
-import {
-  LOCAL_BRANCH_REF_PREFIX,
-  localBranchName,
-  pickTaskBranch,
-  type TaskBranchMatch,
-} from "../../../domain/task";
+import { LOCAL_BRANCH_REF_PREFIX, localBranchName } from "../../../domain/git/branch-refs";
+import { pickTaskBranch, type TaskBranchMatch } from "../../../domain/task";
 import type { GitPort, GitRefTip, MachineGitPort } from "../../../ports/git-port";
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";

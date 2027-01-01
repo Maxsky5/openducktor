@@ -76,8 +76,9 @@ export const readRemoteFetchRefspecs = (
   });
 
 /**
- * Fetches one specific remote ref (`sourceRef`) into `trackingRef` without pruning unrelated
- * tracking refs. Returns `missing` when the remote no longer has `sourceRef`.
+ * Fetches one specific remote ref (`sourceRef`) into `trackingRef` and changes no other branch. The
+ * empty `--refmap` makes Git ignore the configured refspecs, which can map the same remote ref to a
+ * local branch. Returns `missing` when the remote no longer has `sourceRef`.
  */
 export const fetchRemoteTargetRef = (
   runner: GitCommandRunner,
@@ -97,6 +98,7 @@ export const fetchRemoteTargetRef = (
       [
         "fetch",
         "--no-write-fetch-head",
+        "--refmap=",
         "--end-of-options",
         remote,
         `+${sourceRef}:${trackingRef}`,

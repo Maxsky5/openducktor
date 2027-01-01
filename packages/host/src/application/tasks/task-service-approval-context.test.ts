@@ -124,8 +124,8 @@ describe("createTaskService approval context", () => {
     expect(calls).toContainEqual({
       type: "suggestedSquash",
       workingDir: "/repo",
-      sourceBranch: "odt/task-1",
-      targetBranch: "origin/release",
+      sourceBranch: "refs/heads/odt/task-1",
+      targetBranch: "refs/remotes/origin/release",
     });
   });
   test("loads approval context from recorded direct merge metadata", async () => {
@@ -411,8 +411,8 @@ test.each([
       {
         type: "message",
         repoPath: "/repo",
-        sourceBranch: "odt/task-1",
-        targetBranch: "upstream/release",
+        sourceBranch: "refs/heads/odt/task-1",
+        targetBranch: "refs/remotes/upstream/release",
       },
     ]);
   },

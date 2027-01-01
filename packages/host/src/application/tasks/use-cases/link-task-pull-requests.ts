@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
-import { localBranchName } from "../../../domain/task/task-branch-policy";
+import { localBranchName } from "../../../domain/git/branch-refs";
 import type { PullRequestSync } from "../sync/pull-request-sync-target";
 import { groupSyncCandidates } from "../sync/task-sync-targets";
 import type { TaskServiceError, TaskServiceUseCaseInput } from "../task-service";

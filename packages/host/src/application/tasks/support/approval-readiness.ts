@@ -1,9 +1,9 @@
 import type { RepoConfig, TaskMetadataPayload } from "@openducktor/contracts";
 import { Effect, Equal, Exit } from "effect";
 import {
-  canonicalTargetBranch,
   ensureCleanTaskWorktree,
   normalizeApprovalTargetBranch,
+  targetBranchRef,
 } from "../../../domain/task";
 import { requireCheckout } from "../../../domain/workspace-checkout";
 import { HostValidationError } from "../../../effect/host-errors";
@@ -36,7 +36,7 @@ export const loadLiveApprovalPreparation = (
         const liveTarget = yield* loadTaskTargetBranch(repoConfig, { repoPath, task: current });
         const targetBranch = normalizeApprovalTargetBranch(liveTarget.branch);
         const publishTarget = targetBranch.remote ? targetBranch : undefined;
-        return { targetBranch, publishTarget, targetRef: canonicalTargetBranch(targetBranch) };
+        return { targetBranch, publishTarget, targetRef: targetBranchRef(targetBranch) };
       }),
     );
     const branch = yield* dependencies.taskGit.readApprovalBranch({

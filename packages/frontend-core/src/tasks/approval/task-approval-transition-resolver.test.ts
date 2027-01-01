@@ -39,6 +39,7 @@ const openState = (overrides: Partial<Extract<TaskApprovalFlowState, { kind: "op
     squashCommitMessageTouched: false,
     errorMessage: null,
     errorOutcomeUnknown: false,
+    isMergeUndone: false,
     approvalContext: approvalContext(),
     approvalContextError: null,
     workspaceIdentity: { workspaceId: "workspace-repo" },

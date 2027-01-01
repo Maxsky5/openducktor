@@ -528,6 +528,8 @@ The host advertises `task.restore_worktree.v1` for `task_worktree_recovery_requi
 
 The runner advertises `worktree.fetch_target.v1` for target-verified remote fetches on `worktreeStart.inspectTask`, `worktreeStart.inspectWorkspaceRepository`, and `worktreeStart.restoreWorkspace`. Without it, the server refuses new worktrees and restores that target a remote branch or `@{upstream}`, and asks the user to update the runner. Local targets, existing worktrees, existing branches, and pinned commits stay usable.
 
+The runner advertises `task_git.update_merge_target.v1` for `taskGit.updateMergeTarget`, `taskGit.undoOutdatedMerge`, and `localTargetBranch` in the request of `git.mergeBranch`. Without it, the server refuses a direct merge into a target branch that has a remote, and asks the user to update the runner. Direct merges into a local target stay usable, and the server omits `localTargetBranch`.
+
 The runner advertises `live.side_chats.v1` for `live.sideChatFork` and active fork targets. The server sends these requests only after it accepts the capability.
 
 The server advertises its subagent API with `session.subagents.v1`. The client and server also check `live.subagents.v2` on the selected runner. Version 2 requires [explicit effort selection](external-mcp.md#subagent-tools) in the managed MCP tools. With this capability, the runner can verify a parent or handoff source, enforce a delegated activation, and return its permission binding. Only the server can identify an automatic notice. Without this capability, the server omits the subagent tools from workflow prompts, launch policies, and `session.policyRead` replies.

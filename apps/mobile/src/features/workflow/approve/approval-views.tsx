@@ -8,15 +8,12 @@ import { RESULT_UNKNOWN_TITLE } from "@openducktor/frontend-core/lib/command-out
 import { canonicalTargetBranch } from "@openducktor/frontend-core/lib/target-branch";
 import {
   directMergeCompletionButtonLabel,
-  directMergeCompletionStageDescription,
   getDirectMergeCompletionContextError,
   directMergeCompletionConfirmDisabled,
   missingWorktreeConfirmDisabled,
   TASK_APPROVAL_COPY as COPY,
   type TaskApprovalTextWithCode,
-  taskApprovalCompletionNextStepText,
   taskApprovalGeneratePullRequestNotice,
-  taskApprovalLocalMergeReadyText,
   taskApprovalPublicationCommitLabel,
   taskApprovalSquashCommitHint,
   taskApprovalUncommittedChangesMessage,
@@ -39,8 +36,6 @@ import { Children, type ReactElement, type ReactNode } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useLinkOpener } from "@/rich-content/links/use-link-opener";
-import { useAppTheme } from "@/theme/app-theme-context";
-import { withAlpha } from "@/theme/color-alpha";
 import { Button } from "@/ui/button";
 import { SegmentedControl, TextField } from "@/ui/fields";
 import { Icon, type IconName } from "@/ui/icon";
@@ -92,29 +87,6 @@ const errorNotice = (model: TaskApprovalModalModel, title: string): ReactElement
       message={model.errorMessage}
     />
   ) : null;
-
-/** The desktop status panel of a step that is done: a tinted card with an icon, a title, and a body. */
-function TonePanel({ title, children }: { title: string; children: ReactNode }): ReactElement {
-  const { desktop } = useAppTheme();
-  return (
-    <View
-      style={[
-        styles.tonePanel,
-        { borderColor: desktop.infoBorder, backgroundColor: desktop.infoSurface },
-      ]}
-    >
-      <View style={[styles.toneIcon, { borderColor: withAlpha(desktop.infoBorder, 0.6) }]}>
-        <Icon name="check" size={20} colorValue={desktop.infoMuted} />
-      </View>
-      <View style={styles.toneText}>
-        <Text variant="subhead" weight="semibold" style={{ color: desktop.infoSurfaceForeground }}>
-          {title}
-        </Text>
-        {children}
-      </View>
-    </View>
-  );
-}
 
 /** The labeled group of one approval choice, as the desktop sections. */
 function ChoiceSection({ label, children }: { label: string; children: ReactNode }) {
@@ -182,7 +154,11 @@ export function ApprovalStep({
             message={taskApprovalUncommittedChangesMessage(model.uncommittedFileCount)}
           />
         ) : null}
-        {errorNotice(model, COPY.approvalFailedTitle)}
+        {model.errorMessage && model.isMergeUndone ? (
+          <Callout tone="warning" title={COPY.mergeAgainTitle} message={model.errorMessage} />
+        ) : (
+          errorNotice(model, COPY.approvalFailedTitle)
+        )}
       </Notices>
       <FormBody>
         <ApprovalChoiceForm
@@ -421,29 +397,8 @@ export function MissingWorktreeStep({
   );
 }
 
-/** One branch box of the completion step, as the desktop local and remote boxes. */
-function BranchBox({
-  label,
-  value,
-  children,
-}: {
-  label: string;
-  value: string;
-  children?: ReactNode;
-}) {
-  return (
-    <View style={styles.branchBox}>
-      <SectionLabel text={label} />
-      <Text variant="mono" selectable>
-        {value}
-      </Text>
-      {children}
-    </View>
-  );
-}
-
-/** The remote branch that the completion updates, with the commit and the remotes it pushes to. */
-function PublishTarget({
+/** The branch that the push sends, the remote branch that gets it, and where the remote is. */
+function PushSummary({
   target,
   preview,
 }: {
@@ -451,25 +406,23 @@ function PublishTarget({
   preview: TaskApprovalCompletionModalModel["publicationPreview"];
 }): ReactElement {
   return (
-    <>
-      <View style={styles.arrow}>
-        <Icon name="arrow-down" size={16} color="tertiaryLabel" />
-      </View>
-      <BranchBox label={COPY.remoteToUpdateLabel} value={canonicalTargetBranch(target)}>
-        {preview ? (
-          <View style={styles.preview}>
-            <Text variant="footnote" tone="tertiary">
-              {taskApprovalPublicationCommitLabel(preview.sourceOid)}
+    <FormPanel>
+      <Text variant="mono" selectable>
+        {`${target.branch} → ${canonicalTargetBranch(target)}`}
+      </Text>
+      {preview ? (
+        <View style={styles.preview}>
+          <Text variant="footnote" tone="tertiary">
+            {taskApprovalPublicationCommitLabel(preview.sourceOid)}
+          </Text>
+          {preview.destinations.map((destination) => (
+            <Text key={destination.identity} variant="footnote" tone="tertiary">
+              {destination.label}
             </Text>
-            {preview.destinations.map((destination) => (
-              <Text key={destination.identity} variant="footnote" tone="tertiary">
-                {destination.label}
-              </Text>
-            ))}
-          </View>
-        ) : null}
-      </BranchBox>
-    </>
+          ))}
+        </View>
+      ) : null}
+    </FormPanel>
   );
 }
 
@@ -487,10 +440,8 @@ export function CompletionStep({
 }): ReactElement {
   const busy = model.isSubmitting;
   const contextError = getDirectMergeCompletionContextError(model);
-  const localBranch = model.targetBranch?.branch ?? "";
   return (
     <ActionForm
-      note={directMergeCompletionStageDescription(model)}
       secondary={
         <Button
           label={COPY.finishLater}
@@ -504,8 +455,7 @@ export function CompletionStep({
       primary={
         <Button
           label={directMergeCompletionButtonLabel(model)}
-          variant="warning"
-          icon="circle-check-big"
+          icon={model.publishTarget ? "upload" : "circle-check-big"}
           size="lg"
           loading={busy}
           command
@@ -525,19 +475,9 @@ export function CompletionStep({
       <FormBody>
         {contextError || isPreparing ? null : (
           <>
-            <TonePanel title={COPY.localMergeReadyTitle}>
-              <CodeText text={taskApprovalLocalMergeReadyText(localBranch)} tone="label" />
-            </TonePanel>
-            <FormPanel>
-              <Text variant="subhead" weight="semibold">
-                {COPY.nextStepTitle}
-              </Text>
-              <CodeText text={taskApprovalCompletionNextStepText(model)} />
-              <BranchBox label={COPY.localBranchLabel} value={localBranch} />
-              {model.publishTarget ? (
-                <PublishTarget target={model.publishTarget} preview={model.publicationPreview} />
-              ) : null}
-            </FormPanel>
+            {model.publishTarget ? (
+              <PushSummary target={model.publishTarget} preview={model.publicationPreview} />
+            ) : null}
             <TaskCleanupChoice
               impact={impact}
               removeWorktree={model.removeWorktree}
@@ -665,36 +605,6 @@ const styles = StyleSheet.create((theme) => ({
   cards: { gap: theme.space.md },
   squash: { minHeight: 112, textAlignVertical: "top" },
   body: { minHeight: 200, textAlignVertical: "top" },
-  tonePanel: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: theme.space.lg,
-    padding: theme.space.xl,
-    borderRadius: theme.radius.xl,
-    borderCurve: "continuous",
-    borderWidth: 1,
-  },
-  toneIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: theme.radius.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: withAlpha(theme.desktop.raised, 0.7),
-  },
-  toneText: { flex: 1, gap: 6 },
-  branchBox: {
-    gap: theme.space.sm,
-    padding: theme.space.lg,
-    borderRadius: theme.radius.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.border,
-    backgroundColor: theme.colors.panelFill,
-  },
-  arrow: { alignItems: "center" },
   preview: { gap: 2 },
   file: { flexDirection: "row", alignItems: "flex-start", gap: theme.space.sm },
   fileName: { flex: 1 },

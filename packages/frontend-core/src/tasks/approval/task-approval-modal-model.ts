@@ -120,6 +120,7 @@ export const buildTaskApprovalModalModel = ({
     squashCommitMessageTouched: state.squashCommitMessageTouched,
     hasSuggestedSquashCommitMessage: approvalContext?.suggestedSquashCommitMessage != null,
     targetBranch: approvalContext?.targetBranch ?? null,
+    isMergeUndone: state.isMergeUndone,
     onModeChange: (mode) => dispatch({ type: "set_mode", mode }),
     onMergeMethodChange: (mergeMethod) => dispatch({ type: "set_merge_method", mergeMethod }),
     onPullRequestDraftModeChange: (pullRequestDraftMode) =>

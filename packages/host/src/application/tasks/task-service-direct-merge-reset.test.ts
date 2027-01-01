@@ -286,9 +286,9 @@ describe("task completion recovery and reset", () => {
             return mergeBranch(runner, repo, {
               ...request,
               sourceWorkingDirectory: worktree,
-              onApplied: (oid) => {
+              onApplied: (oid, previousOid) => {
                 appliedTargetOid = oid;
-                request.onApplied?.(oid);
+                request.onApplied?.(oid, previousOid);
               },
             });
           },

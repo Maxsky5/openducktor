@@ -857,7 +857,10 @@ describe("createGitCliAdapter", () => {
               "status --porcelain=v1 -z --untracked-files=all --find-renames": "",
               "switch --end-of-options main": "",
               "branch --show-current": "main\n",
-              "merge --no-ff --end-of-options odt/task-1": "Merge made by recursive.\n",
+              "rev-parse --verify --end-of-options refs/heads/odt/task-1^{commit}": "abc123\n",
+              "fmt-merge-msg --no-log": "Merge branch 'odt/task-1'\n",
+              "merge --no-ff -m Merge branch 'odt/task-1' --end-of-options refs/heads/odt/task-1":
+                "Merge made by recursive.\n",
             }[command] ?? "",
           stderr: "",
         });
@@ -882,7 +885,9 @@ describe("createGitCliAdapter", () => {
       "branch --show-current",
       "rev-parse HEAD",
       "rev-parse HEAD",
-      "merge --no-ff --end-of-options odt/task-1",
+      "rev-parse --verify --end-of-options refs/heads/odt/task-1^{commit}",
+      "fmt-merge-msg --no-log",
+      "merge --no-ff -m Merge branch 'odt/task-1' --end-of-options refs/heads/odt/task-1",
       "rev-parse HEAD",
     ]);
   });
@@ -891,7 +896,7 @@ describe("createGitCliAdapter", () => {
     const git = createGitCliAdapter({
       runner: (_workingDirectory, args) => {
         const command = args.join(" ");
-        if (command === "merge --squash --end-of-options odt/task-1") {
+        if (command === "merge --squash --end-of-options refs/heads/odt/task-1") {
           mergeFailed = true;
           return Effect.succeed({
             ok: false,

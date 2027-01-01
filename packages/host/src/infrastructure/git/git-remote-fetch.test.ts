@@ -144,6 +144,7 @@ describe("remote fetch without prompts", () => {
     expect(calls.find((call) => call.args[0] === "fetch")?.args).toEqual([
       "fetch",
       "--no-write-fetch-head",
+      "--refmap=",
       "--end-of-options",
       "origin",
       "+refs/heads/main:refs/remotes/origin/stable",

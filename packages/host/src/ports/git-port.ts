@@ -137,9 +137,12 @@ export type GitPublicationProgress = {
 type RemoteBranchObservation = { destinationIdentity: string; oid: string | null };
 export type GitMergeBranchRequest = {
   onWorkIssued?: () => void;
-  onApplied?: (targetOid: string) => void;
+  /** `previousOid` is the target commit before the merge. An older runner does not send it. */
+  onApplied?: (targetOid: string, previousOid?: string) => void;
   sourceBranch: string;
   targetBranch: string;
+  /** The local branch that gets the merge. Without it, Git finds it from `targetBranch`. */
+  localTargetBranch?: string;
   sourceWorkingDirectory?: string;
   method: GitMergeMethod;
   squashCommitMessage?: string;
@@ -374,6 +377,16 @@ export type MachineGitPort = {
     branch: string,
     create: boolean,
   ): Effect.Effect<GitCurrentBranch, GitPortError>;
+  /**
+   * Moves the checked-out branch forward to `reference`. A branch that has `reference` stays as it
+   * is. It fails when the two diverged.
+   */
+  fastForward(workingDir: string, reference: string): Effect.Effect<void, GitPortError>;
+  /**
+   * Moves the checked-out branch back to `commitOid`. It fails without a change when that would
+   * overwrite an uncommitted change.
+   */
+  resetKeep(workingDir: string, commitOid: string): Effect.Effect<void, GitPortError>;
   restoreWorktreeToReference(
     workingDirectory: string,
     reference: string,
@@ -390,8 +403,8 @@ export type MachineGitPort = {
    */
   fetchRemote(repoPath: string, remote: string): Effect.Effect<string, GitPortError>;
   /**
-   * Fetches one remote ref (`sourceRef`) into `trackingRef` without pruning unrelated tracking
-   * refs. Returns `missing` when the remote ref no longer exists.
+   * Fetches one remote ref (`sourceRef`) into `trackingRef` and changes no other branch, whatever
+   * the configured refspecs are. Returns `missing` when the remote ref no longer exists.
    */
   fetchRemoteTargetRef(
     repoPath: string,

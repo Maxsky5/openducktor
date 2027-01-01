@@ -89,11 +89,15 @@ OpenDucktor checks the task branches of each open workspace when it starts, then
 
 <Steps>
 <Step>Select a merge method: **Merge commit**, **Squash**, or **Rebase**. For **Squash**, enter the **Squash commit message**.</Step>
-<Step>Select <Action>Merge locally</Action>. OpenDucktor merges the task branch into your local target branch.</Step>
+<Step>Select <Action>Merge locally</Action>. If the target branch has a remote, OpenDucktor first brings your local target branch up to date with it. OpenDucktor then merges the task branch into your local target branch.</Step>
 <Step>If the target branch has a remote, select <Action>Push main and mark done</Action>. The button shows the name of your target branch. Without a remote, the task moves to <Status of="closed" /> at once.</Step>
 </Steps>
 
 <Action>Finish later</Action> closes the dialog before the push. The merge stays in your local target branch, and the task stays in <Status of="human_review" />. Until you push, no agent session of the task can start. The task offers only <Action>Approve Task</Action>, <Action>Close Task</Action>, <Action>Reset Implementation</Action>, and the actions that open its sessions. Select <Action>Approve Task</Action> again to push.
+
+If OpenDucktor cannot fetch the target branch, or if your local branch and the remote branch have diverged, the merge does not start. Your branches stay unchanged. Follow the message, then select <Action>Merge locally</Action> again.
+
+If the remote branch gets new commits after the merge and before your push, OpenDucktor pushes nothing and undoes the local merge. The dialog goes back to the merge methods. Select <Action>Merge locally</Action> again to include the new commits. If you changed the branch after the merge, the merge stays, and a message shows the problem. If you already pushed the merge yourself, the task moves to <Status of="closed" />.
 
 If the merge stops on conflicts, see [Resolve a conflict](#git-conflicts). To change the merge method that the dialog selects first, see [Default merge method](/settings-reference/#git-default-merge-method).
 

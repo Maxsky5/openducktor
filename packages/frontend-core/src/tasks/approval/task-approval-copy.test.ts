@@ -2,10 +2,8 @@ import { worktreeOwnersRead } from "../../test-support/worktree-owners-read";
 import { describe, expect, test } from "bun:test";
 import {
   directMergeCompletionButtonLabel,
-  directMergeCompletionStageDescription,
   getDirectMergeCompletionContextError,
   getTaskApprovalSubmitState,
-  taskApprovalCompletionNextStepText,
   taskApprovalGeneratePullRequestNotice,
   taskApprovalModeOptions,
   taskApprovalPullRequestDraftOptions,
@@ -59,6 +57,7 @@ const approvalModel = (
   isSubmitting: false,
   errorMessage: null,
   errorOutcomeUnknown: false,
+  isMergeUndone: false,
   removeWorktree: true,
   onRemoveWorktreeChange: noop,
   onOpenChange: noop,
@@ -223,34 +222,24 @@ describe("approval texts", () => {
   });
 
   test("describes direct merge completion with and without a publish target", () => {
-    const local = { targetBranch: { remote: "origin", branch: "main" }, publishTarget: null };
-    const publish = { ...local, publishTarget: { remote: "origin", branch: "main" } };
-    expect(taskApprovalCompletionNextStepText(local).code).toBe("main");
-    expect(taskApprovalCompletionNextStepText(publish)).toEqual({
-      before: "Push ",
-      code: "origin/main",
-      after: " to publish the merged target branch, then move the task to Done.",
-    });
+    const publishTarget = { remote: "origin", branch: "main" };
     expect(directMergeCompletionButtonLabel({ isSubmitting: false, publishTarget: null })).toBe(
       "Mark task done",
     );
     expect(
       directMergeCompletionButtonLabel({
         isSubmitting: false,
-        publishTarget: publish.publishTarget,
+        publishTarget,
       }),
     ).toBe("Push main and mark done");
     expect(
       directMergeCompletionButtonLabel({
         isSubmitting: true,
-        publishTarget: publish.publishTarget,
+        publishTarget,
       }),
     ).toBe("Pushing main…");
     expect(directMergeCompletionButtonLabel({ isSubmitting: true, publishTarget: null })).toBe(
       "Completing merge…",
-    );
-    expect(directMergeCompletionStageDescription({ publishTarget: null })).toContain(
-      "until you are ready to close it",
     );
   });
 

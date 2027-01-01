@@ -1,11 +1,9 @@
 import { Effect, Fiber } from "effect";
-import { LOCAL_BRANCH_REF_PREFIX } from "../../domain/task";
+import { LOCAL_BRANCH_REF_PREFIX, TRACKING_REF_PREFIX } from "../../domain/git/branch-refs";
 import { HostValidationError } from "../../effect/host-errors";
 import type { MachineGitPort, GitPortError } from "../../ports/git-port";
 import type { BranchRefNames } from "../../ports/worktree-start-port";
 import { namingFailureNotice, type NamingRepoConfig, type NamingService } from "./naming-service";
-
-const REMOTE_REF_PREFIX = "refs/remotes/";
 
 export type BranchNamingDependencies = {
   naming: NamingService;
@@ -14,7 +12,7 @@ export type BranchNamingDependencies = {
 };
 
 /** The refs that `readBranchRefNames` lists: every local branch and every remote-tracking ref. */
-const BRANCH_REF_PATTERNS = [LOCAL_BRANCH_REF_PREFIX, REMOTE_REF_PREFIX];
+const BRANCH_REF_PATTERNS = [LOCAL_BRANCH_REF_PREFIX, TRACKING_REF_PREFIX];
 
 /** Lists the branch refs and the remote names of the checkout `repoPath`, in two parallel calls. */
 export const readBranchRefNames = (
@@ -121,7 +119,7 @@ type TakenBranchNames = ReadonlySet<string>;
  * on `origin/fix`. Empty for a ref of no configured remote.
  */
 const remoteBranchNames = (ref: string, remotes: readonly string[]): string[] => {
-  const path = ref.slice(REMOTE_REF_PREFIX.length);
+  const path = ref.slice(TRACKING_REF_PREFIX.length);
   return remotes
     .filter((name) => path.startsWith(`${name}/`))
     .map((name) => path.slice(name.length + 1));

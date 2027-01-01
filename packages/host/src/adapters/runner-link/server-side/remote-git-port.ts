@@ -1,4 +1,7 @@
-import { RUNNER_BRANCH_INCLUDED_CAPABILITY } from "@openducktor/contracts/runner-link";
+import {
+  RUNNER_BRANCH_INCLUDED_CAPABILITY,
+  RUNNER_MERGE_TARGET_CAPABILITY,
+} from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import type { HostOperationError } from "../../../effect/host-errors";
 import type { RemoteFetchService } from "../../../application/git/remote-fetch-service";
@@ -46,21 +49,27 @@ export const createRemoteGitPort = (
     getCurrentBranch: (workingDir, readContext) =>
       call("git.getCurrentBranch", { workingDir, readContext }),
     getStatus: (workingDir, readContext) => call("git.getStatus", { workingDir, readContext }),
-    mergeBranch: (workingDir, { onWorkIssued, onApplied, ...request }) =>
-      call(
-        "git.mergeBranch",
-        {
-          workingDir,
-          request,
-          reportWorkIssued: onWorkIssued !== undefined,
-          reportApplied: onApplied !== undefined,
-        },
-        onWorkIssued || onApplied
-          ? (event) => {
-              if (event.kind === "workIssued") onWorkIssued?.();
-              else onApplied?.(event.targetOid);
-            }
-          : undefined,
+    mergeBranch: (workingDir, { onWorkIssued, onApplied, localTargetBranch, ...request }) =>
+      Effect.flatMap(capabilities, (current) =>
+        call(
+          "git.mergeBranch",
+          {
+            workingDir,
+            // Without the field, the runner finds the local branch from `targetBranch`.
+            request:
+              localTargetBranch !== undefined && current.has(RUNNER_MERGE_TARGET_CAPABILITY)
+                ? { ...request, localTargetBranch }
+                : request,
+            reportWorkIssued: onWorkIssued !== undefined,
+            reportApplied: onApplied !== undefined,
+          },
+          onWorkIssued || onApplied
+            ? (event) => {
+                if (event.kind === "workIssued") onWorkIssued?.();
+                else onApplied?.(event.targetOid, event.previousOid);
+              }
+            : undefined,
+        ),
       ),
     listRefTips: (repoPath, patterns) => call("git.listRefTips", { repoPath, patterns }),
     pushBranch: (workingDir, branch, options) =>

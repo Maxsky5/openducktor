@@ -45,6 +45,8 @@ export const gitPublicationProgressSchema = z.object({
 const gitMergeBranchRequestSchema = z.object({
   sourceBranch: z.string(),
   targetBranch: z.string(),
+  /** The local branch that gets the merge. An older server sends only `targetBranch`. */
+  localTargetBranch: z.string().exactOptional(),
   sourceWorkingDirectory: z.string().exactOptional(),
   method: gitMergeMethodSchema,
   squashCommitMessage: z.string().exactOptional(),
@@ -53,7 +55,12 @@ const gitMergeBranchRequestSchema = z.object({
 /** An event of `git.mergeBranch`, in place of the callbacks of `GitMergeBranchRequest`. */
 export const gitMergeBranchEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("workIssued") }),
-  z.object({ kind: z.literal("applied"), targetOid: z.string() }),
+  z.object({
+    kind: z.literal("applied"),
+    targetOid: z.string(),
+    /** The target commit before the merge. An older runner does not send it. */
+    previousOid: z.string().exactOptional(),
+  }),
 ]);
 
 const workingDir = { workingDir: z.string() };
