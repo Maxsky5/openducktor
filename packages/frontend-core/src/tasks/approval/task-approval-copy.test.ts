@@ -2,7 +2,6 @@ import { worktreeOwnersRead } from "../../test-support/worktree-owners-read";
 import { describe, expect, test } from "bun:test";
 import {
   directMergeCompletionButtonLabel,
-  directMergeCompletionStageDescription,
   getDirectMergeCompletionContextError,
   getTaskApprovalSubmitState,
   taskApprovalGeneratePullRequestNotice,
@@ -241,9 +240,6 @@ describe("approval texts", () => {
     ).toBe("Pushing main…");
     expect(directMergeCompletionButtonLabel({ isSubmitting: true, publishTarget: null })).toBe(
       "Completing merge…",
-    );
-    expect(directMergeCompletionStageDescription({ publishTarget: null })).toContain(
-      "You can finish later.",
     );
   });
 

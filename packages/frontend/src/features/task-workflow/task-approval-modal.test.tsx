@@ -261,7 +261,6 @@ describe("TaskApprovalModal", () => {
     expect(html).toContain("origin/beta");
     expect(html).toContain("/reviewed.git");
     expect(html).toContain("Push beta and mark done");
-    expect(html).toContain("You can push later.");
   });
 
   test("asks to merge again after the host undid the merge, and not as a failure", () => {

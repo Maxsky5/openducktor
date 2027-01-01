@@ -275,7 +275,6 @@ export function PublishSheet({
         />
       }
       hidden={hidden}
-      note="You can push later. The task stays open until then."
       secondary={<SheetButton variant="outline" label={APPROVAL_TEXT.finishLater} />}
       primary={
         <SheetButton

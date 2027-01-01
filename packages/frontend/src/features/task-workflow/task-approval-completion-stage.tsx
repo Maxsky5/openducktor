@@ -3,7 +3,6 @@ import {
   TASK_APPROVAL_COPY as COPY,
   directMergeCompletionButtonLabel,
   directMergeCompletionConfirmDisabled,
-  directMergeCompletionStageDescription,
   getDirectMergeCompletionContextError,
   taskApprovalPublicationCommitLabel,
 } from "@openducktor/frontend-core/tasks/approval/task-approval-copy";
@@ -14,7 +13,11 @@ import type { ReactElement } from "react";
 import { TaskCleanupChoice } from "@/components/features/task-details/task-close-confirm-content";
 import { Button } from "@/components/ui/button";
 import { DialogBody, DialogFooter } from "@/components/ui/dialog";
-import { STAGE_BODY_CLASS, STAGE_CONTENT_CLASS } from "./task-approval-stage-controls";
+import {
+  STAGE_ACTIONS_FOOTER_CLASS,
+  STAGE_BODY_CLASS,
+  STAGE_CONTENT_CLASS,
+} from "./task-approval-stage-controls";
 
 /** The stage that publishes a recorded local merge and closes the task. */
 export function TaskApprovalCompletionStage({
@@ -42,33 +45,27 @@ export function TaskApprovalCompletionStage({
         />
       </DialogBody>
 
-      <DialogFooter className="mt-0 flex-col gap-3 border-t border-border/80 px-6 py-4 sm:flex-row sm:items-center sm:px-8">
-        <p className="text-sm text-muted-foreground">
-          {directMergeCompletionStageDescription(model)}
-        </p>
-
-        <div className="flex w-full flex-col-reverse gap-2 [&>button]:w-full sm:w-auto sm:flex-row sm:items-center sm:justify-end sm:[&>button]:w-auto">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={model.isSubmitting}
-            onClick={model.onSkipDirectMergeCompletion}
-          >
-            {COPY.finishLater}
-          </Button>
-          <Button
-            type="button"
-            disabled={completionActionDisabled}
-            onClick={model.onCompleteDirectMerge}
-          >
-            {model.isSubmitting ? (
-              <LoaderCircle className="animate-spin" data-icon="inline-start" />
-            ) : (
-              <ConfirmIcon data-icon="inline-start" />
-            )}
-            {directMergeCompletionButtonLabel(model)}
-          </Button>
-        </div>
+      <DialogFooter className={STAGE_ACTIONS_FOOTER_CLASS}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={model.isSubmitting}
+          onClick={model.onSkipDirectMergeCompletion}
+        >
+          {COPY.finishLater}
+        </Button>
+        <Button
+          type="button"
+          disabled={completionActionDisabled}
+          onClick={model.onCompleteDirectMerge}
+        >
+          {model.isSubmitting ? (
+            <LoaderCircle className="animate-spin" data-icon="inline-start" />
+          ) : (
+            <ConfirmIcon data-icon="inline-start" />
+          )}
+          {directMergeCompletionButtonLabel(model)}
+        </Button>
       </DialogFooter>
     </>
   );

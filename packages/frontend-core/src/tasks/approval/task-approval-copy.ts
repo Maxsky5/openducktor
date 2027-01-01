@@ -243,10 +243,3 @@ export const directMergeCompletionButtonLabel = (
   if (model.publishTarget) return `Push ${publishTargetBranchName} and mark done`;
   return "Mark task done";
 };
-
-export const directMergeCompletionStageDescription = (
-  model: Pick<TaskApprovalCompletionModalModel, "publishTarget">,
-): string =>
-  model.publishTarget
-    ? "You can push later. The task stays open until then."
-    : "You can finish later. The task stays open until then.";

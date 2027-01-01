@@ -8,7 +8,6 @@ import { RESULT_UNKNOWN_TITLE } from "@openducktor/frontend-core/lib/command-out
 import { canonicalTargetBranch } from "@openducktor/frontend-core/lib/target-branch";
 import {
   directMergeCompletionButtonLabel,
-  directMergeCompletionStageDescription,
   getDirectMergeCompletionContextError,
   directMergeCompletionConfirmDisabled,
   missingWorktreeConfirmDisabled,
@@ -443,7 +442,6 @@ export function CompletionStep({
   const contextError = getDirectMergeCompletionContextError(model);
   return (
     <ActionForm
-      note={directMergeCompletionStageDescription(model)}
       secondary={
         <Button
           label={COPY.finishLater}
