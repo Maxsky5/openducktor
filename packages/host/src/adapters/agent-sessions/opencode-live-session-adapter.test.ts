@@ -542,6 +542,44 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
       await Effect.runPromise(prepared.adapter.releaseRuntime());
     }
   });
+  test("keeps a pending approval usable when the workflow tree is unread", async () => {
+    const harness = createRuntimeHarness({
+      readSessionSources: async () => ({ sources: [], failures: [], unread: [ref] }),
+    });
+    const prepared = await prepareTestAdapter(harness.prepareRuntime);
+    const { adapter } = prepared;
+    try {
+      await Effect.runPromise(
+        adapter.resumeSession({
+          resumeMode: "reattach",
+          ...ref,
+          sessionScope: {
+            kind: "workflow",
+            workspaceId: ref.workspaceId,
+            taskId: "task-1",
+            role: "build",
+          },
+        }),
+      );
+      await Effect.runPromise(prepared.startForwarding());
+      await emitApproval(harness);
+      const before = await Effect.runPromise(adapter.readSnapshot(ref));
+      const requestId = before.type === "live" && before.session.pendingApprovals[0]?.requestId;
+      if (!requestId || !adapter.refreshSnapshots)
+        throw new Error("Expected a pending approval and refresh support.");
+      await Effect.runPromise(
+        adapter.refreshSnapshots({ runnerId: ref.runnerId, workspaceId: ref.workspaceId }),
+      );
+      expect(await Effect.runPromise(adapter.readSnapshot(ref))).toEqual(before);
+      await Effect.runPromise(
+        adapter.replyApproval({ ...ref, requestId, outcome: "approve_once" }),
+      );
+      expect(harness.approvalReplies[0]?.nativeRequestId).toBe("permission-1");
+    } finally {
+      await Effect.runPromise(adapter.releaseRuntime());
+    }
+  });
+
   test("invalidates old pending occurrences on reconnect even when native IDs stay the same", async () => {
     const harness = createRuntimeHarness();
     const prepared = await prepareTestAdapter(harness.prepareRuntime);

@@ -48,8 +48,10 @@ export const RUNNER_USAGE_WINDOW = "usage.window.v1";
 /** The runner reads `usage.read` without a start, from its earliest activity. */
 export const RUNNER_USAGE_ALL_TIME = "usage.all_time.v1";
 export const RUNNER_SIDE_CHAT_START_ID = "live.side_chat_start_id.v1";
+export const RUNNER_TASK_RESTORE_CAPABILITY = "worktree.restore_task.v1";
 export const RUNNER_CAPABILITIES = [
   RUNNER_TRANSFER_CAPABILITY,
+  RUNNER_TASK_RESTORE_CAPABILITY,
   GIT_FILE_PATCH_CAPABILITY,
   REMOTE_BROWSER_CAPABILITY,
   RUNNER_SIDE_CHATS_CAPABILITY,

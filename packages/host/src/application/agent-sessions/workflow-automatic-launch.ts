@@ -64,7 +64,7 @@ export const resolveAutomaticLaunch = (
         workflow.launchAction(automation.launchActionId, latest?.role ?? automation.roles[0]),
       catch: (cause) => launchValidationError(errorMessage(cause)),
     });
-    return { kind: "resolved" as const, action, latest };
+    return { kind: "resolved" as const, action, latest, sessions: records };
   });
 
 /** Autopilot applies the same start rules as the manual start modal. */
@@ -136,7 +136,7 @@ export const decideAutomaticLaunch = (
     if (action.requiresWorktree && !continuation)
       return {
         kind: "skipped" as const,
-        reason: `${roleLabel} continuation cannot start until a task worktree exists for task ${request.taskId}.`,
+        reason: `${roleLabel} continuation needs the task worktree for ${request.taskId}. Open a session of the task and select Restore.`,
       };
     if (reuse) {
       if (

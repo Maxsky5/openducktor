@@ -234,6 +234,24 @@ test("automatic launch fails when no role or repository default model is set", a
   expect(h.starts).toHaveLength(0);
 });
 
+test.each([true, false])(
+  "QA offers worktree recovery after the Builder folder disappears (always fresh %s)",
+  async (fresh) => {
+    const h = await createLaunchHarness();
+    h.settings.autopilot.alwaysStartQaReviewsFresh = fresh;
+    h.setTaskStatus("ai_review");
+    h.addTaskSession("builder", { role: "build" });
+    h.setWorktreeExists(false);
+    const skipped = await launchAutomatic(h, "startQa");
+    expect(skipped.status).toBe("skipped");
+    expect(skipped.skipReason).toContain("select Restore");
+    expect(h.starts).toHaveLength(0);
+    h.setWorktreeExists(true);
+    expect((await launchAutomatic(h, "startQa")).status).toBe("completed");
+    expect(h.starts).toHaveLength(1);
+  },
+);
+
 test("automatic Builder continuation skips when the task has no worktree", async () => {
   const h = await createLaunchHarness();
   h.setWorktreeExists(false);

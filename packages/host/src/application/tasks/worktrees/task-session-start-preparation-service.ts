@@ -5,7 +5,8 @@ import { taskWorktreeSetupSettings } from "../../workspaces/shared-setting-needs
 import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { startupStep } from "../../agent-sessions/session-startup-progress";
 import { existingCheckoutStepMeta } from "../../agent-sessions/worktree-setup-plan";
-import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
+import { hasSessionInWorktree } from "./task-worktree-recovery";
+import type { AgentSessionRecord, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import { Effect, Result } from "effect";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
 import { requireCheckout } from "../../../domain/workspace-checkout";
@@ -89,6 +90,25 @@ export const createTaskSessionStartPreparationService = ({
   naming,
   runners,
 }: TaskSessionStartPreparationDependencies) => {
+  const recoveryReason = (
+    workspaceId: string,
+    task: TaskRecord,
+    worktreePath: string,
+    sessions?: readonly AgentSessionRecord[],
+  ) =>
+    Effect.gen(function* () {
+      if (!task.runnerId) return null;
+      const used = yield* hasSessionInWorktree(
+        taskStore,
+        { workspaceId, taskId: task.id },
+        worktreePath,
+        sessions,
+      );
+      return used
+        ? `The worktree of task ${task.id} is missing. Open a session of the task, select Restore, then start the action again.`
+        : null;
+    });
+
   /** The settings of a new task worktree. A reused worktree needs no shared setting. */
   const requireNewWorktreeSettings = (repoSettings: RepoSettingsRead, task: TaskRecord) =>
     requireShared(repoSettings, taskWorktreeSetupSettings(task));
@@ -98,23 +118,28 @@ export const createTaskSessionStartPreparationService = ({
      * Checks a fresh start before the launch changes the task, with the rules of `prepare`: its
      * target directory, and the settings of a new worktree when the task worktree does not exist.
      */
-    validateFreshStart(
-      input: TaskSessionStartPreparationInput & { repoSettings: RepoSettingsRead },
-    ): Effect.Effect<void, TaskServiceError> {
+    validateFreshStart(input: {
+      workspaceId: string;
+      task: TaskRecord;
+      sessions: readonly AgentSessionRecord[] | undefined;
+      role: string;
+      targetWorkingDirectory: string | null;
+      repoSettings: RepoSettingsRead;
+    }): Effect.Effect<string | null, TaskServiceError> {
       return Effect.gen(function* () {
         // The runner resolves the task worktree. A target directory must be that worktree.
+        const { workspaceId, task, sessions, role, targetWorkingDirectory, repoSettings } = input;
         const target = yield* worktreeStart.resolveTaskTarget({
-          workspaceId: input.workspaceId,
-          taskId: input.taskId,
-          role: input.role,
-          targetWorkingDirectory: input.targetWorkingDirectory || null,
+          workspaceId,
+          taskId: task.id,
+          role,
+          targetWorkingDirectory,
         });
-        if (target.worktreeExists) return;
-        const task = yield* taskStore.getTask({
-          workspaceId: input.workspaceId,
-          taskId: input.taskId,
-        });
-        yield* requireNewWorktreeSettings(input.repoSettings, task);
+        if (target.worktreeExists) return null;
+        const reason = yield* recoveryReason(workspaceId, task, target.worktreePath, sessions);
+        if (reason) return reason;
+        yield* requireNewWorktreeSettings(repoSettings, task);
+        return null;
       });
     },
     prepare(
@@ -217,6 +242,9 @@ export const createTaskSessionStartPreparationService = ({
                     ),
                   );
                 } else {
+                  const reason = yield* recoveryReason(input.workspaceId, task, worktreePath);
+                  if (reason)
+                    return yield* new HostValidationError({ field: "taskId", message: reason });
                   const setupConfig = yield* requireNewWorktreeSettings(repoSettings, task);
                   const plan = yield* Effect.fromResult(startPointPlan);
                   const targetErrors = createWorktreeTargetErrors({

@@ -80,6 +80,7 @@ export const prepareWorkflowLaunch = (
             kind: "resolved" as const,
             action: yield* requireLaunchAction(workflow, { policy: request.policy }),
             latest: undefined,
+            sessions: undefined,
           }
         : yield* resolveAutomaticLaunch(deps, workflow, request, request.policy.actionId);
     if (launch.kind === "skipped") return launch;
@@ -196,16 +197,18 @@ export const prepareWorkflowLaunch = (
       });
     // A fresh start checks its worktree settings before the launch commits an event or a target.
     if (decision.startMode === "fresh") {
-      const freshStart: Parameters<typeof deps.startPreparation.validateFreshStart>[0] = {
+      const reason = yield* deps.startPreparation.validateFreshStart({
         workspaceId: request.workspaceId,
-        taskId: request.taskId,
+        task,
+        sessions: launch.sessions,
         role: action.role,
-        runtimeKind: decision.selectedModel.runtimeKind,
+        targetWorkingDirectory: decision.targetWorkingDirectory || null,
         repoSettings,
-      };
-      if (decision.targetWorkingDirectory)
-        freshStart.targetWorkingDirectory = decision.targetWorkingDirectory;
-      yield* deps.startPreparation.validateFreshStart(freshStart);
+      });
+      if (reason) {
+        if (request.policy.kind === "automatic") return { kind: "skipped" as const, reason };
+        return yield* launchValidationError(reason);
+      }
     }
     let model: AgentSessionModelSelection | undefined;
     let prepared: PreparedWorkflowDecision;

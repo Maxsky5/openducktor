@@ -42,6 +42,9 @@ import {
   type TaskWorktreeCleanupImpact,
   type TaskWorktreeOwners,
   type TaskWorktreeOwnersRequest,
+  type TaskWorktreeRestoreOption,
+  type TaskWorktreeRecoveryInput,
+  type TaskWorktreeRestoreInput,
   type IssueItemsImportInput,
   type IssueItemsImportResult,
   type IssueItemsListInput,
@@ -277,6 +280,24 @@ export class HostTaskClient {
       workspaceId: scope.workspaceId,
       taskId,
     });
+  }
+
+  async taskWorktreeRecoveryRequired(input: TaskWorktreeRecoveryInput): Promise<boolean> {
+    return this.invokeFn("task_worktree_recovery_required", input);
+  }
+
+  async taskWorktreeRestoreOptions(
+    scope: WorkspaceRef,
+    taskId: string,
+  ): Promise<TaskWorktreeRestoreOption[]> {
+    return this.invokeFn("task_worktree_restore_options", {
+      workspaceId: scope.workspaceId,
+      taskId,
+    });
+  }
+
+  async taskWorktreeRestore(input: TaskWorktreeRestoreInput): Promise<void> {
+    await this.invokeFn("task_worktree_restore", input);
   }
 
   /** The others that need a worktree that a task action removes. Only a confirmation reads them. */

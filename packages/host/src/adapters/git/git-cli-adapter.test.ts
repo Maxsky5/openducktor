@@ -50,6 +50,23 @@ describe("createGitCliAdapter", () => {
       { name: "origin/main", isCurrent: false, isRemote: true },
     ]);
   });
+  test("lists remote branches without opening credential or SSH prompts", async () => {
+    const git = createGitCliAdapter({
+      readEnv: () => ({ GIT_ASKPASS: "ask", GIT_SSH_COMMAND: "ssh", GIT_SSH_VARIANT: "ssh" }),
+      runner: (_, args, options) => {
+        expect(args).toEqual(["ls-remote", "--heads", "--", "origin"]);
+        expect(options?.env).toMatchObject({
+          GIT_ASKPASS: "",
+          GCM_INTERACTIVE: "never",
+          GIT_SSH_COMMAND: "ssh -o BatchMode=yes",
+        });
+        return Effect.succeed({ ok: true, stdout: "123\trefs/heads/topic\n", stderr: "" });
+      },
+    });
+    expect(await Effect.runPromise(git.listBranches("/repo", "origin"))).toEqual([
+      { name: "topic", isRemote: true, isCurrent: false },
+    ]);
+  });
   test("lists tracked paths of a repository that a link opens", async () => {
     const base = await mkdtemp(join(tmpdir(), "odt-git-tracked-"));
     try {

@@ -201,6 +201,39 @@ export const taskStopImpactSchema = z.object({
 });
 export type TaskStopImpact = z.infer<typeof taskStopImpactSchema>;
 
+/** A branch that the runner can use to restore the missing worktree of a task. */
+export const taskWorktreeRestoreSourceSchema = z.strictObject({
+  kind: z.enum(["local", "remote", "target"]),
+  branch: z.string().min(1),
+  remote: z.string().min(1).nullable(),
+});
+export type TaskWorktreeRestoreSource = z.infer<typeof taskWorktreeRestoreSourceSchema>;
+
+/** A remote can fail while another remote has a usable task branch. */
+export const taskWorktreeRestoreOptionSchema = z.discriminatedUnion("kind", [
+  taskWorktreeRestoreSourceSchema,
+  z.strictObject({
+    kind: z.literal("unavailable"),
+    remote: z.string().min(1),
+    message: z.string(),
+  }),
+]);
+export type TaskWorktreeRestoreOption = z.infer<typeof taskWorktreeRestoreOptionSchema>;
+
+export const taskWorktreeRecoveryInputSchema = z.strictObject({
+  ...workspaceRefSchema.shape,
+  taskId: z.string().min(1),
+  sessionDirectory: z.string().min(1).optional(),
+});
+export type TaskWorktreeRecoveryInput = z.infer<typeof taskWorktreeRecoveryInputSchema>;
+
+export const taskWorktreeRestoreInputSchema = z.strictObject({
+  ...workspaceRefSchema.shape,
+  taskId: z.string().min(1),
+  source: taskWorktreeRestoreSourceSchema,
+});
+export type TaskWorktreeRestoreInput = z.infer<typeof taskWorktreeRestoreInputSchema>;
+
 export const taskCloseInputSchema = z.strictObject({
   ...workspaceRefSchema.shape,
   taskId: z.string().min(1),

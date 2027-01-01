@@ -9,6 +9,7 @@ import {
   createEffectHostCommandRouter,
   type CreateHostCommandRouterInput,
 } from "../../router/host-command-router";
+import { hostCommandFailure } from "../../router/host-invoke-failure";
 import { encodeRunnerCommandError } from "../runner-link-error-codec";
 import { readLinkInput, refuseUnknownCommand } from "../runner-link-operations";
 
@@ -37,7 +38,7 @@ export const createRunnerCommandRunner = ({
         const input = readLinkInput(RUNNER_COMMAND_INPUT_SCHEMAS[command], args, command);
         return { result: await Effect.runPromise(router.dispatch(command, input), { signal }) };
       } catch (cause) {
-        return { error: { kind: "host", response: encodeRunnerCommandError(cause) } };
+        return hostCommandFailure(cause, encodeRunnerCommandError);
       }
     },
   };

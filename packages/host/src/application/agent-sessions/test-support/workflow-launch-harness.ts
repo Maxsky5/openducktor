@@ -360,6 +360,8 @@ export const createLaunchHarness = async (
   });
   await Effect.runPromise(runtime.registerRuntimeAdapter(adapter));
   const taskReader = createTaskStoreTestDouble({
+    listAgentSessionsForTasks: () =>
+      Effect.succeed([{ taskId: task.id, agentSessions: [...records] }]),
     getTask: (input) =>
       input.taskId === task.id
         ? Effect.succeed(task)
@@ -805,6 +807,7 @@ export const createLaunchHarness = async (
         pendingQuestion?: { blocking: boolean };
       } = {},
     ) => {
+      task = { ...task, runnerId: TEST_RUNNER_ID };
       const workingDirectory = "/worktrees/task";
       const record: (typeof records)[number] = {
         runnerId: TEST_RUNNER_ID,

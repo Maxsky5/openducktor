@@ -236,7 +236,7 @@ const createNewWorktreeService = (
       naming: disabledNamingService,
       taskWorkflows: builtinTaskWorkflows,
       taskStore: createTaskStoreTestDouble({
-        getTask: () => Effect.succeed(task({ status: "ready_for_dev" })),
+        getTask: () => Effect.succeed(task({ status: "ready_for_dev", runnerId: null })),
       }),
       worktreeStart: createTestRunnerPorts(
         {

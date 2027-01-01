@@ -3,6 +3,7 @@ import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, test } from "bun:test";
 import { type GitBranch, type TaskMetadataPayload } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { HostValidationError } from "../../effect/host-errors";
 import type { GitRefTip } from "../../ports/git-port";
 import type { SystemCommandPort } from "../../ports/system-command-port";
 import type { TaskActivityGuardPort } from "../../ports/task-activity-guard-port";
@@ -421,4 +422,21 @@ describe("close a task with worktree removal", () => {
 
     expect(calls).toEqual(["stop-terminals"]);
   });
+});
+
+test("does not restore the worktree of a task that is moving", async () => {
+  const service = createTaskService({
+    taskWorkflows: builtinTaskWorkflows,
+    taskStore: createTaskStoreTestDouble({}),
+    requireTaskNotMoving: () => Effect.fail(new HostValidationError({ message: "Moving." })),
+  });
+  await expect(
+    Effect.runPromise(
+      service.restoreTaskWorktree({
+        workspaceId: "repo",
+        taskId: "task-1",
+        source: { kind: "local", branch: "odt/task-1", remote: null },
+      }),
+    ),
+  ).rejects.toThrow("Moving.");
 });

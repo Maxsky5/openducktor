@@ -26,6 +26,8 @@ import {
   parseTaskIdInput,
   parseTaskStopImpactInput,
   parseTaskWorktreeOwnersInput,
+  parseTaskWorktreeRecoveryInput,
+  parseTaskWorktreeRestoreInput,
   parseUpdateTaskInput,
   parseWorkflowArtifactInput,
   parseWorkflowArtifactSaveInput,
@@ -104,6 +106,14 @@ export const createTaskCommandHandlers = (taskService: TaskCommandService) =>
       ),
     task_worktree_owners_get: (args) =>
       taskService.getTaskWorktreeOwners(parseTaskWorktreeOwnersInput(args)),
+    task_worktree_recovery_required: (args) =>
+      taskService.taskWorktreeRecoveryRequired(parseTaskWorktreeRecoveryInput(args)),
+    task_worktree_restore_options: (args) =>
+      taskService.getTaskWorktreeRestoreOptions(
+        parseTaskIdInput(args, "task_worktree_restore_options input"),
+      ),
+    task_worktree_restore: (args) =>
+      taskService.restoreTaskWorktree(parseTaskWorktreeRestoreInput(args)),
     task_worktree_remove: (args) =>
       taskService.removeTaskWorktree(parseTaskIdInput(args, "task_worktree_remove input")),
     task_apply_event: (args) => taskService.applyTaskEvent(parseApplyTaskEventInput(args)),
