@@ -1,7 +1,7 @@
 import { isGoalSlashCommand } from "@openducktor/contracts";
 import type { AgentSlashCommand } from "@openducktor/core";
 import type { ReactElement } from "react";
-import { chatChipClassName } from "./agent-chat-chip";
+import { chatChipClassName } from "./agent-chat-chip-tone";
 import { AgentChatGoalChip } from "./agent-chat-goal-chip";
 
 /** A picked slash command. `/goal` shows as the goal chip, as in the sent message. */

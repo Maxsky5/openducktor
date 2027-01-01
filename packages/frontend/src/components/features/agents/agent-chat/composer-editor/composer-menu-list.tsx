@@ -3,10 +3,6 @@ import { type ReactElement, type ReactNode, useLayoutEffect, useRef } from "reac
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-/** The DOM ID of a row, which the editor names as its active descendant. */
-export const composerMenuOptionId = (listboxId: string, index: number): string =>
-  `${listboxId}-option-${index}`;
-
 type ComposerMenuListProps = {
   listboxId: string;
   label: string;

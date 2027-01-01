@@ -67,8 +67,19 @@ const press = async (key: string, ...modifiers: ("Meta" | "Shift" | "Alt")[]): P
   }
   await view.press(key, { modifiers });
 };
-const undo = () => press("z", "Meta");
-const redo = () => press("z", "Meta", "Shift");
+/** Chrome types a `z` with Meta on Linux and Windows when nothing takes the key, so it gets no text. */
+const pressHistoryKey = (...modifiers: ("Meta" | "Shift")[]) =>
+  isWebKit
+    ? press("z", ...modifiers)
+    : view.cdp("Input.dispatchKeyEvent", {
+        type: "rawKeyDown",
+        key: "z",
+        code: "KeyZ",
+        windowsVirtualKeyCode: 90,
+        modifiers: modifiers.includes("Shift") ? 12 : 4,
+      });
+const undo = () => pressHistoryKey("Meta");
+const redo = () => pressHistoryKey("Meta", "Shift");
 /** The Edit menu reaches the page as an input event, not as a key. */
 const chooseUndoInMenu = () =>
   view.evaluate(`document.querySelector('[role=combobox]').dispatchEvent(

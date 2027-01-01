@@ -1,7 +1,7 @@
 import { Editor, Node } from "@tiptap/core";
 import { UndoRedo } from "@tiptap/extensions/undo-redo";
 import { type RefObject, useLayoutEffect, useReducer, useRef, useState } from "react";
-import { createChipNode, createShownChips, type ShownChips } from "./composer-chip-view";
+import { createChipNode, createShownChips, type ShownChips } from "./composer-chip-node";
 import { EDITOR_TEXT_ALIGNMENT } from "./composer-placeholder";
 
 const ComposerDocumentNode = Node.create({ name: "doc", topNode: true, content: "paragraph+" });

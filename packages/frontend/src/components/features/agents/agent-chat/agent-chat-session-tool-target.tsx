@@ -5,7 +5,7 @@ import {
 import type { ReactElement } from "react";
 import { cn } from "@/lib/utils";
 import { useActiveWorkspace } from "@/state/app-state-provider";
-import { chatChipClassName } from "./agent-chat-chip";
+import { chatChipClassName } from "./agent-chat-chip-tone";
 import { AgentChatSessionChip, SESSION_CHIP_COMPACT_CLASS_NAME } from "./agent-chat-session-chip";
 
 /**

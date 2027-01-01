@@ -13,7 +13,6 @@ import {
   ComposerMenuError,
   ComposerMenuList,
   ComposerMenuSectionHeader,
-  composerMenuOptionId,
 } from "./composer-menu-list";
 import {
   type ComposerMenuRowProps,
@@ -22,7 +21,7 @@ import {
   SkillMenuRow,
   SlashCommandMenuRow,
 } from "./composer-menu-rows";
-import type { ComposerMenu } from "./use-composer-menu";
+import { type ComposerMenu, composerMenuOptionId } from "./use-composer-menu";
 
 const MENU_LABELS = {
   pull_request: "Pull requests",

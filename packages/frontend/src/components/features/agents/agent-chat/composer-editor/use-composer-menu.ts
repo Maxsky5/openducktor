@@ -75,6 +75,10 @@ export type ComposerMenuController = {
   editFor: (index: number) => AgentChatComposerDraftEdit | null;
 };
 
+/** The DOM ID of a row, which the editor names as its active descendant. */
+export const composerMenuOptionId = (listboxId: string, index: number): string =>
+  `${listboxId}-option-${index}`;
+
 /** The text that opened the menu, such as `/fix`, and its place in the draft. */
 type ComposerMenuTrigger = {
   kind: ComposerMenuKind;

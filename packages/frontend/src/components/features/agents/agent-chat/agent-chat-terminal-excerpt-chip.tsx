@@ -9,7 +9,8 @@ import { SquareTerminal, X } from "lucide-react";
 import { type ReactElement, useMemo } from "react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { ChatChipContent, chatChipClassName } from "./agent-chat-chip";
+import { ChatChipContent } from "./agent-chat-chip";
+import { chatChipClassName } from "./agent-chat-chip-tone";
 import { TerminalSegment } from "./agent-chat-terminal-segment";
 
 /**

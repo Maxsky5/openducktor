@@ -1,7 +1,8 @@
 import type { AgentSubagentReference } from "@openducktor/core";
 import { Bot } from "lucide-react";
 import type { ReactElement } from "react";
-import { ChatChipContent, chatChipClassName } from "./agent-chat-chip";
+import { ChatChipContent } from "./agent-chat-chip";
+import { chatChipClassName } from "./agent-chat-chip-tone";
 
 export function AgentChatSubagentReferenceChip({
   subagent,

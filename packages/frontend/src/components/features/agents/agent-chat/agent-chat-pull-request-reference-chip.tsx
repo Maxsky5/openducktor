@@ -5,7 +5,8 @@ import type { ReactElement } from "react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useOpenPullRequest } from "@/components/features/use-open-pull-request";
-import { ChatChipContent, chatChipClassName } from "./agent-chat-chip";
+import { ChatChipContent } from "./agent-chat-chip";
+import { chatChipClassName } from "./agent-chat-chip-tone";
 
 type PullRequestChipProps = { pullRequest: PullRequestReference; className?: string };
 

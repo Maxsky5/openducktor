@@ -13,11 +13,14 @@ import { useStableCallback } from "@/lib/use-stable-callback";
 import { cn } from "@/lib/utils";
 import type { ComposerEditorProps } from "./composer-editor.types";
 import { handleComposerKey } from "./composer-keymap";
-import { composerMenuOptionId } from "./composer-menu-list";
 import { insertOverLines } from "./composer-line-replace";
 import { useComposerClipboard } from "./use-composer-clipboard";
 import { type ComposerEngine, ENGINE_CLASS_NAME, useComposerEngine } from "./use-composer-engine";
-import { type ComposerMenuController, useComposerMenu } from "./use-composer-menu";
+import {
+  type ComposerMenuController,
+  composerMenuOptionId,
+  useComposerMenu,
+} from "./use-composer-menu";
 import { useShownDraft } from "./use-shown-draft";
 
 type UseComposerEditorArgs = Omit<ComposerEditorProps, "placeholder"> & {
