@@ -80,14 +80,22 @@ A user can move an assigned task or a saved Workspace Session to another online 
 4. The two runners compare their refs through the server. The source runner sends a pack with the commits of the source `HEAD` and the snapshot objects that the target runner does not have. The server relays the pack.
 5. The target runner creates a clean worktree on the source `HEAD` commit. It checks out the task branch when the source `HEAD` is on that branch. It applies its own `worktreeCopyPaths` and worktree scripts.
 6. The target runner restores the index and the worktree from the snapshot. Ignored files, such as `.env`, stay on their machine.
-7. The runtime adapter exports the native session on the source runner. The server relays the export, and the adapter imports it on the target runner with the new worktree path.
-8. The target runner becomes the owner of the task when the import succeeds. The server then sends the held work to the target runner.
+7. The runtime adapter exports each native session that can move. The server relays the export, and the adapter imports it on the target runner with the new worktree path. Each other session continues from its history.
+8. The target runner becomes the owner of the task when all sessions are ready there. The server then sends the held work to the target runner.
 
 If a step fails, the source runner stays the owner, the target runner deletes its partial worktree, and the server sends the held work to the source runner.
 
-The native session moves completely. A runtime supports transfer only if it has an official export and import, and its import can bind the session to a new path. The [runtime capability](../runtime-integration-guide.md#move-native-sessions) declares this support. An experimental API can meet this requirement.
+A native transfer moves the complete session and keeps its identity. The [runtime capability](../runtime-integration-guide.md#move-native-sessions) declares this support. A runtime supports native transfer if it meets these conditions:
 
-A task with a session of a runtime without this capability cannot move to another runner.
+- The adapter can export the complete session through an official API, which can be experimental, or through a copy of the native session files.
+- The runtime can open the imported session in a new path with its official resume operation.
+- The adapter can read back the imported history and compare it with the source.
+
+A copy of native session files depends on a format that the runtime can change. The adapter accepts only the runtime versions that its tests cover.
+
+A session without native transfer does not block the move. It continues from its history: the target runner starts a new native session, and the first message gives it the earlier conversation as quoted context. This is the same method as a runtime handoff. The user keeps the earlier transcript, but the agent loses part of its context.
+
+The review names each session that continues from its history and why, and the user confirms this before the move starts. A native transfer that fails during the move stops the move. OpenDucktor does not replace it with a continuation from history.
 
 ### Traffic and identity
 
@@ -131,7 +139,7 @@ The server-to-runner protocol is backward and forward compatible from its first 
 - A server-to-server federation, where a local server shows the workspaces of a team server. It links the servers. Multiple client connections keep each server independent.
 - One runner for several servers. Personal and team work need separate accounts and authentication.
 - Code transfer through the Git provider remote. It needs write access for each runner and leaves work refs on the provider.
-- A new session with a summary of the old session when a task moves. The agent loses the details of its work.
+- A new session with the history of the old session for every move. The agent loses the details of its work, so only a session without native transfer uses this method.
 - A container for each session on a shared runner. Roles and native runtime settings give enough protection for a team.
 - A forced restart of a task on another runner when its runner is offline. It needs fencing of the old runner and can lose unpushed work.
 - Rules or automatic selection of runners. Manual selection is enough now.
@@ -145,7 +153,7 @@ The rule "one runtime for each kind and host" in the [runtime integration guide]
 
 The runtime integration guide forbids a separate runtime home. A shared runner needs one native config folder for each account. Each runtime needs a check of its supported option for this, such as `CODEX_HOME` for Codex.
 
-The runtime capability contract gets a session transfer capability. Verify the official export and import in each runtime source or contract before you enable `sessionTransfer`.
+The runtime capability contract gets a session transfer capability. Verify the export, the import, and the resume in a new path in each runtime source or contract before you enable `sessionTransfer`.
 
 When the server is offline, agents continue, but their task and artifact tool calls fail until the connection recovers.
 
