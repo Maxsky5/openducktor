@@ -54,6 +54,8 @@ type OperationHandlers = {
 
 type WorkspaceIdentity = Pick<WorkspaceRef, "workspaceId">;
 
+type ArchivingChat = { readonly workspaceId: string; readonly sessionId: string };
+
 const SUCCESS_DURATION = 10_000;
 const targetKey = ({
   workspace,
@@ -98,6 +100,8 @@ export const createBackgroundOperationStore = (
   const entries = new Map<string, Entry>();
   // Navigation can return to an archived chat after its toast has gone.
   const completedArchives = new Set<string>();
+  /** Changes only when an archive starts or ends, so progress renders no session list. */
+  let archivingChats: readonly ArchivingChat[] = [];
   const archiveDrafts = new Map<string, ArchiveFileDraft>();
   const draftKey = (workspaceId: string, sessionId: string, fileId: string) =>
     JSON.stringify([workspaceId, sessionId, fileId]);
@@ -299,6 +303,11 @@ export const createBackgroundOperationStore = (
       return true;
     },
     getSnapshot: () => snapshot,
+    /**
+     * The chats whose archive this client runs. A chat stays here until `run` ends, also when the
+     * success event comes before the reply, so the session lists never show it again in between.
+     */
+    getArchivingChats: () => archivingChats,
     subscribe: listeners.subscribe,
     async run<T>(
       origin: Origin,
@@ -346,6 +355,11 @@ export const createBackgroundOperationStore = (
       }
       entries.set(id, entry);
       running.set(key, id);
+      const archivingChat: ArchivingChat | null =
+        origin.target.kind === "chat"
+          ? { workspaceId: origin.workspace.workspaceId, sessionId: origin.target.sessionId }
+          : null;
+      if (archivingChat) archivingChats = [...archivingChats, archivingChat];
       publish();
 
       let dispatched = false;
@@ -372,6 +386,11 @@ export const createBackgroundOperationStore = (
           settle(entry, "failed", errorMessage(cause));
         else settle(entry, "unconfirmed", BACKGROUND_UNKNOWN_MESSAGE);
         throw cause;
+      } finally {
+        if (archivingChat) {
+          archivingChats = archivingChats.filter((chat) => chat !== archivingChat);
+          listeners.notify();
+        }
       }
     },
     /** Closes the toast. A running operation keeps running, and its toast shows again with the result. */
@@ -403,6 +422,7 @@ export const createBackgroundOperationStore = (
       expiry.clear();
       entries.clear();
       completedArchives.clear();
+      archivingChats = [];
       archiveDrafts.clear();
       running.clear();
       publish();

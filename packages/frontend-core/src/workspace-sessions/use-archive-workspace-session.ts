@@ -121,7 +121,12 @@ const useWorkspaceSessionArchiveSubmitter = () => {
               retainedArchiveDraftFileIds: drafts.retainedArchiveDraftFileIds,
             }),
         },
-        (tracking) => host.client.workspaceSessionArchive(input, tracking),
+        async (tracking) => {
+          const record = await host.client.workspaceSessionArchive(input, tracking);
+          // The session lists show the chat again when the operation ends, so its record goes first.
+          updateWorkspaceSessionQueries(queryClient, input.workspaceId, record);
+          return record;
+        },
         {
           onProgress: (progress) => {
             const removedWorktree = progress.steps
@@ -149,7 +154,6 @@ const useWorkspaceSessionArchiveSubmitter = () => {
           ) {
             clearRemovedWorktree(executionTarget.workingDirectory);
           }
-          updateWorkspaceSessionQueries(queryClient, input.workspaceId, record);
           return true;
         },
         () => false,

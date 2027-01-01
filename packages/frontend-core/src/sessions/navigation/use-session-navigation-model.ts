@@ -89,7 +89,7 @@ export function useSessionNavigationModel(
 ): SessionNavigationModelResult {
   const queryClient = useQueryClient();
   const connection = useClientConnection();
-  const { drafts, feedback, host } = connection;
+  const { backgroundOperations, drafts, feedback, host } = connection;
   const store = subagentLive(connection);
   const runs = useSyncExternalStore(store.subscribe, store.getState, store.getState);
   const supportsSubagents = useHostCapability(REMOTE_SUBAGENTS_CAPABILITY);
@@ -155,6 +155,12 @@ export function useSessionNavigationModel(
     deferResults: options?.deferTaskSessionResults ?? false,
   });
 
+  // An archive can take seconds. Its chat leaves the list at once, and comes back if it fails.
+  const archivingChats = useSyncExternalStore(
+    backgroundOperations.subscribe,
+    backgroundOperations.getArchivingChats,
+    backgroundOperations.getArchivingChats,
+  );
   const live = useWorkspaceSessionLiveSnapshot();
   const startupAttempts = useStartupNavigationAttempts();
   const handoffDraftKeysRef = useRef<ReadonlyMap<string, SavedDraftHandoff>>(new Map());
@@ -206,6 +212,11 @@ export function useSessionNavigationModel(
               workspaceSessionReads[index],
               live.sessionRecordsError,
             ),
+            archivingSessionIds: new Set(
+              archivingChats
+                .filter((chat) => chat.workspaceId === workspaceId)
+                .map((chat) => chat.sessionId),
+            ),
             sideChats: inventories[index],
             snoozes: snoozeReads[index],
             subagents: subagents[index],
@@ -226,6 +237,7 @@ export function useSessionNavigationModel(
     );
   }, [
     allNewSessionDrafts,
+    archivingChats,
     draftStartupsByWorkspace,
     grouping,
     inventories,

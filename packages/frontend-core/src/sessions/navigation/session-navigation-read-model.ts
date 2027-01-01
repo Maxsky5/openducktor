@@ -96,6 +96,8 @@ export type SessionNavigationWorkspaceSources = {
   /** Saved task sessions by task ID, for the tasks in `tasks`. */
   taskSessions: ReadonlyMap<string, SessionNavigationRead<AgentSessionRecord[]>>;
   workspaceSessions: SessionNavigationRead<WorkspaceSession[]>;
+  /** The saved workspace sessions that this client archives now. They have no entry. */
+  archivingSessionIds?: ReadonlySet<string>;
   sideChats?: SessionNavigationRead<SideChat[]> | undefined;
   /** The snoozes of the workspace. A host without session snoozes has none. */
   snoozes?: SessionNavigationRead<SessionSnooze[]> | undefined;
@@ -708,9 +710,9 @@ const workspaceEntries = (
   snoozeOf: SnoozeOf,
 ): SessionNavigationEntry[] => {
   if (sources.workspaceSessions.status !== "ready") return [];
-  const { workspace, live, workspaceStartupSessions } = sources;
+  const { workspace, live, workspaceStartupSessions, archivingSessionIds } = sources;
   return sources.workspaceSessions.data.flatMap((record): SessionNavigationEntry[] => {
-    if (record.archivedAt !== null) return [];
+    if (record.archivedAt !== null || archivingSessionIds?.has(record.id)) return [];
     const liveFacts = sessionLiveFactsOf(live, record.runnerId, workspaceSessionIdentity(record));
     const activity = children("chat:" + record.id, liveFacts);
     const startup = workspaceStartupSessions?.get(record.id);

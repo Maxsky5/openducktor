@@ -33,6 +33,7 @@ import { sessionEntryLocation } from "@openducktor/frontend-core/sessions/naviga
 import { sessionAddressOfNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { SESSION_MENU_LABELS } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
+import { useSetSessionRowAside } from "./session-entry-preview";
 import { useSessionMenu } from "./session-menu-provider";
 import { SessionSnoozeMenuItem } from "./session-snooze-menu";
 
@@ -78,6 +79,7 @@ function SessionMenuItems({
   const unread = useSessionUnread(entry);
   const setUnread = useSetSessionUnread();
   const { requestDialog, requestSnoozeCustom } = useSessionMenu();
+  const setAside = useSetSessionRowAside();
   const pageCommands = useCommandPaletteCommands();
   if (entry.context.kind === "workspace_draft") {
     return (
@@ -98,6 +100,8 @@ function SessionMenuItems({
   const openDialog = (action: "rename" | "archive") => {
     if (!workspaceSession) return;
     onOpenDialog();
+    // The row leaves before the dialog returns the focus.
+    if (action === "archive") setAside(entry.key);
     requestDialog({
       action,
       workspace: entry.workspace,

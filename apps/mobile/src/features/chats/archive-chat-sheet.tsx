@@ -38,7 +38,7 @@ import {
 import type { ChatSheetParams } from "./chat-sheet-params";
 import { ChatSheetStateScreen } from "./chat-sheet-states";
 import { useChatRecord } from "./use-chat-record";
-import { closeScreen } from "@/navigation/close-screen";
+import { closeScreen, closeSheetThen } from "@/navigation/close-screen";
 
 /** What happens to the worktree, under the worktree switch. The branch name is code. */
 function WorktreeNotice({
@@ -283,11 +283,13 @@ function ArchiveChatRead({ params }: { params: ChatSheetParams }): ReactElement 
       target={read}
       archive={archive}
       onConfirm={(input) => {
-        archive.submit(input, {
-          workspaceLabel: read.workspace.workspaceName,
-          targetLabel: workspaceSessionTitle(read.record),
+        // The archive takes the row out of the Sessions list at once.
+        closeSheetThen(navigation, () => {
+          void archive.submit(input, {
+            workspaceLabel: read.workspace.workspaceName,
+            targetLabel: workspaceSessionTitle(read.record),
+          });
         });
-        closeScreen(navigation);
       }}
     />
   );

@@ -4,9 +4,11 @@ import {
   REMOTE_SIDE_CHATS_CAPABILITY,
   type SideChat,
   type SidebarSessionGrouping,
+  type WorkspaceSession,
 } from "@openducktor/contracts";
 import type { ClientConnection } from "../../connection/client-connection";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
+import type { HostConnection } from "../../connection/host-connection";
 import {
   createTestClientConnection,
   createTestHostConnection,
@@ -28,6 +30,7 @@ import {
 } from "../../test-support/shared-test-fixtures";
 import { sessionLiveFacts as facts } from "../../test-support/session-navigation-fixtures";
 import { updateSessionSnooze } from "../../queries/session-snoozes";
+import { useArchiveWorkspaceSession } from "../../workspace-sessions/use-archive-workspace-session";
 import { useSessionNavigationModel } from "./use-session-navigation-model";
 import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
@@ -564,6 +567,103 @@ test("moves a chat to Snoozed with its snooze when the snooze changes", async ()
   );
   expect(result.current.groups[2]?.entries).toEqual([]);
 });
+
+test.each(["success reply", "success event before its reply", "failure"] as const)(
+  "hides a chat from the start of its archive (%s)",
+  async (outcome) => {
+    const chats = [
+      chat("archived", "/alpha", Date.parse("2026-09-30T07:00:00.000Z")),
+      chat("kept", "/alpha", Date.parse("2026-09-30T06:00:00.000Z")),
+    ];
+    const reply = Promise.withResolvers<WorkspaceSession>();
+    const dispatched = Promise.withResolvers<string>();
+    let receive: Parameters<HostConnection["subscribeBackgroundOperationProgress"]>[0] | undefined;
+    const connection = createTestClientConnection({
+      host: createTestHostConnection({
+        client: {
+          ...emptySources,
+          workspaceSessionListActive: async () => chats,
+          workspaceSessionArchive: (_input, tracking) => {
+            if (!tracking) throw new Error("Archive did not request progress");
+            dispatched.resolve(tracking.operationId);
+            return reply.promise;
+          },
+        },
+        subscribeBackgroundOperationProgress: async (listener) => {
+          receive = listener;
+          return () => {};
+        },
+      }),
+    });
+    const rendered: string[][] = [];
+    const { result } = renderHook(
+      () => {
+        const { model } = useSessionNavigationModel([alpha], "none");
+        const titles = model.groups.flatMap((group) => group.entries.map((entry) => entry.title));
+        rendered.push(titles);
+        return { titles, archive: useArchiveWorkspaceSession("alpha", "archived") };
+      },
+      { wrapper: wrapperFor(connection) },
+    );
+    await waitFor(() => expect(result.current.titles).toEqual(["Chat archived", "Chat kept"]));
+
+    let archived: Promise<boolean> | undefined;
+    act(() => {
+      archived = result.current.archive.submit(
+        {
+          workspaceId: "alpha",
+          runnerId: TEST_RUNNER_ID,
+          sessionId: "archived",
+          confirmStop: true,
+          removeWorktree: false,
+        },
+        { workspaceLabel: "Alpha", targetLabel: "Chat archived" },
+      );
+    });
+    expect(result.current.titles).toEqual(["Chat kept"]);
+    const operationId = await dispatched.promise;
+    rendered.length = 0;
+
+    if (outcome === "success event before its reply") {
+      act(() =>
+        receive?.({
+          channel: "openducktor://background-operation-progress",
+          payload: {
+            operationId,
+            hostInstanceId: "host",
+            workspace: { workspaceId: "alpha" },
+            target: { kind: "chat", sessionId: "archived" },
+            phase: "succeeded",
+            revision: 1,
+            steps: [],
+          },
+        }),
+      );
+      expect(result.current.archive.isPending).toBe(false);
+      expect(result.current.titles).toEqual(["Chat kept"]);
+    }
+    if (outcome === "failure") reply.reject(new Error("The worktree is busy"));
+    else reply.resolve({ ...chats[0]!, archivedAt: 1 });
+    await act(async () => {
+      expect(await archived).toBe(outcome !== "failure");
+    });
+
+    if (outcome === "failure") {
+      await waitFor(() => expect(result.current.titles).toEqual(["Chat archived", "Chat kept"]));
+      return;
+    }
+    await waitFor(() =>
+      expect(
+        connection.queryClient.getQueryData(workspaceSessionQueryKeys.list("alpha", false)),
+      ).toEqual([chats[1]]),
+    );
+    // A row that comes back for one render would play its motion again.
+    expect(rendered.every((titles) => titles.join() === "Chat kept")).toBe(true);
+
+    act(() => updateWorkspaceSessionQueries(connection.queryClient, "alpha", chats[0]!));
+    await waitFor(() => expect(result.current.titles).toEqual(["Chat archived", "Chat kept"]));
+  },
+);
 
 test("keeps the draft key when moving workspaces and ignores hidden untouched draft removal", async () => {
   const connection = createTestClientConnection({
