@@ -134,6 +134,35 @@ test.each([
   }
 });
 
+test("an explicit refresh also checks the history of the runners that were not ready", async () => {
+  const requests: UsageReportReadInput[] = [];
+  const answer = { report: readyReport, incomplete: true, contributors: [], missing: [] };
+  const connection = createTestClientConnection({
+    client: {
+      usageReportRead: async (request) => {
+        requests.push(request);
+        return request.readyRunners
+          ? { ...answer, pending: [{ runnerId: crypto.randomUUID(), displayName: "VPS" }] }
+          : answer;
+      },
+    },
+  });
+  const { queryClient } = connection;
+  const input: UsageReportReadInput = { range: { kind: "last_30_days" }, runtime: null };
+  try {
+    markUsageReportRefresh(queryClient, input, ["claude"]);
+    await queryClient.fetchQuery(
+      usageReportQueryOptions({ ...input, readyRunners: true }, ["claude"]),
+    );
+    expect(requests).toEqual([
+      { ...input, refresh: true, readyRunners: true },
+      { ...input, refresh: true },
+    ]);
+  } finally {
+    await connection.dispose();
+  }
+});
+
 test("a selection that changed before every runner answered reads the rest when it comes back", async () => {
   const vps = { runnerId: crypto.randomUUID(), displayName: "VPS" };
   const requests: UsageReportReadInput[] = [];

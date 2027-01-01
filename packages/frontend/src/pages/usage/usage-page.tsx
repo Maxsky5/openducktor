@@ -23,7 +23,6 @@ import { UsageHighlights } from "./usage-highlights";
 import { UsageOverview } from "./usage-overview";
 import { UsagePageSkeleton } from "./usage-page-skeleton";
 import { emptyStateOf, hasActivity } from "./usage-report";
-import { shareOfRunners } from "./usage-progress";
 import { UsageTokenTypes } from "./usage-token-types";
 import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import type { UsageProgressState } from "./use-usage-progress";
@@ -271,8 +270,8 @@ const progressText = (
   pending: UsageReportState["pending"],
 ): string | null => {
   if (pending.length > 0) {
-    const ids = pending.map((runner) => runner.runnerId);
-    const percent = state ? Math.floor(shareOfRunners(state.carried, ids) * 100) : 0;
+    const read = pending.reduce((sum, { runnerId }) => sum + (state?.shares.get(runnerId) ?? 0), 0);
+    const percent = Math.floor((read / pending.length) * 100);
     const share = percent > 0 ? ` · ${percent}%` : "…";
     return `Reading ${runnerNames.format(pending.map((runner) => runner.displayName))}${share}`;
   }

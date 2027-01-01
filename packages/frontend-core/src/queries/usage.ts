@@ -145,8 +145,7 @@ export const usageReportQueryOptions = (
         // Without activity, the page would say that there is none, and the others can have some.
         if (result.report && result.report.totals.sessions > 0)
           client.setQueryData(queryKey, result);
-        // The first read checked the ready runners a moment ago.
-        result = await host.usageReportRead(input, signal);
+        result = await host.usageReportRead(read, signal);
       }
       // A list that arrived during the read found no report to invalidate.
       const runners = readRunners();

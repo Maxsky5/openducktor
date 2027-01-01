@@ -2,7 +2,13 @@ import type { RuntimeKind, UsageIndexProgress } from "@openducktor/contracts";
 import { useHostConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { isConnectionControlEvent } from "@openducktor/frontend-core/recovery/connection-control-events";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type Carried, addRunnerProgress, isSummarizing, overallFraction } from "./usage-progress";
+import {
+  type Carried,
+  addRunnerProgress,
+  isSummarizing,
+  overallFraction,
+  raiseShares,
+} from "./usage-progress";
 
 /**
  * The progress that the page shows: the progress of each runtime, the overall share, which never
@@ -13,8 +19,8 @@ export type UsageProgressState = {
   share: number;
   summarizing: boolean;
   seenSinceMs: number;
-  /** The progress of each runner, by its ID. */
-  carried: ReadonlyMap<string, Carried>;
+  /** The share of each runner, by its ID. It never goes back either. */
+  shares: ReadonlyMap<string, number>;
 };
 
 /** A later read that ends sooner shows no progress, so a short parse never flashes it. */
@@ -57,6 +63,7 @@ export const useUsageProgress = (
   const eligibleRef = useRef(EMPTY_ELIGIBLE);
   const [state, setState] = useState<
     | (UsageProgressState & {
+        carried: ReadonlyMap<string, Carried>;
         first: boolean;
         generation: number;
       })
@@ -104,6 +111,7 @@ export const useUsageProgress = (
             carried,
             progress,
             share,
+            shares: raiseShares(base?.shares ?? new Map(), carried),
             summarizing: isSummarizing(progress),
             seenSinceMs: base?.seenSinceMs ?? Date.now(),
             first: (base?.first ?? false) || filtered.first,

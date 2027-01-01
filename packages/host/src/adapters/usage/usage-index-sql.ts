@@ -174,12 +174,13 @@ sized AS (
 ),
 counted AS (
   SELECT c.*, c.copy = 1 AND c.measured AS tokens, c.copy = 1 AND NOT c.measured AS unmeasured,
-    p.provider_id IS NOT NULL AS priced,
+    c.copy = 1 AND c.measured AND p.provider_id IS NOT NULL AS priced,
     p.input AS r_input, p.cache_read AS r_cache_read, p.cache_write_5m AS r_cache_write_5m,
     p.cache_write_1h AS r_cache_write_1h, p.output AS r_output
   FROM sized c
-  -- The rate step of the largest prompt size below the prompt of the request.
-  LEFT JOIN price p ON c.copy = 1 AND c.measured
+  -- The rate step of the largest prompt size below the prompt of the request. The join does not
+  -- test if the request is measured: SQLite before 3.50 then drops the count of the unmeasured requests.
+  LEFT JOIN price p ON c.copy = 1
     AND p.provider_id = c.provider_id AND p.model_id = c.model_id AND p.tier_id = c.tier_id
     AND (p.variant = 0 OR c.runtime = 'antigravity')
     AND p.min_prompt = (SELECT MAX(q.min_prompt) FROM price q

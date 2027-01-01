@@ -4,7 +4,7 @@ import {
   addRunnerProgress,
   carryProgress,
   isSummarizing,
-  shareOfRunners,
+  raiseShares,
   shownProgress,
 } from "./usage-progress";
 
@@ -37,16 +37,29 @@ describe("usage progress across reads", () => {
     expect(later.progress.runtimes).toEqual([runtime("codex", 0.5, 10, 20)]);
   });
 
-  test("a finished runner does not count in the share of a runner that still reads", () => {
-    const forRunner = (runnerId: string, progress: number) => ({
+  test("the share of each runner stands alone and never goes back", () => {
+    const forRunner = (runnerId: string, runtimes: Runtime[]) => ({
       runnerId,
-      ...event("2026-11-22T10:00:00Z", [runtime("codex", progress, 1, 10)]),
+      ...event("2026-11-22T10:00:00Z", runtimes),
     });
-    const fast = addRunnerProgress(undefined, { ...forRunner("fast", 1), summarized: 1 });
-    const { carried } = addRunnerProgress(fast.carried, forRunner("slow", 0.25));
-    expect(shareOfRunners(carried, ["fast"])).toBe(1);
-    expect(shareOfRunners(carried, ["slow"])).toBe(0.2);
-    expect(shareOfRunners(carried, ["unknown"])).toBe(0);
+    const done = { ...forRunner("fast", [runtime("codex", 1, 1, 1)]), summarized: 1 };
+    const fast = addRunnerProgress(undefined, done);
+    // Runtimes count alike until each one knows its sessions.
+    const claude = runtime("claude", 1, 1, 1);
+    const early = addRunnerProgress(
+      fast.carried,
+      forRunner("slow", [claude, runtime("opencode", 0, 0, null)]),
+    );
+    const shares = raiseShares(raiseShares(new Map(), fast.carried), early.carried);
+    expect([...shares]).toEqual([
+      ["fast", 1],
+      ["slow", 0.4],
+    ]);
+    const weighed = addRunnerProgress(
+      early.carried,
+      forRunner("slow", [claude, runtime("opencode", 0.001, 10, 10_000)]),
+    );
+    expect(raiseShares(shares, weighed.carried).get("slow")).toBe(0.4);
   });
 
   test("continues from what a canceled read finished when the user picks another range", () => {

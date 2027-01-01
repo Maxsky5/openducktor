@@ -25,7 +25,7 @@ pick_runner() {
 
 open_app usage
 wait_for "the report shows" --text "Processed tokens"
-wait_for "all runners are in the report" --fn "!document.querySelector('header p[role=status]')"
+wait_for "no runner still reads" --fn "!document.querySelector('header p[role=status]')"
 expect_equal "Claude Code rows in the overview of all runners" 1 "$(runtime_rows)"
 ab find role radio click --name "Runner" --exact >/dev/null
 wait_for "Breakdown shows the runner" --fn "[...document.querySelectorAll('tbody tr')].some((row) => row.textContent.includes($(js_string "$RUNNER_NAME")))"
