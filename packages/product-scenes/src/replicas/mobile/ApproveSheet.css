@@ -16,9 +16,6 @@
       font-size: calc(13 * var(--u));
       line-height: calc(18 * var(--u));
     }
-    .mob-approve-code[data-strong] {
-      color: var(--foreground);
-    }
     .mob-approve-code code {
       color: var(--foreground);
       font-family: var(--mono);
@@ -54,71 +51,12 @@
       height: calc(14 * var(--u));
     }
 
-    /* TonePanel, info: a tinted card with an icon tile, the title, and the body. */
-    .mob-approve-tone {
-      display: flex;
-      align-items: flex-start;
-      gap: calc(16 * var(--u));
-      padding: calc(20 * var(--u));
-      border: calc(1 * var(--u)) solid var(--info-border);
-      border-radius: calc(16 * var(--u));
-      background: var(--info-surface);
-    }
-    .mob-approve-tone-icon {
-      display: flex;
-      flex: 0 0 auto;
-      align-items: center;
-      justify-content: center;
-      width: calc(40 * var(--u));
-      height: calc(40 * var(--u));
-      border: calc(1 * var(--u)) solid color-mix(in oklab, var(--info-border) 60%, transparent);
-      border-radius: calc(12 * var(--u));
-      background: color-mix(in oklab, var(--raised) 70%, transparent);
-      color: var(--info-muted);
-    }
-    .mob-approve-tone-icon .lucide {
-      width: calc(20 * var(--u));
-      height: calc(20 * var(--u));
-    }
-    .mob-approve-tone-text {
-      display: grid;
-      flex: 1;
-      gap: calc(6 * var(--u));
-      min-width: 0;
-      color: var(--info-surface-foreground);
-    }
-    /* The title takes the panel color. The sentence under it keeps the label color. */
-    .mob-approve-tone-text b {
-      font-size: calc(13 * var(--u));
-      font-weight: 600;
-      line-height: calc(18 * var(--u));
-    }
-    .mob-approve-step {
-      color: var(--foreground);
-      font-size: calc(13 * var(--u));
-      font-weight: 600;
-      line-height: calc(18 * var(--u));
-    }
-    /* BranchBox: a muted box with its label and the branch in the mono font. */
-    .mob-approve-branch {
-      display: grid;
-      gap: calc(8 * var(--u));
-      padding: calc(16 * var(--u));
-      border: calc(1 * var(--u)) solid var(--border);
-      border-radius: calc(12 * var(--u));
-      background: color-mix(in oklab, var(--muted) 40%, transparent);
-    }
-    .mob-approve-branch code {
+    /* PushSummary: the pushed branch and the remote branch in the mono font. */
+    .mob-approve-push {
       color: var(--foreground);
       font-family: var(--mono);
       font-size: calc(13 * var(--u));
       line-height: calc(19 * var(--u));
-    }
-    .mob-approve-arrow {
-      justify-self: center;
-      width: calc(16 * var(--u));
-      height: calc(16 * var(--u));
-      color: var(--muted-foreground);
     }
     .mob-approve-preview {
       display: grid;

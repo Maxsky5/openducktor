@@ -50,9 +50,9 @@ export type TaskGitPort = {
   /**
    * Undoes a direct merge that nobody pushed when the remote target has commits that the merge does
    * not have, because its push would be refused. It moves the local target branch from
-   * `appliedTargetOid` back to `previousTargetOid` and returns true, also when an earlier call
-   * already moved it. It returns false when the merge can be pushed, or when the checkout changed
-   * after the merge. It fails without a change when the remote already contains the merge.
+   * `appliedTargetOid` back to `previousTargetOid` and returns `undone`, also when an earlier call
+   * already moved it. It returns `published` when the remote has the merge and newer commits, and
+   * `kept` when the merge can be pushed or the checkout changed after the merge.
    */
   undoOutdatedMerge(input: {
     repoPath: string;
@@ -60,7 +60,7 @@ export type TaskGitPort = {
     branch: string;
     previousTargetOid: string;
     appliedTargetOid: string;
-  }): Effect.Effect<boolean, GitPortError>;
+  }): Effect.Effect<"kept" | "published" | "undone", GitPortError>;
   /**
    * Checks that the checkout at `repoPath` keeps the recorded merge, and publishes its target
    * branch with the consent of the intent. It changes `state` as the publication goes, also when

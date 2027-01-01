@@ -6,7 +6,7 @@ test("does not undo a merge when the checkout changes during the fetch", async (
   let revision = "applied";
   let resets = 0;
 
-  const undone = await Effect.runPromise(
+  const outcome = await Effect.runPromise(
     undoOutdatedMerge(
       {
         getCurrentBranch: () => Effect.sync(() => ({ name: "main", detached: false, revision })),
@@ -33,6 +33,6 @@ test("does not undo a merge when the checkout changes during the fetch", async (
     ),
   );
 
-  expect(undone).toBe(false);
+  expect(outcome).toBe("kept");
   expect(resets).toBe(0);
 });

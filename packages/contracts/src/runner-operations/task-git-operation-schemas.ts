@@ -73,7 +73,8 @@ export const TASK_GIT_OPERATIONS = {
   },
   /**
    * Undoes a direct merge that nobody pushed when its remote target got commits that the merge does
-   * not have. `undone` is false when the merge can be pushed or the checkout changed after it.
+   * not have. The outcome is `published` when the remote has the merge and newer commits, and `kept`
+   * when the merge can be pushed or the checkout changed after it.
    */
   "taskGit.undoOutdatedMerge": {
     input: z.strictObject({
@@ -83,7 +84,7 @@ export const TASK_GIT_OPERATIONS = {
       previousTargetOid: z.string(),
       appliedTargetOid: z.string(),
     }),
-    result: z.object({ undone: z.boolean() }),
+    result: z.object({ outcome: z.enum(["kept", "published", "undone"]) }),
   },
   /**
    * Checks and publishes the recorded target branch of a direct merge. The runner sends the last

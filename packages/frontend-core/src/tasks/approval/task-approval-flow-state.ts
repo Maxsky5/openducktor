@@ -18,6 +18,8 @@ export type TaskApprovalFlowOpenState = {
   errorMessage: string | null;
   /** True when the connection lost the result of the last submit. The host may have run it. */
   errorOutcomeUnknown: boolean;
+  /** The host undid the recorded merge before its push. It clears with the error. */
+  isMergeUndone: boolean;
   approvalContext: TaskApprovalContext | null;
   /** The approval context read failed. Only Close Task works, because it needs no merge data. */
   approvalContextError: string | null;
@@ -66,7 +68,8 @@ export type TaskApprovalFlowAction =
   | { type: "set_title"; title: string }
   | { type: "set_body"; body: string }
   | { type: "set_squash_commit_message"; squashCommitMessage: string }
-  | { type: "enter_direct_merge_completion"; approvalContext: TaskApprovalContext };
+  | { type: "enter_direct_merge_completion"; approvalContext: TaskApprovalContext }
+  | { type: "merge_undone"; approvalContext: TaskApprovalContext; errorMessage: string };
 
 export const CLOSED_TASK_APPROVAL_STATE: TaskApprovalFlowState = {
   kind: "closed",
@@ -101,6 +104,7 @@ const buildTaskApprovalLoadingState = (
   squashCommitMessageTouched: false,
   errorMessage: payload.errorMessage,
   errorOutcomeUnknown: false,
+  isMergeUndone: false,
   approvalContext: null,
   approvalContextError: null,
   workspaceIdentity: payload.workspaceIdentity,
@@ -123,7 +127,13 @@ const editOpenState = (
   changes: Partial<TaskApprovalFlowOpenState>,
 ): TaskApprovalFlowState =>
   state.kind === "open"
-    ? { ...state, errorMessage: null, errorOutcomeUnknown: false, ...changes }
+    ? {
+        ...state,
+        errorMessage: null,
+        errorOutcomeUnknown: false,
+        isMergeUndone: false,
+        ...changes,
+      }
     : state;
 
 export function taskApprovalFlowReducer(
@@ -158,6 +168,7 @@ export function taskApprovalFlowReducer(
             phase: "ready",
             errorMessage: action.errorMessage,
             errorOutcomeUnknown: action.errorOutcomeUnknown,
+            isMergeUndone: false,
           }
         : state;
     case "set_error":
@@ -183,5 +194,21 @@ export function taskApprovalFlowReducer(
         stage: "complete_direct_merge",
         approvalContext: action.approvalContext,
       });
+    case "merge_undone":
+      if (state.kind !== "open") return state;
+      return {
+        ...state,
+        phase: "ready",
+        stage: "approval",
+        mode: "direct_merge",
+        // The user repeats the same merge, so its choices stay.
+        mergeMethod: state.approvalContext?.directMerge?.method ?? state.mergeMethod,
+        squashCommitMessage:
+          state.squashCommitMessage || (action.approvalContext.suggestedSquashCommitMessage ?? ""),
+        errorMessage: action.errorMessage,
+        errorOutcomeUnknown: false,
+        isMergeUndone: true,
+        approvalContext: action.approvalContext,
+      };
   }
 }

@@ -5,23 +5,16 @@ import {
   directMergeCompletionConfirmDisabled,
   directMergeCompletionStageDescription,
   getDirectMergeCompletionContextError,
-  taskApprovalCompletionNextStepText,
   taskApprovalPublicationCommitLabel,
 } from "@openducktor/frontend-core/tasks/approval/task-approval-copy";
 import type { TaskApprovalCompletionModalModel } from "@openducktor/frontend-core/tasks/approval/task-approval-types";
 import type { TaskWorktreeImpact } from "@openducktor/frontend-core/tasks/details/use-task-close-impact";
-import { ArrowRight, CircleCheckBig, LoaderCircle } from "lucide-react";
+import { ArrowRight, CircleCheckBig, LoaderCircle, Upload } from "lucide-react";
 import type { ReactElement } from "react";
 import { TaskCleanupChoice } from "@/components/features/task-details/task-close-confirm-content";
 import { Button } from "@/components/ui/button";
 import { DialogBody, DialogFooter } from "@/components/ui/dialog";
-import { cn } from "@/lib/utils";
-import {
-  SECTION_LABEL_CLASS,
-  STAGE_BODY_CLASS,
-  STAGE_CONTENT_CLASS,
-  TextWithCode,
-} from "./task-approval-stage-controls";
+import { STAGE_BODY_CLASS, STAGE_CONTENT_CLASS } from "./task-approval-stage-controls";
 
 /** The stage that publishes a recorded local merge and closes the task. */
 export function TaskApprovalCompletionStage({
@@ -36,6 +29,7 @@ export function TaskApprovalCompletionStage({
   isPreparing: boolean;
 }): ReactElement {
   const completionContextError = getDirectMergeCompletionContextError(model);
+  const ConfirmIcon = model.publishTarget ? Upload : CircleCheckBig;
   const completionActionDisabled = directMergeCompletionConfirmDisabled(model, impact, isPreparing);
 
   return (
@@ -64,14 +58,13 @@ export function TaskApprovalCompletionStage({
           </Button>
           <Button
             type="button"
-            variant="warning"
             disabled={completionActionDisabled}
             onClick={model.onCompleteDirectMerge}
           >
             {model.isSubmitting ? (
               <LoaderCircle className="animate-spin" data-icon="inline-start" />
             ) : (
-              <CircleCheckBig data-icon="inline-start" />
+              <ConfirmIcon data-icon="inline-start" />
             )}
             {directMergeCompletionButtonLabel(model)}
           </Button>
@@ -90,10 +83,7 @@ function TaskApprovalCompletionContent({
   completionContextError: string | null;
   impact: TaskWorktreeImpact;
 }): ReactElement {
-  const hasPublishTarget = model.publishTarget !== null;
   const completionErrorMessage = completionContextError ?? model.errorMessage;
-  const localBranchName = model.targetBranch?.branch ?? "";
-  const publishTargetLabel = model.publishTarget ? canonicalTargetBranch(model.publishTarget) : "";
 
   return (
     <div className={STAGE_CONTENT_CLASS}>
@@ -106,52 +96,9 @@ function TaskApprovalCompletionContent({
 
       {completionContextError ? null : (
         <>
-          <div className="rounded-lg border border-border bg-card p-3">
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-foreground">{COPY.nextStepTitle}</p>
-              <p className="text-sm leading-6 text-muted-foreground">
-                <TextWithCode text={taskApprovalCompletionNextStepText(model)} />
-              </p>
-            </div>
-
-            <div
-              className={cn(
-                "mt-4 grid gap-3",
-                hasPublishTarget &&
-                  "md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center",
-              )}
-            >
-              <div className="rounded-lg border border-border bg-muted/40 p-3">
-                <p className={SECTION_LABEL_CLASS}>{COPY.localBranchLabel}</p>
-                <p className="mt-2 font-mono text-sm text-foreground">{localBranchName}</p>
-              </div>
-
-              {hasPublishTarget ? (
-                <>
-                  <div className="hidden justify-center md:flex">
-                    <ArrowRight className="size-4 text-muted-foreground" />
-                  </div>
-
-                  <div className="rounded-lg border border-border bg-muted/40 p-3">
-                    <p className={SECTION_LABEL_CLASS}>{COPY.remoteToUpdateLabel}</p>
-                    <p className="mt-2 font-mono text-sm text-foreground">{publishTargetLabel}</p>
-                    {model.publicationPreview ? (
-                      <div className="mt-2 space-y-1 text-sm text-muted-foreground">
-                        <p>
-                          {taskApprovalPublicationCommitLabel(model.publicationPreview.sourceOid)}
-                        </p>
-                        {model.publicationPreview.destinations.map((destination) => (
-                          <p key={destination.identity} className="break-all">
-                            {destination.label}
-                          </p>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                </>
-              ) : null}
-            </div>
-          </div>
+          {model.publishTarget ? (
+            <PushSummary target={model.publishTarget} preview={model.publicationPreview} />
+          ) : null}
 
           <TaskCleanupChoice
             impact={impact}
@@ -161,6 +108,39 @@ function TaskApprovalCompletionContent({
           />
         </>
       )}
+    </div>
+  );
+}
+
+/** The branch that the push sends, the remote branch that gets it, and where the remote is. */
+function PushSummary({
+  target,
+  preview,
+}: {
+  target: NonNullable<TaskApprovalCompletionModalModel["publishTarget"]>;
+  preview: TaskApprovalCompletionModalModel["publicationPreview"];
+}): ReactElement {
+  return (
+    <div
+      className="grid gap-1 rounded-lg border border-border bg-card p-3"
+      role="group"
+      aria-label={COPY.pushLabel}
+    >
+      <p className="flex flex-wrap items-center gap-2 font-mono text-sm text-foreground">
+        <span className="break-all">{target.branch}</span>
+        <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-label="to" />
+        <span className="break-all">{canonicalTargetBranch(target)}</span>
+      </p>
+      {preview ? (
+        <div className="text-xs leading-5 text-muted-foreground">
+          <p>{taskApprovalPublicationCommitLabel(preview.sourceOid)}</p>
+          {preview.destinations.map((destination) => (
+            <p key={destination.identity} className="break-all">
+              {destination.label}
+            </p>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

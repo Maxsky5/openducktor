@@ -54,6 +54,8 @@ export type TaskApprovalApprovalModalModel = TaskApprovalModalBase & {
   squashCommitMessageTouched: boolean;
   hasSuggestedSquashCommitMessage: boolean;
   targetBranch: GitTargetBranch | null;
+  /** The host undid the merge before its push, so `errorMessage` tells why to merge again. */
+  isMergeUndone: boolean;
   onModeChange: (mode: TaskApprovalMode) => void;
   onMergeMethodChange: (mergeMethod: GitMergeMethod) => void;
   onPullRequestDraftModeChange: (mode: PullRequestDraftMode) => void;

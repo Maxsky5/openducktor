@@ -98,15 +98,14 @@ export const undoOutdatedMerge = (
     const { repoPath, remote, branch, previousTargetOid, appliedTargetOid } = input;
     const fetched = yield* fetchTarget(remoteFetch, { repoPath, remote, branch }, "push");
     // The push creates a branch that the remote does not have.
-    if (fetched.outcome === "missing") return false;
+    if (fetched.outcome === "missing") return "kept";
     const trackingRef = targetBranchRef({ remote, branch });
-    if (yield* git.isAncestor(repoPath, trackingRef, branchRef(branch))) return false;
-    if (yield* git.isAncestor(repoPath, appliedTargetOid, trackingRef))
-      return yield* new HostValidationError({
-        field: "taskId",
-        message: `${remote}/${branch} already contains this merge and newer commits, so there is nothing to push. Use Close Task to finish the task.`,
-        details: { repoPath, remote, branch },
-      });
+    if (
+      (yield* git.isAncestor(repoPath, appliedTargetOid, trackingRef)) &&
+      !(yield* git.isAncestor(repoPath, trackingRef, appliedTargetOid))
+    )
+      return "published";
+    if (yield* git.isAncestor(repoPath, trackingRef, branchRef(branch))) return "kept";
     // Read the checkout after the fetch, which can take seconds, so the reset moves what it checked.
     const current = yield* git.getCurrentBranch(repoPath);
     if (
@@ -114,7 +113,7 @@ export const undoOutdatedMerge = (
       current.name !== branch ||
       (current.revision !== appliedTargetOid && current.revision !== previousTargetOid)
     )
-      return false;
+      return "kept";
     yield* git.resetKeep(repoPath, previousTargetOid).pipe(
       Effect.mapError(
         (cause) =>
@@ -126,5 +125,5 @@ export const undoOutdatedMerge = (
           }),
       ),
     );
-    return true;
+    return "undone";
   });

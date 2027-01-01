@@ -482,14 +482,28 @@ export function useTaskApprovalFlow({
         if (!isApprovalRequestCurrent(submissionVersion, submissionWorkspace)) {
           return;
         }
-        const description = errorMessage(error);
+        // The host can undo the merge instead of the push. Then the user merges again. When this
+        // read also fails, the modal keeps the push step with the first error.
+        const current = await loadTaskApprovalContextFromQuery(
+          queryClient,
+          submissionWorkspace,
+          approvalState.taskId,
+        ).catch(() => null);
+        if (!isApprovalRequestCurrent(submissionVersion, submissionWorkspace)) {
+          return;
+        }
+        if (current?.outcome === "ready" && !current.approvalContext.directMerge) {
+          dispatch({
+            type: "merge_undone",
+            approvalContext: current.approvalContext,
+            errorMessage: errorMessage(error),
+          });
+          return;
+        }
         dispatch({
           type: "return_to_editable",
-          errorMessage: description,
+          errorMessage: errorMessage(error),
           errorOutcomeUnknown: isOutcomeUnknown(error),
-        });
-        feedback.show("error", "Could not finish merge", {
-          description,
         });
       }
     });

@@ -7,14 +7,7 @@
 // target branch and marks the task done. A scene shows the parts of a choice by
 // `data-for-mode` and `data-for-method`. While the approval reads the task details, a scene sets
 // `data-preparing` on the sheet, and the loader of approve-task-sheet.tsx shows.
-import {
-  ArrowDown,
-  Check,
-  ChevronDown,
-  CircleCheckBig,
-  GitMerge,
-  GitPullRequest,
-} from "lucide-react";
+import { ChevronDown, GitMerge, GitPullRequest, Upload } from "lucide-react";
 import type { ReactElement } from "react";
 import { taskId as idOf } from "../../sample/workspace";
 import { APPROVAL_MODES, type ApprovalMode } from "../approval";
@@ -63,10 +56,6 @@ export const APPROVAL_TEXT = {
   removeWorktree: "Remove worktree and branch",
   noUncommittedChanges: "No uncommitted changes.",
   worktreeDetails: "Worktree details",
-  localMergeReady: "Local merge ready",
-  nextStep: "Next step",
-  localBranch: "Local branch",
-  pushTo: "Push to",
   finishLater: "Finish later",
 } as const;
 
@@ -118,9 +107,9 @@ export function publishButtonLabel(branch: string, pushing: boolean): string {
 /** A sentence with a branch name in the code font. */
 type CodeSentence = { before: string; code: string; after: string };
 
-function CodeText({ text, strong = false }: { text: CodeSentence; strong?: boolean }) {
+function CodeText({ text }: { text: CodeSentence }) {
   return (
-    <p className="mob-approve-code" data-strong={strong ? "" : undefined}>
+    <p className="mob-approve-code">
       {text.before}
       <code>{text.code}</code>
       {text.after}
@@ -278,66 +267,34 @@ export function PublishSheet({
   return (
     <WorkflowSheet
       id="publish"
-      title="Publish and mark done"
+      title={`Push ${branch} to finish`}
       intro={
         <TaskIntro
           task={task}
-          lead={`The local merge is already applied. Push ${remoteBranch} to publish it, then move the task to Done.`}
+          lead={`The task is merged into your local ${branch}. Push it to publish the merge and move the task to Done.`}
         />
       }
       hidden={hidden}
-      note="Finish later to keep the task in Human Review while the local merge stays ready to publish."
+      note="You can push later. The task stays open until then."
       secondary={<SheetButton variant="outline" label={APPROVAL_TEXT.finishLater} />}
       primary={
         <SheetButton
-          variant="warning"
-          Icon={CircleCheckBig}
+          variant="filled"
+          Icon={Upload}
           label={publishButtonLabel(branch, false)}
           busyLabel={publishButtonLabel(branch, true)}
           data-publish=""
         />
       }
     >
-      <div className="mob-approve-tone">
-        <span className="mob-approve-tone-icon">
-          <Check />
-        </span>
-        <span className="mob-approve-tone-text">
-          <b>{APPROVAL_TEXT.localMergeReady}</b>
-          <CodeText
-            text={{
-              before: "The code is already merged into ",
-              code: branch,
-              after: " on this computer.",
-            }}
-            strong
-          />
-        </span>
-      </div>
       <FormPanel>
-        <b className="mob-approve-step">{APPROVAL_TEXT.nextStep}</b>
-        <CodeText
-          text={{
-            before: "Push ",
-            code: remoteBranch,
-            after: " to publish the merged target branch, then move the task to Done.",
-          }}
-        />
-        <div className="mob-approve-branch">
-          <SectionLabel text={APPROVAL_TEXT.localBranch} />
-          <code>{branch}</code>
-        </div>
-        <ArrowDown className="mob-approve-arrow" />
-        <div className="mob-approve-branch">
-          <SectionLabel text={APPROVAL_TEXT.pushTo} />
-          <code>{remoteBranch}</code>
-          <span className="mob-approve-preview">
-            <span>{`Commit ${commit.slice(0, 12)}`}</span>
-            {destinations.map((destination) => (
-              <span key={destination}>{destination}</span>
-            ))}
-          </span>
-        </div>
+        <code className="mob-approve-push">{`${branch} → ${remoteBranch}`}</code>
+        <span className="mob-approve-preview">
+          <span>{`Commit ${commit.slice(0, 12)}`}</span>
+          {destinations.map((destination) => (
+            <span key={destination}>{destination}</span>
+          ))}
+        </span>
       </FormPanel>
       <CleanupChoice />
     </WorkflowSheet>

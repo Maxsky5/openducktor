@@ -89,10 +89,6 @@ describe("the task screens of the mobile app copied in the replicas", () => {
     expect(copy.mergeMethodLabel).toBe(APPROVAL_TEXT.mergeMethod);
     expect(copy.squashCommitMessageLabel).toBe(APPROVAL_TEXT.squashMessage);
     expect(copy.pullRequestDraftLabel).toBe(APPROVAL_TEXT.pullRequestDraft);
-    expect(copy.localMergeReadyTitle).toBe(APPROVAL_TEXT.localMergeReady);
-    expect(copy.nextStepTitle).toBe(APPROVAL_TEXT.nextStep);
-    expect(copy.localBranchLabel).toBe(APPROVAL_TEXT.localBranch);
-    expect(copy.remoteToUpdateLabel).toBe(APPROVAL_TEXT.pushTo);
     expect(copy.finishLater).toBe(APPROVAL_TEXT.finishLater);
     expect(SQUASH_HINT).toEqual(approval.taskApprovalSquashCommitHint({ branch: BRANCH }));
   });

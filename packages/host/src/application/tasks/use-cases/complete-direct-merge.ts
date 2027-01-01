@@ -69,24 +69,22 @@ export const createTaskCompleteDirectMergeUseCase = ({
       );
       const { remote } = merge.targetBranch;
       const { previousTargetOid, appliedTargetOid } = state;
+      const branch = checkoutBranch(merge.targetBranch);
       // A destination that got the merge, or can have it, keeps it.
       const unpublished = !state.progress?.destinations.some(
         ({ outcome }) => outcome === "confirmed" || outcome === "uncertain",
       );
-      if (
-        input.publicationConsent &&
-        remote &&
-        previousTargetOid &&
-        appliedTargetOid &&
-        unpublished &&
-        (yield* taskGit.undoOutdatedMerge({
-          repoPath: yield* canonicalCheckoutPath(gitPort, repoConfig),
-          remote,
-          branch: checkoutBranch(merge.targetBranch),
-          previousTargetOid,
-          appliedTargetOid,
-        }))
-      ) {
+      const outdated =
+        input.publicationConsent && remote && previousTargetOid && appliedTargetOid && unpublished
+          ? yield* taskGit.undoOutdatedMerge({
+              repoPath: yield* canonicalCheckoutPath(gitPort, repoConfig),
+              remote,
+              branch,
+              previousTargetOid,
+              appliedTargetOid,
+            })
+          : "kept";
+      if (outdated === "undone") {
         yield* taskStore.setDirectMerge({ workspaceId, taskId, directMerge: null });
         yield* completionState.discard({ workspaceId, taskId });
         return yield* createTaskMutationProgressFailure(
@@ -94,7 +92,7 @@ export const createTaskCompleteDirectMergeUseCase = ({
           taskId,
           new HostOperationError({
             operation: "task.complete-direct-merge",
-            message: `Nothing was pushed because ${canonicalTargetBranch(merge.targetBranch)} got new commits after the merge. The local branch ${checkoutBranch(merge.targetBranch)} is at its commit before the merge. Close this dialog, then approve the task and merge again.`,
+            message: `Nothing was pushed, because ${canonicalTargetBranch(merge.targetBranch)} got new commits after the merge. Your local ${branch} is back at its commit before the merge. Merge again to include the new commits.`,
           }),
         );
       }
@@ -118,6 +116,7 @@ export const createTaskCompleteDirectMergeUseCase = ({
         current,
         state,
         "complete-direct-merge",
+        outdated === "published",
       );
     }).pipe(Effect.scoped);
   },

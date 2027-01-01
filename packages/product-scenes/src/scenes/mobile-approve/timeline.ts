@@ -75,7 +75,7 @@ export const build: SceneBuilder = (scene) => {
     publish.hidden = false;
   });
 
-  // The visitor reads Local merge ready and the push target. Push main and mark done publishes
+  // The visitor reads the push summary. Push main and mark done publishes
   // the merge: the button reads Pushing main, and the push disables the other controls. The
   // sheet closes, and the toast says that the task moved to Done. When the toast goes, the
   // workflow rail shows every step done.

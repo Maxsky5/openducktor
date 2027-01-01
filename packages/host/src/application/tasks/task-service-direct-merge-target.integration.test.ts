@@ -163,7 +163,7 @@ describe("direct merge into a remote target (real Git)", () => {
       const remoteMain = await fixture.pushMain("before-push.txt");
 
       await expect(fixture.publish()).rejects.toThrow(
-        "The local branch main is at its commit before the merge",
+        "Your local main is back at its commit before the merge",
       );
       expect(runGit(fixture.repo, ["rev-parse", "HEAD"])).toBe(beforeMerge);
       expect(runGit(fixture.repo, ["status", "--porcelain"])).toBe("");
@@ -207,18 +207,23 @@ describe("direct merge into a remote target (real Git)", () => {
     20_000,
   );
 
-  test("keeps a merge that the user already pushed when the remote advances after it", async () => {
-    const fixture = await createMergeFixture();
-    await fixture.addTaskWorktree();
-    await fixture.merge("squash");
-    runGit(fixture.repo, ["push", "origin", "main"]);
-    await fixture.pushMain("after-push.txt");
-    runGit(fixture.repo, ["fetch", "origin"]);
-    const before = fixture.snapshot();
+  test.each([false, true])(
+    "closes a task whose merge the user already pushed when the remote has newer commits, pulled=%s",
+    async (pulled) => {
+      const fixture = await createMergeFixture();
+      await fixture.addTaskWorktree();
+      await fixture.merge("squash");
+      runGit(fixture.repo, ["push", "origin", "main"]);
+      const remoteMain = await fixture.pushMain("after-push.txt");
+      if (pulled) runGit(fixture.repo, ["pull", "--ff-only", "origin", "main"]);
+      const before = fixture.snapshot().main;
 
-    await expect(fixture.publish()).rejects.toThrow("origin/main already contains this merge");
-    expect(fixture.snapshot()).toEqual(before);
-  }, 20_000);
+      expect(await fixture.publish()).toMatchObject({ status: "closed" });
+      expect(fixture.snapshot().main).toBe(before);
+      expect(runGit(fixture.bareRemote, ["rev-parse", "main"])).toBe(remoteMain);
+    },
+    20_000,
+  );
 
   test("keeps a merge that one of two destinations got when the other advances", async () => {
     const fixture = await createMergeFixture();

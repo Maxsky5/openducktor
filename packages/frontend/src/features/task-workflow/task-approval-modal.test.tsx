@@ -185,6 +185,7 @@ const createApprovalModel = (
   isSubmitting: false,
   errorMessage: null,
   errorOutcomeUnknown: false,
+  isMergeUndone: false,
   taskTitle: "Task",
   taskRunnerId: null,
   removeWorktree: true,
@@ -224,10 +225,10 @@ describe("TaskApprovalModal", () => {
   test("renders the wrapper dialog title and description", () => {
     const rendered = render(createElement(ModalWithProviders, { model: createCompletionModel() }));
 
-    expect(screen.getByText("Publish and mark done")).toBeTruthy();
+    expect(screen.getByText("Push beta to finish")).toBeTruthy();
     expect(
       screen.getByText(
-        "The local merge is already applied. Push origin/beta to publish it, then move the task to Done.",
+        "The task is merged into your local beta. Push it to publish the merge and move the task to Done.",
       ),
     ).toBeTruthy();
 
@@ -257,9 +258,23 @@ describe("TaskApprovalModal", () => {
       createElement(PanelWithProviders, { model: createCompletionModel() }),
     );
 
-    expect(html).toContain("Next step");
+    expect(html).toContain("origin/beta");
+    expect(html).toContain("/reviewed.git");
     expect(html).toContain("Push beta and mark done");
-    expect(html).toContain("Finish later to keep the task in Human Review");
+    expect(html).toContain("You can push later.");
+  });
+
+  test("asks to merge again after the host undid the merge, and not as a failure", () => {
+    const html = renderToStaticMarkup(
+      createElement(PanelWithProviders, {
+        model: createApprovalModel({ errorMessage: "Nothing was pushed.", isMergeUndone: true }),
+      }),
+    );
+
+    expect(html).toContain("Merge again");
+    expect(html).toContain("Nothing was pushed.");
+    expect(html).not.toContain("Approval failed");
+    expect(html).toContain("Merge locally");
   });
 
   test("shows a loading label while direct merge completion is pending", () => {

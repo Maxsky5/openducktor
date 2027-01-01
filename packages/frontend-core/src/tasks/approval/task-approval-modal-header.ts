@@ -1,4 +1,3 @@
-import { canonicalTargetBranch } from "../../lib/target-branch";
 import type { TaskApprovalModalModel } from "./task-approval-types";
 
 type TaskApprovalModalHeader = {
@@ -18,17 +17,19 @@ export function getTaskApprovalModalHeader(model: TaskApprovalModalModel): TaskA
   }
 
   if (model.stage === "complete_direct_merge" && model.publishTarget !== null) {
-    const publishTargetLabel = canonicalTargetBranch(model.publishTarget);
+    const { branch } = model.publishTarget;
     return {
-      title: "Publish and mark done",
-      description: `The local merge is already applied. Push ${publishTargetLabel} to publish it, then move the task to Done.`,
+      title: `Push ${branch} to finish`,
+      description: `The task is merged into your local ${branch}. Push it to publish the merge and move the task to Done.`,
     };
   }
 
   if (model.stage === "complete_direct_merge") {
     return {
-      title: "Complete direct merge",
-      description: "The local merge is ready. Mark the task as Done to finish.",
+      title: "Mark the task as done",
+      description: model.targetBranch
+        ? `The task is merged into your local ${model.targetBranch.branch}. There is nothing to push.`
+        : null,
     };
   }
 

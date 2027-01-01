@@ -27,7 +27,7 @@ export const createTaskGitOperationHandlers = (
     ),
   "taskGit.updateMergeTarget": (input) => taskGit.updateMergeTarget(input).pipe(Effect.as(null)),
   "taskGit.undoOutdatedMerge": (input) =>
-    taskGit.undoOutdatedMerge(input).pipe(Effect.map((undone) => ({ undone }))),
+    taskGit.undoOutdatedMerge(input).pipe(Effect.map((outcome) => ({ outcome }))),
   "taskGit.completePublication": (
     { repoPath, publicationConsent, merge, appliedTargetOid, state: wire },
     _signal,

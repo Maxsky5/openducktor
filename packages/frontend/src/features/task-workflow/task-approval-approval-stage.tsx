@@ -96,7 +96,13 @@ function TaskApprovalApprovalContent({
 }): ReactElement {
   return (
     <div className={STAGE_CONTENT_CLASS}>
-      {model.errorMessage ? (
+      {model.errorMessage && model.isMergeUndone ? (
+        <div className="grid gap-1 rounded-lg border border-warning-border bg-warning-surface p-3 text-sm text-warning-surface-foreground">
+          <p className="font-semibold">{COPY.mergeAgainTitle}</p>
+          <p>{model.errorMessage}</p>
+        </div>
+      ) : null}
+      {model.errorMessage && !model.isMergeUndone ? (
         <div className="grid gap-1 rounded-lg border border-destructive-border bg-destructive-surface p-3 text-sm text-destructive-surface-foreground">
           <p className="font-semibold">{COPY.approvalFailedTitle}</p>
           <p className="text-destructive-muted">{model.errorMessage}</p>
