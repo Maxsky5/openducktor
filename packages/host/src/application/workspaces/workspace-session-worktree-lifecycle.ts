@@ -107,13 +107,14 @@ export const readWorkspaceSessionArchivePreview = (
 
 /**
  * Removes the worktree of a session and its branch. The runner of the checkout runs the removal in
- * one operation.
+ * one operation. `provedHeadOid` is the proof of an archive that no user confirmed.
  */
 export const removeWorkspaceSessionWorktree = (
   dependencies: WorkspaceSessionTargetDependencies,
   config: ArchiveConfig,
   target: WorktreeTarget,
   worktreePath: string,
+  provedHeadOid?: string,
 ) =>
   Effect.gen(function* () {
     if (target.branchName === null)
@@ -127,6 +128,7 @@ export const removeWorkspaceSessionWorktree = (
       workingDirectory: target.workingDirectory,
       worktreePath,
       branchName: target.branchName,
+      ...(provedHeadOid !== undefined && { provedHeadOid }),
     });
     return { ...target, worktreeState: "removed" as const };
   });

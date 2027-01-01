@@ -974,6 +974,76 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     if (!removed) expect(gitCommand("rev-parse", keptBranch)).toBe(tip);
   });
 
+  // Each case creates one real worktree.
+  test.each([
+    { change: "a new file", at: "the second check" },
+    { change: "a new file", at: "the removal" },
+    { change: "a new commit", at: "the removal" },
+    { change: "another branch", at: "the second check" },
+    { change: "another branch", at: "the removal" },
+  ])("an archive without a user keeps $change that comes before $at", async ({ change, at }) => {
+    await writeFile(path.join(repoPath, ".env"), "ROOT_ENV=1\n");
+    const h = setup({ actions: false });
+    const { session } = await h.create(h.createInput);
+    const { workingDirectory } = session.executionTarget;
+    const branch = "odt/named-chat";
+    runGit(workingDirectory, ...commitIdentity, "commit", "--allow-empty", "-m", "Work");
+    const mergedHead = runGit(workingDirectory, "rev-parse", "HEAD");
+    const notes = path.join(workingDirectory, "notes.txt");
+    const steps: string[] = [];
+    const changeWorktree = (step: string) =>
+      Effect.promise(async () => {
+        steps.push(step);
+        if (step !== at) return;
+        if (change === "another branch") {
+          runGit(workingDirectory, "switch", "-C", "other-work");
+          return;
+        }
+        await writeFile(notes, "keep");
+        if (change === "a new file") return;
+        runGit(workingDirectory, "add", "notes.txt");
+        runGit(workingDirectory, ...commitIdentity, "commit", "-m", "Late work");
+      });
+    const { lifecycle, sessionWorktrees, store } = h.dependencies;
+    const service = createWorkspaceSessionService({
+      ...h.dependencies,
+      lifecycle: {
+        ...lifecycle,
+        acquireWorktreeLifecycle: (paths) =>
+          changeWorktree("the second check").pipe(
+            Effect.andThen(lifecycle.acquireWorktreeLifecycle(paths)),
+          ),
+      },
+      sessionWorktrees: {
+        ...sessionWorktrees,
+        removeSessionWorktree: (removal) =>
+          changeWorktree("the removal").pipe(
+            Effect.andThen(sessionWorktrees.removeSessionWorktree(removal)),
+          ),
+      },
+    });
+    const ref = { workspaceId: "fairnest", sessionId: session.id };
+
+    // The session waits for a later pass. A change is no failure.
+    expect(
+      await Effect.runPromise(
+        service.archiveOnMergedPullRequest({
+          ...ref,
+          action: "archive_and_remove_worktree",
+          mergedHeadOid: mergedHead,
+        }),
+      ),
+    ).toEqual({ outcome: "waiting", reason: "worktree_changed" });
+    // The server sees an early change before it stops the agent or the terminals.
+    expect(steps.at(-1)).toBe(at);
+    if (change !== "another branch") expect(await readFile(notes, "utf8")).toBe("keep");
+    expect(registeredWorktreePaths()).toContain(path.resolve(workingDirectory));
+    expect(gitCommand("rev-parse", branch)).toBe(
+      change === "a new commit" ? runGit(workingDirectory, "rev-parse", "HEAD") : mergedHead,
+    );
+    expect((await Effect.runPromise(store.get(ref))).archivedAt).toBeNull();
+  });
+
   /** Creates a session, then leaves its folder as a removal that failed after Git dropped it. */
   const createLeftoverSession = async (h: ReturnType<typeof setup>, files: readonly string[]) => {
     await writeFile(path.join(repoPath, ".env"), "ROOT_ENV=1\n");

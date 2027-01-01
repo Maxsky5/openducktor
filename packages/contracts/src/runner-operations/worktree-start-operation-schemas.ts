@@ -341,6 +341,12 @@ const sessionWorktreeRemovalSchema = z.strictObject({
   /** The real folder of the worktree. */
   worktreePath: z.string(),
   branchName: z.string(),
+  /**
+   * The last commit of the branch that an archive without a user proved safe to delete. The runner
+   * then refuses a worktree with changes and a branch with another last commit. Without it, a user
+   * confirmed the removal. It needs `RUNNER_PROVED_REMOVAL_CAPABILITY`.
+   */
+  provedHeadOid: z.string().optional(),
 });
 export type SessionWorktreeRemoval = z.infer<typeof sessionWorktreeRemovalSchema>;
 

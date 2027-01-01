@@ -5,6 +5,7 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
+import type { GitPort } from "../../ports/git-port";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
 import type { WorkspaceSessionStoreRef } from "../../ports/workspace-session-store-port";
 import { mergedPullRequestHasBranch } from "../pull-requests/merged-pull-request-branch";
@@ -20,30 +21,32 @@ import {
 
 export type MergedWorktreePlanDependencies = WorkspaceSessionTargetDependencies &
   WorktreeOwnerDependencies & {
+    git: Pick<GitPort, "listRefTips">;
     settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
   };
 
-type MergedWorktreePlan =
+export type MergedWorktreePlan =
   | { kind: "wait" }
   | { kind: "keep" }
   | {
       kind: "remove";
       worktreeConfirmation: NonNullable<WorkspaceSessionArchiveInput["worktreeConfirmation"]>;
+      /** The last commit of the branch at the check. The removal refuses another one. */
+      provedHeadOid: string;
     };
 
 /**
- * Decides if the archive after a merge can remove the worktree and its local branch. No user
- * confirms this removal, so it runs only when it loses no commit: the worktree is on the branch of
- * the session, and the merged pull request has every commit of that branch. Otherwise the archive
- * keeps both. Uncommitted changes on the branch wait for the user. A folder that an earlier removal
- * left goes only when it has no files.
+ * Decides if an archive that no user confirms can remove the worktree and its local branch. It
+ * removes them only when it loses no commit: the worktree is on the branch of the session, and
+ * `hasEveryCommit` finds each commit of that branch somewhere else. Otherwise the archive keeps
+ * both. Uncommitted changes on the branch give `wait`. A folder that an earlier removal left goes
+ * only when it has no files. An older runner cannot check again at the removal, so it keeps both.
  */
-export const planMergedWorktreeRemoval = (
+const planUnattendedWorktreeRemoval = (
   dependencies: MergedWorktreePlanDependencies,
   ref: WorkspaceSessionStoreRef & { repoPath: string },
   session: WorkspaceSession,
-  /** The last commit of the merged pull request, or null when it is unknown. */
-  mergedHeadOid: string | null,
+  hasEveryCommit: (branchName: string) => Effect.Effect<boolean, HostError>,
 ): Effect.Effect<MergedWorktreePlan, HostError | TaskStoreError> =>
   Effect.gen(function* () {
     const target = session.executionTarget;
@@ -71,15 +74,27 @@ export const planMergedWorktreeRemoval = (
       target,
     );
     if (preview.hasUncommittedChanges) return { kind: "wait" };
-    const safe = yield* mergedPullRequestHasBranch(
-      dependencies.git,
-      ref.repoPath,
-      branchName,
-      mergedHeadOid,
-    );
+    if (!(yield* dependencies.sessionWorktrees.checksProvedHead())) return { kind: "keep" };
+    // Read before the proof, so a commit during the proof stops the removal.
+    const [head] = yield* dependencies.git.listRefTips(ref.repoPath, [`refs/heads/${branchName}`]);
+    if (!head) return { kind: "keep" };
+    const safe = yield* hasEveryCommit(branchName);
     if (!safe || (yield* hasWorktreeOwners(dependencies, ref, session))) return { kind: "keep" };
     return {
       kind: "remove",
       worktreeConfirmation: { workingDirectory: target.workingDirectory, branchName },
+      provedHeadOid: head.oid,
     };
   });
+
+/** The removal after a merge: the merged pull request must have every commit of the branch. */
+export const planMergedWorktreeRemoval = (
+  dependencies: MergedWorktreePlanDependencies,
+  ref: WorkspaceSessionStoreRef & { repoPath: string },
+  session: WorkspaceSession,
+  /** The last commit of the merged pull request, or null when it is unknown. */
+  mergedHeadOid: string | null,
+) =>
+  planUnattendedWorktreeRemoval(dependencies, ref, session, (branchName) =>
+    mergedPullRequestHasBranch(dependencies.git, ref.repoPath, branchName, mergedHeadOid),
+  );

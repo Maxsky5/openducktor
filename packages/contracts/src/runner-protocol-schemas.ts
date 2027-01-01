@@ -49,6 +49,8 @@ export const RUNNER_WORKTREE_FETCH_CAPABILITY = "worktree.fetch_target.v1";
 export const RUNNER_MERGE_TARGET_CAPABILITY = "task_git.update_merge_target.v1";
 /** The runner serves `sessionWorktree.readLeftover`. */
 export const RUNNER_SESSION_LEFTOVER_CAPABILITY = "session.worktree_leftover.v1";
+/** The runner checks `provedHeadOid` in `sessionWorktree.remove`. */
+export const RUNNER_PROVED_REMOVAL_CAPABILITY = "session.proved_removal.v1";
 export const RUNNER_DURABLE_JOURNAL = "journal.durable.v1";
 export const RUNNER_STREAMS = "streams.v1";
 export const RUNNER_CHECKOUTS = "checkout.manage.v1";
@@ -70,6 +72,7 @@ export const RUNNER_CAPABILITIES = [
   RUNNER_WORKTREE_FETCH_CAPABILITY,
   RUNNER_MERGE_TARGET_CAPABILITY,
   RUNNER_SESSION_LEFTOVER_CAPABILITY,
+  RUNNER_PROVED_REMOVAL_CAPABILITY,
   RUNNER_MODEL_SELECTION_CAPABILITY,
   RUNNER_MODEL_CHOICES_CAPABILITY,
   RUNNER_SUBAGENTS_CAPABILITY,

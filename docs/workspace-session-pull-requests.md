@@ -49,6 +49,7 @@ The effective merge action of a session is its `pullRequestMergeAction`, else th
 - `archived`: the session moved to Archived sessions.
 - `waiting` with `busy`: an agent turn, a question, a permission request, a side chat, or a subagent has work, or messages wait in the queue of the session or a side chat. An archive deletes queued messages, so they also keep the session when the agent is stopped. The pass never stops an agent. This check comes first, so a working session costs no Git call in each pass.
 - `waiting` with `uncommitted_changes`: the removal action found uncommitted changes in the worktree.
+- `waiting` with `worktree_changed`: the worktree or its branch changed after the checks of the removal action.
 - `skipped`: another pass archived the session first, or the choice changed after the pass read it. The archive reads the choice of the session and the global choice again in the gate.
 
 A wait sends no notification, and each later pass checks again.
@@ -58,9 +59,16 @@ A wait sends no notification, and each later pass checks again.
 No user confirms this removal, so it runs only when no commit is lost. `workspace-session-merged-worktree.ts` checks these conditions in order:
 
 1. The worktree exists and is on the branch of the session record. Otherwise the archive keeps the worktree and branch, also with uncommitted changes.
-2. The worktree has no uncommitted changes. Otherwise the archive waits.
+2. The worktree has no uncommitted changes. Otherwise the archive waits. Files that Git ignores do not count, so the removal deletes them.
 3. The merged pull request has every commit of the local branch. Otherwise the archive keeps the worktree and branch.
 4. No other saved session or open task needs the worktree. Otherwise the archive keeps the worktree and branch.
+
+The archive then stops terminals and releases the agent, which takes time. So it remembers the last commit that condition 3 proved, as `provedHeadOid`, and checks again:
+
+- Before it stops anything, it reads the worktree status again.
+- The runner reads the status and the last commit just before it removes the worktree, and the last commit again before it deletes the branch.
+
+A change stops the removal, and the archive waits with `worktree_changed`. The session stays open, its files and commits stay, and a later pass checks it again. A runner without `session.proved_removal.v1` cannot do the last checks, so the archive keeps the worktree and branch. An archive that a user confirms does not use these checks.
 
 An earlier removal can fail after Git drops the worktree, and its folder then stays. The archive deletes this folder only when it has no files and is in the managed worktree base. Otherwise it archives the session and keeps the folder and branch.
 

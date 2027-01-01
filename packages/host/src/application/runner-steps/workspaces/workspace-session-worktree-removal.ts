@@ -7,6 +7,7 @@ import type { SessionWorktreeRemovalPort } from "../../../ports/session-worktree
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import { readWorktreeLeftover, removeWorktreeAndFilesystemPath } from "../../git/worktree-removal";
 import { validateRemovableBranch } from "../../workspaces/workspace-session-branch-protection";
+import { worktreeChanged } from "../../workspaces/workspace-session-worktree-changed";
 import {
   backgroundStep,
   updateBackgroundOperation,
@@ -20,7 +21,9 @@ export type SessionWorktreeRemovalMachinePorts = {
     | "canonicalizePath"
     | "deleteLocalBranch"
     | "getCurrentBranch"
+    | "getStatus"
     | "isRegisteredWorktree"
+    | "listRefTips"
     | "referenceExists"
     | "removeWorktree"
   >;
@@ -56,7 +59,8 @@ const readSessionLeftover = (
 
 /**
  * Removes the worktree of a session, a link to it, and its branch. With the managed worktree base,
- * it also deletes a managed folder that Git dropped in this removal or in an earlier one.
+ * it also deletes a managed folder that Git dropped in this removal or in an earlier one. With
+ * `provedHeadOid`, no user confirmed the removal, so changed files and other commits stop it.
  */
 export const removeSessionWorktreeOnMachine = (
   ports: SessionWorktreeRemovalMachinePorts,
@@ -65,7 +69,12 @@ export const removeSessionWorktreeOnMachine = (
 ) =>
   Effect.gen(function* () {
     const { git, filesystem, worktreeFiles } = ports;
-    const { repoPath, workingDirectory, worktreePath, branchName } = removal;
+    const { repoPath, workingDirectory, worktreePath, branchName, provedHeadOid } = removal;
+    const requireProvedHead = Effect.gen(function* () {
+      if (provedHeadOid === undefined) return;
+      const [tip] = yield* git.listRefTips(repoPath, [`refs/heads/${branchName}`]);
+      if (tip?.oid !== provedHeadOid) return yield* worktreeChanged();
+    });
     yield* validateRemovableBranch(git, removal, branchName);
     const aliasRemoval =
       workingDirectory === worktreePath
@@ -73,11 +82,11 @@ export const removeSessionWorktreeOnMachine = (
         : yield* worktreeFiles.prepareWorktreeAliasRemoval(workingDirectory, worktreePath);
     // An explicit archive retry can finish a previous partial cleanup.
     const registered = yield* git.isRegisteredWorktree(repoPath, worktreePath);
-    const removesFolder =
-      registered ||
-      (managedWorktreeBasePath !== null &&
-        (yield* readSessionLeftover(ports, repoPath, worktreePath, managedWorktreeBasePath)) !==
-          null);
+    const leftover =
+      registered || managedWorktreeBasePath === null
+        ? null
+        : yield* readSessionLeftover(ports, repoPath, worktreePath, managedWorktreeBasePath);
+    const removesFolder = registered || leftover !== null;
     if (removesFolder || aliasRemoval) {
       yield* backgroundStep(
         { id: "worktrees", label: "Remove worktree" },
@@ -85,11 +94,21 @@ export const removeSessionWorktreeOnMachine = (
           if (registered) {
             const current = yield* git.getCurrentBranch(worktreePath);
             if (current.detached || current.name !== branchName)
-              return yield* new HostValidationError({
-                field: "branchName",
-                message:
-                  "The worktree branch changed. Archive the session again to confirm the new branch.",
-              });
+              return yield* provedHeadOid === undefined
+                ? new HostValidationError({
+                    field: "branchName",
+                    message:
+                      "The worktree branch changed. Archive the session again to confirm the new branch.",
+                  })
+                : worktreeChanged();
+          }
+          if (provedHeadOid !== undefined) {
+            // The removal needs force for a clean worktree with submodules, so Git does not check.
+            const hasFiles = registered
+              ? (yield* git.getStatus(worktreePath)).length > 0
+              : leftover !== null && leftover.fileCount > 0;
+            if (hasFiles) return yield* worktreeChanged();
+            yield* requireProvedHead;
           }
           if (removesFolder) {
             yield* managedWorktreeBasePath === null
@@ -119,7 +138,7 @@ export const removeSessionWorktreeOnMachine = (
     if (yield* git.referenceExists(repoPath, `refs/heads/${branchName}`)) {
       yield* backgroundStep(
         { id: "branches", label: "Delete local branch" },
-        git.deleteLocalBranch(repoPath, branchName, true),
+        requireProvedHead.pipe(Effect.andThen(git.deleteLocalBranch(repoPath, branchName, true))),
       );
     }
   });
@@ -133,6 +152,7 @@ export const createLocalSessionWorktreeRemoval = (
     locations: Pick<WorktreeLocations, "managedBase">;
   },
 ): SessionWorktreeRemovalPort => ({
+  checksProvedHead: () => Effect.succeed(true),
   readLeftover: ({ workspaceId, repoPath, workingDirectory }) =>
     ports.locations
       .managedBase(workspaceId)

@@ -223,6 +223,7 @@ describe("worktree target fetch integration (real Git)", () => {
           },
           sessionWorktrees: {
             readLeftover: () => Effect.die(new Error("unused")),
+            checksProvedHead: () => Effect.die(new Error("unused")),
             removeSessionWorktree: () => Effect.die(new Error("unused")),
           },
           git: env.git,

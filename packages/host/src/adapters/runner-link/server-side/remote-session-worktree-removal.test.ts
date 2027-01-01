@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { BackgroundOperationSnapshot } from "@openducktor/contracts";
+import { RUNNER_PROVED_REMOVAL_CAPABILITY } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import {
   createBackgroundOperationProgress,
@@ -112,5 +113,20 @@ describe("remote session worktree removal", () => {
     );
 
     expect(leftover).toBeNull();
+  });
+
+  test("tells if the runner checks the last commit of a branch", async () => {
+    const link = await openRunnerCoreLink({});
+    links.push(link);
+    const checks = (capabilities: string[]) =>
+      Effect.runPromise(
+        createRemoteSessionWorktreeRemoval(
+          link.runner,
+          Effect.succeed(new Set(capabilities)),
+        ).checksProvedHead(),
+      );
+
+    expect(await checks([RUNNER_PROVED_REMOVAL_CAPABILITY])).toBe(true);
+    expect(await checks([])).toBe(false);
   });
 });

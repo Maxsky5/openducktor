@@ -1,4 +1,7 @@
-import { RUNNER_SESSION_LEFTOVER_CAPABILITY } from "@openducktor/contracts/runner-link";
+import {
+  RUNNER_PROVED_REMOVAL_CAPABILITY,
+  RUNNER_SESSION_LEFTOVER_CAPABILITY,
+} from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import {
   applyRelayedBackgroundSteps,
@@ -26,6 +29,8 @@ export const createRemoteSessionWorktreeRemoval = (
           ? call("sessionWorktree.readLeftover", request)
           : Effect.succeed(null),
       ),
+    checksProvedHead: () =>
+      Effect.map(capabilities, (current) => current.has(RUNNER_PROVED_REMOVAL_CAPABILITY)),
     removeSessionWorktree: (removal) =>
       Effect.gen(function* () {
         const progress = yield* CurrentBackgroundOperation;

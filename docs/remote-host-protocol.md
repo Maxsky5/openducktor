@@ -530,6 +530,8 @@ The runner advertises `git.branch_included.v1` for `git.isBranchIncluded`. Witho
 
 The runner advertises `git.branch_update.v1` for `git.updateTargetBranch`. Without it, the server gives a `failed` result for that checkout and asks the user to update OpenDucktor on that machine.
 
+The runner advertises `session.proved_removal.v1` for `provedHeadOid` in `sessionWorktree.remove`. With this field, the runner refuses a worktree with changes and a branch with another last commit. Without the capability, an archive that no user confirms keeps the worktree and branch.
+
 The host advertises `task.restore_worktree.v1` for `task_worktree_recovery_required`, `task_worktree_restore_options`, and `task_worktree_restore`. The host checks a saved session directory against the task path on the runner. For a new role, it checks the saved root sessions of the task. The runner advertises `worktree.restore_task.v1` for `git.listBranches` with a remote and `worktreeStart.prepareTask` with `restoreFrom`. See [Restore a missing worktree](task-workflow-actions.md#restore-a-missing-worktree).
 
 The runner advertises `worktree.fetch_target.v1` for target-verified remote fetches on `worktreeStart.inspectTask`, `worktreeStart.inspectWorkspaceRepository`, and `worktreeStart.restoreWorkspace`. Without it, the server refuses new worktrees and restores that target a remote branch or `@{upstream}`, and asks the user to update the runner. Local targets, existing worktrees, existing branches, and pinned commits stay usable.
