@@ -146,7 +146,7 @@ export const caretToPosition = (
 
 /** Plain text as an insertable slice. Each line of it, also an empty one, is a paragraph. */
 export const textToSlice = (schema: Schema, text: string): Slice => {
-  const document = segmentsToDocument(schema, [createTextSegment(text.replace(/\r\n?/g, "\n"))]);
+  const document = segmentsToDocument(schema, [createTextSegment(text)]);
   return new Slice(document.content, 1, 1);
 };
 

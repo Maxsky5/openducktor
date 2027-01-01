@@ -10,7 +10,6 @@ import type { AgentChatComposerPromptRecall } from "../agent-chat-prompt-recall"
 import { ModelMentionScopeContext } from "../agent-chat-model-mention-context";
 import type { ComposerCatalog } from "./composer-catalog";
 import type { ComposerSubmitKey } from "./composer-keymap";
-import { composerMenuOptionId } from "./composer-menu-list";
 import { ComposerMenuView } from "./composer-menu-view";
 import { ComposerEditorCell, ComposerPlaceholder } from "./composer-placeholder";
 import { useComposerEditor } from "./use-composer-editor";
@@ -63,15 +62,8 @@ export function ComposerEditor(props: ComposerEditorProps): ReactElement {
       ...props,
       mentions,
       menuRef,
-      readAria: (menu) => ({
-        "aria-expanded": String(menu !== null),
-        ...(menu && { "aria-controls": listboxId }),
-        ...(menu &&
-          menu.items.length > 0 && {
-            "aria-activedescendant": composerMenuOptionId(listboxId, menu.activeIndex),
-          }),
-        ...(prediction && { "aria-describedby": predictionTextId }),
-      }),
+      listboxId,
+      predictionTextId,
     });
   const { menu } = menus;
   const namesUnavailableModel = draft.segments.some(

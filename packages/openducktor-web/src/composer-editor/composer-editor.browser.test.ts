@@ -1,3 +1,4 @@
+import { waitForExpectation } from "@openducktor/frontend-core/test-support/wait-for-expectation";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   buildAppStyles,
@@ -47,11 +48,8 @@ const open = async (text: string, key = `draft-${++draftNumber}`): Promise<void>
 };
 const readText = (): Promise<string> => view.evaluate("composer.text()");
 /** The browser can handle a key a moment after `press` returns. */
-const expectText = async (expected: string): Promise<void> => {
-  const deadline = performance.now() + 1_500;
-  while ((await readText()) !== expected && performance.now() < deadline) await Bun.sleep(10);
-  expect(await readText()).toBe(expected);
-};
+const expectText = (expected: string): Promise<void> =>
+  waitForExpectation(async () => expect(await readText()).toBe(expected));
 const isWebKit = process.platform === "darwin";
 /**
  * Presses a key as the user does. WebKit runs the editing command of a key without a modifier and

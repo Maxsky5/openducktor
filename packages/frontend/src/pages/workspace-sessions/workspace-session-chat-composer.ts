@@ -1,5 +1,9 @@
 import { useMemo } from "react";
-import { useSessionComposerModel } from "@/components/features/agents/agent-chat/use-session-composer-model";
+import {
+  type ComposerModelPicker,
+  useComposerModelControls,
+  useSessionComposerModel,
+} from "@/components/features/agents/agent-chat/use-session-composer-model";
 import type {
   AgentChatComposerModel,
   ComposerDelivery,
@@ -33,19 +37,6 @@ import type {
 import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import type { ComposerCatalog } from "@/components/features/agents/agent-chat/composer-editor/composer-catalog";
 import type { SessionPromptInput } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-session-prompt-input";
-
-type WorkspaceSessionComposerPicker = Pick<
-  ReturnType<typeof useWorkspaceSessionModelPicker> & ReturnType<typeof useCreateModelPickerProps>,
-  | "selection"
-  | "speed"
-  | "selectedModelEntry"
-  | "agentProfileOptions"
-  | "variantOptions"
-  | "handleSelectAgentProfile"
-  | "handleSelectVariant"
-> & {
-  modelPicker: ComposerModelControls["modelPicker"];
-};
 
 export function useWorkspaceSessionChatDelivery({
   workspace,
@@ -87,41 +78,6 @@ export function useWorkspaceSessionChatDelivery({
   return { messageDelivery, handoffModelPicker, pendingSendContext };
 }
 
-/** The model controls of both composers, from the picker of the chat. */
-function useModelControls({
-  selection,
-  speed,
-  selectedModelEntry,
-  agentProfileOptions,
-  variantOptions,
-  handleSelectAgentProfile,
-  handleSelectVariant,
-  modelPicker,
-}: WorkspaceSessionComposerPicker): ComposerModelControls {
-  return useMemo(
-    () => ({
-      selectedModelSelection: selection,
-      selectedModelDescriptor: selectedModelEntry,
-      speed,
-      agentOptions: agentProfileOptions,
-      variantOptions,
-      modelPicker,
-      onSelectAgent: handleSelectAgentProfile,
-      onSelectVariant: handleSelectVariant,
-    }),
-    [
-      agentProfileOptions,
-      handleSelectAgentProfile,
-      handleSelectVariant,
-      modelPicker,
-      selectedModelEntry,
-      selection,
-      speed,
-      variantOptions,
-    ],
-  );
-}
-
 const NOOP = (): void => {};
 
 type NewDraftComposerInput = {
@@ -133,8 +89,7 @@ type NewDraftComposerInput = {
   /** The draft of the session that starts. It takes the text that the user writes meanwhile. */
   nextPersistence: AgentChatDraftPersistence;
   onSend: ComposerDelivery["onSend"];
-  picker: WorkspaceSessionComposerPicker &
-    Pick<ReturnType<typeof useCreateModelPickerProps>, "runtimeKind">;
+  picker: ComposerModelPicker & Pick<ReturnType<typeof useCreateModelPickerProps>, "runtimeKind">;
   promptInput: SessionPromptInput;
   sessionMentionScope: ComposerCatalog["sessionMentionScope"];
   /** The diff comments and the browser annotations that the first message sends. */
@@ -166,7 +121,7 @@ export function useNewDraftComposerModel({
   const { canSubmit } = validation;
   const composerError = validation.fieldErrors.composer ?? null;
   const { runtimeKind } = picker;
-  const modelControls = useModelControls(picker);
+  const modelControls = useComposerModelControls(picker);
   const catalog = useMemo<ComposerCatalog>(
     () => ({
       ...promptInput,
@@ -299,7 +254,7 @@ export function useWorkspaceSessionComposer({
     () => ({ key: draftPersistence.targetKey, persistence: draftPersistence }),
     [draftPersistence],
   );
-  const modelControls = useModelControls({ ...picker, modelPicker });
+  const modelControls = useComposerModelControls({ ...picker, modelPicker });
   return useSessionComposerModel({
     displayedSessionKey: state.sessionKey,
     draftScope,

@@ -8,7 +8,7 @@ import { type ReactElement, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import type { AgentChatComposerPromptRecall } from "../agent-chat-prompt-recall";
-import type { ComposerCatalog } from "./composer-catalog";
+import { type ComposerCatalog, EMPTY_COMPOSER_CATALOG } from "./composer-catalog";
 import { ComposerEditor, type ComposerEditorHandle } from "./composer-editor";
 
 /** A draft as text, with `[name]` for a file chip. */
@@ -35,33 +35,9 @@ const draftText = ({ segments }: AgentChatComposerDraft): string =>
     .join("");
 
 const catalog: ComposerCatalog = {
-  support: {
-    supportsAttachments: true,
-    runtimeSupportsSlashCommands: false,
-    supportsFileSearch: true,
-    supportsSkillReferences: false,
-    supportsSubagentReferences: false,
-  },
-  goals: null,
-  slashCommands: {
-    supportsSlashCommands: false,
-    slashCommands: [],
-    slashCommandsError: null,
-    isSlashCommandsLoading: false,
-    isMcpPromptsLoading: false,
-    retrySlashCommands: null,
-  },
-  skills: { skills: [], skillsError: null, isSkillsLoading: false, retrySkills: null },
-  subagents: {
-    subagents: [],
-    subagentsError: null,
-    isSubagentsLoading: false,
-    retrySubagents: null,
-  },
+  ...EMPTY_COMPOSER_CATALOG,
+  support: { ...EMPTY_COMPOSER_CATALOG.support, supportsFileSearch: true },
   searchFiles: async () => [{ id: "app", kind: "code", name: "app.ts", path: "src/app.ts" }],
-  refreshCatalogIfStale: () => {},
-  pullRequestSource: null,
-  sessionMentionScope: null,
 };
 
 type ComposerFixture = {

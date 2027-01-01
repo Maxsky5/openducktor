@@ -8,8 +8,59 @@ import type { usePendingSendContext } from "@/features/agent-chat-composer/use-p
 import { useStableCallback } from "@/lib/use-stable-callback";
 import type { AgentOperationsContextValue } from "@/types/state-slices";
 import { resolveAgentSessionAccentColor } from "../agent-accent-color";
-import type { AgentChatComposerModel, ComposerActivity } from "./agent-chat.types";
+import type {
+  AgentChatComposerModel,
+  ComposerActivity,
+  ComposerModelControls,
+} from "./agent-chat.types";
 import type { ComposerCatalog } from "./composer-editor/composer-catalog";
+
+/** The model, profile, and effort that the picker of a chat holds, and how it changes them. */
+export type ComposerModelPicker = Pick<
+  ComposerModelControls,
+  "speed" | "variantOptions" | "modelPicker"
+> & {
+  selection: ComposerModelControls["selectedModelSelection"];
+  selectedModelEntry: Required<ComposerModelControls>["selectedModelDescriptor"];
+  agentProfileOptions: ComposerModelControls["agentOptions"];
+  handleSelectAgentProfile: ComposerModelControls["onSelectAgent"];
+  handleSelectVariant: ComposerModelControls["onSelectVariant"];
+};
+
+/** The model controls of a composer, from the picker of its chat. */
+export function useComposerModelControls({
+  selection,
+  speed,
+  selectedModelEntry,
+  agentProfileOptions,
+  variantOptions,
+  handleSelectAgentProfile,
+  handleSelectVariant,
+  modelPicker,
+}: ComposerModelPicker): ComposerModelControls {
+  return useMemo(
+    () => ({
+      selectedModelSelection: selection,
+      selectedModelDescriptor: selectedModelEntry,
+      speed,
+      agentOptions: agentProfileOptions,
+      variantOptions,
+      modelPicker,
+      onSelectAgent: handleSelectAgentProfile,
+      onSelectVariant: handleSelectVariant,
+    }),
+    [
+      agentProfileOptions,
+      handleSelectAgentProfile,
+      handleSelectVariant,
+      modelPicker,
+      selectedModelEntry,
+      selection,
+      speed,
+      variantOptions,
+    ],
+  );
+}
 
 type SessionComposerInput = Pick<
   AgentChatComposerModel,

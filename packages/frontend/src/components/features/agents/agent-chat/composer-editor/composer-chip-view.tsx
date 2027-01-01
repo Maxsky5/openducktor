@@ -6,7 +6,7 @@ import {
   needsSpaceBeforeReference,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { cn } from "@/lib/utils";
-import type { ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { createStore, type StoreApi, useStore } from "zustand";
 import { AgentChatFileReferenceChip } from "../agent-chat-file-reference-chip";
@@ -34,7 +34,8 @@ const CHIP_LAYOUT_CLASS_NAME = cn("mx-0.5 mr-2 max-w-48", CHIP_ALIGNMENT);
 const isInButton = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest("button,a") !== null;
 
-function ComposerChip({
+/** A chip keeps its props for its whole life, so a typed letter does not render it again. */
+const ComposerChip = memo(function ComposerChip({
   segment,
   onRemove,
 }: {
@@ -95,7 +96,7 @@ function ComposerChip({
         />
       );
   }
-}
+});
 
 /** A chip that the editor shows: the element that the document holds, and what React draws in it. */
 type ShownChip = {

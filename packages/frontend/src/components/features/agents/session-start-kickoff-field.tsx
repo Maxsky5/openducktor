@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { toast } from "sonner";
 import { FIELD_CHROME_CLASS_NAME } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import type { ComposerCatalog } from "./agent-chat/composer-editor/composer-catalog";
+import { EMPTY_COMPOSER_CATALOG } from "./agent-chat/composer-editor/composer-catalog";
 import { ComposerEditor } from "./agent-chat/composer-editor/composer-editor";
 import { Button } from "@/components/ui/button";
 import { CssPresenceReveal } from "@/components/ui/css-presence-reveal";
@@ -25,36 +25,6 @@ type SessionStartKickoffFieldProps = {
 
 // Both reveals clip their contents during the height animation. The menu opens above the field.
 const reveal = "css-presence-reveal has-[[aria-expanded=true]]:overflow-visible!";
-
-// A kickoff is plain text. Only model references have an exact target in that text.
-const modelCatalog: Omit<ComposerCatalog, "sessionMentionScope"> = {
-  support: {
-    supportsAttachments: false,
-    runtimeSupportsSlashCommands: false,
-    supportsFileSearch: false,
-    supportsSkillReferences: false,
-    supportsSubagentReferences: false,
-  },
-  goals: null,
-  slashCommands: {
-    supportsSlashCommands: false,
-    slashCommands: [],
-    slashCommandsError: null,
-    isSlashCommandsLoading: false,
-    isMcpPromptsLoading: false,
-    retrySlashCommands: null,
-  },
-  skills: { skills: [], skillsError: null, isSkillsLoading: false, retrySkills: null },
-  subagents: {
-    subagents: [],
-    subagentsError: null,
-    isSubagentsLoading: false,
-    retrySubagents: null,
-  },
-  refreshCatalogIfStale: () => {},
-  searchFiles: async () => [],
-  pullRequestSource: null,
-};
 
 export function SessionStartKickoffField({
   draft,
@@ -118,7 +88,8 @@ export function SessionStartKickoffField({
                 onSubmit={null}
                 placeholder="Type @ to mention a model"
                 disabled={disabled}
-                catalog={{ ...modelCatalog, sessionMentionScope: draft.modelScope }}
+                // A kickoff is plain text. Only model references have an exact target in that text.
+                catalog={{ ...EMPTY_COMPOSER_CATALOG, sessionMentionScope: draft.modelScope }}
               />
             </div>
           ) : (

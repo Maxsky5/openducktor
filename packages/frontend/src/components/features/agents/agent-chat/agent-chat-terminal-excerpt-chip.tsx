@@ -9,7 +9,7 @@ import { SquareTerminal, X } from "lucide-react";
 import { type ReactElement, useMemo } from "react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { chatChipClassName } from "./agent-chat-chip";
+import { ChatChipContent, chatChipClassName } from "./agent-chat-chip";
 import { TerminalSegment } from "./agent-chat-terminal-segment";
 
 /**
@@ -108,12 +108,11 @@ export function AgentChatTerminalExcerptChip({
               ),
             )}
           >
-            <span className="inline-flex shrink-0 dark:text-emerald-300">
-              <SquareTerminal className="size-3.5" aria-hidden="true" />
-            </span>
-            <span className="min-w-0 truncate">
-              {formatTerminalExcerptName(excerpt.terminalName)}
-            </span>
+            <ChatChipContent
+              tone="terminal"
+              icon={<SquareTerminal className="size-3.5" aria-hidden="true" />}
+              label={formatTerminalExcerptName(excerpt.terminalName)}
+            />
             <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums opacity-75">
               {formatTerminalExcerptRowRange(excerpt.firstRow, excerpt.lastRow)}
             </span>

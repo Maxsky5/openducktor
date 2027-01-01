@@ -37,7 +37,7 @@
         0 0 calc(18 * var(--u)) color-mix(in srgb, var(--warning-ring) 30%, transparent);
     }
     /* The draft: a menu of the slot opens above the editor. The placeholder sits under the text, as
-       in agent-chat-composer-editor.tsx, and it hides when the draft has text. */
+       in composer-editor.tsx, and it hides when the draft has text. */
     .st-draft {
       position: relative;
     }
@@ -49,7 +49,7 @@
       font-size: calc(15 * var(--u));
       line-height: calc(24 * var(--u));
     }
-    /* The placeholder stays on one line and truncates, as in agent-chat-composer-editor.tsx. */
+    /* The placeholder stays on one line and truncates, as in composer-placeholder.tsx. */
     .st-editor .when-ready {
       position: absolute;
       top: calc(10 * var(--u));

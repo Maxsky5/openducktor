@@ -1,9 +1,9 @@
 import { buildModel } from "@/components/features/agents/agent-chat/agent-chat-composer-test-helpers";
-import type { AgentChatModel } from "@/components/features/agents/agent-chat/agent-chat.types";
+import type { AgentChatSurfaceModel } from "@/components/features/agents/agent-chat/agent-chat.types";
 import type { AgentStudioHeaderModel } from "@/components/features/agents/agent-studio-header";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 
-export const createAgentChatModelFixture = (): AgentChatModel => {
+export const createAgentChatModelFixture = (): AgentChatSurfaceModel => {
   const scrollToBottomOnSendRef = { current: null };
   return {
     chatSettings: createChatSettingsFixture(),

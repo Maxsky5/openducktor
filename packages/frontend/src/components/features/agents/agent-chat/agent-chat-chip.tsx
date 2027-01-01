@@ -2,6 +2,11 @@ import type { ReactElement, ReactNode } from "react";
 import { badgeVariants } from "@/components/ui/badge-variants";
 import { cn } from "@/lib/utils";
 
+const EMERALD_TONE = {
+  chip: "border-emerald-200 bg-emerald-100 text-emerald-800 dark:border-emerald-800/(--chip-edge) dark:bg-emerald-500/(--chip-fill) dark:text-emerald-200",
+  icon: "dark:text-emerald-300",
+};
+
 /** The color of a chip, by what it refers to. */
 const CHIP_TONES = {
   file: {
@@ -16,14 +21,8 @@ const CHIP_TONES = {
     chip: "border-teal-200 bg-teal-100 text-teal-800 dark:border-teal-800/(--chip-edge) dark:bg-teal-500/(--chip-fill) dark:text-teal-200",
     icon: "dark:text-teal-300",
   },
-  pull_request: {
-    chip: "border-emerald-200 bg-emerald-100 text-emerald-800 dark:border-emerald-800/(--chip-edge) dark:bg-emerald-500/(--chip-fill) dark:text-emerald-200",
-    icon: "dark:text-emerald-300",
-  },
-  terminal: {
-    chip: "border-emerald-200 bg-emerald-100 text-emerald-800 dark:border-emerald-800/(--chip-edge) dark:bg-emerald-500/(--chip-fill) dark:text-emerald-200",
-    icon: "dark:text-emerald-300",
-  },
+  pull_request: EMERALD_TONE,
+  terminal: EMERALD_TONE,
   session: {
     chip: "border-indigo-200 bg-indigo-100 text-indigo-800 dark:border-indigo-800/(--chip-edge) dark:bg-indigo-500/(--chip-fill) dark:text-indigo-200",
     icon: "",

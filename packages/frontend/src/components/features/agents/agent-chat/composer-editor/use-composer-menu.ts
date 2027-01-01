@@ -231,13 +231,11 @@ const useSkillRows = (
   };
 };
 
-type ReferenceRows = { items: ReferenceMenuItem[]; status: ComposerMenuStatus };
-
 /** The rows and the status of the `@` menu, which joins the reads of four sources. */
 const useReferenceRows = (
   query: string | null,
   { support, subagents, searchFiles, sessionMentionScope }: ComposerCatalog,
-): ReferenceRows => {
+): ReadRows => {
   const files = useFileSearchResults(support.supportsFileSearch ? query : null, searchFiles);
   const sessions = useSessionMentionResults(sessionMentionScope, query);
   const models = useModelMentionResults(sessionMentionScope, query);
@@ -263,6 +261,7 @@ const useReferenceRows = (
   );
 
   return {
+    kind: "reference",
     items,
     status: referenceStatus({
       hasItems: items.length > 0,
@@ -371,7 +370,7 @@ export const useComposerMenu = (
   const { pullRequestSource, refreshCatalogIfStale } = catalog;
   const slashRows = useSlashRows(queryOf("slash"), key, catalog);
   const skillRows = useSkillRows(queryOf("skill"), key, catalog);
-  const references = useReferenceRows(queryOf("reference"), catalog);
+  const referenceRows = useReferenceRows(queryOf("reference"), catalog);
   const picker = usePullRequestPicker(pullRequestSource, queryOf("pull_request"));
 
   const readRows = (): ReadRows | null => {
@@ -381,7 +380,7 @@ export const useComposerMenu = (
       case "pull_request":
         return picker && pullRequestRows(picker);
       case "reference":
-        return { kind: "reference", ...references };
+        return referenceRows;
       case "slash":
         return slashRows;
       case "skill":

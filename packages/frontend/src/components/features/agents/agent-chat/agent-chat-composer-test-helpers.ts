@@ -6,7 +6,7 @@ import { createElement, type ComponentProps } from "react";
 import { type ChatSettings, DEFAULT_CHAT_SETTINGS } from "@openducktor/contracts";
 import { AgentChatComposer as Composer } from "./agent-chat-composer";
 import type { AgentChatComposerModel } from "./agent-chat.types";
-import type { ComposerCatalog } from "./composer-editor/composer-catalog";
+import { type ComposerCatalog, EMPTY_COMPOSER_CATALOG } from "./composer-editor/composer-catalog";
 import { CHIP_NODE, textToSlice } from "./composer-editor/composer-document";
 import { AgentChatSettingsProvider } from "./agent-chat-settings-context";
 import { buildModelSelection } from "./agent-chat-test-fixtures";
@@ -22,43 +22,22 @@ const NOOP = (): void => {};
 
 /** A prompt input whose runtime has files and slash commands, and whose catalogs are empty. */
 export const buildComposerCatalog = (overrides: PromptInputOverrides = {}): ComposerCatalog => ({
-  goals: null,
-  searchFiles: async () => [],
-  refreshCatalogIfStale: NOOP,
-  pullRequestSource: null,
-  sessionMentionScope: null,
+  ...EMPTY_COMPOSER_CATALOG,
   ...overrides,
   support: {
+    ...EMPTY_COMPOSER_CATALOG.support,
     supportsAttachments: true,
     runtimeSupportsSlashCommands: true,
     supportsFileSearch: true,
-    supportsSkillReferences: false,
-    supportsSubagentReferences: false,
     ...overrides.support,
   },
   slashCommands: {
+    ...EMPTY_COMPOSER_CATALOG.slashCommands,
     supportsSlashCommands: true,
-    slashCommands: [],
-    slashCommandsError: null,
-    isSlashCommandsLoading: false,
-    isMcpPromptsLoading: false,
-    retrySlashCommands: null,
     ...overrides.slashCommands,
   },
-  skills: {
-    skills: [],
-    skillsError: null,
-    isSkillsLoading: false,
-    retrySkills: null,
-    ...overrides.skills,
-  },
-  subagents: {
-    subagents: [],
-    subagentsError: null,
-    isSubagentsLoading: false,
-    retrySubagents: null,
-    ...overrides.subagents,
-  },
+  skills: { ...EMPTY_COMPOSER_CATALOG.skills, ...overrides.skills },
+  subagents: { ...EMPTY_COMPOSER_CATALOG.subagents, ...overrides.subagents },
 });
 
 type PromptInputGroup = "support" | "slashCommands" | "skills" | "subagents";

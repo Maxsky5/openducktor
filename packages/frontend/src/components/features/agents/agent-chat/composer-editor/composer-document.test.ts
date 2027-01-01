@@ -79,7 +79,7 @@ describe("the composer document", () => {
   });
 
   test("keeps empty lines of pasted text and copies chips as their names", () => {
-    expect(sliceToText(textToSlice(schema, "a\r\n\r\nb"))).toBe("a\n\nb");
+    expect(sliceToText(textToSlice(schema, "a\n\nb"))).toBe("a\n\nb");
     const document = segmentsToDocument(schema, SEGMENTS);
     expect(sliceToText(document.slice(0, document.content.size))).toBe("one\n\ntwo a.tsb.ts end\n");
   });

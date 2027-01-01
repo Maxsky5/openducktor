@@ -154,8 +154,9 @@ export function AgentChatComposer({
     [commitDraft],
   );
 
+  const attachmentAccept = composerFileInputAccept(policy, handoffSelection !== undefined);
   const attachments = useComposerAttachments({
-    accept: composerFileInputAccept(policy, handoffSelection !== undefined),
+    accept: attachmentAccept,
     isInputDisabled: isComposerInputDisabled,
     draftRef,
     onDraftChange: handleDraftChange,
@@ -236,7 +237,7 @@ export function AgentChatComposer({
         type="file"
         aria-label="Add attachments"
         multiple
-        accept={attachments.accept}
+        accept={attachmentAccept}
         disabled={attachments.isDisabled}
         className="hidden"
         onChange={(event) => {

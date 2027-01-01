@@ -9,7 +9,7 @@ import { AgentChatSkillReferenceChip } from "./agent-chat-skill-reference-chip";
 import { AgentChatSubagentReferenceChip } from "./agent-chat-subagent-reference-chip";
 
 /** The transcript size, or a smaller one that fits a single line of the message queue. */
-export type UserMessageReferenceChipSize = "default" | "compact";
+type UserMessageReferenceChipSize = "default" | "compact";
 
 const referenceChipClassName = (size: UserMessageReferenceChipSize): string =>
   cn("mx-1 max-w-full align-middle", size === "compact" && "h-5 gap-1 px-2 text-[11px]");

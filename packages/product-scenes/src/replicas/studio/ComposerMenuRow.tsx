@@ -1,8 +1,8 @@
-// A row of the slash menu or of the skill menu, with AgentChatComposerMenuRow of
-// agent-chat-composer-menu.tsx. The rows of the reference menu are in ReferenceMenuRow.tsx, and they
+// A row of the slash menu or of the skill menu, with ComposerMenuRow of
+// composer-menu-list.tsx. The rows of the reference menu are in ReferenceMenuRow.tsx, and they
 // have no chevron. A round icon,
 // the name with the source badge of a slash command, a second line, the description, and a
-// chevron. A skill has a purple icon, as agent-chat-composer-skill-menu.tsx draws it.
+// chevron. A skill has a purple icon, as composer-menu-rows.tsx draws it.
 import { ChevronRight } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { flag } from "../flag";

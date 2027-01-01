@@ -1,7 +1,7 @@
 // Delegation: the session page of the sample task, whose Builder runs on Codex. The visitor mentions
 // a Claude model with @ and asks for a review. The Builder starts a subagent on Claude, and its card
 // shows in the transcript while the Builder works on. The card opens the session of the subagent in
-// a tab of the right panel. Sources: agent-chat-composer-reference-menu.tsx,
+// a tab of the right panel. Sources: composer-editor/composer-menu-rows.tsx,
 // agent-chat-model-mention.tsx, subagent-message.tsx, and subagent-preview.tsx in
 // packages/frontend/src/components/features/agents/agent-chat, and session-child-view.tsx in
 // packages/frontend/src/features/session-panels. The markup holds the last frame: the turn of the

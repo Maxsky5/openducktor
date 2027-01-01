@@ -4,7 +4,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { ChatChipContent, chatChipClassName } from "./agent-chat-chip";
 import { AgentChatFileReferenceIcon } from "./agent-chat-file-reference-icon";
 
-export type AgentChatFileReferenceChipFile = {
+type AgentChatFileReferenceChipFile = {
   path: string;
   name: string;
   kind: AgentFileSearchResultKind;

@@ -13,6 +13,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComposerModelControls } from "@/components/features/agents/agent-chat/agent-chat.types";
+import { useComposerModelControls } from "@/components/features/agents/agent-chat/use-session-composer-model";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
   blockedSpeedReason,
@@ -591,28 +592,16 @@ export function useAgentStudioChatComposer({
     onSelect: handleSelectSpeed,
   });
   const speedBlockedReason = blockedSpeedReason(speed);
-  const modelControls = useMemo<ComposerModelControls>(
-    () => ({
-      selectedModelSelection,
-      selectedModelDescriptor: selectedModelEntry,
-      speed,
-      agentOptions: agentProfileOptions,
-      variantOptions,
-      modelPicker,
-      onSelectAgent: handleSelectAgentProfile,
-      onSelectVariant: handleSelectVariant,
-    }),
-    [
-      agentProfileOptions,
-      handleSelectAgentProfile,
-      handleSelectVariant,
-      modelPicker,
-      selectedModelEntry,
-      selectedModelSelection,
-      speed,
-      variantOptions,
-    ],
-  );
+  const modelControls = useComposerModelControls({
+    selection: selectedModelSelection,
+    speed,
+    selectedModelEntry,
+    agentProfileOptions,
+    variantOptions,
+    handleSelectAgentProfile,
+    handleSelectVariant,
+    modelPicker,
+  });
 
   return {
     runtimeReadiness,

@@ -8,7 +8,6 @@ import { buildComposerAttachmentsFromFiles } from "./agent-chat-attachment-intak
 
 export type ComposerAttachments = {
   inputRef: RefObject<HTMLInputElement | null>;
-  accept: string;
   /** The composer takes no files now. */
   isDisabled: boolean;
   addFiles: (files: File[]) => void;
@@ -48,5 +47,5 @@ export function useComposerAttachments({
   const openPicker = useCallback((): void => {
     if (!isDisabled) inputRef.current?.click();
   }, [isDisabled]);
-  return { inputRef, accept, isDisabled, addFiles, remove, openPicker };
+  return { inputRef, isDisabled, addFiles, remove, openPicker };
 }

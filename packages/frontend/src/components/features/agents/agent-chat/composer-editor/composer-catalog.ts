@@ -9,3 +9,34 @@ export type ComposerCatalog = SessionPromptInput & {
   /** Sources for `@` mentions. The host can offer session links and model catalogs independently. */
   sessionMentionScope: SessionMentionScope | null;
 };
+
+/** A catalog that offers nothing. A caller adds the sources that its editor has. */
+export const EMPTY_COMPOSER_CATALOG: ComposerCatalog = {
+  support: {
+    supportsAttachments: false,
+    runtimeSupportsSlashCommands: false,
+    supportsFileSearch: false,
+    supportsSkillReferences: false,
+    supportsSubagentReferences: false,
+  },
+  goals: null,
+  slashCommands: {
+    supportsSlashCommands: false,
+    slashCommands: [],
+    slashCommandsError: null,
+    isSlashCommandsLoading: false,
+    isMcpPromptsLoading: false,
+    retrySlashCommands: null,
+  },
+  skills: { skills: [], skillsError: null, isSkillsLoading: false, retrySkills: null },
+  subagents: {
+    subagents: [],
+    subagentsError: null,
+    isSubagentsLoading: false,
+    retrySubagents: null,
+  },
+  refreshCatalogIfStale: () => {},
+  searchFiles: async () => [],
+  pullRequestSource: null,
+  sessionMentionScope: null,
+};

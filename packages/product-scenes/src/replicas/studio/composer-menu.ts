@@ -1,4 +1,4 @@
-// A menu of ComposerMenu.tsx, as agent-chat-composer-menu.tsx shows it: it opens at once above the
+// A menu of ComposerMenu.tsx, as composer-menu-list.tsx shows it: it opens at once above the
 // draft, a typed query filters its rows, and the active row and its place move with the arrow keys.
 import { all, must } from "../../motion/dom";
 

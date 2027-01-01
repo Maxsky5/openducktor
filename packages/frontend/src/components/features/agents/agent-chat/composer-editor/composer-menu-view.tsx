@@ -6,10 +6,10 @@ import {
 import { referenceMenuSectionHeaders } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import { useSettingsModal } from "@/components/features/settings/settings-modal";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   ComposerMenuEmptyState,
+  ComposerMenuButton,
   ComposerMenuError,
   ComposerMenuList,
   ComposerMenuSectionHeader,
@@ -138,7 +138,7 @@ function PullRequestFeedback({
         <OpenGitSettingsButton workspaceId={workspaceId} />
       ) : null}
       {picker.kind === "read_failed" ? (
-        <NoticeButton label={PULL_REQUEST_PICKER_TEXT.retry} onClick={picker.retry} />
+        <ComposerMenuButton label={PULL_REQUEST_PICKER_TEXT.retry} onClick={picker.retry} />
       ) : null}
     </div>
   );
@@ -147,25 +147,9 @@ function PullRequestFeedback({
 function OpenGitSettingsButton({ workspaceId }: { workspaceId: string }): ReactElement {
   const { openSettings } = useSettingsModal();
   return (
-    <NoticeButton
+    <ComposerMenuButton
       label={PULL_REQUEST_PICKER_TEXT.openSettings}
       onClick={() => openSettings({ deepLink: { kind: "repository-git", workspaceId } })}
     />
-  );
-}
-
-/** A notice button keeps the focus in the editor, so the menu stays open until the action runs. */
-function NoticeButton({ label, onClick }: { label: string; onClick: () => void }): ReactElement {
-  return (
-    <Button
-      type="button"
-      size="sm"
-      variant="outline"
-      className="h-7 shrink-0 px-2"
-      onPointerDown={(event) => event.preventDefault()}
-      onClick={onClick}
-    >
-      {label}
-    </Button>
   );
 }

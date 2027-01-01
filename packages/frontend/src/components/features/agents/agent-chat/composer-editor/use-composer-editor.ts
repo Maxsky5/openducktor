@@ -13,21 +13,19 @@ import { useStableCallback } from "@/lib/use-stable-callback";
 import { cn } from "@/lib/utils";
 import type { ComposerEditorProps } from "./composer-editor";
 import { handleComposerKey } from "./composer-keymap";
+import { composerMenuOptionId } from "./composer-menu-list";
 import { useComposerClipboard } from "./use-composer-clipboard";
 import { type ComposerEngine, ENGINE_CLASS_NAME, useComposerEngine } from "./use-composer-engine";
-import {
-  type ComposerMenu,
-  type ComposerMenuController,
-  useComposerMenu,
-} from "./use-composer-menu";
+import { type ComposerMenuController, useComposerMenu } from "./use-composer-menu";
 import { useShownDraft } from "./use-shown-draft";
 
 type UseComposerEditorArgs = Omit<ComposerEditorProps, "placeholder"> & {
   mentions: SessionMentionSource;
   /** The open menu. The focus can move between it and the editor. */
   menuRef: RefObject<HTMLElement | null>;
-  /** The attributes that tell assistive technology about the open menu. */
-  readAria: (menu: ComposerMenu | null) => Record<string, string>;
+  /** The DOM IDs of the rows of the open menu and of the offered prediction. */
+  listboxId: string;
+  predictionTextId: string;
 };
 
 type ComposerEditorController = ComposerEngine & {
@@ -57,7 +55,8 @@ export const useComposerEditor = ({
   field = {},
   mentions,
   menuRef,
-  readAria,
+  listboxId,
+  predictionTextId,
 }: UseComposerEditorArgs): ComposerEditorController => {
   const menus = useComposerMenu(catalog, disabled);
   const { editor, hostRef, chips } = useComposerEngine();
@@ -106,6 +105,7 @@ export const useComposerEditor = ({
     return false;
   });
 
+  const shownMenu = menus.menu?.status.isVisible ? menus.menu : null;
   const isEmpty = !draftHasMeaningfulContent(draft);
   const attributes = useSharedValue<Record<string, string>>({
     role: "combobox",
@@ -120,7 +120,13 @@ export const useComposerEditor = ({
         .filter(([name, value]) => name !== "className" && value !== undefined)
         .map(([name, value]) => [name, String(value)]),
     ),
-    ...readAria(menus.menu?.status.isVisible ? menus.menu : null),
+    "aria-expanded": String(shownMenu !== null),
+    ...(shownMenu && { "aria-controls": listboxId }),
+    ...(shownMenu &&
+      shownMenu.items.length > 0 && {
+        "aria-activedescendant": composerMenuOptionId(listboxId, shownMenu.activeIndex),
+      }),
+    ...(prediction && { "aria-describedby": predictionTextId }),
     class: cn(
       ENGINE_CLASS_NAME,
       "min-h-11 max-h-[220px] overflow-y-auto px-3 py-2.5 text-[15px] outline-none",

@@ -155,7 +155,3 @@ export type AgentChatSurfaceModel = {
   thread: AgentChatThreadModel;
   composer?: AgentChatComposerModel;
 };
-
-export type AgentChatModel = AgentChatSurfaceModel & {
-  composer: AgentChatComposerModel;
-};

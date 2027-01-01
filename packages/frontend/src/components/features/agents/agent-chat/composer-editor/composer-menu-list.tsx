@@ -16,11 +16,11 @@ type ComposerMenuListProps = {
    * What the menu reads now, such as `Searching files`, or null. It shows in the header, so the
    * rows of the menu never move while a read runs.
    */
-  loading?: string | null | undefined;
+  loading: string | null;
   /** More rows load after the shown rows. */
-  loadsLateRows?: boolean;
+  loadsLateRows: boolean;
   /** Names the open menu with its query. */
-  menuKey?: string | null;
+  menuKey: string;
   feedback: ReactNode;
   children: ReactNode;
 };
@@ -30,9 +30,9 @@ export function ComposerMenuList({
   label,
   activeIndex,
   items,
-  loading = null,
-  loadsLateRows = false,
-  menuKey = null,
+  loading,
+  loadsLateRows,
+  menuKey,
   feedback,
   children,
 }: ComposerMenuListProps): ReactElement {
@@ -118,33 +118,43 @@ export function ComposerMenuList({
   );
 }
 
-/** A failed read of the menu rows. Retry keeps the focus in the editor. */
+/** A button of a menu notice keeps the focus in the editor, so the menu stays open until the action runs. */
+export function ComposerMenuButton({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick: () => void;
+}): ReactElement {
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      className="h-7 shrink-0 px-2"
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={onClick}
+    >
+      {label}
+    </Button>
+  );
+}
+
+/** A failed read of the menu rows. */
 export function ComposerMenuError({
   message,
   retry,
 }: {
-  message?: string | null | undefined;
-  retry?: (() => void) | null | undefined;
-}): ReactElement | null {
-  if (!message) return null;
+  message: string;
+  retry: (() => void) | null;
+}): ReactElement {
   return (
     <div
       role="alert"
       className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-sm text-destructive"
     >
       <span className="min-w-0 wrap-anywhere">{message}</span>
-      {retry ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-7 shrink-0 px-2"
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={retry}
-        >
-          Retry
-        </Button>
-      ) : null}
+      {retry ? <ComposerMenuButton label="Retry" onClick={retry} /> : null}
     </div>
   );
 }
