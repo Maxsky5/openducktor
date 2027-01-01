@@ -7,6 +7,9 @@
 //! `read_standard_inputs`, `stop_process`, and `stop_mode`. Windows also gives `open_url`.
 //! `parse` holds the pure parsers of the system data formats, which every target tests.
 //!
+//! Each machine module gives `read_machine_load` and `read_volume`. Linux also gives
+//! `list_wsl_drives`.
+//!
 //! `page_hits` limits the pointer area of browser page views on macOS, for the Electron shell.
 
 mod issues;
@@ -18,13 +21,15 @@ mod parse;
 mod unix;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+mod windows_machine;
 
 #[cfg(target_os = "linux")]
-use unix::linux as platform;
+use unix::{linux as platform, linux_machine as machine};
 #[cfg(target_os = "macos")]
-use unix::macos as platform;
+use unix::{macos as platform, macos_machine as machine};
 #[cfg(windows)]
-use windows as platform;
+use {windows as platform, windows_machine as machine};
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 compile_error!("The process module supports Linux, macOS, and Windows only.");
@@ -35,8 +40,9 @@ use napi_derive::napi;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 pub use model::{
-  EvidenceKind, InputKind, NativeInspection, NativeListener, NativeProcess, NativeProcessTarget, NativeStandardInput,
-  NativeStopOutcome, NativeStopRequest, StopMode, StopOutcomeKind,
+  CpuTicksFact, EvidenceKind, InputKind, MemoryFact, MemoryPressureFact, NativeCpuTicks, NativeInspection,
+  NativeListener, NativeMachineLoad, NativeMemory, NativeMemoryPressure, NativeProcess, NativeProcessTarget,
+  NativeStandardInput, NativeStopOutcome, NativeStopRequest, NativeVolume, StopMode, StopOutcomeKind,
 };
 pub use page_hits::{PageHitClip, PageHitRect, set_page_hit_clips};
 
@@ -96,6 +102,27 @@ where
   })
 }
 
+/// Runs one blocking call on its own thread, so a call that never ends holds no thread of the
+/// libuv pool.
+fn on_own_thread<'env, T>(
+  env: &'env Env,
+  operation: &'static str,
+  run: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> napi::Result<Object<'env>>
+where
+  T: ToNapiValue + Send + 'static,
+{
+  let (deferred, promise) = env.create_deferred()?;
+  std::thread::Builder::new()
+    .name(format!("odt-{}", operation.replace(' ', "-")))
+    .spawn(move || match without_panic(operation, run) {
+      Ok(value) => deferred.resolve(move |_| Ok(value)),
+      Err(message) => deferred.reject(napi::Error::from_reason(message)),
+    })
+    .map_err(|error| napi::Error::from_reason(format!("The {operation} could not start: {error}")))?;
+  Ok(promise)
+}
+
 /// Lists the live processes that the host account can see.
 #[napi(ts_return_type = "Promise<NativeProcess[]>")]
 pub fn list_processes() -> AsyncTask<BlockingTask<Vec<NativeProcess>>> {
@@ -125,17 +152,38 @@ pub fn read_standard_inputs(targets: Vec<NativeProcessTarget>) -> AsyncTask<Bloc
 /// Fails when Node-API cannot create the promise or the system cannot start the thread.
 #[napi(ts_return_type = "Promise<NativeStopOutcome>")]
 pub fn stop_process(env: &Env, request: NativeStopRequest) -> napi::Result<Object<'_>> {
-  let (deferred, promise) = env.create_deferred()?;
-  std::thread::Builder::new()
-    .name("odt-process-stop".to_string())
-    .spawn(
-      move || match without_panic("stop", || Ok(platform::stop_process(&request))) {
-        Ok(outcome) => deferred.resolve(move |_| Ok(outcome)),
-        Err(message) => deferred.reject(napi::Error::from_reason(message)),
-      },
-    )
-    .map_err(|error| napi::Error::from_reason(format!("The stop request could not start: {error}")))?;
-  Ok(promise)
+  on_own_thread(env, "stop", move || Ok(platform::stop_process(&request)))
+}
+
+/// Reads the processor time, the memory, and the memory pressure. Each fact fails alone.
+#[napi(ts_return_type = "Promise<NativeMachineLoad>")]
+pub fn read_machine_load() -> AsyncTask<BlockingTask<NativeMachineLoad>> {
+  blocking("machine load read", || Ok(machine::read_machine_load()))
+}
+
+/// Reads the volume that holds a folder, or null when the folder does not exist. The identity and
+/// the space come from one opened folder. The read has its own thread, because a disconnected
+/// network drive can hold it for a long time.
+///
+/// # Errors
+///
+/// Fails when Node-API cannot create the promise or the system cannot start the thread.
+#[napi(ts_return_type = "Promise<NativeVolume | null>")]
+pub fn read_volume(env: &Env, path: String) -> napi::Result<Object<'_>> {
+  on_own_thread(env, "volume read", move || {
+    machine::read_volume(&path).map_err(|error| format!("The system did not report the disk of {path}: {error}"))
+  })
+}
+
+/// The mounted Windows drives of a WSL machine, or null on any other machine.
+#[napi(ts_return_type = "Promise<string[] | null>")]
+pub fn list_wsl_drives() -> AsyncTask<BlockingTask<Option<Vec<String>>>> {
+  blocking("Windows drive list", || {
+    #[cfg(target_os = "linux")]
+    return machine::list_wsl_drives().map_err(|error| format!("The system did not list its mounts: {error}"));
+    #[cfg(not(target_os = "linux"))]
+    return Ok(None);
+  })
 }
 
 /// Tells whether a stop signals the exact instance or a PID after a final check.

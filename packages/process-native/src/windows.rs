@@ -30,7 +30,8 @@ use windows_sys::Win32::NetworkManagement::IpHelper::{
 use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 use windows_sys::Win32::Storage::FileSystem::{
   CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_NAME_NORMALIZED, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-  FILE_TYPE_PIPE, GetFileType, GetFinalPathNameByHandleW, OPEN_EXISTING, VOLUME_NAME_DOS,
+  FILE_TYPE_PIPE, GETFINALPATHNAMEBYHANDLE_FLAGS, GetFileType, GetFinalPathNameByHandleW, OPEN_EXISTING,
+  VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::Com::{
   COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
@@ -73,7 +74,7 @@ fn win32_error(code: WIN32_ERROR) -> io::Error {
   io::Error::from_raw_os_error(code.cast_signed())
 }
 
-fn is_error(error: &io::Error, code: WIN32_ERROR) -> bool {
+pub(crate) fn is_error(error: &io::Error, code: WIN32_ERROR) -> bool {
   error.raw_os_error() == Some(code.cast_signed())
 }
 
@@ -87,7 +88,7 @@ fn nt_result(status: NTSTATUS) -> io::Result<()> {
 }
 
 /// The byte size of a struct, as the `u32` that Windows calls take.
-fn size_u32<T>() -> u32 {
+pub(crate) fn size_u32<T>() -> u32 {
   u32::try_from(size_of::<T>()).unwrap_or(u32::MAX)
 }
 
@@ -96,6 +97,11 @@ fn open(pid: u32, access: PROCESS_ACCESS_RIGHTS) -> io::Result<OwnedHandle> {
   let raw = unsafe { OpenProcess(access, 0, pid) };
   // SAFETY: `OpenProcess` returns null or a new handle that nothing else owns.
   OwnedHandle::try_from(unsafe { HandleOrNull::from_raw_handle(raw) }).map_err(|_| io::Error::last_os_error())
+}
+
+/// A `FILETIME` as one number of 100-nanosecond units.
+pub(crate) fn file_time(time: FILETIME) -> u64 {
+  (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
 }
 
 fn creation_time(handle: &OwnedHandle) -> io::Result<u64> {
@@ -109,7 +115,7 @@ fn creation_time(handle: &OwnedHandle) -> io::Result<u64> {
   if unsafe { GetProcessTimes(handle.as_raw_handle(), creation, exit, kernel, user) } == 0 {
     return Err(io::Error::last_os_error());
   }
-  Ok((u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime))
+  Ok(file_time(*creation))
 }
 
 fn has_exited(handle: &OwnedHandle) -> bool {
@@ -117,7 +123,7 @@ fn has_exited(handle: &OwnedHandle) -> bool {
   (unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) }) == WAIT_OBJECT_0
 }
 
-fn wide(value: &str) -> Vec<u16> {
+pub(crate) fn wide(value: &str) -> Vec<u16> {
   value.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -128,7 +134,7 @@ fn wide_text(buffer: &[u16]) -> String {
 
 /// Calls `read` with a growing UTF-16 buffer until the text fits. `read` returns the text length,
 /// or the length that it needs.
-fn read_wide(mut read: impl FnMut(&mut [u16]) -> io::Result<usize>) -> io::Result<String> {
+pub(crate) fn read_wide(mut read: impl FnMut(&mut [u16]) -> io::Result<usize>) -> io::Result<String> {
   let mut capacity = 1024;
   loop {
     let mut buffer = vec![0u16; capacity];
@@ -331,8 +337,8 @@ pub(crate) fn read_standard_inputs(targets: &[NativeProcessTarget]) -> Vec<Nativ
     .collect()
 }
 
-/// Resolves junctions, links, and letter case, as `realpath` does, so path checks see the target.
-fn canonical_directory(path: &str) -> io::Result<String> {
+/// Opens a directory without access rights, which needs no permission to read it.
+pub(crate) fn open_directory(path: &str) -> io::Result<OwnedHandle> {
   let wide_path = wide(path);
   // SAFETY: The path is NUL-terminated and outlives the call. The other pointers are null.
   let raw = unsafe {
@@ -347,9 +353,12 @@ fn canonical_directory(path: &str) -> io::Result<String> {
     )
   };
   // SAFETY: `CreateFileW` returns `INVALID_HANDLE_VALUE` or a new handle that nothing else owns.
-  let handle =
-    OwnedHandle::try_from(unsafe { HandleOrInvalid::from_raw_handle(raw) }).map_err(|_| io::Error::last_os_error())?;
-  let resolved = read_wide(|buffer| {
+  OwnedHandle::try_from(unsafe { HandleOrInvalid::from_raw_handle(raw) }).map_err(|_| io::Error::last_os_error())
+}
+
+/// The resolved path of an open directory. `volume` selects how the path names its volume.
+pub(crate) fn final_path(handle: &OwnedHandle, volume: GETFINALPATHNAMEBYHANDLE_FLAGS) -> io::Result<String> {
+  read_wide(|buffer| {
     let capacity = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
     // SAFETY: The handle is open, and the pointer and the capacity describe `buffer`.
     let length = unsafe {
@@ -357,7 +366,7 @@ fn canonical_directory(path: &str) -> io::Result<String> {
         handle.as_raw_handle(),
         buffer.as_mut_ptr(),
         capacity,
-        FILE_NAME_NORMALIZED | VOLUME_NAME_DOS,
+        FILE_NAME_NORMALIZED | volume,
       )
     };
     // A result at least as long as the buffer is the length that the call needs.
@@ -365,7 +374,12 @@ fn canonical_directory(path: &str) -> io::Result<String> {
       0 => Err(io::Error::last_os_error()),
       length => Ok(usize::try_from(length).unwrap_or(usize::MAX)),
     }
-  })?;
+  })
+}
+
+/// Resolves junctions, links, and letter case, as `realpath` does, so path checks see the target.
+fn canonical_directory(path: &str) -> io::Result<String> {
+  let resolved = final_path(&open_directory(path)?, VOLUME_NAME_DOS)?;
   Ok(without_verbatim_prefix(resolved))
 }
 
