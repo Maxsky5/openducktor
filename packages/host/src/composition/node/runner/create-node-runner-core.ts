@@ -247,8 +247,7 @@ export const createNodeRunnerCore = (
     git: releasingGit,
     worktreeFiles: releasingWorktreeFiles,
   };
-  // Worktree starts, direct merges, the Git panel, merge detection, and background refreshes share
-  // one fetch.
+  // Worktree starts, the Git panel, merge detection, and background refreshes share one fetch.
   const remoteFetch = createRemoteFetchService(machine.git);
   const worktreeStart = createWorktreeStart({
     git: releasingGit,

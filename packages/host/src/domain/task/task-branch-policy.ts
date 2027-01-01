@@ -52,6 +52,9 @@ export const targetBranchName = (
 /** The ref prefix of local branches. */
 export const LOCAL_BRANCH_REF_PREFIX = "refs/heads/";
 
+/** The ref prefix of remote-tracking branches. */
+export const TRACKING_REF_PREFIX = "refs/remotes/";
+
 /** The branch name of a local branch ref. */
 export const localBranchName = (ref: string): string => ref.slice(LOCAL_BRANCH_REF_PREFIX.length);
 

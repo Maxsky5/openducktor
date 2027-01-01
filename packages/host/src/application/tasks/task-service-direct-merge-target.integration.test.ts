@@ -172,6 +172,34 @@ describe("direct merge into a remote target (real Git)", () => {
     expect(runGit(fixture.repo, ["rev-parse", "main^"])).toBe(localMain);
   }, 20_000);
 
+  test("merges into the target when a local branch has the name of its tracking branch", async () => {
+    const fixture = await createMergeFixture();
+    const worktree = await fixture.addTaskWorktree();
+    runGit(fixture.repo, ["branch", "origin/main", "develop"]);
+    const sameName = runGit(fixture.repo, ["rev-parse", "refs/heads/origin/main"]);
+    const remoteMain = await fixture.pushMain("remote.txt");
+    const service = fixture.openService(worktree);
+
+    expect(await service.merge("squash")).toMatchObject({ outcome: "completed" });
+    expect(runGit(fixture.repo, ["rev-parse", "refs/heads/main^"])).toBe(remoteMain);
+    expect(runGit(fixture.repo, ["rev-parse", "refs/heads/origin/main"])).toBe(sameName);
+    expect(await service.publish()).toMatchObject({ status: "closed" });
+  }, 20_000);
+
+  test("merges after the remote restores a deleted target that a fetch pruned", async () => {
+    const fixture = await createMergeFixture();
+    const worktree = await fixture.addTaskWorktree();
+    const service = fixture.openService(worktree);
+    const remoteMain = runGit(fixture.bareRemote, ["rev-parse", "main"]);
+    runGit(fixture.bareRemote, ["update-ref", "-d", "refs/heads/main"]);
+    runGit(fixture.repo, ["fetch", "--prune", "origin"]);
+    await expect(service.merge("rebase")).rejects.toThrow("origin has no branch main");
+
+    runGit(fixture.bareRemote, ["update-ref", "refs/heads/main", remoteMain]);
+    expect(await service.merge("rebase")).toMatchObject({ outcome: "completed" });
+    expect(await service.publish()).toMatchObject({ status: "closed" });
+  }, 20_000);
+
   test.each([
     {
       name: "the local and remote targets diverged",
@@ -205,15 +233,31 @@ describe("direct merge into a remote target (real Git)", () => {
       },
     },
     {
-      name: "a narrow fetch refspec hides that the remote deleted the target",
-      message: "origin has no branch main",
-      arrange: async ({ bareRemote, repo }: Awaited<ReturnType<typeof createMergeFixture>>) => {
+      name: "the fetch config would overwrite the local commits of a diverged target",
+      message: "the local branch main and origin/main have diverged",
+      arrange: async ({ repo, pushMain }: Awaited<ReturnType<typeof createMergeFixture>>) => {
+        runGit(repo, [
+          "config",
+          "--add",
+          "remote.origin.fetch",
+          "+refs/heads/main:refs/heads/main",
+        ]);
+        runGit(repo, ["switch", "main"]);
+        await commitFile(repo, "local.txt", "local\n", "Local work");
+        runGit(repo, ["switch", "develop"]);
+        await pushMain("remote.txt");
+      },
+    },
+    {
+      name: "the tracking ref holds another remote branch",
+      message: "maps refs/heads/beta to refs/remotes/origin/main",
+      arrange: async ({ repo, pushMain }: Awaited<ReturnType<typeof createMergeFixture>>) => {
         runGit(repo, [
           "config",
           "remote.origin.fetch",
-          "+refs/heads/develop:refs/remotes/origin/develop",
+          "+refs/heads/beta:refs/remotes/origin/main",
         ]);
-        runGit(bareRemote, ["update-ref", "-d", "refs/heads/main"]);
+        await pushMain("remote.txt");
       },
     },
   ])(

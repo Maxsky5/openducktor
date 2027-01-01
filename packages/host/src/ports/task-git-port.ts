@@ -27,7 +27,8 @@ export type TaskGitPort = {
   /**
    * Reads the checked-out branch of a task worktree. It fails when the worktree is detached or has
    * no branch name. With `targetRef`, it also reads the uncommitted changes of the worktree and the
-   * suggested squash message of a merge into that target.
+   * suggested squash message of a merge into that target. `targetRef` is a full ref. There is no
+   * suggestion when it is a tracking ref that does not exist.
    */
   readApprovalBranch(input: {
     workingDirectory: string;
@@ -38,7 +39,8 @@ export type TaskGitPort = {
    * Brings the local target branch of a direct merge up to date with its remote, before the merge.
    * It fetches the remote branch, then checks out and fast-forwards a local branch that is behind.
    * It fails before it changes the checkout when the checkout has uncommitted changes, the fetch
-   * fails, the remote branch does not exist, or the two branches diverged.
+   * fails, the remote branch does not exist, the configured fetch keeps another remote branch in
+   * its tracking ref, or the two branches diverged. The fetch changes only the tracking ref.
    */
   updateMergeTarget(input: {
     repoPath: string;

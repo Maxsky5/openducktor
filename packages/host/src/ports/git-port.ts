@@ -140,6 +140,8 @@ export type GitMergeBranchRequest = {
   onApplied?: (targetOid: string) => void;
   sourceBranch: string;
   targetBranch: string;
+  /** The local branch that gets the merge. Without it, Git finds it from `targetBranch`. */
+  localTargetBranch?: string;
   sourceWorkingDirectory?: string;
   method: GitMergeMethod;
   squashCommitMessage?: string;
@@ -392,8 +394,8 @@ export type MachineGitPort = {
    */
   fetchRemote(repoPath: string, remote: string): Effect.Effect<string, GitPortError>;
   /**
-   * Fetches one remote ref (`sourceRef`) into `trackingRef` without pruning unrelated tracking
-   * refs. Returns `missing` when the remote ref no longer exists.
+   * Fetches one remote ref (`sourceRef`) into `trackingRef` and changes no other branch, whatever
+   * the configured refspecs are. Returns `missing` when the remote ref no longer exists.
    */
   fetchRemoteTargetRef(
     repoPath: string,

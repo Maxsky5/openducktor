@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { resolveRemoteFetchSourceRef } from "../../../domain/git/git-fetch-refspecs";
 import { targetBranchRef } from "../../../domain/task";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import type { MachineGitPort } from "../../../ports/git-port";
@@ -9,9 +10,14 @@ import type { RunnerRemoteFetchService } from "../../git/remote-fetch-service";
 export const updateMergeTarget = (
   git: Pick<
     MachineGitPort,
-    "fastForward" | "getStatus" | "isAncestor" | "referenceExists" | "switchBranch"
+    | "fastForward"
+    | "getStatus"
+    | "isAncestor"
+    | "readRemoteFetchRefspecs"
+    | "referenceExists"
+    | "switchBranch"
   >,
-  remoteFetch: Pick<RunnerRemoteFetchService, "fetchTargetRef">,
+  remoteFetch: Pick<RunnerRemoteFetchService, "fetchOnlyRef">,
   { repoPath, remote, branch }: Parameters<TaskGitPort["updateMergeTarget"]>[0],
 ) =>
   Effect.gen(function* () {
@@ -24,19 +30,32 @@ export const updateMergeTarget = (
         message: `The merge did not start because ${repoPath} has uncommitted changes. Commit or discard them, then merge again.`,
         details: { repoPath },
       });
-    const fetched = yield* remoteFetch.fetchTargetRef({ repoPath, remote, trackingRef }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new HostOperationError({
-            operation: "task.update-merge-target",
-            message: `The merge did not start because OpenDucktor could not fetch ${remoteBranch}. Check the connection and your access to ${remote}, then merge again.\n${cause.message}`,
-            cause,
-            details: { repoPath, remote, branch },
-          }),
-      ),
+    // The publication pushes to the branch of the same name on the remote.
+    const sourceRef = localRef;
+    const mappedRef = resolveRemoteFetchSourceRef(
+      yield* git.readRemoteFetchRefspecs(repoPath, remote),
+      trackingRef,
     );
-    // The fetch prunes the tracking ref of a branch that the remote deleted.
-    if (fetched.outcome === "missing" || !(yield* git.referenceExists(repoPath, trackingRef)))
+    if (mappedRef !== null && mappedRef !== sourceRef)
+      return yield* new HostValidationError({
+        field: "targetBranch",
+        message: `The merge did not start because remote.${remote}.fetch maps ${mappedRef} to ${trackingRef}, but the merge is pushed to ${sourceRef}. Map ${sourceRef} to ${trackingRef} in the Git config of ${repoPath} or select another target branch, then merge again.`,
+        details: { repoPath, remote, branch },
+      });
+    const fetched = yield* remoteFetch
+      .fetchOnlyRef({ repoPath, remote, sourceRef, trackingRef })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new HostOperationError({
+              operation: "task.update-merge-target",
+              message: `The merge did not start because OpenDucktor could not fetch ${remoteBranch}. Check the connection and your access to ${remote}, then merge again.\n${cause.message}`,
+              cause,
+              details: { repoPath, remote, branch },
+            }),
+        ),
+      );
+    if (fetched.outcome === "missing")
       return yield* new HostValidationError({
         field: "targetBranch",
         message: `The merge did not start because ${remote} has no branch ${branch}. Push the branch or select another target branch, then merge again.`,

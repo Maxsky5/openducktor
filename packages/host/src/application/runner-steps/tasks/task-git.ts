@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { TRACKING_REF_PREFIX } from "../../../domain/task";
 import { HostValidationError } from "../../../effect/host-errors";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { TaskGitPort } from "../../../ports/task-git-port";
@@ -12,7 +13,7 @@ import { updateMergeTarget } from "./update-merge-target";
  */
 export const createLocalTaskGit = (
   git: MachineGitPort,
-  remoteFetch: Pick<RunnerRemoteFetchService, "fetchTargetRef">,
+  remoteFetch: Pick<RunnerRemoteFetchService, "fetchOnlyRef">,
 ): TaskGitPort => ({
   readApprovalBranch: ({ workingDirectory, repoPath, targetRef }) =>
     Effect.gen(function* () {
@@ -34,11 +35,13 @@ export const createLocalTaskGit = (
       }
       if (targetRef === null) return { sourceBranch, target: null };
       const fileStatuses = yield* git.getStatus(workingDirectory);
-      const suggestedSquashCommitMessage = yield* git.suggestedSquashCommitMessage(
-        repoPath,
-        sourceBranch,
-        targetRef,
-      );
+      // A fetch can prune the tracking ref. The merge fetches the remote branch again.
+      const isPruned =
+        targetRef.startsWith(TRACKING_REF_PREFIX) &&
+        !(yield* git.referenceExists(repoPath, targetRef));
+      const suggestedSquashCommitMessage = isPruned
+        ? undefined
+        : yield* git.suggestedSquashCommitMessage(repoPath, sourceBranch, targetRef);
       return {
         sourceBranch,
         target: {

@@ -102,6 +102,17 @@ const checkoutBranchFromTargetRef = (targetRef: string): string => {
   const slash = targetRef.indexOf("/");
   return slash >= 0 ? targetRef.slice(slash + 1) : targetRef;
 };
+/** The local branch of a short target name, for a server that does not send the local branch. */
+const findLocalTargetBranch = (
+  runner: GitCommandRunner,
+  workingDirectory: string,
+  targetBranch: string,
+) =>
+  Effect.map(listBranchesUnchecked(runner, workingDirectory), (branches) =>
+    branches.some((branch) => branch.isRemote && branch.name === targetBranch)
+      ? checkoutBranchFromTargetRef(targetBranch)
+      : targetBranch,
+  );
 const finishMergeBranchResult = (
   runner: GitCommandRunner,
   workingDirectory: string,
@@ -277,12 +288,9 @@ export const mergeBranch = (
   Effect.gen(function* () {
     const sourceBranch = yield* requireNonEmptyEffect(request.sourceBranch, "source branch");
     const targetBranch = yield* requireNonEmptyEffect(request.targetBranch, "target branch");
-    const branches = yield* listBranchesUnchecked(runner, workingDirectory);
-    const checkoutTargetBranch = branches.some(
-      (branch) => branch.isRemote && branch.name === targetBranch,
-    )
-      ? checkoutBranchFromTargetRef(targetBranch)
-      : targetBranch;
+    const checkoutTargetBranch =
+      request.localTargetBranch ??
+      (yield* findLocalTargetBranch(runner, workingDirectory, targetBranch));
     if (sourceBranch === targetBranch) {
       if (request.onApplied) {
         const targetOid = yield* runGit(runner, workingDirectory, [

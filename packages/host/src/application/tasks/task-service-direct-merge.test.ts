@@ -174,7 +174,7 @@ describe("createTaskService direct merge", () => {
         type: "suggestedSquash",
         workingDir: "/repo",
         sourceBranch: "odt/task-1",
-        targetBranch: "origin/main",
+        targetBranch: "refs/remotes/origin/main",
       },
       { type: "status", workingDir: "/repo" },
       {
@@ -189,6 +189,7 @@ describe("createTaskService direct merge", () => {
         request: {
           sourceBranch: "odt/task-1",
           targetBranch: "origin/main",
+          localTargetBranch: "main",
           sourceWorkingDirectory: "/worktrees/repo/task-1",
           method: "merge_commit",
         },

@@ -53,6 +53,7 @@ export const createTaskDirectMergeUseCase = (
             const request: GitMergeBranchRequest = {
               sourceBranch: approval.sourceBranch,
               targetBranch: canonicalTargetBranch(approval.targetBranch),
+              localTargetBranch: checkoutBranch(approval.targetBranch),
               method: mergeInput.mergeMethod,
               sourceWorkingDirectory: approval.workingDirectory,
               onWorkIssued: () => {

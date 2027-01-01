@@ -45,6 +45,8 @@ export const gitPublicationProgressSchema = z.object({
 const gitMergeBranchRequestSchema = z.object({
   sourceBranch: z.string(),
   targetBranch: z.string(),
+  /** The local branch that gets the merge. An older server sends only `targetBranch`. */
+  localTargetBranch: z.string().exactOptional(),
   sourceWorkingDirectory: z.string().exactOptional(),
   method: gitMergeMethodSchema,
   squashCommitMessage: z.string().exactOptional(),

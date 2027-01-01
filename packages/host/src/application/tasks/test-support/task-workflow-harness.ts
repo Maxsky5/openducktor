@@ -521,7 +521,8 @@ const createDirectMergeGitPort = ({
       });
     },
     getStatus: () => Effect.succeed([]),
-    fetchRemote: (_repoPath, remote) => Effect.succeed(`Fetched ${remote}`),
+    fetchRemoteTargetRef: (_repoPath, remote) =>
+      Effect.succeed({ outcome: "fetched", output: `Fetched ${remote}` }),
     removeWorktree(repoPath, worktreePath, force) {
       calls.push({ type: "removeWorktree", repoPath, worktreePath, force });
       const error = removeWorktreeErrors[`${repoPath}|${worktreePath}|${String(force)}`];
