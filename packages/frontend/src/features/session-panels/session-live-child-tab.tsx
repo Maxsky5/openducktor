@@ -18,52 +18,119 @@ import {
   useState,
 } from "react";
 import { useStore } from "zustand";
-import { createStore } from "zustand/vanilla";
-import { type NativeRow, nativeRow, useLiveNativeRow } from "./session-child-rows";
+import { createStore, type StoreApi } from "zustand/vanilla";
+import { useLiveNativeRow } from "./session-child-rows";
 import { sideChatSubagentRoot, useChildTabs, useDirectSubagentRows } from "./session-child-tabs";
 import type { ResolvedPanelTab } from "./session-panel-layout";
 
-type DirectRows = readonly NativeRow[];
-const NO_ROWS: DirectRows = [];
-const createRowsStore = () => createStore<DirectRows>(() => NO_ROWS);
-const DirectRowsContext = createContext(createRowsStore());
+/** The states of the OpenDucktor subagents of one chat, by subagent ID. */
+type ChatStates = { byId: ReadonlyMap<string, SubagentRowState>; isLoading: boolean };
+type StatesByChat = ReadonlyMap<string, ChatStates>;
+
+type ChildTabStatesValue = {
+  store: StoreApi<StatesByChat>;
+  /** Reads the subagents of a chat while a tab of this chat is mounted. Returns the release. */
+  follow: (chatKey: string) => () => void;
+};
+const ChildTabStatesContext = createContext<ChildTabStatesValue | null>(null);
+
+const withCount = (
+  counts: ReadonlyMap<string, number>,
+  key: string,
+  change: 1 | -1,
+): ReadonlyMap<string, number> => {
+  const next = new Map(counts);
+  const count = (counts.get(key) ?? 0) + change;
+  if (count > 0) next.set(key, count);
+  else next.delete(key);
+  return next;
+};
 
 /**
- * Reads the direct subagents of the page once for all its tabs, and only while a tab shows an
- * OpenDucktor subagent. Each tab then renders only when its own state changes.
+ * Reads the OpenDucktor subagents of each chat once for all its mounted tabs. Each tab then renders
+ * only when its own state changes. A closed panel mounts no tabs, so it reads nothing.
  */
-export function ChildTabStates({
-  tabs,
-  children,
-}: {
-  tabs: readonly ResolvedPanelTab[];
-  children: ReactNode;
-}): ReactElement {
-  const [store] = useState(createRowsStore);
-  const root = useChildTabs()?.subagentRoot;
-  const hasManagedTab = tabs.some(
-    (tab) =>
-      tab.kind === "side_chat" && tab.sideChatId !== null && isSubagentChat(tab.row.sideChat),
-  );
+export function ChildTabStates({ children }: { children: ReactNode }): ReactElement {
+  const [tabCounts, setTabCounts] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [value] = useState<ChildTabStatesValue>(() => ({
+    store: createStore<StatesByChat>(() => new Map()),
+    follow: (chatKey) => {
+      setTabCounts((counts) => withCount(counts, chatKey, 1));
+      return () => setTabCounts((counts) => withCount(counts, chatKey, -1));
+    },
+  }));
   return (
-    <DirectRowsContext value={store}>
+    <ChildTabStatesContext value={value}>
       {children}
-      {root && hasManagedTab && <DirectRowsReader root={root} store={store} />}
-    </DirectRowsContext>
+      {Array.from(tabCounts.keys(), (chatKey) => (
+        <ChatStatesReader key={chatKey} chatKey={chatKey} store={value.store} />
+      ))}
+    </ChildTabStatesContext>
   );
 }
 
-function DirectRowsReader({
-  root,
-  store,
-}: {
-  root: SubagentTreeRoot;
-  store: ReturnType<typeof createRowsStore>;
-}): null {
+type ReaderProps = { chatKey: string; store: StoreApi<StatesByChat> };
+
+function ChatStatesReader(props: ReaderProps): ReactElement | null {
+  const tabs = useChildTabs();
+  const owner = tabs?.sideChats.tree.byChild.get(props.chatKey);
+  if (owner) return <NestedStatesReader {...props} owner={owner} />;
+  return tabs?.subagentRoot ? <PageStatesReader {...props} root={tabs.subagentRoot} /> : null;
+}
+
+/** Gives the states to the tabs before the browser paints, so no tab shows an old state. */
+const usePublishedStates = (
+  { chatKey, store }: ReaderProps,
+  byId: ChatStates["byId"],
+  isLoading: boolean,
+): void => {
+  useLayoutEffect(() => {
+    const states: ChatStates = { byId, isLoading };
+    store.setState((current) => new Map(current).set(chatKey, states), true);
+  }, [byId, chatKey, isLoading, store]);
+  useLayoutEffect(
+    () => () =>
+      store.setState((current) => {
+        const next = new Map(current);
+        next.delete(chatKey);
+        return next;
+      }, true),
+    [chatKey, store],
+  );
+};
+
+const isHistoryLoading = (session: AgentSessionState | null): boolean => {
+  const history = session?.historyLoadState;
+  return !history || history === "not_requested" || history === "loading";
+};
+
+function PageStatesReader({ root, ...props }: ReaderProps & { root: SubagentTreeRoot }): null {
   const rows = useDirectSubagentRows(root);
-  // The tabs show the state in the same frame as the rows.
-  useLayoutEffect(() => store.setState(rows, true), [rows, store]);
-  useLayoutEffect(() => () => store.setState(NO_ROWS, true), [store]);
+  const isLoading = useSessionSelector(root.parent, isHistoryLoading);
+  const byId = useMemo(() => {
+    const states = new Map<string, SubagentRowState>();
+    for (const { target, state } of rows) {
+      if (target?.subagentId) states.set(target.subagentId, state);
+    }
+    return states;
+  }, [rows]);
+  usePublishedStates(props, byId, isLoading);
+  return null;
+}
+
+/** The page session does not hold the runs of a deeper subagent, so its own parent gives them. */
+function NestedStatesReader({ owner, ...props }: ReaderProps & { owner: SideChat }): null {
+  const root = useMemo(() => sideChatSubagentRoot(owner), [owner]);
+  const { rows, isRootLoading } = useSubagentTree(root);
+  const byId = useMemo(() => {
+    const states = new Map<string, SubagentRowState>();
+    for (const row of rows) {
+      if (row.kind !== "subagent" || row.depth > 0 || !row.meta.managed) continue;
+      states.set(row.meta.managed.subagentId, row.state);
+    }
+    return states;
+  }, [rows]);
+  usePublishedStates(props, byId, isRootLoading);
   return null;
 }
 
@@ -94,69 +161,35 @@ function LiveNativeTab({ tab, children }: { tab: NativeTab; children: RenderTab 
   return children({ ...tab, row: useLiveNativeRow(tab.row) });
 }
 
-type ManagedTabProps = { tab: ManagedTab; chat: SubagentChat; children: RenderTab };
-
-/** The saved link of a subagent has no result, so its state is unknown until its parent loads. */
-const knownState = (state: SubagentRowState | undefined, isLoading: boolean) =>
-  isLoading && (!state || state === "unknown") ? null : state;
-
-function LiveManagedTab({ tab, chat, children }: ManagedTabProps): ReactElement {
-  const tabs = useChildTabs();
-  const owner = tabs?.sideChats.tree.byChild.get(agentChatKey(chat.parent));
-  if (owner) {
-    return (
-      <NestedManagedTab tab={tab} chat={chat} owner={owner}>
-        {children}
-      </NestedManagedTab>
-    );
-  }
-  return (
-    <DirectManagedTab tab={tab} chat={chat} root={tabs?.subagentRoot ?? null}>
-      {children}
-    </DirectManagedTab>
-  );
-}
-
-const isHistoryLoading = (session: AgentSessionState | null): boolean => {
-  const history = session?.historyLoadState;
-  return !history || history === "not_requested" || history === "loading";
+/**
+ * The state that a tab shows, or null while it is not known. The saved link of a subagent has no
+ * result, so its state is unknown until its parent loads.
+ */
+const knownState = (
+  states: ChatStates | undefined,
+  subagentId: string,
+): SubagentRowState | null | undefined => {
+  if (!states) return null;
+  const state = states.byId.get(subagentId);
+  return states.isLoading && (!state || state === "unknown") ? null : state;
 };
 
-function DirectManagedTab({
+function LiveManagedTab({
   tab,
   chat,
-  root,
   children,
-}: ManagedTabProps & { root: SubagentTreeRoot | null }): ReactElement {
-  const isLoading = useSessionSelector(root?.parent ?? null, isHistoryLoading);
-  const state = useStore(
-    use(DirectRowsContext),
-    (rows) => rows.find(({ target }) => target?.subagentId === chat.subagentId)?.state,
+}: {
+  tab: ManagedTab;
+  chat: SubagentChat;
+  children: RenderTab;
+}): ReactElement {
+  const states = use(ChildTabStatesContext);
+  if (!states) throw new Error("A subagent tab must be used inside ChildTabStates.");
+  const { store, follow } = states;
+  const chatKey = agentChatKey(chat.parent);
+  useLayoutEffect(() => follow(chatKey), [chatKey, follow]);
+  const subagentState = useStore(store, (byChat) =>
+    knownState(byChat.get(chatKey), chat.subagentId),
   );
-  return children({ ...tab, subagentState: knownState(state, isLoading) });
-}
-
-/** The page session does not hold the runs of a deeper subagent, so its own parent gives them. */
-function NestedManagedTab({
-  tab,
-  chat,
-  owner,
-  children,
-}: ManagedTabProps & { owner: SideChat }): ReactElement {
-  const root = useMemo(() => sideChatSubagentRoot(owner), [owner]);
-  const tree = useSubagentTree(root);
-  const row = tree.rows.find(
-    (item) =>
-      item.kind === "subagent" &&
-      item.depth === 0 &&
-      item.meta.managed?.subagentId === chat.subagentId,
-  );
-  const state =
-    row?.kind === "subagent"
-      ? nativeRow(row.meta, row.parent, () => row.pendingCount).state
-      : undefined;
-  return children({
-    ...tab,
-    subagentState: knownState(state, tree.isRootLoading),
-  });
+  return children({ ...tab, subagentState });
 }

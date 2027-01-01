@@ -7,6 +7,7 @@ import {
 import { sameItems } from "../../lib/same-items";
 import type { AgentChatMessage, AgentSessionState } from "../../types/agent-orchestrator";
 import { activeSideChatSession } from "../side-chat-model";
+import { subagentMessagesOf } from "./subagent-activity";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
 import type { ManagedSubagentSource } from "./subagent-tree";
 
@@ -65,29 +66,24 @@ export const createManagedSubagentReader = () => {
   };
 };
 
-/** The subagent messages of each version of a transcript. */
-const subagentsByMessages = new WeakMap<
-  AgentSessionState["messages"],
-  readonly AgentChatMessage[]
->();
-
 /**
  * Reads the subagent messages of live sessions. A session keeps its array while other messages
  * change, such as streamed text, so its level of the tree stays the same. The reader keeps no
  * transcript alive.
  */
 export const createLiveSubagentReader = () => {
+  const byMessages = new WeakMap<AgentSessionState["messages"], readonly AgentChatMessage[]>();
   const last = new WeakMap<AgentSessionTranscriptTarget, readonly AgentChatMessage[]>();
   return (
     session: AgentSessionTranscriptTarget,
     messages: AgentSessionState["messages"],
   ): readonly AgentChatMessage[] => {
-    let subagents = subagentsByMessages.get(messages);
+    let subagents = byMessages.get(messages);
     if (!subagents) {
-      const next = messages.items.filter((message) => message.meta?.kind === "subagent");
+      const next = subagentMessagesOf(messages);
       const previous = last.get(session);
       subagents = previous && sameItems(previous, next) ? previous : next;
-      subagentsByMessages.set(messages, subagents);
+      byMessages.set(messages, subagents);
       last.set(session, subagents);
     }
     return subagents;

@@ -218,8 +218,9 @@ export const SessionPanelsRoot = memo(function SessionPanelsRoot({
     }),
     [canMove, dropAllowed, dropTargetPanel, markerTarget, onMove],
   );
-  const tabs = useMemo(() => [...right.tabs, ...bottom.tabs], [bottom.tabs, right.tabs]);
-  const draggedTab = activeDrag ? tabs.find((tab) => tab.id === activeDrag.entryId) : undefined;
+  const draggedTab = activeDrag
+    ? [...right.tabs, ...bottom.tabs].find((tab) => tab.id === activeDrag.entryId)
+    : undefined;
 
   return (
     <SessionPanelMovesContext value={moves}>
@@ -231,7 +232,7 @@ export const SessionPanelsRoot = memo(function SessionPanelsRoot({
         onDragEnd={handleDragEnd}
         onDragCancel={endDrag}
       >
-        <ChildTabStates tabs={tabs}>
+        <ChildTabStates>
           {children}
           <DragOverlay dropAnimation={horizontalTabDropAnimation} zIndex={60}>
             {draggedTab ? (

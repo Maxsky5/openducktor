@@ -1,5 +1,9 @@
 import type { SubagentLink, SubagentRun } from "@openducktor/contracts";
 import { subagentChat } from "@openducktor/frontend-core/queries/subagents";
+import { upsertSessionMessage } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
+import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
+import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { nativeRow } from "./session-child-rows";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import {
   AgentOperationsContext,
@@ -100,34 +104,43 @@ const renderTabs = (
     );
     return { ...sideChatEntry(id), row };
   });
+  const operations = createAgentOperationsFixture({ readSessionSubagentHistory: async () => [] });
+  const runtimeStatus = createHostRuntimeStatusContextValue();
   const tabRendered = mock((_label: string) => {});
   const show = (live: ResolvedPanelTab) => {
     const { ariaLabel } = panelTabPresentation(live);
     tabRendered(ariaLabel);
     return <p>{ariaLabel}</p>;
   };
-  const view = render(
+  const strip = (isOpen: boolean) => (
     <QueryProvider connection={connection}>
-      <AgentOperationsContext
-        value={createAgentOperationsFixture({ readSessionSubagentHistory: async () => [] })}
-      >
+      <AgentOperationsContext value={operations}>
         <AgentSessionsContext value={store}>
-          <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
+          <HostRuntimeStatusContext value={runtimeStatus}>
             <ChildTabsContext value={tabs}>
-              <ChildTabStates tabs={panelTabs}>
-                {panelTabs.map((tab) => (
-                  <LiveChildTab key={tab.id} tab={tab}>
-                    {show}
-                  </LiveChildTab>
-                ))}
+              <ChildTabStates>
+                {isOpen &&
+                  panelTabs.map((tab) => (
+                    <LiveChildTab key={tab.id} tab={tab}>
+                      {show}
+                    </LiveChildTab>
+                  ))}
               </ChildTabStates>
             </ChildTabsContext>
           </HostRuntimeStatusContext>
         </AgentSessionsContext>
       </AgentOperationsContext>
-    </QueryProvider>,
+    </QueryProvider>
   );
-  return { ...view, report, tabRendered };
+  const view = render(strip(true));
+  /** The observers of each subagent history read. */
+  const historyObservers = () =>
+    connection.queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ["agent-session-subagents"] })
+      .map((query) => query.getObserversCount());
+  const setOpen = (isOpen: boolean) => view.rerender(strip(isOpen));
+  return { ...view, report, tabRendered, historyObservers, setOpen };
 };
 
 const renderTab = (subagentId: string, links: SubagentLink[], runs: [string, SubagentRun][]) =>
@@ -142,23 +155,111 @@ test.each([
   await waitFor(() => expect(view.getByText(`Chat a, ${label}`)).toBeTruthy());
 });
 
-test("a run renders only the tab of its own subagent", async () => {
-  const { report, tabRendered, ...view } = renderTabs(
-    ["a", "b"],
-    [linkOf("a", "root"), linkOf("b", "root"), linkOf("c", "root")],
-    [
-      ["root", runOf("a", "active")],
-      ["root", runOf("b", "active")],
-      ["root", runOf("c", "active")],
-    ],
+test.each([
+  ["the page session", "root", []],
+  ["another subagent", "p", [linkOf("p", "root")]],
+] as const)(
+  "a run of %s renders only the tab of its own subagent",
+  async (_name, parent, parentLinks) => {
+    const { report, tabRendered, historyObservers, ...view } = renderTabs(
+      ["a", "b"],
+      [...parentLinks, linkOf("a", parent), linkOf("b", parent), linkOf("c", parent)],
+      [
+        [parent, runOf("a", "active")],
+        [parent, runOf("b", "active")],
+        [parent, runOf("c", "active")],
+      ],
+    );
+    await waitFor(() => expect(view.getByText("Chat b, Running")).toBeTruthy());
+    await act(async () => {});
+    // Both tabs share one reader of their parent.
+    expect(historyObservers().every((count) => count === 1)).toBe(true);
+    tabRendered.mockClear();
+    act(() => report(parent, runOf("c", "succeeded")));
+    expect(tabRendered).not.toHaveBeenCalled();
+    act(() => report(parent, runOf("a", "succeeded")));
+    expect(tabRendered.mock.calls).toEqual([["Chat a, Done"]]);
+    expect(view.getByText("Chat b, Running")).toBeTruthy();
+  },
+);
+
+test("tabs that leave the page stop their reads, and show the current state on return", async () => {
+  const { report, tabRendered, historyObservers, setOpen, ...view } = renderTabs(
+    ["b"],
+    [linkOf("a", "root"), linkOf("b", "a")],
+    [["a", runOf("b", "active")]],
   );
   await waitFor(() => expect(view.getByText("Chat b, Running")).toBeTruthy());
+  expect(historyObservers()).toContain(1);
+  setOpen(false);
+  expect(historyObservers().every((count) => count === 0)).toBe(true);
+  act(() => report("a", runOf("b", "succeeded")));
   tabRendered.mockClear();
-  act(() => report("root", runOf("c", "succeeded")));
+  setOpen(true);
+  expect(tabRendered.mock.calls.at(-1)).toEqual(["Chat b, Done"]);
+  expect(view.getByText("Chat b, Done")).toBeTruthy();
+});
+
+test("the tab of a native subagent renders only when its own subagent changes", () => {
+  const owner = {
+    runnerId: scope.runnerId,
+    runtimeKind: "codex",
+    workingDirectory: "/repo",
+    externalSessionId: "root",
+  } as const;
+  const metaOf = (id: string, status: "running" | "completed") =>
+    ({
+      kind: "subagent",
+      partId: id,
+      correlationKey: id,
+      status,
+      description: `Task ${id}`,
+      externalSessionId: id,
+    }) as const;
+  const messageOf = (id: string, status: "running" | "completed") =>
+    buildMessage("system", "", { id, meta: metaOf(id, status) });
+  const store = createAgentSessionsStore(scope.workspaceId);
+  store.replaceSession(
+    createAgentSessionFixture({
+      ...owner,
+      messages: [messageOf("a", "running"), messageOf("b", "running")],
+    }),
+  );
+  const tabRendered = mock((_label: string) => {});
+  const show = (live: ResolvedPanelTab) => {
+    tabRendered(panelTabPresentation(live).ariaLabel);
+    return <></>;
+  };
+  render(
+    <AgentSessionsContext value={store}>
+      {["a", "b"].map((id) => (
+        <LiveChildTab
+          key={id}
+          tab={{
+            kind: "subagent",
+            id,
+            parentKey: "root",
+            row: nativeRow(metaOf(id, "running"), owner),
+          }}
+        >
+          {show}
+        </LiveChildTab>
+      ))}
+    </AgentSessionsContext>,
+  );
+  const update = (message: AgentChatMessage) =>
+    act(() => {
+      store.updateSession(owner, (session) => ({
+        ...session,
+        messages: upsertSessionMessage(session, message),
+      }));
+    });
+  tabRendered.mockClear();
+  update(buildMessage("assistant", "Streamed", { id: "text" }));
+  update(buildMessage("assistant", "Streamed text", { id: "text" }));
   expect(tabRendered).not.toHaveBeenCalled();
-  act(() => report("root", runOf("a", "succeeded")));
-  expect(tabRendered.mock.calls).toEqual([["Chat a, Done"]]);
-  expect(view.getByText("Chat b, Running")).toBeTruthy();
+  update(messageOf("a", "completed"));
+  expect(tabRendered.mock.calls).toEqual([["Task a, Done"]]);
 });
 
 test("the tab of a deeper OpenDucktor subagent takes its state from its own parent", async () => {

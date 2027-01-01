@@ -16,6 +16,7 @@ import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-sess
 import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import { resolveSessionRuntimeScope } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-runtime-scope";
+import { subagentMessagesOf } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import type { SubagentTreeRoot } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
 import type { PanelId } from "./panel-tab-kinds";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
@@ -65,12 +66,11 @@ const selectSubagentRowsSession = (
   session: AgentSessionState | null,
 ): SubagentRowsSession | null => {
   if (!session) return null;
-  const subagents = session.messages.items.filter((message) => message.meta?.kind === "subagent");
   return {
     ...toAgentSessionIdentity(session),
     messages: createSessionMessagesState(
       session.messages.externalSessionId,
-      subagents,
+      [...subagentMessagesOf(session.messages)],
       session.messages.version,
     ),
     historyPagination: session.historyPagination,
