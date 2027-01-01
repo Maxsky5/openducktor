@@ -96,15 +96,22 @@ const artifactDeleteRequest = z.object(artifactDeleteRequestSchema.shape);
 export class HostTaskClient {
   constructor(private readonly invokeFn: HostCommandInvoke) {}
 
-  workflowCatalogGet(): Promise<WorkflowCatalog> {
-    return this.invokeFn("workflow_catalog_get", {});
+  workflowCatalogGet(signal?: AbortSignal): Promise<WorkflowCatalog> {
+    return this.invokeFn("workflow_catalog_get", {}, signal ? { signal } : undefined);
   }
 
-  workspaceWorkflowGet(scope: WorkspaceProviderScope): Promise<WorkspaceWorkflowContext> {
-    return this.invokeFn("workspace_workflow_get", {
-      workspaceId: scope.workspaceId,
-      ...(scope.targetRunnerId && { targetRunnerId: scope.targetRunnerId }),
-    });
+  workspaceWorkflowGet(
+    scope: WorkspaceProviderScope,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceWorkflowContext> {
+    return this.invokeFn(
+      "workspace_workflow_get",
+      {
+        workspaceId: scope.workspaceId,
+        ...(scope.targetRunnerId && { targetRunnerId: scope.targetRunnerId }),
+      },
+      signal ? { signal } : undefined,
+    );
   }
 
   taskArtifactsList(input: ArtifactScope): Promise<TaskArtifactCollection> {
