@@ -1,5 +1,6 @@
 import {
   RUNTIME_DESCRIPTORS_BY_KIND,
+  splitUsageId,
   type RuntimeKind,
   type UsageFigure,
   type UsageGranularity,
@@ -271,13 +272,13 @@ export type UsageSeriesItem = {
   isSource: boolean;
 };
 
-/** Formats a usage source label: bare harness label when 1 source of that harness exists, else harness + profile names. */
 /** True for a profile that still has the name of its runtime, which the label already shows. */
-export const isDefaultProfileName = (runtimeKind: RuntimeKind, profileName: string): boolean =>
+const isDefaultProfileName = (runtimeKind: RuntimeKind, profileName: string): boolean =>
   [USAGE_RUNTIME_LABELS[runtimeKind], RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label].some(
     (label) => label.toLowerCase() === profileName.trim().toLowerCase(),
   );
 
+/** Formats a usage source label: bare harness label when 1 source of that harness exists, else harness + profile names. */
 export const formatUsageSourceLabel = (
   source: UsageSource,
   allSources: readonly UsageSource[],
@@ -310,7 +311,13 @@ const usageSeriesColor = (runtime: RuntimeKind, indexWithinKind: number): string
   return `color-mix(in srgb, ${base} ${mixPercent}%, var(--foreground))`;
 };
 
-export const hasMultipleUsageSourcesForAnyRuntime = (sources: readonly UsageSource[]): boolean =>
+/**
+ * True when each source is its own series: the sources belong to one runner, and it has two or
+ * more sources of a runtime, such as two Claude Code logins. Across runners, a runtime is one
+ * series, and the runner filter and the Runner breakdown tell the runners apart.
+ */
+export const splitsBySource = (sources: readonly UsageSource[]): boolean =>
+  new Set(sources.map((source) => splitUsageId(source.id).runnerId)).size === 1 &&
   new Set(sources.map((source) => source.runtimeKind)).size < sources.length;
 
 export const runtimeToSeriesItem = (runtime: RuntimeKind): UsageSeriesItem => ({
@@ -340,16 +347,26 @@ export const sourcesToSeriesItems = (
   });
 };
 
-/** Ordered series of a report: usage sources when multiple sources exist for any runtime, else runtimes. */
-export const reportSeries = ({ sources, bySource, byRuntime }: UsageReport): UsageSeriesItem[] => {
-  if (sources && bySource && bySource.length > 0 && hasMultipleUsageSourcesForAnyRuntime(sources)) {
+/**
+ * The series of a report, in display order: its runtimes, or the sources of one runner. See
+ * `splitsBySource`. `awaited` names the runtimes of all runners while some still read: each one is
+ * a series from the start, so no row comes in later.
+ */
+export const reportSeries = (
+  { sources, bySource, byRuntime }: UsageReport,
+  awaited: readonly RuntimeKind[] = [],
+): UsageSeriesItem[] => {
+  if (awaited.length === 0 && sources && bySource?.length && splitsBySource(sources)) {
     const presentIds = new Set(bySource.map((entry) => entry.source));
     return sourcesToSeriesItems(
       sources.filter((source) => presentIds.has(source.id)),
       sources,
     );
   }
-  return reportRuntimes(byRuntime).map(runtimeToSeriesItem);
+  const present = reportRuntimes(byRuntime);
+  return USAGE_RUNTIMES.filter(
+    (runtime) => present.includes(runtime) || awaited.includes(runtime),
+  ).map(runtimeToSeriesItem);
 };
 
 /** One series part of a period: its figure, or null without usage, and the value to show. */

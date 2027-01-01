@@ -464,6 +464,17 @@ describe("codexUsageUnits", () => {
     ]);
     expect(CODEX_USAGE_LINE_FILTER(line(compacted("resp_c")))).toBe(true);
   });
+
+  test("reports a cut compaction as malformed, because its response ID can be lost", () => {
+    const whole = line({
+      timestamp: at("35:00"),
+      type: "compacted",
+      payload: { message: "", compaction_response_id: null },
+    });
+    const parser = createCodexRolloutParser(initialCodexParserState());
+    expect(parser.line(whole)).toEqual([]);
+    expect(() => parser.line(whole.subarray(0, -10))).toThrow(SyntaxError);
+  });
 });
 
 describe("CODEX_USAGE_LINE_FILTER", () => {

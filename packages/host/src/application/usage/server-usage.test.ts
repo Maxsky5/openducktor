@@ -6,16 +6,18 @@ import {
   RUNNER_USAGE_WINDOW,
   type RunnerOperationInput,
 } from "@openducktor/contracts/runner-link";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { usageReportPeriods } from "../../domain/usage/usage-calendar";
 import { EMPTY_USAGE_SUMS, usageFigure } from "../../domain/usage/usage-figure";
 import { emptyUsageReport, USAGE_RATES_SOURCE } from "../../domain/usage/usage-report";
+import { usageStableId } from "../../domain/usage/usage-stable-id";
 import type { RunnerPort } from "../../ports/runner-port";
+import type { RunnerRegistryPort } from "../../ports/runner-registry-port";
 import type { UsageSourceLocation } from "../../ports/usage-index-port";
 import { createTestRunnerRegistry } from "../../test-support/runner-registry";
 import { createTestWorktreeBases } from "../../test-support/worktree-bases";
-import { readServerUsage } from "./server-usage";
+import { readServerUsage, type ServerUsageDependencies } from "./server-usage";
 import { createUsageReportService } from "./usage-report-service";
 
 type UsageRead = RunnerOperationInput<"usage.read">;
@@ -25,8 +27,20 @@ const NOW_MS = Date.parse("2026-11-21T12:00:00Z");
 const TODAY = "2026-11-21";
 const USAGE_CAPABILITIES = [RUNNER_USAGE_WINDOW, RUNNER_USAGE_ALL_TIME, RUNNER_USAGE_HISTORIES];
 
+/** The server has one workspace, `repo`. */
+const serverOf = (registry: RunnerRegistryPort): ServerUsageDependencies => ({
+  registry,
+  workspaceIds: () => Effect.succeed(["repo"]),
+});
+
 const connectRunners = (
-  machines: { read: ReadUsage; historyKey?: string; capabilities?: string[] }[],
+  machines: {
+    read: ReadUsage;
+    historyKey?: string;
+    /** The computer sleeps: its link is open, but it answers nothing. */
+    asleep?: boolean;
+    capabilities?: string[];
+  }[],
 ) => {
   const ids = machines.map(() => crypto.randomUUID());
   const runners = createTestRunnerRegistry(
@@ -35,10 +49,11 @@ const connectRunners = (
   const reads = machines.map((): UsageRead[] => []);
   for (const [
     index,
-    { read, historyKey, capabilities = USAGE_CAPABILITIES },
+    { read, historyKey, asleep, capabilities = USAGE_CAPABILITIES },
   ] of machines.entries()) {
     const current = Effect.runSync(runners.registry.resolve({ runnerId: ids[index]! }));
     const invoke = (name: string, input: UsageRead) => {
+      if (asleep) return Effect.never;
       if (name === "usage.histories")
         return Effect.succeed(historyKey ? [{ id: "codex", key: historyKey }] : []);
       if (name !== "usage.read") throw new Error(name);
@@ -59,11 +74,19 @@ const connectRunners = (
   }
   const report = (
     range: UsageRangeInput,
-    { runtime = null, ...input }: { runtime?: RuntimeKind | null; refresh?: boolean } = {},
+    {
+      runtime = null,
+      ...input
+    }: {
+      runtime?: RuntimeKind | null;
+      refresh?: boolean;
+      targetRunnerId?: string;
+      readyRunners?: boolean;
+    } = {},
   ) =>
     Effect.runPromise(
       TestClock.setTime(NOW_MS).pipe(
-        Effect.andThen(readServerUsage(runners.registry, { ...input, range, runtime })),
+        Effect.andThen(readServerUsage(serverOf(runners.registry), { ...input, range, runtime })),
         Effect.provide(TestClock.layer()),
       ),
     );
@@ -272,11 +295,134 @@ test("two runners share one history but keep separate histories with equal paths
   });
   expect(reads.map((rows) => rows.length)).toEqual([1, 1, 1]);
   const single = await Effect.runPromise(
-    readServerUsage(registry, {
+    readServerUsage(serverOf(registry), {
       runtime: null,
       range: { kind: "last_30_days" },
       usageSourceId: ids[1] + ":codex",
     }),
   );
   expect(single.report?.totals.sessions).toBe(1);
+});
+
+describe("the runners of a report", () => {
+  const usageOf = (input: number) => usageFigure({ ...EMPTY_USAGE_SUMS, input, sessions: 1 }, true);
+  /** A runner with usage in the workspace `repo` and in a folder that is equal on each machine. */
+  const readOf =
+    (workspaceTokens: number, folderTokens: number): ReadUsage =>
+    ({ timeZone, range }) => {
+      const report = emptyUsageReport({ timeZone, readRange: range, nowMs: NOW_MS });
+      report.totals = usageOf(workspaceTokens + folderTokens);
+      report.byProject = [
+        { id: usageStableId("workspace:repo"), label: "Repo", figure: usageOf(workspaceTokens) },
+        { id: usageStableId("path:/scratch"), label: "scratch", figure: usageOf(folderTokens) },
+      ];
+      return Effect.succeed(report);
+    };
+
+  test("a workspace counts once across runners, and equal folders stay apart", async () => {
+    const { ids, report } = connectRunners([{ read: readOf(100, 10) }, { read: readOf(50, 20) }]);
+    const result = await report({ kind: "last_7_days" });
+    expect(result.byRunner?.map((row) => [row.runnerId, row.figure.tokens.processed])).toEqual([
+      [ids[0]!, 110],
+      [ids[1]!, 70],
+    ]);
+    const projects = result.report?.byProject ?? [];
+    expect(projects.map((row) => row.figure.tokens.processed)).toEqual([150, 20, 10]);
+    expect(projects[0]).toMatchObject({ label: "Repo", figure: { sessions: 2 } });
+    expect(projects.slice(1).map((row) => [row.id.split(":")[0], row.label])).toEqual([
+      [ids[1]!, "scratch"],
+      [ids[0]!, "scratch"],
+    ]);
+  });
+
+  test("a runner filter reads that runner only", async () => {
+    const { ids, reads, report } = connectRunners([
+      { read: readOf(100, 10) },
+      { read: readOf(50, 20) },
+    ]);
+    const result = await report({ kind: "last_7_days" }, { targetRunnerId: ids[1]! });
+    expect(reads.map((rows) => rows.length)).toEqual([0, 1]);
+    expect(reads[1]?.[0]).not.toHaveProperty("targetRunnerId");
+    expect(result).toMatchObject({ contributors: [ids[1]], incomplete: false, missing: [] });
+    expect(result.report?.byProject.map((row) => row.label)).toEqual(["Repo", "scratch"]);
+    await expect(
+      report({ kind: "last_7_days" }, { targetRunnerId: crypto.randomUUID() }),
+    ).rejects.toThrow("This runner is not registered.");
+  });
+});
+
+describe("a read of the ready runners", () => {
+  const never: ReadUsage = () => Effect.never;
+  /** Reads, and moves the clock past the wait for slow runners. */
+  const readReady = (runners: ReturnType<typeof connectRunners>) =>
+    Effect.runPromise(
+      readServerUsage(serverOf(runners.registry), {
+        runtime: null,
+        range: { kind: "custom", start: "2026-11-15", end: TODAY },
+        readyRunners: true,
+      }).pipe(
+        Effect.forkChild,
+        Effect.flatMap((fiber) =>
+          TestClock.adjust("2 seconds").pipe(Effect.andThen(Fiber.join(fiber))),
+        ),
+        Effect.provide(TestClock.layer()),
+      ),
+    );
+
+  test("answers without a slow runner, and names it", async () => {
+    const runners = connectRunners([{ read: runnerWith({ claude: [TODAY] }) }, { read: never }]);
+    const result = await readReady(runners);
+    expect(result).toMatchObject({
+      contributors: [runners.ids[0]],
+      incomplete: true,
+      missing: [],
+      pending: [{ runnerId: runners.ids[1] }],
+    });
+    expect(result.report?.totals).toMatchObject({ sessions: 1, complete: true });
+    expect(runners.reads[1]?.[0]).not.toHaveProperty("readyRunners");
+  });
+
+  test("waits for a runner with activity, not for one without", async () => {
+    const late: ReadUsage = (input) =>
+      runnerWith({ claude: [TODAY] })(input).pipe(Effect.delay("1500 millis"));
+    const runners = connectRunners([
+      { read: runnerWith({ claude: [] }) },
+      { read: late },
+      { read: never },
+    ]);
+    const result = await readReady(runners);
+    expect(result.contributors).toEqual(runners.ids.slice(0, 2));
+    expect(result.pending?.map((row) => row.runnerId)).toEqual([runners.ids[2]!]);
+  });
+
+  test("does not wait for the histories of a computer that sleeps", async () => {
+    const runners = connectRunners([
+      { read: never, asleep: true },
+      { read: runnerWith({ claude: [TODAY] }) },
+    ]);
+    const result = await readReady(runners);
+    expect(result).toMatchObject({
+      contributors: [runners.ids[1]],
+      missing: [],
+      pending: [{ runnerId: runners.ids[0] }],
+    });
+    expect(result.report?.totals.sessions).toBe(1);
+  });
+
+  test("names the pending runner also when no ready one has a report", async () => {
+    const failing: ReadUsage = () => Effect.fail(new Error("Cannot read."));
+    const runners = connectRunners([{ read: never, asleep: true }, { read: failing }]);
+    expect(await readReady(runners)).toMatchObject({
+      report: null,
+      missing: [{ runnerId: runners.ids[1] }],
+      pending: [{ runnerId: runners.ids[0] }],
+    });
+  });
+
+  test("has no pending runner when all answer in time", async () => {
+    const read = runnerWith({ claude: [TODAY] });
+    const result = await readReady(connectRunners([{ read }, { read }]));
+    expect(result).not.toHaveProperty("pending");
+    expect(result.report?.totals.sessions).toBe(2);
+  });
 });

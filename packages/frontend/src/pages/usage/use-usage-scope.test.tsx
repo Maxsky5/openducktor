@@ -59,8 +59,8 @@ test("usage filters read each machine once and keep healthy sources when one rea
     });
     await waitFor(() => expect(view.result.current.filterErrors).toEqual([]));
     expect(view.result.current.sources).toMatchObject([
-      { id: local.runnerId + ":shared", runtimeProfileNames: ["This computer · Personal"] },
-      { id: remote.runnerId + ":shared", runtimeProfileNames: ["Studio · Work"] },
+      { id: local.runnerId + ":shared", runtimeProfileNames: ["Personal"] },
+      { id: remote.runnerId + ":shared", runtimeProfileNames: ["Work"] },
     ]);
     expect(requestedRunners()).toEqual(expectedRunners);
   } finally {

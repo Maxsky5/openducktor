@@ -34,6 +34,13 @@ const PARSER_COUNT = Math.max(1, Math.min(4, Math.floor(availableParallelism() /
  */
 const IDLE_MS = 5 * 60_000;
 
+/**
+ * The space for short-lived objects of each thread. By default it grows with the memory of the
+ * computer, and the threads of a first read then hold about 1 GB more at the same speed. Objects
+ * that outlive it move to the normal heap, so this limit cannot run out.
+ */
+const THREAD_LIMITS = { maxYoungGenerationSizeMb: 32 };
+
 type Threads = { index: Worker; parsers: Worker[] };
 type Pending = {
   resolve: (result: UsageIndexFigures) => void;
@@ -117,14 +124,20 @@ export const createUsageIndexAdapter = ({
     const parsers: Worker[] = [];
     const ports: MessagePort[] = [];
     for (let index = 0; index < PARSER_COUNT; index++) {
-      const parser = new Worker(parserWorkerUrl, { name: "openducktor-usage-parser" });
+      const parser = new Worker(parserWorkerUrl, {
+        name: "openducktor-usage-parser",
+        resourceLimits: THREAD_LIMITS,
+      });
       const channel = new MessageChannel();
       parser.postMessage({ indexPort: channel.port2 }, [channel.port2]);
       parser.on("error", failAll);
       parsers.push(parser);
       ports.push(channel.port1);
     }
-    const index = new Worker(indexWorkerUrl, { name: "openducktor-usage-index" });
+    const index = new Worker(indexWorkerUrl, {
+      name: "openducktor-usage-index",
+      resourceLimits: THREAD_LIMITS,
+    });
     index.postMessage(
       {
         kind: "init",

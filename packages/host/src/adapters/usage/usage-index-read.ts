@@ -257,7 +257,9 @@ const reportOf = ({
 
 export type UsageIndexReadResult =
   | { kind: "figures"; figures: UsageIndexFigures }
-  | { kind: "retired" };
+  | { kind: "retired" }
+  /** The caller left, so the read committed its sources and built no figures. */
+  | { kind: "cancelled" };
 
 /**
  * Reads the usage index for the index worker. It keeps the parse pool, the git data of the
@@ -344,12 +346,13 @@ export const createUsageIndexReader = ({
                     return result.synced;
                   }),
                 ),
-          report: (snapshot, synced): Effect.Effect<UsageIndexReadResult, UsageReadError> =>
-            isRetired()
-              ? Effect.succeed({ kind: "retired" })
-              : reportOf({ repositories, snapshot, input, pricing, synced }).pipe(
-                  Effect.map((figures) => ({ kind: "figures", figures })),
-                ),
+          report: (snapshot, synced): Effect.Effect<UsageIndexReadResult, UsageReadError> => {
+            if (isRetired()) return Effect.succeed({ kind: "retired" });
+            if (isCancelled()) return Effect.succeed({ kind: "cancelled" });
+            return reportOf({ repositories, snapshot, input, pricing, synced }).pipe(
+              Effect.map((figures) => ({ kind: "figures", figures })),
+            );
+          },
           onRollup: (fraction) => progress?.rollup(fraction),
           // A check counts only once its sources commit: a failed transaction rolls them back.
         })

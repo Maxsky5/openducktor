@@ -1,4 +1,4 @@
-import type { UsageRangeInput, UsageReport } from "@openducktor/contracts";
+import { type RuntimeKind, type UsageRangeInput, type UsageReport } from "@openducktor/contracts";
 import { describeRemoteConnectionFailure } from "@openducktor/frontend-core/lib/remote-connection-failure";
 import { LoaderCircle, ServerOff, TriangleAlert } from "lucide-react";
 import { memo, type ReactElement, type ReactNode, useMemo, useState } from "react";
@@ -14,6 +14,7 @@ import {
   RangeTabs,
   type RangeKind,
   RefreshButton,
+  RunnerFilter,
   RuntimeFilter,
 } from "./usage-filters";
 import { formatRange, formatTime, reportSeries, type UsageMetric } from "./usage-format";
@@ -67,20 +68,38 @@ function UsageMessage({
  */
 const UsageReportView = memo(function UsageReportView({
   report,
+  byRunner,
+  runners,
+  pending,
+  awaitedRuntimes,
+  selectedRunnerId,
   metric,
 }: {
   report: UsageReport;
+  byRunner: UsageReportState["byRunner"];
+  runners: UsageReportState["runners"];
+  pending: UsageReportState["pending"];
+  /** The runtimes to show while runners still read. */
+  awaitedRuntimes: readonly RuntimeKind[];
+  selectedRunnerId: string | null;
   metric: UsageMetric;
 }): ReactElement {
-  const series = useMemo(() => reportSeries(report), [report]);
+  const series = useMemo(() => reportSeries(report, awaitedRuntimes), [awaitedRuntimes, report]);
   if (!hasActivity(report)) {
-    const { title, text } = emptyStateOf(report);
+    // The only computer needs no name.
+    const covered =
+      runners.length > 1
+        ? runners.filter(({ runnerId }) => !selectedRunnerId || runnerId === selectedRunnerId)
+        : [];
+    const { title, text } = emptyStateOf(report, covered);
     return (
       <div className="flex flex-col gap-10">
         <UsageMessage icon={<ServerOff className="size-5" />} title={title}>
           {text}
         </UsageMessage>
-        {report.coverage.length > 0 ? <UsageCoverage report={report} /> : null}
+        {report.coverage.length > 0 ? (
+          <UsageCoverage report={report} runners={runners} pending={pending} />
+        ) : null}
       </div>
     );
   }
@@ -89,8 +108,15 @@ const UsageReportView = memo(function UsageReportView({
       <UsageOverview report={report} series={series} metric={metric} />
       <UsageHighlights report={report} metric={metric} />
       <UsageTokenTypes figure={report.totals} />
-      <UsageBreakdown report={report} series={series} metric={metric} />
-      <UsageCoverage report={report} />
+      <UsageBreakdown
+        report={report}
+        series={series}
+        byRunner={byRunner}
+        runners={runners}
+        pending={pending}
+        metric={metric}
+      />
+      <UsageCoverage report={report} runners={runners} pending={pending} />
     </div>
   );
 });
@@ -126,6 +152,8 @@ function Reveal({ children }: { children: ReactNode }): ReactElement {
   );
 }
 
+const NO_RUNTIMES: readonly RuntimeKind[] = [];
+
 function UsageResult({
   state,
   metric,
@@ -133,7 +161,12 @@ function UsageResult({
   state: UsageReportState;
   metric: UsageMetric;
 }): ReactElement {
-  const { report, error, progress, configuredRuntimes } = state;
+  const { report, error, progress, offeredRuntimes, selectedRuntime, pending } = state;
+  // A stable value while nothing is pending, so a fetch does not render the report again.
+  const awaitedRuntimes = useMemo(() => {
+    if (pending.length === 0) return NO_RUNTIMES;
+    return selectedRuntime ? [selectedRuntime] : offeredRuntimes;
+  }, [offeredRuntimes, pending, selectedRuntime]);
   // Without data, the skeleton shows at once and stays for at least half a second.
   const skeleton = useMinimumLoader(
     !state.noResult && report === undefined && error === null && progress === null,
@@ -150,7 +183,15 @@ function UsageResult({
   if (report)
     return (
       <Reveal key="report">
-        <UsageReportView report={report} metric={metric} />
+        <UsageReportView
+          report={report}
+          byRunner={state.byRunner}
+          runners={state.runners}
+          pending={state.pending}
+          awaitedRuntimes={awaitedRuntimes}
+          selectedRunnerId={state.selectedRunnerId}
+          metric={metric}
+        />
       </Reveal>
     );
   if (state.unavailable)
@@ -180,7 +221,7 @@ function UsageResult({
   // A read that parses new history reports its progress.
   return progress ? (
     <Reveal key="progress">
-      <UsageFirstRead state={progress} runtimes={configuredRuntimes} sources={state.usageSources} />
+      <UsageFirstRead state={progress} runtimes={offeredRuntimes} sources={state.usageSources} />
     </Reveal>
   ) : (
     <UsagePageSkeleton />
@@ -197,19 +238,21 @@ const customRangeOf = (range: UsageRangeInput, report: UsageReport | undefined) 
 function ResultLine({
   report,
   loading,
+  pending,
   progress,
   updatedText,
 }: {
   report: UsageReport | undefined;
   loading: boolean;
+  pending: UsageReportState["pending"];
   progress: UsageProgressState | null;
   updatedText: string | null;
 }): ReactElement | null {
-  if (loading || (report && progress))
+  if (loading || (report && (progress || pending.length > 0)))
     return (
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
         <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-        {progressText(progress) ?? "Loading the selected usage…"}
+        {progressText(progress, pending) ?? "Loading the selected usage…"}
       </p>
     );
   if (!report) return null;
@@ -222,10 +265,20 @@ function ResultLine({
 }
 
 /** A short line of the parse work while a shown result waits for new history. */
-const progressText = (state: UsageProgressState | null): string | null => {
+const progressText = (
+  state: UsageProgressState | null,
+  pending: UsageReportState["pending"],
+): string | null => {
+  if (pending.length > 0) {
+    const read = pending.reduce((sum, { runnerId }) => sum + (state?.shares.get(runnerId) ?? 0), 0);
+    const percent = Math.floor((read / pending.length) * 100);
+    const share = percent > 0 ? ` · ${percent}%` : "…";
+    return `Reading ${runnerNames.format(pending.map((runner) => runner.displayName))}${share}`;
+  }
   if (!state) return null;
-  if (state.summarizing) return "Building the daily totals…";
-  return `Reading new history · ${Math.floor(state.share * 100)}%`;
+  return state.summarizing
+    ? "Building the daily totals…"
+    : `Reading new history · ${Math.floor(state.share * 100)}%`;
 };
 
 const runnerNames = new Intl.ListFormat("en", { type: "conjunction" });
@@ -261,7 +314,7 @@ export function UsagePage(): ReactElement {
   const [rangeKind, setRangeKind] = useState<RangeKind>("last_30_days");
   const [metric, setMetric] = useState<UsageMetric>("tokens");
   const usage = useUsageReport();
-  const { report, loadingSelection, configuredRuntimes, range, selectedRuntime } = usage;
+  const { report, loadingSelection, offeredRuntimes, range, selectedRuntime } = usage;
 
   const chooseRange = (kind: RangeKind) => {
     setRangeKind(kind);
@@ -273,23 +326,31 @@ export function UsagePage(): ReactElement {
     <UsagePageFrame>
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
             <h1 className="text-xl font-semibold tracking-tight">Usage</h1>
-            <span className="text-faint-60" aria-hidden="true">
+            <span className="ml-1 text-faint-60" aria-hidden="true">
               /
             </span>
             <RuntimeFilter
               runtime={selectedRuntime}
-              runtimes={configuredRuntimes}
+              runtimes={offeredRuntimes}
               sources={usage.usageSources}
               selectedSourceId={usage.selectedSourceId}
               onRuntime={usage.selectRuntime}
               onSource={usage.selectSource}
             />
+            {usage.comparesRunners ? (
+              <RunnerFilter
+                runners={usage.runners}
+                selectedRunnerId={usage.selectedRunnerId}
+                onRunner={usage.selectRunner}
+              />
+            ) : null}
           </div>
           <ResultLine
             report={report}
             loading={loadingSelection}
+            pending={usage.pending}
             progress={usage.progress}
             updatedText={updatedText}
           />
@@ -309,11 +370,6 @@ export function UsagePage(): ReactElement {
         // The form keeps its draft while filters change and reads run; it starts from the
         // applied range when the user opens it.
         <CustomRangeForm initial={customRangeOf(range, report)} onApply={usage.selectRange} />
-      ) : null}
-      {usage.contributors.length > 0 ? (
-        <p className="break-words text-sm text-muted-foreground">
-          {usage.incomplete ? "Incomplete usage" : "Usage"} from {usage.contributors.join(", ")}
-        </p>
       ) : null}
       <MissingRunners missing={usage.missing} />
       {usage.filterErrors.map((message) => (

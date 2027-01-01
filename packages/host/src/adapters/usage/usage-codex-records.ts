@@ -10,9 +10,9 @@ import {
   isNewCodexSnapshot,
 } from "./usage-codex-tokens";
 import {
+  canNameCompactionResponse,
   isReviewExit,
   itemRoleOf,
-  type LinePrefix,
   lineKindOf,
   linePrefixOf,
 } from "./usage-codex-lines";
@@ -23,73 +23,75 @@ const label = z.string().min(1).optional().catch(undefined);
 
 const timestamp = z.iso.datetime({ offset: true });
 
-const recordSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("session_meta"),
-    payload: z.object({
-      id: label,
-      session_id: label,
-      parent_thread_id: label,
-      subagent_history_start_ordinal: count.optional().catch(undefined),
-      model_provider: label,
-      cwd: label,
-      cli_version: label,
-      source: z
-        .object({
-          subagent: z
-            .object({
-              thread_spawn: z.object({ parent_thread_id: label }).optional().catch(undefined),
-            })
-            .optional()
-            .catch(undefined),
-        })
-        .optional()
-        .catch(undefined),
-    }),
-  }),
-  z.object({
-    type: z.literal("turn_context"),
-    payload: z.object({ turn_id: label, model: label, cwd: label }),
-  }),
-  z.object({
-    type: z.literal("token_usage_record"),
-    timestamp,
-    payload: z.object({
-      thread_id: label,
-      session_id: label,
-      response_id: label,
-      usage: codexRawUsageSchema.optional().catch(undefined),
-    }),
-  }),
-  z.object({
-    type: z.literal("event_msg"),
-    timestamp,
-    payload: z.discriminatedUnion("type", [
-      z.object({ type: z.literal("task_started"), turn_id: label }),
-      z.object({ type: z.literal("task_complete"), turn_id: label }),
-      z.object({ type: z.literal("turn_aborted"), turn_id: label }),
-      z.object({
-        type: z.literal("thread_settings_applied"),
-        thread_id: label,
-        thread_settings: z.object({
-          model: label,
-          model_provider_id: label,
-          service_tier: label,
-          cwd: label,
-        }),
-      }),
-      z.object({
-        type: z.literal("token_count"),
-        info: z
+const recordSchema = z.compile(
+  z.discriminatedUnion("type", [
+    z.object({
+      type: z.literal("session_meta"),
+      payload: z.object({
+        id: label,
+        session_id: label,
+        parent_thread_id: label,
+        subagent_history_start_ordinal: count.optional().catch(undefined),
+        model_provider: label,
+        cwd: label,
+        cli_version: label,
+        source: z
           .object({
-            total_token_usage: codexRawUsageSchema.optional().catch(undefined),
-            last_token_usage: codexRawUsageSchema.optional().catch(undefined),
+            subagent: z
+              .object({
+                thread_spawn: z.object({ parent_thread_id: label }).optional().catch(undefined),
+              })
+              .optional()
+              .catch(undefined),
           })
-          .nullable(),
+          .optional()
+          .catch(undefined),
       }),
-    ]),
-  }),
-]);
+    }),
+    z.object({
+      type: z.literal("turn_context"),
+      payload: z.object({ turn_id: label, model: label, cwd: label }),
+    }),
+    z.object({
+      type: z.literal("token_usage_record"),
+      timestamp,
+      payload: z.object({
+        thread_id: label,
+        session_id: label,
+        response_id: label,
+        usage: codexRawUsageSchema.optional().catch(undefined),
+      }),
+    }),
+    z.object({
+      type: z.literal("event_msg"),
+      timestamp,
+      payload: z.discriminatedUnion("type", [
+        z.object({ type: z.literal("task_started"), turn_id: label }),
+        z.object({ type: z.literal("task_complete"), turn_id: label }),
+        z.object({ type: z.literal("turn_aborted"), turn_id: label }),
+        z.object({
+          type: z.literal("thread_settings_applied"),
+          thread_id: label,
+          thread_settings: z.object({
+            model: label,
+            model_provider_id: label,
+            service_tier: label,
+            cwd: label,
+          }),
+        }),
+        z.object({
+          type: z.literal("token_count"),
+          info: z
+            .object({
+              total_token_usage: codexRawUsageSchema.optional().catch(undefined),
+              last_token_usage: codexRawUsageSchema.optional().catch(undefined),
+            })
+            .nullable(),
+        }),
+      ]),
+    }),
+  ]),
+);
 
 type CodexRecord = z.infer<typeof recordSchema>;
 
@@ -250,7 +252,7 @@ export const createCodexRolloutParser = (state: CodexParserState): CodexRolloutP
     return flushed;
   };
 
-  const readItem = (line: Buffer, item: string | null, prefix: LinePrefix) => {
+  const readItem = (line: Buffer, item: string | null) => {
     const role = itemRoleOf(line, item);
     if (role === "input") {
       responses.input();
@@ -262,7 +264,8 @@ export const createCodexRolloutParser = (state: CodexParserState): CodexRolloutP
       return [];
     }
     if (responses.continuesRun()) return [];
-    const atMs = prefix.timestamp === null ? Number.NaN : Date.parse(prefix.timestamp);
+    const { timestamp: writtenAt } = linePrefixOf(line);
+    const atMs = writtenAt === null ? Number.NaN : Date.parse(writtenAt);
     // A model item without a readable timestamp at its start.
     if (Number.isNaN(atMs)) return null;
     const { occurredAtMs: _at, session: _session, ...attribution } = unitBase(state, atMs, "");
@@ -270,7 +273,8 @@ export const createCodexRolloutParser = (state: CodexParserState): CodexRolloutP
     state.turnResponses += 1;
     return responses.output({
       atMs,
-      line,
+      // The reader reuses the memory of the line after this call.
+      line: Buffer.from(line),
       turnId: state.turnId,
       index,
       attribution,
@@ -349,10 +353,11 @@ export const createCodexRolloutParser = (state: CodexParserState): CodexRolloutP
    * A compaction that sampled the model is one request, with its response ID. Codex writes a
    * usage record with the same ID when the response has counts, and the copies then merge. Only
    * the checkpoint's own field counts: nested data, such as a tool schema, can repeat the key.
-   * Checkpoints are rare (29 lines, 10 MB in a month of the reference history), so a full parse
-   * costs little.
+   * A checkpoint repeats its context, up to some megabytes, so only one that can name a response
+   * is decoded.
    */
   const readCompaction = (line: Buffer): UsageUnit[] | null => {
+    if (!canNameCompactionResponse(line)) return [];
     const parsed = compactionSchema.safeParse(JSON.parse(line.toString("utf8")));
     if (!parsed.success) return null;
     const responseId = parsed.data.payload.compaction_response_id ?? null;
@@ -371,17 +376,14 @@ export const createCodexRolloutParser = (state: CodexParserState): CodexRolloutP
     state,
     line: (line) => {
       const kind = lineKindOf(line);
-      const prefix = linePrefixOf(line);
       // Lines before `subagent_history_start_ordinal` are inherited context. Copied output there
       // can belong to the parent, so it is no evidence of a request. Usage records and
       // compactions there count: Codex never copies a parent's usage records, a guardian
       // subagent keeps its own measured history there, and copies with a response ID merge.
       const inherited =
         state.ownFromOrdinal !== null &&
-        prefix.ordinal !== null &&
-        prefix.ordinal < state.ownFromOrdinal;
-      if (kind?.record === "response_item")
-        return inherited ? [] : readItem(line, kind.item, prefix);
+        (linePrefixOf(line).ordinal ?? Number.POSITIVE_INFINITY) < state.ownFromOrdinal;
+      if (kind?.record === "response_item") return inherited ? [] : readItem(line, kind.item);
       if (kind !== null && isReviewExit(line, kind)) {
         if (inherited) return [];
         state.reviewNoteNext = true;

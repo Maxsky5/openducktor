@@ -104,6 +104,17 @@ export const isReviewExit = (line: Buffer, kind: LineKind): boolean =>
   (kind.item === "exited_review_mode" ||
     (kind.item === "item_completed" && completedItemTypeOf(line) === "ExitedReviewMode"));
 
+const COMPACTION_RESPONSE = Buffer.from('"compaction_response_id":"');
+/** The ends of the payload and of the line. */
+const RECORD_END = Buffer.from("}}");
+
+/**
+ * False for a complete checkpoint without a response ID, which holds no request. A line that a
+ * crash cut can have lost its ID, so the parser decodes it and finds it malformed.
+ */
+export const canNameCompactionResponse = (line: Buffer): boolean =>
+  !line.subarray(-RECORD_END.length).equals(RECORD_END) || line.includes(COMPACTION_RESPONSE);
+
 const ROLE = Buffer.from('"role":"');
 const ASSISTANT_ROLE = Buffer.from('"role":"assistant"');
 const ID_KEY = Buffer.from('"id":"');
@@ -112,7 +123,7 @@ const ROLE_WITHIN = 400;
 /** A rollout line starts with its timestamp and, from newer CLI versions, its ordinal. */
 const LINE_PREFIX = /^\{"timestamp":"([^"]{1,40})"(?:,"ordinal":(\d+))?/;
 
-export type LinePrefix = { timestamp: string | null; ordinal: number | null };
+type LinePrefix = { timestamp: string | null; ordinal: number | null };
 
 export const linePrefixOf = (line: Buffer): LinePrefix => {
   const match = LINE_PREFIX.exec(line.toString("latin1", 0, 80));

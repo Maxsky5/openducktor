@@ -1,12 +1,15 @@
+import { statSync } from "node:fs";
+import { totalmem } from "node:os";
 import { Effect } from "effect";
 import { z } from "zod";
 import type { UsageUnit } from "../../domain/usage/usage-unit";
-import type { HostOperationErrorAggregate } from "../../effect/host-errors";
+import { type HostOperationErrorAggregate, toHostOperationError } from "../../effect/host-errors";
 import {
   openSqliteDatabase,
   type SqliteDatabase,
   type SqliteValue,
 } from "../../infrastructure/sqlite/sqlite-driver";
+import { plainChunks } from "./usage-jsonl-reader";
 import {
   createIdentityDigest,
   identityColumns,
@@ -213,6 +216,25 @@ const scalar = (database: SqliteDatabase, sql: string) =>
     Effect.map((rows) => count.parse(rows[0]?.[0]) ?? 0),
   );
 
+/** Bytes of one read of the file cache. */
+const CACHE_READ_BYTES = 8 << 20;
+/** A file above this share of the memory would push other files out of the cache. */
+const CACHE_MEMORY_SHARE = 4;
+
+/**
+ * Reads a database once from its first to its last byte, so the system caches it. A full scan
+ * follows the rows over the whole file in pages of 4 KB, which takes about 10 times as long as
+ * this pass on a file that is not cached yet.
+ */
+const cacheDatabaseFile = (path: string) =>
+  Effect.try({
+    try: () => {
+      if (statSync(path).size > totalmem() / CACHE_MEMORY_SHARE) return;
+      for (const _ of plainChunks(path, 0, CACHE_READ_BYTES));
+    },
+    catch: (cause) => toHostOperationError(cause, "usage.opencode.cache", { path }),
+  });
+
 const FULL_READ = { mark: 0, afterRowId: -1 };
 
 /** A message table with its query and what the last read saw of it. */
@@ -356,7 +378,10 @@ export const readOpenCodeUsage = (
   onProgress: (progress: OpenCodeProgress) => void = () => {},
 ): Effect.Effect<OpenCodeRead, HostOperationErrorAggregate> =>
   Effect.acquireUseRelease(
-    openSqliteDatabase(path, undefined, { readonly: true }),
+    // The cache pass comes first: closing the file drops the locks of an open SQLite connection.
+    (previous === null ? cacheDatabaseFile(path) : Effect.void).pipe(
+      Effect.andThen(openSqliteDatabase(path, undefined, { readonly: true })),
+    ),
     (database) =>
       Effect.gen(function* () {
         yield* database.exec("PRAGMA busy_timeout = 1000");

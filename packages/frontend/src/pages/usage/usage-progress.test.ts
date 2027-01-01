@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { UsageIndexProgress } from "@openducktor/contracts";
-import { addRunnerProgress, carryProgress, isSummarizing, shownProgress } from "./usage-progress";
+import {
+  addRunnerProgress,
+  carryProgress,
+  isSummarizing,
+  raiseShares,
+  shownProgress,
+} from "./usage-progress";
 
 type Runtime = UsageIndexProgress["runtimes"][number];
 
@@ -30,6 +36,32 @@ describe("usage progress across reads", () => {
     const later = addRunnerProgress(b.carried, forRunner("a", 6));
     expect(later.progress.runtimes).toEqual([runtime("codex", 0.5, 10, 20)]);
   });
+
+  test("the share of each runner stands alone and never goes back", () => {
+    const forRunner = (runnerId: string, runtimes: Runtime[]) => ({
+      runnerId,
+      ...event("2026-11-22T10:00:00Z", runtimes),
+    });
+    const done = { ...forRunner("fast", [runtime("codex", 1, 1, 1)]), summarized: 1 };
+    const fast = addRunnerProgress(undefined, done);
+    // Runtimes count alike until each one knows its sessions.
+    const claude = runtime("claude", 1, 1, 1);
+    const early = addRunnerProgress(
+      fast.carried,
+      forRunner("slow", [claude, runtime("opencode", 0, 0, null)]),
+    );
+    const shares = raiseShares(raiseShares(new Map(), fast.carried), early.carried);
+    expect([...shares]).toEqual([
+      ["fast", 1],
+      ["slow", 0.4],
+    ]);
+    const weighed = addRunnerProgress(
+      early.carried,
+      forRunner("slow", [claude, runtime("opencode", 0.001, 10, 10_000)]),
+    );
+    expect(raiseShares(shares, weighed.carried).get("slow")).toBe(0.4);
+  });
+
   test("continues from what a canceled read finished when the user picks another range", () => {
     // The first read finished Claude Code and OpenCode, and half of Codex, when the user chose
     // All time. The next read parses only the Codex rollouts that the first read did not start.

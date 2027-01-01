@@ -1,13 +1,16 @@
 import {
   USAGE_FIRST_DATE,
   USAGE_LAST_DATE,
+  type RunnerSummary,
   type RuntimeKind,
   type UsageRangeInput,
   type UsageSource,
 } from "@openducktor/contracts";
-import { ChevronDown, Layers, RefreshCw } from "lucide-react";
-import { type ReactElement, useMemo, useState } from "react";
+import { runnerStatusLabel } from "@openducktor/frontend-core/connection/runner-selection";
+import { ChevronDown, Layers, Network, RefreshCw } from "lucide-react";
+import { type ReactElement, type ReactNode, useMemo, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
+import { RunnerIcon } from "@/components/features/runners/runner-owner";
 import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
@@ -17,9 +20,9 @@ import { cn } from "@/lib/utils";
 import {
   formatDate,
   formatUsageSourceLabel,
-  hasMultipleUsageSourcesForAnyRuntime,
   METRIC_TEXT,
   orderUsageSources,
+  splitsBySource,
   USAGE_RUNTIME_LABELS,
   type UsageMetric,
 } from "./usage-format";
@@ -36,6 +39,93 @@ const RANGE_OPTIONS: { kind: RangeKind; label: string; short: string }[] = [
 ];
 
 const ALL_RUNTIMES = "all";
+const ALL_RUNNERS = "all";
+
+/** One filter of the report, as a menu beside the page title. */
+function FilterMenu({
+  label,
+  icon,
+  text,
+  value,
+  options,
+  disabled = false,
+  onValue,
+}: {
+  label: string;
+  icon: ReactNode;
+  text: string;
+  value: string;
+  options: ComboboxOption[];
+  disabled?: boolean;
+  onValue: (value: string) => void;
+}): ReactElement {
+  return (
+    <Combobox
+      value={value}
+      options={options}
+      searchable={false}
+      disabled={disabled}
+      className="w-auto min-w-56 max-w-80"
+      onValueChange={onValue}
+      trigger={
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label={label}
+          disabled={disabled}
+          className="min-w-0 gap-1.5 px-2 text-base font-semibold"
+        >
+          {icon}
+          <span className="truncate">{text}</span>
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </Button>
+      }
+    />
+  );
+}
+
+/** The runner of the report. A runner that is not online has no usage to read. */
+export function RunnerFilter({
+  runners,
+  selectedRunnerId,
+  onRunner,
+}: {
+  runners: readonly RunnerSummary[];
+  selectedRunnerId: string | null;
+  onRunner: (runnerId: string | null) => void;
+}): ReactElement {
+  const selected = runners.find((runner) => runner.runnerId === selectedRunnerId);
+  return (
+    <FilterMenu
+      label="Runner"
+      icon={
+        selected ? (
+          <RunnerIcon status={selected.status} className="size-4 text-muted-foreground" />
+        ) : (
+          <Network className="size-4 text-muted-foreground" aria-hidden="true" />
+        )
+      }
+      text={selected?.displayName ?? "All runners"}
+      value={selected?.runnerId ?? ALL_RUNNERS}
+      options={[
+        {
+          value: ALL_RUNNERS,
+          label: "All runners",
+          icon: <Network className="size-4 text-muted-foreground" />,
+        },
+        ...runners.map((runner) => ({
+          value: runner.runnerId,
+          label: runner.displayName,
+          icon: <RunnerIcon status={runner.status} className="size-4" />,
+          ariaLabel: `${runner.displayName} ${runnerStatusLabel(runner)}`,
+          disabled: runner.status !== "online",
+        })),
+      ]}
+      onValue={(value) => onRunner(value === ALL_RUNNERS ? null : value)}
+    />
+  );
+}
 
 /** The runtime or usage source of the report, as a menu beside the page title. */
 export function RuntimeFilter({
@@ -51,9 +141,9 @@ export function RuntimeFilter({
   sources: readonly UsageSource[];
   selectedSourceId: string | null;
   onRuntime: (runtime: RuntimeKind | null) => void;
-  onSource: (sourceId: string | null, runtimeKind: RuntimeKind | null) => void;
+  onSource: (sourceId: string, runtimeKind: RuntimeKind) => void;
 }): ReactElement {
-  const showSources = hasMultipleUsageSourcesForAnyRuntime(sources);
+  const showSources = splitsBySource(sources);
   const orderedSources = useMemo(
     () => (showSources ? orderUsageSources(sources) : []),
     [showSources, sources],
@@ -99,35 +189,24 @@ export function RuntimeFilter({
 
   const disabled = showSources ? orderedSources.length === 0 : runtimes.length === 0;
   return (
-    <Combobox
+    <FilterMenu
+      label="Runtime"
+      icon={
+        triggerRuntime ? (
+          <AgentRuntimeIcon runtimeKind={triggerRuntime} className="size-4" />
+        ) : (
+          <Layers className="size-4 text-muted-foreground" aria-hidden="true" />
+        )
+      }
+      text={triggerLabel}
       value={comboboxValue}
       options={options}
-      searchable={false}
       disabled={disabled}
-      className="w-auto min-w-56 max-w-80"
-      onValueChange={(value) => {
+      onValue={(value) => {
         const source = orderedSources.find(({ id }) => value === `source:${id}`);
         if (source) onSource(source.id, source.runtimeKind);
         else onRuntime(runtimes.find((candidate) => candidate === value) ?? null);
       }}
-      trigger={
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label="Runtime"
-          disabled={disabled}
-          className="-ml-2 gap-1.5 px-2 text-base font-semibold"
-        >
-          {triggerRuntime ? (
-            <AgentRuntimeIcon runtimeKind={triggerRuntime} className="size-4" />
-          ) : (
-            <Layers className="size-4 text-muted-foreground" aria-hidden="true" />
-          )}
-          {triggerLabel}
-          <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
-        </Button>
-      }
     />
   );
 }

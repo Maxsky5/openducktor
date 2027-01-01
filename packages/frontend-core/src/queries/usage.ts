@@ -49,6 +49,7 @@ const usageReportQueryKey = (
     input.runtime,
     input.usageSourceId ?? null,
     sourceScopeKey,
+    input.targetRunnerId ?? null,
   ] as const;
 
 /** True when a Usage report query key belongs to the given enabled runtime set. */
@@ -109,8 +110,14 @@ export const refreshReconnectedUsage = (client: QueryClient, list: RunnersListRe
   );
 };
 
+const stillReads = (report: AggregateUsageReport): boolean => (report.pending?.length ?? 0) > 0;
+
+/**
+ * The report of a selection. With `readyRunners`, its first read shows the runners that are ready
+ * while the others still read.
+ */
 export const usageReportQueryOptions = (
-  input: UsageReportReadInput,
+  { readyRunners = false, ...input }: UsageReportReadInput,
   enabledRuntimes: readonly RuntimeKind[] = [],
   sourceScopeKey = "",
 ) =>
@@ -122,14 +129,24 @@ export const usageReportQueryOptions = (
     queryFn: async ({ client, queryKey, signal }) => {
       const keyHash = hashKey(queryKey);
       const forced = pendingRefreshKeys.get(client)?.keyHash === keyHash;
-      const shouldRefresh = client.getQueryData(queryKey) !== undefined || forced;
+      const shown = client.getQueryData<AggregateUsageReport>(queryKey);
+      const read: UsageReportReadInput =
+        forced || (shown && !stillReads(shown)) ? { ...input, refresh: true } : input;
       const host = connectionHost(client);
       const readRunners = () => client.getQueryData<RunnersListResult>(runnerQueryKeys.list);
       const before = readRunners();
+      // A slow runner never holds up the first report: the other runners show meanwhile.
       let result = await host.usageReportRead(
-        shouldRefresh ? { ...input, refresh: true } : input,
+        readyRunners && !shown ? { ...read, readyRunners } : read,
         signal,
       );
+      if (stillReads(result)) {
+        signal.throwIfAborted();
+        // Without activity, the page would say that there is none, and the others can have some.
+        if (result.report && result.report.totals.sessions > 0)
+          client.setQueryData(queryKey, result);
+        result = await host.usageReportRead(read, signal);
+      }
       // A list that arrived during the read found no report to invalidate.
       const runners = readRunners();
       if (runners && runners !== before && reconnectedRunners(result, runners).length > 0)
@@ -139,7 +156,8 @@ export const usageReportQueryOptions = (
       }
       return result;
     },
-    staleTime: Infinity,
+    // A selection that changed before all runners answered reads the rest when it comes back.
+    staleTime: ({ state }) => (state.data && stillReads(state.data) ? 0 : Infinity),
     // A cold read can take a minute, so reconnect recovery must not wait for it. The connection
     // reads it again after admission with `refreshUsageReports`.
     meta: { skipHostRecovery: true },

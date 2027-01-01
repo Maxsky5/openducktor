@@ -40,6 +40,13 @@ export const usageReportReadInputSchema = z.strictObject({
   runtime: runtimeKindSchema.nullable(),
   /** Optional usage source ID to filter the report to one history folder source. */
   usageSourceId: z.string().min(1).nullable().optional(),
+  /** Reads one runner only. Without it, the report covers all runners. */
+  targetRunnerId: runnerIdSchema.optional(),
+  /**
+   * True to answer without the runners that take long, such as one that reads its history for the
+   * first time. The report names them as `pending`, and a read without this field waits for them.
+   */
+  readyRunners: z.boolean().optional(),
   /**
    * True to check the history again. Without it, a read can use the check of an earlier read of
    * the last few minutes, so a new selection answers from the index at once.
@@ -82,6 +89,18 @@ const usageRuntimeFigureSchema = z.strictObject({
   runtime: runtimeKindSchema,
   figure: usageFigureSchema,
 });
+
+/**
+ * A report over several runners names a source or a folder project by its runner and its own ID. A
+ * project that all runners share, such as a workspace, keeps its own ID.
+ */
+export const joinUsageId = (runnerId: string, id: string): string => `${runnerId}:${id}`;
+
+/** The runner of an ID from `joinUsageId`, and its own ID. The ID of a shared project has no runner. */
+export const splitUsageId = (id: string): { runnerId: string | null; id: string } => {
+  const end = id.indexOf(":");
+  return end < 0 ? { runnerId: null, id } : { runnerId: id.slice(0, end), id: id.slice(end + 1) };
+};
 
 export const usageSourceSchema = z.strictObject({
   id: z.string().min(1),
@@ -226,6 +245,14 @@ export const aggregateUsageReportSchema = z.strictObject({
   report: usageReportSchema.nullable(),
   incomplete: z.boolean(),
   contributors: z.array(runnerIdSchema),
+  /** The runners that still read when the host answered a read with `readyRunners`. */
+  pending: z
+    .array(z.strictObject({ runnerId: runnerIdSchema, displayName: z.string() }))
+    .optional(),
+  /** The total of each contributor. */
+  byRunner: z
+    .array(z.strictObject({ runnerId: runnerIdSchema, figure: usageFigureSchema }))
+    .optional(),
   missing: z.array(
     z.strictObject({
       runnerId: runnerIdSchema,

@@ -124,12 +124,14 @@ const withCoverage =
   (
     read: (input: UsageReportReadInput) => Promise<UsageReport>,
     missing: AggregateUsageReport["missing"] = [],
+    byRunner: NonNullable<AggregateUsageReport["byRunner"]> = [],
   ) =>
   async (input: UsageReportReadInput) => ({
     report: await read(input),
     incomplete: missing.length > 0,
     contributors: [TEST_RUNNER_ID],
     missing: [...missing],
+    byRunner,
   });
 
 export const renderPage = (
@@ -137,12 +139,22 @@ export const renderPage = (
   progress: ProgressChannel = { listener: null },
   agentRuntimes: AgentRuntimes = configuredRuntimes(),
   missing: AggregateUsageReport["missing"] = [],
+  /** The other online runners, with their totals. */
+  others: readonly { runnerId: string; displayName: string; figure: UsageFigure }[] = [],
+  /** What the host answers to a read of the ready runners. By default, all runners are ready. */
+  ready?: () => AggregateUsageReport,
 ) => {
   const read = mock(usageReportRead);
   const runnerEvents: RunnerEventChannel = { listener: null };
   const list = testRunnersList();
   for (const { runnerId, displayName, status } of missing)
     list.runners.push({ ...list.runners[0]!, kind: "remote", runnerId, displayName, status });
+  for (const { runnerId, displayName } of others)
+    list.runners.push({ ...list.runners[0]!, kind: "remote", runnerId, displayName });
+  const readAll = withCoverage(read, missing, [
+    { runnerId: TEST_RUNNER_ID, figure: figure() },
+    ...others.map(({ runnerId, figure: total }) => ({ runnerId, figure: total })),
+  ]);
   const host = createTestHostConnection({
     subscribeRunnerChanges: async (listener) => {
       runnerEvents.listener = listener;
@@ -152,7 +164,10 @@ export const renderPage = (
     },
     client: {
       runnersList: async () => list,
-      usageReportRead: withCoverage(read, missing),
+      usageReportRead: async (input) => {
+        if (input.readyRunners && ready) return ready();
+        return readAll(input);
+      },
       usageSourcesList: async () => [
         { id: "claude", runtimeKind: "claude", runtimeProfileNames: ["Claude"] },
       ],

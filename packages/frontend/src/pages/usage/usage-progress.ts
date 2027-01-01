@@ -92,6 +92,21 @@ export const isSummarizing = (progress: UsageIndexProgress): boolean =>
     progress.runtimes.length > 0 &&
     progress.runtimes.every((entry) => entry.done));
 
+/**
+ * The share that each runner read, by its ID. The weights of a share settle once every runtime knows
+ * its sessions, so the calculated share can drop; the share that the page showed stays.
+ */
+export const raiseShares = (
+  shown: ReadonlyMap<string, number>,
+  carried: ReadonlyMap<string, Carried>,
+): ReadonlyMap<string, number> =>
+  new Map(
+    Array.from(carried, ([runnerId, read]) => [
+      runnerId,
+      Math.max(shown.get(runnerId) ?? 0, overallFraction(shownProgress(read))),
+    ]),
+  );
+
 /** A new read on one runner can carry only the progress of that runner. */
 export function addRunnerProgress(
   previous: ReadonlyMap<string, Carried> | undefined,

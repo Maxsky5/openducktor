@@ -151,7 +151,7 @@ function CacheHitTile({ highlights }: TileProps): ReactElement {
       value={rate === null ? <MissingValue reason={missing} /> : formatShare(rate)}
       note={note}
       chart={<Meter share={rate ?? 0} />}
-      detail={`${formatCompactCount(cacheRead)} of ${formatCompactCount(inputSide)} input tokens from cache`}
+      detail={`${formatCompactCount(cacheRead)} of ${formatCompactCount(inputSide)} input tokens`}
     />
   );
 }

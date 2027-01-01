@@ -16,6 +16,7 @@ import {
 } from "./usage-calendar";
 import { addUsageSums, EMPTY_USAGE_SUMS, type UsageSums, usageFigure } from "./usage-figure";
 import { type UsageProjectGroup, usageProjectLabels } from "./usage-projects";
+import { usageStableId } from "./usage-stable-id";
 
 export const USAGE_RATES_SOURCE = "models.dev";
 
@@ -74,18 +75,6 @@ export const USAGE_RUNTIME_NAMES = {
   opencode: "OpenCode",
   antigravity: "Antigravity",
 } satisfies Record<RuntimeKind, string>;
-
-/** A stable ID of a text that does not show the text: two 32-bit FNV-1a hashes. */
-const usageStableId = (text: string): string => {
-  let first = 0x811c9dc5;
-  let second = 0x01000193;
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    first = Math.imul(first ^ code, 0x01000193);
-    second = Math.imul(second ^ code, 0x811c9dc5);
-  }
-  return `${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
-};
 
 /** Instants `[start, end)` of a date range. */
 type Span = { startMs: number; endMs: number };
@@ -152,7 +141,8 @@ const sumOf = (rows: readonly UsageSumRow[]): UsageSums =>
     EMPTY_USAGE_SUMS,
   );
 
-const byProcessed = <
+/** Orders rows by their processed tokens, then by their cost. */
+export const byProcessed = <
   Row extends { figure: { tokens: { processed: number }; cost: { usd: number } } },
 >(
   left: Row,

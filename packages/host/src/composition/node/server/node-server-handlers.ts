@@ -238,7 +238,13 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
         { ...ports.runners.api, ...services.runnerRemoval },
         transfers.port,
       ),
-      ...createUsageCommandHandlers(ports.runners.registry),
+      ...createUsageCommandHandlers({
+        registry: ports.runners.registry,
+        workspaceIds: () =>
+          settingsConfig
+            .readWorkspaceCatalogSnapshot()
+            .pipe(Effect.map(({ workspaces }) => workspaces.map((row) => row.workspaceId))),
+      }),
       ...createNodeWorkspaceSettingsCommandHandlers(
         workspaceSettingsService,
         services.runtimeSettings,

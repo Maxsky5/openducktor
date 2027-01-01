@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { claudeModelProvider, claudeUsageUnits } from "./usage-claude-records";
+import {
+  CLAUDE_USAGE_LINE_FILTER,
+  claudeModelProvider,
+  claudeUsageUnits,
+} from "./usage-claude-records";
 
 type UsageFixture = {
   input_tokens?: number | undefined;
@@ -111,6 +115,25 @@ describe("claudeUsageUnits", () => {
       ["msg_1:req_1", "claude-opus-5-5", 82],
       ["msg_1:req_1:advisor:1", "claude-haiku-5-5", 7],
     ]);
+  });
+});
+
+describe("CLAUDE_USAGE_LINE_FILTER", () => {
+  const accepts = (value: string) => CLAUDE_USAGE_LINE_FILTER(Buffer.from(value));
+
+  test("accepts an assistant record also when its content comes before its type", () => {
+    expect(accepts(assistant())).toBe(true);
+    const content = [{ type: "tool_use", input: { type: "user", text: "x".repeat(1_000) } }];
+    expect(
+      accepts(JSON.stringify({ message: { type: "message", content }, type: "assistant" })),
+    ).toBe(true);
+  });
+
+  test("skips a user record, also when its tool result quotes an assistant record", () => {
+    const quoted = { type: "assistant" };
+    expect(accepts(JSON.stringify({ isSidechain: false, type: "user", message: quoted }))).toBe(
+      false,
+    );
   });
 });
 

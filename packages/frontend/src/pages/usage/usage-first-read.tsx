@@ -6,9 +6,9 @@ import {
   formatCount,
   formatCountOf,
   formatShare,
-  hasMultipleUsageSourcesForAnyRuntime,
   runtimeToSeriesItem,
   sourcesToSeriesItems,
+  splitsBySource,
   type UsageSeriesItem,
 } from "./usage-format";
 import type { UsageProgressState } from "./use-usage-progress";
@@ -153,7 +153,7 @@ const buildFirstReadRows = (
   sources: readonly UsageSource[],
   preparing: boolean,
 ): FirstReadRow[] => {
-  const showSources = hasMultipleUsageSourcesForAnyRuntime(sources);
+  const showSources = splitsBySource(sources);
   // Every enabled runtime keeps its row, so the card keeps its size from the first event on.
   const items = showSources
     ? sourcesToSeriesItems(sources, sources)

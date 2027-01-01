@@ -105,22 +105,29 @@ describe("usageHighlights", () => {
 
 describe("emptyStateOf", () => {
   test("names when no runtimes are enabled and lists only covered runtimes when they have no history", () => {
-    expect(emptyStateOf(report({ coverage: [] }))).toEqual({
+    expect(emptyStateOf(report({ coverage: [] }), [])).toEqual({
       title: "No runtimes enabled",
       text: "Enable and configure at least one agent runtime in Settings to view usage.",
     });
-    expect(
-      emptyStateOf(
-        report({
-          coverage: [
-            { runtime: "claude", state: "no_history", issues: [] },
-            { runtime: "codex", state: "no_history", issues: [] },
-          ],
-        }),
-      ),
-    ).toEqual({
+    const empty = report({
+      coverage: [
+        { runtime: "claude", state: "no_history", issues: [] },
+        { runtime: "codex", state: "no_history", issues: [] },
+      ],
+    });
+    const sessions = "no recorded Claude Code or Codex sessions.";
+    expect(emptyStateOf(empty, [])).toEqual({
       title: "No runtime history on this host",
-      text: "This host has no recorded Claude Code or Codex sessions.",
+      text: `This host has ${sessions}`,
+    });
+    // With several runners, "this host" would name the wrong computer.
+    expect(emptyStateOf(empty, [{ displayName: "Studio" }])).toEqual({
+      title: "No runtime history on Studio",
+      text: `Studio has ${sessions}`,
+    });
+    expect(emptyStateOf(empty, [{ displayName: "Studio" }, { displayName: "VPS" }])).toEqual({
+      title: "No runtime history on your runners",
+      text: `Your runners have ${sessions}`,
     });
   });
 });

@@ -96,8 +96,17 @@ DROP TABLE IF EXISTS rate_catalog;
 export const USAGE_INDEX_TEMP_TABLES = `
 CREATE TEMP TABLE IF NOT EXISTS touched (unit_key INTEGER PRIMARY KEY);
 CREATE TEMP TABLE IF NOT EXISTS target (start_ms INTEGER PRIMARY KEY, end_ms INTEGER NOT NULL, local_date TEXT NOT NULL);
+CREATE TEMP TABLE IF NOT EXISTS copied (unit_key INTEGER PRIMARY KEY);
+CREATE TEMP TABLE IF NOT EXISTS merged (
+  occurred_at_ms INTEGER NOT NULL, runtime TEXT NOT NULL, usage_source_id TEXT NOT NULL, session_id INTEGER NOT NULL,
+  provider_id INTEGER NOT NULL, model_id INTEGER NOT NULL, project_id INTEGER NOT NULL, tier_id INTEGER NOT NULL, copy INTEGER NOT NULL,
+  input INTEGER, cache_read INTEGER, cache_write_5m INTEGER, cache_write_1h INTEGER, output INTEGER
+);
+CREATE INDEX IF NOT EXISTS temp.merged_by_time ON merged (occurred_at_ms);
 CREATE TEMP TABLE IF NOT EXISTS price (
   provider_id INTEGER NOT NULL, model_id INTEGER NOT NULL, tier_id INTEGER NOT NULL, min_prompt INTEGER NOT NULL,
+  -- 1 for the rates of a listed prefix, which only Antigravity requests take.
+  variant INTEGER NOT NULL,
   input REAL NOT NULL, cache_read REAL NOT NULL, cache_write_5m REAL NOT NULL, cache_write_1h REAL NOT NULL, output REAL NOT NULL,
   PRIMARY KEY (provider_id, model_id, tier_id, min_prompt)
 ) WITHOUT ROWID;
@@ -105,56 +114,78 @@ CREATE TEMP TABLE IF NOT EXISTS project_group (project_id INTEGER PRIMARY KEY, g
 CREATE TEMP TABLE IF NOT EXISTS report_period (idx INTEGER PRIMARY KEY, start TEXT NOT NULL, end TEXT NOT NULL);
 `;
 
+/** The requests with more than one copy, for a rollup of all dates. */
+export const USAGE_INDEX_ALL_COPIED_SQL = `
+INSERT INTO copied (unit_key)
+SELECT unit_key FROM unit INDEXED BY unit_by_key GROUP BY unit_key HAVING COUNT(*) > 1
+`;
+
+/** The requests of the target dates with more than one copy. */
+export const USAGE_INDEX_TARGET_COPIED_SQL = `
+INSERT OR IGNORE INTO copied (unit_key)
+SELECT u.unit_key FROM target t
+CROSS JOIN unit u INDEXED BY unit_by_time
+  ON u.occurred_at_ms >= t.start_ms AND u.occurred_at_ms < t.end_ms
+WHERE (SELECT COUNT(*) FROM unit c INDEXED BY unit_by_key WHERE c.unit_key = u.unit_key) > 1
+`;
+
 /**
- * Recomputes the rollup of the target dates. Copies of one request share a unit key. Tokens count
- * once, with the maximum of each field, at the copy whose source path sorts first. Every copy
- * counts as activity of its own session.
+ * Merges the copies of each `copied` request. Copies share a unit key. Tokens count once, with the
+ * maximum of each field, at copy 1: the copy whose source path sorts first. Few requests have
+ * copies, so only these pay for the sort.
+ */
+export const USAGE_INDEX_MERGE_SQL = `
+INSERT INTO merged
+SELECT u.occurred_at_ms, u.runtime, u.usage_source_id, u.session_id, u.provider_id, u.model_id, u.project_id, u.tier_id,
+  ROW_NUMBER() OVER (PARTITION BY u.unit_key ORDER BY s.path, u.source_id),
+  MAX(u.input) OVER w, MAX(u.cache_read) OVER w, MAX(u.cache_write_5m) OVER w,
+  MAX(u.cache_write_1h) OVER w, MAX(u.output) OVER w
+FROM copied k CROSS JOIN unit u INDEXED BY unit_by_key ON u.unit_key = k.unit_key
+JOIN source s ON s.id = u.source_id
+WINDOW w AS (PARTITION BY u.unit_key)
+`;
+
+/**
+ * Recomputes the rollup of the target dates, from the requests with one copy and the `merged`
+ * copies of the others. Every copy counts as activity of its own session.
  */
 export const USAGE_INDEX_ROLLUP_SQL = `
 INSERT INTO day (local_date, runtime, usage_source_id, session_id, provider_id, model_id, project_id,
   input, cache_read, cache_write, output, unmeasured, unpriced_tokens, cost_usd)
-WITH keys AS (
-  SELECT DISTINCT u.unit_key FROM target t
+WITH copies AS (
+  SELECT t.local_date, u.runtime, u.usage_source_id, u.session_id, u.provider_id, u.model_id, u.project_id, u.tier_id,
+    1 AS copy, u.input, u.cache_read, u.cache_write_5m, u.cache_write_1h, u.output
+  FROM target t
   CROSS JOIN unit u INDEXED BY unit_by_time
     ON u.occurred_at_ms >= t.start_ms AND u.occurred_at_ms < t.end_ms
+  WHERE u.unit_key NOT IN (SELECT unit_key FROM copied)
+  UNION ALL
+  SELECT t.local_date, m.runtime, m.usage_source_id, m.session_id, m.provider_id, m.model_id, m.project_id, m.tier_id,
+    m.copy, m.input, m.cache_read, m.cache_write_5m, m.cache_write_1h, m.output
+  FROM target t
+  CROSS JOIN merged m INDEXED BY merged_by_time
+    ON m.occurred_at_ms >= t.start_ms AND m.occurred_at_ms < t.end_ms
 ),
-copies AS (
-  SELECT u.runtime, u.usage_source_id, u.occurred_at_ms, u.session_id, u.provider_id, u.model_id, u.project_id, u.tier_id,
-    ROW_NUMBER() OVER k AS copy,
-    MAX(u.input) OVER w AS input, MAX(u.cache_read) OVER w AS cache_read,
-    MAX(u.cache_write_5m) OVER w AS cache_write_5m, MAX(u.cache_write_1h) OVER w AS cache_write_1h,
-    MAX(u.output) OVER w AS output
-  FROM keys CROSS JOIN unit u INDEXED BY unit_by_key ON u.unit_key = keys.unit_key
-  JOIN source s ON s.id = u.source_id
-  WINDOW w AS (PARTITION BY u.unit_key),
-    k AS (PARTITION BY u.unit_key ORDER BY s.path, u.source_id)
-),
-placed AS (
-  SELECT t.local_date, c.*,
-    c.input IS NOT NULL AND c.cache_read IS NOT NULL AND c.cache_write_5m IS NOT NULL
-      AND c.cache_write_1h IS NOT NULL AND c.output IS NOT NULL AS measured,
-    p.provider_id IS NOT NULL AS priced,
-    p.input AS r_input, p.cache_read AS r_cache_read, p.cache_write_5m AS r_cache_write_5m,
-    p.cache_write_1h AS r_cache_write_1h, p.output AS r_output
-  FROM copies c
-  JOIN target t ON t.start_ms = (SELECT MAX(start_ms) FROM target WHERE start_ms <= c.occurred_at_ms)
-    AND c.occurred_at_ms < t.end_ms
-  -- The rate step of the largest prompt size below the prompt of the request.
-  LEFT JOIN price p ON p.provider_id = c.provider_id AND p.model_id = c.model_id
-    AND p.tier_id = c.tier_id
-    AND p.min_prompt = (SELECT MAX(q.min_prompt) FROM price q
-      WHERE q.provider_id = c.provider_id AND q.model_id = c.model_id AND q.tier_id = c.tier_id
-        AND (q.min_prompt = 0
-          OR c.input + c.cache_read + c.cache_write_5m + c.cache_write_1h > q.min_prompt))
+sized AS (
+  SELECT *, input + cache_read + cache_write_5m + cache_write_1h AS prompt,
+    input IS NOT NULL AND cache_read IS NOT NULL AND cache_write_5m IS NOT NULL
+      AND cache_write_1h IS NOT NULL AND output IS NOT NULL AS measured
+  FROM copies
 ),
 counted AS (
-  SELECT local_date, runtime, usage_source_id, session_id, provider_id, model_id, project_id,
-    copy = 1 AND measured AS tokens,
-    copy = 1 AND NOT measured AS unmeasured,
-    copy = 1 AND measured AND priced AS charged,
-    input, cache_read, cache_write_5m, cache_write_1h, output,
-    r_input, r_cache_read, r_cache_write_5m, r_cache_write_1h, r_output
-  FROM placed
+  SELECT c.*, c.copy = 1 AND c.measured AS tokens, c.copy = 1 AND NOT c.measured AS unmeasured,
+    c.copy = 1 AND c.measured AND p.provider_id IS NOT NULL AS priced,
+    p.input AS r_input, p.cache_read AS r_cache_read, p.cache_write_5m AS r_cache_write_5m,
+    p.cache_write_1h AS r_cache_write_1h, p.output AS r_output
+  FROM sized c
+  -- The rate step of the largest prompt size below the prompt of the request. The join does not
+  -- test if the request is measured: SQLite before 3.50 then drops the count of the unmeasured requests.
+  LEFT JOIN price p ON c.copy = 1
+    AND p.provider_id = c.provider_id AND p.model_id = c.model_id AND p.tier_id = c.tier_id
+    AND (p.variant = 0 OR c.runtime = 'antigravity')
+    AND p.min_prompt = (SELECT MAX(q.min_prompt) FROM price q
+      WHERE q.provider_id = c.provider_id AND q.model_id = c.model_id AND q.tier_id = c.tier_id
+        AND (q.min_prompt = 0 OR c.prompt > q.min_prompt))
 )
 SELECT local_date, runtime, usage_source_id, session_id, provider_id, model_id, project_id,
   SUM(CASE WHEN tokens THEN input ELSE 0 END),
@@ -162,9 +193,8 @@ SELECT local_date, runtime, usage_source_id, session_id, provider_id, model_id, 
   SUM(CASE WHEN tokens THEN cache_write_5m + cache_write_1h ELSE 0 END),
   SUM(CASE WHEN tokens THEN output ELSE 0 END),
   SUM(unmeasured),
-  SUM(CASE WHEN tokens AND NOT charged
-    THEN input + cache_read + cache_write_5m + cache_write_1h + output ELSE 0 END),
-  TOTAL(CASE WHEN charged THEN (input * r_input + cache_read * r_cache_read
+  SUM(CASE WHEN tokens AND NOT priced THEN prompt + output ELSE 0 END),
+  TOTAL(CASE WHEN priced THEN (input * r_input + cache_read * r_cache_read
     + cache_write_5m * r_cache_write_5m + cache_write_1h * r_cache_write_1h
     + output * r_output) / 1000000.0 ELSE 0 END)
 FROM counted

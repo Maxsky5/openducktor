@@ -149,6 +149,7 @@ describe("combined runner reports", () => {
     },
     ["codex"],
   );
+  const options = { pending: [], sharedProjectIds: new Set<string>() };
   const missing = [{ ...b, status: "offline" as const, message: "Reconnect the server." }];
 
   test("sums like periods and separates identical source IDs", () => {
@@ -159,7 +160,7 @@ describe("combined runner reports", () => {
           { owner: b, report: local },
         ],
         [],
-        true,
+        options,
       ),
     );
     expect(result.contributors).toEqual([a.runnerId, b.runnerId]);
@@ -179,25 +180,21 @@ describe("combined runner reports", () => {
     ]);
   });
 
-  test("names the runner of a project and profile only when several runners exist", () => {
-    const project = { id: "app", label: "app", figure: local.totals };
-    const source = { id: "codex", runtimeKind: "codex" as const, runtimeProfileNames: ["Work"] };
-    const entries = [{ owner: a, report: { ...local, byProject: [project], sources: [source] } }];
-    const names = (showRunner: boolean) => {
-      const result = aggregateUsage(entries, [], showRunner).report;
-      return [result?.byProject[0]?.label, result?.sources?.[0]?.runtimeProfileNames[0]];
-    };
-    expect(names(false)).toEqual(["app", "Work"]);
-    expect(names(true)).toEqual(["Laptop · app", "Laptop · Work"]);
-    expect(aggregateUsage(entries, [], false).report?.byProject[0]?.id).toBe(a.runnerId + ":app");
+  test("names the runner of a rate problem only when several runners exist", () => {
+    const pricing = { ...local.pricing, issue: "No rates." };
+    const entries = [{ owner: a, report: { ...local, pricing } }];
+    const issue = (others: typeof missing) =>
+      aggregateUsage(entries, others, options).report?.pricing.issue;
+    expect(issue([])).toBe("No rates.");
+    expect(issue(missing)).toBe("Laptop · No rates.");
   });
 
-  test("a missing machine leaves incomplete totals and never becomes a zero report", () => {
-    const partial = aggregateUsage([{ owner: a, report: local }], missing, true);
+  test("a missing machine makes the report incomplete, not the figures of the other machines", () => {
+    const partial = aggregateUsage([{ owner: a, report: local }], missing, options);
     expect(partial).toMatchObject({ contributors: [a.runnerId], missing, incomplete: true });
-    expect(partial.report?.totals).toMatchObject({ sessions: 1, complete: false });
-    expect(partial.report?.periods[1]?.runtimes[0]?.figure.complete).toBe(false);
-    expect(aggregateUsage([], missing, true)).toEqual({
+    expect(partial.report?.totals).toMatchObject({ sessions: 1, complete: true });
+    expect(partial.report?.coverage).toEqual([{ runtime: "codex", state: "complete", issues: [] }]);
+    expect(aggregateUsage([], missing, options)).toEqual({
       contributors: [],
       missing,
       report: null,

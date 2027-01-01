@@ -200,7 +200,7 @@ export const createUsageIndexQueue = ({
     }
     // A canceled read commits what it finished, but its caller no longer waits for it.
     reply(
-      isCancelled()
+      isCancelled() || exit.value.kind === "cancelled"
         ? { kind: "cancelled", requestId }
         : { kind: "result", requestId, result: exit.value.figures },
     );

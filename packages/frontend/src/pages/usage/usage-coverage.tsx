@@ -1,17 +1,27 @@
-import type { UsageReport, UsageRuntimeCoverage } from "@openducktor/contracts";
+import {
+  type RunnerSummary,
+  type UsageReport,
+  type UsageRuntimeCoverage,
+  type UsageSource,
+  type UsageSourceCoverage,
+  splitUsageId,
+} from "@openducktor/contracts";
 import { CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
 import type { ReactElement } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
+import { RunnerStatus } from "@/components/features/runners/runner-picker";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import {
   formatDateTime,
   formatUsageSourceLabel,
-  hasMultipleUsageSourcesForAnyRuntime,
   orderUsageSources,
+  splitsBySource,
   USAGE_RUNTIME_LABELS,
   USAGE_RUNTIMES,
 } from "./usage-format";
 import { SectionHeading } from "./usage-parts";
+import type { UsageReportState } from "./use-usage-report";
 
 const COVERAGE_STATE = {
   complete: { label: "All history read", icon: CircleCheck, className: "text-success-muted" },
@@ -30,32 +40,47 @@ type CoverageRow = {
   issues: UsageRuntimeCoverage["issues"];
 };
 
-const coverageRowsOf = (report: UsageReport): CoverageRow[] => {
-  const sources = report.sources;
-  const sourceCoverage = report.sourceCoverage;
-  if (
-    sources &&
-    sourceCoverage &&
-    sourceCoverage.length > 0 &&
-    hasMultipleUsageSourcesForAnyRuntime(sources)
-  ) {
-    const coverageBySource = new Map(sourceCoverage.map((entry) => [entry.source, entry]));
-    return orderUsageSources(sources).flatMap((source): CoverageRow[] => {
-      const entry = coverageBySource.get(source.id);
-      if (!entry) return [];
-      return [
-        {
-          key: source.id,
-          runtime: source.runtimeKind,
-          label: formatUsageSourceLabel(source, sources),
-          state: entry.state,
-          issues: entry.issues,
-        },
-      ];
-    });
-  }
+/** The histories of one runner, or of the whole report without a runner name. */
+type CoverageGroup = { key: string; runner: RunnerSummary | null; rows: CoverageRow[] };
 
-  return USAGE_RUNTIMES.flatMap((runtime) =>
+/** The coverage of each source of one runner, named apart from its other sources. */
+const sourceRowsOf = (
+  sources: readonly UsageSource[],
+  sourceCoverage: readonly UsageSourceCoverage[],
+): CoverageRow[] => {
+  const coverageBySource = new Map(sourceCoverage.map((entry) => [entry.source, entry]));
+  return orderUsageSources(sources).flatMap((source): CoverageRow[] => {
+    const entry = coverageBySource.get(source.id);
+    if (!entry) return [];
+    return [
+      {
+        key: source.id,
+        runtime: source.runtimeKind,
+        label: formatUsageSourceLabel(source, sources),
+        state: entry.state,
+        issues: entry.issues,
+      },
+    ];
+  });
+};
+
+/** The coverage of a report: one group, or one group for each of its runners. */
+const coverageGroupsOf = (
+  report: UsageReport,
+  runners: readonly RunnerSummary[],
+  /** True to name a single runner too, because others join the report. */
+  nameRunner: boolean,
+): CoverageGroup[] => {
+  const { sources = [], sourceCoverage = [] } = report;
+  const bySource = Map.groupBy(sources, (source) => splitUsageId(source.id).runnerId ?? "");
+  const groups = [...bySource].flatMap(([runnerId, own]): CoverageGroup[] => {
+    const rows = sourceRowsOf(own, sourceCoverage);
+    const runner = runners.find((entry) => entry.runnerId === runnerId) ?? null;
+    return rows.length > 0 ? [{ key: runnerId, runner, rows }] : [];
+  });
+  if (groups.length > 1 || (groups.length === 1 && (nameRunner || splitsBySource(sources))))
+    return groups;
+  const rows = USAGE_RUNTIMES.flatMap((runtime) =>
     report.coverage
       .filter((entry) => entry.runtime === runtime)
       .map((entry) => ({
@@ -66,41 +91,107 @@ const coverageRowsOf = (report: UsageReport): CoverageRow[] => {
         issues: entry.issues,
       })),
   );
+  return [{ key: "report", runner: null, rows }];
 };
 
-/** What each runtime or usage source's history covers, and what the estimated cost means. */
-export function UsageCoverage({ report }: { report: UsageReport }): ReactElement {
-  const coverage = coverageRowsOf(report);
-  const issues = coverage.flatMap((entry) =>
-    entry.issues.map((issue) => ({ key: entry.key, ...issue })),
+/** Each history with its state. The check alone says that all of a history was read. */
+function CoverageRows({ rows }: { rows: readonly CoverageRow[] }): ReactElement {
+  return (
+    <ul className="flex min-w-0 flex-wrap gap-x-6 gap-y-2 text-sm">
+      {rows.map((entry) => {
+        const state = COVERAGE_STATE[entry.state];
+        const Icon = state.icon;
+        return (
+          <li key={entry.key} className="flex items-center gap-2">
+            <AgentRuntimeIcon runtimeKind={entry.runtime} className="size-4" />
+            <span className="font-medium">{entry.label}</span>
+            <span className={cn("inline-flex items-center gap-1 text-xs", state.className)}>
+              <Icon className="size-3.5" aria-hidden="true" />
+              <span className={entry.state === "complete" ? "sr-only" : undefined}>
+                {state.label}
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
-  const allRead = coverage.length > 0 && coverage.every((entry) => entry.state === "complete");
+}
+
+const RUNNER_ROW =
+  "grid grid-cols-1 items-center gap-x-6 gap-y-2 py-3 @2xl:grid-cols-[12rem_minmax(0,1fr)]";
+
+/** The runner of a line, or only its name when it left the registry after the read. */
+function CoverageRunner({
+  name,
+  runner,
+}: {
+  name: string;
+  runner: RunnerSummary | null | undefined;
+}): ReactElement {
+  return runner ? (
+    <RunnerStatus runner={runner} compact className="text-sm" />
+  ) : (
+    <span className="truncate text-sm text-muted-foreground">{name}</span>
+  );
+}
+
+/** What each history covers, by runner when there are several, and what the cost means. */
+export function UsageCoverage({
+  report,
+  runners,
+  pending,
+}: {
+  report: UsageReport;
+  runners: readonly RunnerSummary[];
+  /** The runners that still read. */
+  pending: UsageReportState["pending"];
+}): ReactElement {
+  const groups = coverageGroupsOf(report, runners, pending.length > 0);
+  const showRunners = groups.length + pending.length > 1;
+  const rows = groups.flatMap((group) => group.rows);
+  const issues = groups.flatMap(({ runner, rows: own }) =>
+    own.flatMap((entry) =>
+      entry.issues.map((issue) => ({
+        key: entry.key,
+        runner: showRunners ? runner?.displayName : undefined,
+        ...issue,
+      })),
+    ),
+  );
+  const allRead = rows.length > 0 && rows.every((entry) => entry.state === "complete");
   return (
     <section aria-labelledby="usage-sources" className="flex flex-col gap-2">
       <SectionHeading id="usage-sources" title="Sources" />
-      {allRead ? (
+      {showRunners ? (
+        <ul className="flex flex-col divide-y divide-border/60">
+          {groups.map(({ key, runner, rows: own }) => (
+            <li key={key} className={RUNNER_ROW}>
+              <CoverageRunner name={key} runner={runner} />
+              <CoverageRows rows={own} />
+            </li>
+          ))}
+          {pending.map(({ runnerId, displayName }) => (
+            <li key={runnerId} className={RUNNER_ROW}>
+              <CoverageRunner
+                name={displayName}
+                runner={runners.find((runner) => runner.runnerId === runnerId)}
+              />
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Spinner className="size-3.5" />
+                Reading history…
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : allRead ? (
         // One quiet line when every source's history was read.
         <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
           <CircleCheck className="mt-0.5 size-4 shrink-0 text-success-muted" aria-hidden="true" />
-          All history read: {coverage.map((entry) => entry.label).join(", ")}
+          All history read: {rows.map((entry) => entry.label).join(", ")}
         </p>
       ) : (
-        <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-          {coverage.map((entry) => {
-            const state = COVERAGE_STATE[entry.state];
-            const Icon = state.icon;
-            return (
-              <li key={entry.key} className="flex items-center gap-2">
-                <AgentRuntimeIcon runtimeKind={entry.runtime} className="size-4" />
-                <span className="font-medium">{entry.label}</span>
-                <span className={cn("inline-flex items-center gap-1 text-xs", state.className)}>
-                  <Icon className="size-3.5" aria-hidden="true" />
-                  {state.label}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        <CoverageRows rows={rows} />
       )}
       {issues.length > 0 ? (
         <ul className="flex flex-col gap-1">
@@ -109,6 +200,7 @@ export function UsageCoverage({ report }: { report: UsageReport }): ReactElement
               key={`${issue.key}-${issue.code}-${issue.message}`}
               className="text-xs text-muted-foreground"
             >
+              {issue.runner ? `${issue.runner} · ` : null}
               {issue.message}
               {issue.nextAction ? ` ${issue.nextAction}` : null}
             </li>

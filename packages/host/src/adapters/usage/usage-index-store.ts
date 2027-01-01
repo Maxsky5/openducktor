@@ -13,11 +13,14 @@ import { createUsagePriceTable } from "./usage-index-prices";
 import { nullableNum, num, placeholderRows, str } from "./usage-index-rows";
 import { createUsageIndexSnapshot, type UsageIndexSnapshot } from "./usage-index-snapshot";
 import {
+  USAGE_INDEX_ALL_COPIED_SQL,
   USAGE_INDEX_DROP_TABLES,
   USAGE_INDEX_DROP_UNIT_INDEXES,
   USAGE_INDEX_FORMAT_VERSION,
+  USAGE_INDEX_MERGE_SQL,
   USAGE_INDEX_ROLLUP_SQL,
   USAGE_INDEX_SCHEMA,
+  USAGE_INDEX_TARGET_COPIED_SQL,
   USAGE_INDEX_TEMP_TABLES,
   USAGE_INDEX_UNIT_INDEXES,
 } from "./usage-index-sql";
@@ -204,10 +207,19 @@ const createConnection = (database: SqliteDatabase) => {
     );
   const exec = (sql: string) => execOn(database, sql);
   const names = createUsageNameCache({ values, run });
-  const prices = createUsagePriceTable({ run, values }, names);
+  const prices = createUsagePriceTable({ run }, names);
   const { applySource, dropUnits, sources } = createUsageSourceWriter({ values, run }, names);
 
-  const recomputeTargets = (calendar: UsageCalendar, dates: Iterable<UsageDate>) =>
+  /** Merges the copies of the requests that `copiedSql` selects, for the rollups after it. */
+  const mergeCopies = (copiedSql: string) =>
+    Effect.gen(function* () {
+      yield* run("DELETE FROM copied");
+      yield* run("DELETE FROM merged");
+      yield* run(copiedSql);
+      yield* run(USAGE_INDEX_MERGE_SQL);
+    });
+
+  const setTargets = (calendar: UsageCalendar, dates: Iterable<UsageDate>) =>
     Effect.gen(function* () {
       yield* run("DELETE FROM target");
       const list = [...dates];
@@ -222,6 +234,10 @@ const createConnection = (database: SqliteDatabase) => {
           ]),
         );
       }
+    });
+
+  const recomputeTargets = () =>
+    Effect.gen(function* () {
       yield* run("DELETE FROM day WHERE local_date IN (SELECT local_date FROM target)");
       yield* run(USAGE_INDEX_ROLLUP_SQL);
     });
@@ -268,8 +284,10 @@ const createConnection = (database: SqliteDatabase) => {
         yield* run("DELETE FROM day");
         // A full rollup takes seconds, so it goes in month-sized batches that report progress.
         const dates = yield* allDates(calendar);
+        yield* mergeCopies(USAGE_INDEX_ALL_COPIED_SQL);
         for (let start = 0; start < dates.length; start += ROLLUP_BATCH_DAYS) {
-          yield* recomputeTargets(calendar, dates.slice(start, start + ROLLUP_BATCH_DAYS));
+          yield* setTargets(calendar, dates.slice(start, start + ROLLUP_BATCH_DAYS));
+          yield* recomputeTargets();
           onRollup(Math.min(1, (start + ROLLUP_BATCH_DAYS) / dates.length));
         }
       } else {
@@ -280,7 +298,9 @@ const createConnection = (database: SqliteDatabase) => {
         for (const row of rows) slots.add(num(row[0]));
         const dates = new Set<UsageDate>();
         for (const slot of slots) dates.add(calendar.dateOf(slot * USAGE_SLOT_MS));
-        yield* recomputeTargets(calendar, dates);
+        yield* setTargets(calendar, dates);
+        yield* mergeCopies(USAGE_INDEX_TARGET_COPIED_SQL);
+        yield* recomputeTargets();
       }
       yield* run("DELETE FROM touched");
       yield* run(
