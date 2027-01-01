@@ -1,5 +1,4 @@
 import { Effect } from "effect";
-import { resolveRemoteFetchSourceRef } from "../../../domain/git/git-fetch-refspecs";
 import { branchRef } from "../../../domain/git/branch-refs";
 import { targetBranchRef } from "../../../domain/task";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
@@ -39,12 +38,7 @@ const fetchTarget = (
 export const updateMergeTarget = (
   git: Pick<
     MachineGitPort,
-    | "fastForward"
-    | "getStatus"
-    | "isAncestor"
-    | "readRemoteFetchRefspecs"
-    | "referenceExists"
-    | "switchBranch"
+    "fastForward" | "getStatus" | "isAncestor" | "referenceExists" | "switchBranch"
   >,
   remoteFetch: TargetFetch,
   target: MergeTarget,
@@ -66,14 +60,6 @@ export const updateMergeTarget = (
         message: `The merge did not start because ${repoPath} has uncommitted changes. Commit or discard them, then merge again.`,
         details: { repoPath },
       });
-    const mappedRef = resolveRemoteFetchSourceRef(
-      yield* git.readRemoteFetchRefspecs(repoPath, remote),
-      trackingRef,
-    );
-    if (mappedRef !== null && mappedRef !== localRef)
-      return yield* refuse(
-        `remote.${remote}.fetch maps ${mappedRef} to ${trackingRef}, but the merge is pushed to ${localRef}. Map ${localRef} to ${trackingRef} in the Git config of ${repoPath} or select another target branch, then merge again.`,
-      );
     const fetched = yield* fetchTarget(remoteFetch, target, "merge");
     if (fetched.outcome === "missing")
       return yield* refuse(
@@ -85,7 +71,7 @@ export const updateMergeTarget = (
       !(yield* git.isAncestor(repoPath, localRef, trackingRef))
     )
       return yield* refuse(
-        `the local branch ${branch} and ${remoteBranch} have diverged. Rebase ${branch} onto ${remoteBranch} or merge ${remoteBranch} into it in ${repoPath}, then merge again.`,
+        `the local branch ${branch} and ${remoteBranch} have diverged. If another task has a merge that waits for its push, approve that task first. Otherwise, rebase ${branch} onto ${remoteBranch} or merge ${remoteBranch} into it in ${repoPath}, then merge again.`,
       );
     // The switch creates a missing local branch from the remote branch.
     return yield* git.switchBranch(repoPath, branch, false).pipe(
@@ -110,6 +96,18 @@ export const undoOutdatedMerge = (
 ) =>
   Effect.gen(function* () {
     const { repoPath, remote, branch, previousTargetOid, appliedTargetOid } = input;
+    const fetched = yield* fetchTarget(remoteFetch, { repoPath, remote, branch }, "push");
+    // The push creates a branch that the remote does not have.
+    if (fetched.outcome === "missing") return false;
+    const trackingRef = targetBranchRef({ remote, branch });
+    if (yield* git.isAncestor(repoPath, trackingRef, branchRef(branch))) return false;
+    if (yield* git.isAncestor(repoPath, appliedTargetOid, trackingRef))
+      return yield* new HostValidationError({
+        field: "taskId",
+        message: `${remote}/${branch} already contains this merge and newer commits, so there is nothing to push. Use Close Task to finish the task.`,
+        details: { repoPath, remote, branch },
+      });
+    // Read the checkout after the fetch, which can take seconds, so the reset moves what it checked.
     const current = yield* git.getCurrentBranch(repoPath);
     if (
       current.detached ||
@@ -117,11 +115,6 @@ export const undoOutdatedMerge = (
       (current.revision !== appliedTargetOid && current.revision !== previousTargetOid)
     )
       return false;
-    const fetched = yield* fetchTarget(remoteFetch, { repoPath, remote, branch }, "push");
-    // The push creates a branch that the remote does not have.
-    if (fetched.outcome === "missing") return false;
-    const trackingRef = targetBranchRef({ remote, branch });
-    if (yield* git.isAncestor(repoPath, trackingRef, branchRef(branch))) return false;
     yield* git.resetKeep(repoPath, previousTargetOid).pipe(
       Effect.mapError(
         (cause) =>

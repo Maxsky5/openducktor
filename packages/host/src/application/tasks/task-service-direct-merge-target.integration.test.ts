@@ -36,6 +36,7 @@ const createMergeFixture = async () => {
   runGit(repo, ["config", "user.email", "direct-merge@example.invalid"]);
   runGit(repo, ["config", "commit.gpgsign", "false"]);
   const pushMain = async (fileName: string) => {
+    runGit(cloneA, ["pull", "--ff-only", "origin", "main"]);
     const oid = await commitFile(cloneA, fileName, "remote\n", `Add ${fileName}`);
     runGit(cloneA, ["push", "origin", "main"]);
     return oid;
@@ -161,7 +162,9 @@ describe("direct merge into a remote target (real Git)", () => {
       await fixture.merge(method);
       const remoteMain = await fixture.pushMain("before-push.txt");
 
-      await expect(fixture.publish()).rejects.toThrow("OpenDucktor undid the local merge");
+      await expect(fixture.publish()).rejects.toThrow(
+        "The local branch main is at its commit before the merge",
+      );
       expect(runGit(fixture.repo, ["rev-parse", "HEAD"])).toBe(beforeMerge);
       expect(runGit(fixture.repo, ["status", "--porcelain"])).toBe("");
       expect(fixture.snapshot().directMerge).toBeUndefined();
@@ -203,6 +206,40 @@ describe("direct merge into a remote target (real Git)", () => {
     },
     20_000,
   );
+
+  test("keeps a merge that the user already pushed when the remote advances after it", async () => {
+    const fixture = await createMergeFixture();
+    await fixture.addTaskWorktree();
+    await fixture.merge("squash");
+    runGit(fixture.repo, ["push", "origin", "main"]);
+    await fixture.pushMain("after-push.txt");
+    runGit(fixture.repo, ["fetch", "origin"]);
+    const before = fixture.snapshot();
+
+    await expect(fixture.publish()).rejects.toThrow("origin/main already contains this merge");
+    expect(fixture.snapshot()).toEqual(before);
+  }, 20_000);
+
+  test("keeps a merge that one of two destinations got when the other advances", async () => {
+    const fixture = await createMergeFixture();
+    const { repo, bareRemote } = fixture;
+    await fixture.addTaskWorktree();
+    const mirror = `${bareRemote}-mirror`;
+    runGit(repo, ["clone", "--bare", bareRemote, mirror]);
+    runGit(repo, ["remote", "set-url", "--push", "origin", mirror]);
+    runGit(repo, ["remote", "set-url", "--push", "--add", "origin", bareRemote]);
+    await fixture.merge("squash");
+    runGit(bareRemote, ["config", "receive.hideRefs", "refs/heads/main"]);
+    await expect(fixture.publish()).rejects.toThrow("The destination refused publication");
+    runGit(bareRemote, ["config", "--unset", "receive.hideRefs"]);
+    await fixture.pushMain("after-push.txt");
+    runGit(repo, ["fetch", "origin"]);
+    const before = fixture.snapshot();
+
+    await expect(fixture.publish()).rejects.toThrow("The destination refused publication");
+    expect(fixture.snapshot()).toEqual(before);
+    expect(runGit(mirror, ["rev-parse", "main"])).toBe(before.main);
+  }, 20_000);
 
   test("keeps the commits of a local target that is only ahead", async () => {
     const fixture = await createMergeFixture();
@@ -313,18 +350,6 @@ describe("direct merge into a remote target (real Git)", () => {
           "+refs/heads/main:refs/heads/main",
         ]);
         return divergeMain(fixture);
-      },
-    },
-    {
-      name: "the tracking ref holds another remote branch",
-      message: "maps refs/heads/beta to refs/remotes/origin/main",
-      arrange: async ({ repo, pushMain }: MergeFixture) => {
-        runGit(repo, [
-          "config",
-          "remote.origin.fetch",
-          "+refs/heads/beta:refs/remotes/origin/main",
-        ]);
-        await pushMain("remote.txt");
       },
     },
   ])(

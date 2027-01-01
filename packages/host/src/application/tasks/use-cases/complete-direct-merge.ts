@@ -94,7 +94,7 @@ export const createTaskCompleteDirectMergeUseCase = ({
           taskId,
           new HostOperationError({
             operation: "task.complete-direct-merge",
-            message: `Nothing was pushed because ${canonicalTargetBranch(merge.targetBranch)} got new commits after the merge. OpenDucktor undid the local merge. Close this dialog, then approve the task and merge again.`,
+            message: `Nothing was pushed because ${canonicalTargetBranch(merge.targetBranch)} got new commits after the merge. The local branch ${checkoutBranch(merge.targetBranch)} is at its commit before the merge. Close this dialog, then approve the task and merge again.`,
           }),
         );
       }

@@ -39,8 +39,8 @@ export type TaskGitPort = {
    * Brings the local target branch of a direct merge up to date with its remote, before the merge.
    * It fetches the remote branch, then checks out and fast-forwards a local branch that is behind.
    * It fails before it changes the checkout when the checkout has uncommitted changes, the fetch
-   * fails, the remote branch does not exist, the configured fetch keeps another remote branch in
-   * its tracking ref, or the two branches diverged. The fetch changes only the tracking ref.
+   * fails, the remote branch does not exist, or the two branches diverged. The fetch changes only
+   * the tracking ref.
    */
   updateMergeTarget(input: {
     repoPath: string;
@@ -52,7 +52,7 @@ export type TaskGitPort = {
    * not have, because its push would be refused. It moves the local target branch from
    * `appliedTargetOid` back to `previousTargetOid` and returns true, also when an earlier call
    * already moved it. It returns false when the merge can be pushed, or when the checkout changed
-   * after the merge.
+   * after the merge. It fails without a change when the remote already contains the merge.
    */
   undoOutdatedMerge(input: {
     repoPath: string;
