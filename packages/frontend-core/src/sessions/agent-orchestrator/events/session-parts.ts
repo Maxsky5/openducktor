@@ -126,7 +126,6 @@ const upsertLiveAssistantMessage = ({
     timestamp: existingMessage?.timestamp ?? timestamp,
     meta: nextMeta,
   };
-  if (replacedMessageId) nextMessage.rowId = replacedMessageId;
   const nextMessages = replacedMessageId
     ? replaceSessionMessageById(current, replacedMessageId, nextMessage)
     : upsertSessionMessage(current, nextMessage);

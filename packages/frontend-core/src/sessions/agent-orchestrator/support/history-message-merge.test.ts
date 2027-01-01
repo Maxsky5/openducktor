@@ -550,12 +550,10 @@ describe("agent-orchestrator/support/history-message-merge", () => {
           [...(hasLivePart ? [livePart] : []), wholeMessage, otherMessage],
         ),
       ).toEqual([
-        // The first part without a live row takes the row of the whole answer.
-        hasLivePart ? livePart : { ...firstPart, rowId: "response-1" },
+        hasLivePart ? livePart : firstPart,
         tool,
         {
           ...lastPart,
-          ...(hasLivePart && { rowId: "response-1" }),
           meta: { ...lastPart.meta, generationTokensPerSecond: 42.14 },
         },
         otherMessage,

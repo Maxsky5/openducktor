@@ -33,7 +33,8 @@ type EnteringRows = {
   /**
    * "append": rows added after the previous final row (autoscroll shifts prior rows up).
    * "inserted-before-tail": a turn duration separator inserted directly above an already-mounted
-   * final answer (autoscroll keeps that answer stationary, so the turns container must not slide).
+   * final answer. The turns container must not slide: autoscroll keeps that answer stationary, and
+   * in a transcript that does not fill its view the answer glides down.
    */
   mode: "append" | "inserted-before-tail";
   keys: readonly string[];
@@ -101,8 +102,7 @@ const readEnteringRows = (
     return enteringRowsBetween("inserted-before-tail", known, rows, 1, rows.length - 1);
   }
 
-  // Tail append coinciding with an in-place id swap earlier in the transcript (e.g., a streaming
-  // assistant message adopting part identity or a confirmed optimistic user message).
+  // Tail append coinciding with a change of an earlier row name.
   return enteringRowsBetween("append", known, rows, known.count, rows.length);
 };
 

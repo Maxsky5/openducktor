@@ -6,7 +6,6 @@ import {
   getSessionMessageCount,
   getSessionMessagesMinSingleChangeIndex,
 } from "../agent-orchestrator/support/messages";
-import type { SessionMessagesState } from "../../types/agent-orchestrator";
 import { isSessionSystemPromptMessage } from "../agent-orchestrator/support/session-prompt";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 import { isAssistantMessageStreaming } from "./agent-chat-streaming";
@@ -26,11 +25,6 @@ import type { TranscriptModelCacheEntry } from "./agent-chat-transcript-model-ca
 const streamingTailParentRows = new WeakMap<
   readonly AgentChatTranscriptRow[],
   WeakRef<readonly AgentChatTranscriptRow[]>
->();
-
-const verifiedNoDuplicateRowBefore = new WeakMap<
-  SessionMessagesState,
-  { rowId: string; index: number }
 >();
 
 /** Returns the previous rows array when `rows` replaced only a streaming assistant tail row. */
@@ -120,7 +114,7 @@ const replaceStreamingAnswer = (
     rows,
     turnAnchors: previous.turnAnchors,
     userMessageAnchors: previous.userMessageAnchors,
-    activeStreamingAssistantMessageId: previous.activeStreamingAssistantMessageId,
+    activeStreamingAssistantMessageId: message.id,
   };
 };
 
@@ -199,8 +193,7 @@ const planUpdate = (
     (minSingleChangeIndex !== null && minSingleChangeIndex >= startIndex) ||
     hasSamePrefix(previous, session, startIndex);
   if (!previousMessage || !message || !samePrefix) return null;
-  const rowId = transcriptRowId(message);
-  if (transcriptRowId(previousMessage) !== rowId) return null;
+  if (transcriptRowId(previousMessage) !== transcriptRowId(message)) return null;
   if (
     !isVisibleTranscriptMessage(previousMessage, showThinkingMessages) &&
     !isVisibleTranscriptMessage(message, showThinkingMessages)
@@ -218,24 +211,13 @@ const planUpdate = (
     }
     return { mode: "append", startIndex };
   }
-  const previousVerified = verifiedNoDuplicateRowBefore.get(previous.session.messages);
-  const alreadyVerifiedUnique =
-    previousVerified !== undefined &&
-    previousVerified.rowId === rowId &&
-    previousVerified.index === startIndex;
-  if (
-    !isVisibleTranscriptMessage(message, showThinkingMessages) ||
-    (!alreadyVerifiedUnique && hasRowInPrefix(previous.session.messages, rowId, startIndex))
-  ) {
-    return null;
-  }
-  verifiedNoDuplicateRowBefore.set(session.messages, { rowId, index: startIndex });
+  if (!isVisibleTranscriptMessage(message, showThinkingMessages)) return null;
   return { mode: "replace-tail", startIndex };
 };
 
 /**
  * Detects a pure earlier-page prepend ahead of an unchanged cached tail (preserving any leading
- * system prompt at index 0) where no prepended message ID collides with the tail so every tail
+ * system prompt at index 0) where no prepended message shares a row name with the tail so every tail
  * row key and occurrence stays unchanged.
  */
 const planPrepend = (
@@ -268,18 +250,18 @@ const planPrepend = (
     }
   }
 
-  const prependedIds = new Set<string>();
+  const prependedRowIds = new Set<string>();
   for (let index = leadingSystemCount; index < leadingSystemCount + prependedCount; index += 1) {
     const message = getSessionMessageAt(session, index);
     if (!message) return null;
     if (leadingSystemCount > 0 && isSessionSystemPromptMessage(message)) {
       return null;
     }
-    prependedIds.add(message.id);
+    prependedRowIds.add(transcriptRowId(message));
   }
   for (let index = 0; index < previousCount; index += 1) {
     const item = previousItems[index];
-    if (item && prependedIds.has(item.id)) {
+    if (item && prependedRowIds.has(transcriptRowId(item))) {
       return null;
     }
   }
@@ -298,20 +280,6 @@ const hasSamePrefix = (
     }
   }
   return true;
-};
-
-const hasRowInPrefix = (
-  messages: AgentChatTranscriptSession["messages"],
-  rowId: string,
-  endIndex: number,
-): boolean => {
-  for (let index = 0; index < endIndex; index += 1) {
-    const message = messages.items[index];
-    if (message && transcriptRowId(message) === rowId) {
-      return true;
-    }
-  }
-  return false;
 };
 
 // Millisecond resolution is enough for the chunk budget, and every runtime supplies it.

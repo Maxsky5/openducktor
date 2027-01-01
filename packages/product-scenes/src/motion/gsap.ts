@@ -16,7 +16,7 @@ const APP_CURVES = {
   "desktop-glide": "0.23,1,0.32,1",
   /** `motion.easeOut` of apps/mobile/src/theme/tokens.ts. */
   "mobile-ease-out": "0.23,1,0.32,1",
-  /** GLIDE of transcript-chat-list.tsx in apps/mobile/src/features/session/transcript. */
+  /** FOLD_TIMING of transcript-chat-list.tsx in apps/mobile/src/features/session/transcript. */
   "mobile-fold-glide": "0.4,0,0.2,1",
 } as const;
 

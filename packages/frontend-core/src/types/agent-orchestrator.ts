@@ -198,8 +198,6 @@ export type RuntimeHandoffDirection = {
 
 export type AgentChatMessage = {
   id: string;
-  /** Names the row of a message that took another ID after its row showed. The default is `id`. */
-  rowId?: string;
   role: "user" | "assistant" | "system" | "thinking" | "tool";
   content: string;
   timestamp: string;
