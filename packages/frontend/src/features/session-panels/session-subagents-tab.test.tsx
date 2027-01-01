@@ -133,6 +133,17 @@ test("renders only the row of a subagent that changed", async () => {
   expect(rowRenders.calls.length - before).toBe(1);
 });
 
+test("an arrow key renders only the two rows that it moves the focus between", async () => {
+  const { view, rowRenders } = renderTab({ root: historyOf("b", "c", "d") });
+  await waitFor(() => expect(view.getAllByRole("treeitem")).toHaveLength(4));
+  const [first, second] = view.getAllByRole("treeitem");
+  act(() => first!.focus());
+  const before = rowRenders.calls.length;
+  fireEvent.keyDown(first!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(second!);
+  expect(rowRenders.calls.length - before).toBe(2);
+});
+
 test("keeps the keyboard focus on its subagent when the order changes", async () => {
   const { view, showLive } = renderTab({ root: [] });
   const show = (status: "running" | "completed") =>

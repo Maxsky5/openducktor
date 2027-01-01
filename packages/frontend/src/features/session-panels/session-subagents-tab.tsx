@@ -21,14 +21,18 @@ import {
   treeConnectors,
   treeGuides,
 } from "./subagent-tree-layout";
-import { OVERSCAN_ROWS, ROW_HEIGHT, useSubagentTreeFocus } from "./use-subagent-tree-focus";
+import {
+  OVERSCAN_ROWS,
+  ROW_HEIGHT,
+  type SubagentTreeFocus,
+  useSubagentRowFocus,
+  useSubagentTreeFocus,
+} from "./use-subagent-tree-focus";
 
 type RowProps = {
   rows: readonly SubagentTreeRow[];
   guides: readonly Guides[];
-  /** The row that takes part in Tab. */
-  focusKey: string | null;
-  onFocusRow: (key: string) => void;
+  focus: SubagentTreeFocus;
   onOpen: (row: SessionChildRow) => void;
 };
 
@@ -95,13 +99,11 @@ function ChildrenFailedRow({
  */
 const SubagentTreeRowButton = memo(function SubagentTreeRowButton({
   row,
-  isFocusTarget,
-  onFocusRow,
+  focus,
   onOpen,
 }: {
   row: SubagentTreeItem;
-  isFocusTarget: boolean;
-  onFocusRow: (key: string) => void;
+  focus: SubagentTreeFocus;
   onOpen: (row: SessionChildRow) => void;
 }): ReactElement {
   return (
@@ -111,8 +113,7 @@ const SubagentTreeRowButton = memo(function SubagentTreeRowButton({
       compact
       role="treeitem"
       aria-level={row.depth + 1}
-      tabIndex={isFocusTarget ? 0 : -1}
-      onFocus={() => onFocusRow(row.key)}
+      {...useSubagentRowFocus(focus, row.key)}
     />
   );
 });
@@ -122,8 +123,7 @@ function TreeRow({
   style,
   rows,
   guides,
-  focusKey,
-  onFocusRow,
+  focus,
   onOpen,
 }: RowComponentProps<RowProps>): ReactElement {
   const row = rows[index]!;
@@ -132,12 +132,7 @@ function TreeRow({
       <TreeConnectorLines depth={row.depth} guide={guides[index]!} />
       <div style={{ paddingLeft: indentOf(row.depth) }}>
         {row.kind === "subagent" ? (
-          <SubagentTreeRowButton
-            row={row}
-            isFocusTarget={row.key === focusKey}
-            onFocusRow={onFocusRow}
-            onOpen={onOpen}
-          />
+          <SubagentTreeRowButton row={row} focus={focus} onOpen={onOpen} />
         ) : (
           <ChildrenFailedRow reason={row.reason} onRetry={row.retry} />
         )}
@@ -171,7 +166,7 @@ export function SubagentTreeView({
 }): ReactElement {
   const tree = useSubagentTree(root);
   const guides = useMemo(() => treeGuides(tree.rows), [tree.rows]);
-  const { listRef, listProps, focusKey, onFocusRow } = useSubagentTreeFocus(tree.rows);
+  const { focus, listProps } = useSubagentTreeFocus(tree.rows);
 
   if (tree.status.kind === "loading") {
     return (
@@ -213,7 +208,6 @@ export function SubagentTreeView({
             role="tree"
             aria-label="Subagents"
             className="h-0 min-h-0 flex-1 py-1.5"
-            listRef={listRef}
             defaultHeight={400}
             rowComponent={TreeRow}
             rowCount={tree.rows.length}
@@ -222,8 +216,7 @@ export function SubagentTreeView({
             rowProps={{
               rows: tree.rows,
               guides,
-              focusKey,
-              onFocusRow,
+              focus,
               onOpen,
             }}
             overscanCount={OVERSCAN_ROWS}

@@ -1,6 +1,16 @@
 import type { SubagentTreeRow } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
-import { type FocusEvent, type KeyboardEvent, useCallback, useRef, useState } from "react";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type RefObject,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useListRef } from "react-window";
+import { useStore } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
 
 export const ROW_HEIGHT = 34;
 /** The rows that the list renders before and after its visible rows. */
@@ -37,57 +47,81 @@ const nearestTreeItem = (
     .toSorted((left, right) => left.distance - right.distance)[0]?.row;
 };
 
+type RowRange = { startIndex: number; stopIndex: number };
+
+/** The focus of a tree. Its rows read it, so a change renders only the rows that it touches. */
+export type SubagentTreeFocus = {
+  /** The key of the entry row, the one row that takes part in Tab. */
+  entryKey: StoreApi<string | null>;
+  /** True until the focus leaves the tree for another element. A row that leaves keeps it true. */
+  hasFocus: RefObject<boolean>;
+};
+
 /**
- * Moves the focus between the subagent rows of a tree. One row at a time, the entry row, takes part
- * in Tab. The list renders only the rows near its visible area, so the nearest visible row becomes
- * the entry row when a reorder or a scroll takes the last one away.
+ * Makes a row the entry row when it takes the focus, and gives it the focus of the tree when it
+ * becomes the entry row, or renders as the entry row after the list scrolled to it.
+ */
+export const useSubagentRowFocus = ({ entryKey, hasFocus }: SubagentTreeFocus, key: string) => {
+  const ref = useRef<HTMLButtonElement>(null);
+  const isEntry = useStore(entryKey, (entry) => entry === key);
+  useLayoutEffect(() => {
+    if (!isEntry || !hasFocus.current) return;
+    // The last entry row can leave the page with the focus. Never take the focus from a control
+    // outside the rows.
+    const active = document.activeElement;
+    if (active === document.body || active?.getAttribute("role") === "treeitem") {
+      ref.current?.focus({ preventScroll: true });
+    }
+  }, [hasFocus, isEntry]);
+  return { ref, tabIndex: isEntry ? 0 : -1, onFocus: () => entryKey.setState(key, true) };
+};
+
+/**
+ * Moves the focus between the subagent rows of a tree. The list renders only the rows near its
+ * visible area, so the nearest visible row becomes the entry row when a reorder or a scroll takes
+ * the last one away.
  */
 export const useSubagentTreeFocus = (rows: readonly SubagentTreeRow[]) => {
   const listRef = useListRef(null);
-  const [focusedKey, setFocusedKey] = useState<string | null>(null);
-  /** True until the focus leaves the tree for another element. A row that leaves keeps it true. */
+  const [entryKey] = useState(() => createStore<string | null>(() => null));
   const hasFocus = useRef(false);
+  const focus = useMemo<SubagentTreeFocus>(() => ({ entryKey, hasFocus }), [entryKey]);
   const lastIndex = useRef(0);
-  const focusedIndex = focusedKey === null ? -1 : rows.findIndex(({ key }) => key === focusedKey);
-  const focusIndex = focusedIndex >= 0 ? focusedIndex : nextTreeItem(rows, -1, 1);
-  const focusKey = rows[focusIndex]?.key ?? null;
-  const onFocusRow = useCallback((key: string) => setFocusedKey(key), []);
+  const entryIndex = () => rows.findIndex(({ key }) => key === entryKey.getState());
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const index = keyTarget(rows, focusIndex, event.key);
+    const from = entryIndex();
+    const index = keyTarget(rows, from, event.key);
     if (index === null) return;
     event.preventDefault();
-    if (index === focusIndex) return;
+    if (index === from) return;
     hasFocus.current = true;
-    setFocusedKey(rows[index]!.key);
+    entryKey.setState(rows[index]!.key, true);
     listRef.current?.scrollToRow({ index, align: "smart" });
   };
 
-  // The list calls this after each render of the tree, and after each scroll that changes its rows.
-  const onRowsRendered = () => {
+  // The list calls this after each change of the rows, and after each scroll that changes its range.
+  const onRowsRendered = (_visible: RowRange, rendered: RowRange) => {
+    const index = entryIndex();
+    let isRendered = index >= rendered.startIndex && index <= rendered.stopIndex;
     const list = listRef.current?.element;
-    if (!list) return;
-    // Read the scroll position. The list reports old rows until it makes room for added rows.
-    const first = Math.floor(list.scrollTop / ROW_HEIGHT);
-    const last = Math.floor((list.scrollTop + list.clientHeight) / ROW_HEIGHT);
-    // One row less than the list renders, because its height leaves out its padding.
-    const margin = OVERSCAN_ROWS - 1;
-    if (focusIndex < first - margin || focusIndex > last + margin) {
-      const entry = nearestTreeItem(rows, lastIndex.current, first, last);
-      if (entry) setFocusedKey(entry.key);
-      return;
+    if (!isRendered && list) {
+      // The list reports its old range until it makes room for added rows, so read its position.
+      const first = Math.floor(list.scrollTop / ROW_HEIGHT);
+      const last = Math.floor((list.scrollTop + list.clientHeight) / ROW_HEIGHT);
+      // One row less than the list renders, because its height leaves out its padding.
+      const margin = OVERSCAN_ROWS - 1;
+      isRendered = index >= 0 && index >= first - margin && index <= last + margin;
+      if (!isRendered) {
+        const entry = nearestTreeItem(rows, lastIndex.current, first, last);
+        if (entry) entryKey.setState(entry.key, true);
+      }
     }
-    lastIndex.current = focusIndex;
-    // A key press or a new entry row moves the focus to it. Never take the focus from a control
-    // outside the rows.
-    const active = document.activeElement;
-    const isFree = active === document.body || active?.getAttribute("role") === "treeitem";
-    if (!hasFocus.current || !isFree) return;
-    const entry = list.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]');
-    if (entry !== active) entry?.focus({ preventScroll: true });
+    if (isRendered) lastIndex.current = index;
   };
 
   const listProps = {
+    listRef,
     onKeyDown,
     onRowsRendered,
     onFocus: () => {
@@ -98,5 +132,5 @@ export const useSubagentTreeFocus = (rows: readonly SubagentTreeRow[]) => {
       hasFocus.current = event.target === document.activeElement;
     },
   };
-  return { listRef, focusKey, onFocusRow, listProps };
+  return { focus, listProps };
 };
