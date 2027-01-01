@@ -65,7 +65,10 @@ export type SubagentTreeSources = {
   /** The subagent messages of the session in the live store, or null. */
   live: (session: AgentSessionTranscriptTarget) => readonly AgentChatMessage[] | null;
   pendingCount: (target: AgentSessionTranscriptTarget) => number;
-  /** The OpenDucktor subagents of a chat, or null when the host knows none. */
+  /**
+   * The OpenDucktor subagents of a chat, or null when the host knows none. Only its `runs` keep their
+   * list while they stay the same.
+   */
   managed: (chat: AgentChatRef) => ManagedSubagentSource | null;
   /** Adds the OpenDucktor subagents of a chat to its messages. */
   projectManaged: (
@@ -147,6 +150,16 @@ const sameReadRows = (left: readonly LevelRead[], right: readonly LevelRead[]): 
   left.every(
     (read, index) => read.session === right[index]!.session && read.error === right[index]!.error,
   );
+
+const sameManaged = (
+  left: ManagedSubagentSource | null,
+  right: ManagedSubagentSource | null,
+): boolean =>
+  left === right ||
+  (left !== null &&
+    right !== null &&
+    left.runs === right.runs &&
+    sameItems(left.links, right.links));
 
 const sameReadMessages = (left: readonly LevelRead[], right: readonly LevelRead[]): boolean =>
   left.every((read, index) => read.messages === right[index]!.messages);
@@ -312,7 +325,7 @@ export function buildSubagentTree(
     const sameInputs =
       samePlace &&
       previous.live === live &&
-      previous.managed === managed &&
+      sameManaged(previous.managed, managed) &&
       sameReadMessages(previous.reads, reads);
     let listed: readonly SessionSubagent[];
     if (sameInputs) {

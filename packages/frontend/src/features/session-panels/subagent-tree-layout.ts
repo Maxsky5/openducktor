@@ -9,6 +9,10 @@ import type {
 } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
 import { childState } from "./session-child-rows";
 
+export const ROW_HEIGHT = 34;
+/** The rows that the list renders before and after its visible rows. */
+export const OVERSCAN_ROWS = 8;
+
 /** The left padding of a row, before its indent. */
 const ROW_PADDING = 8;
 const INDENT = 16;

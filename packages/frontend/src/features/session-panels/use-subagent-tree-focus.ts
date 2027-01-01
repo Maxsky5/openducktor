@@ -11,10 +11,7 @@ import {
 import { useListRef } from "react-window";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
-
-export const ROW_HEIGHT = 34;
-/** The rows that the list renders before and after its visible rows. */
-export const OVERSCAN_ROWS = 8;
+import { OVERSCAN_ROWS, ROW_HEIGHT } from "./subagent-tree-layout";
 
 const nextTreeItem = (rows: readonly SubagentTreeRow[], from: number, step: 1 | -1): number => {
   for (let index = from + step; index >= 0 && index < rows.length; index += step) {

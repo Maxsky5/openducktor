@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { useHostCapability } from "../../connection/use-host-capability";
-import { agentChatKey, agentSessionIdentityKey } from "../../lib/agent-session-identity";
+import { agentChatKey } from "../../lib/agent-session-identity";
 import { errorMessage } from "../../lib/errors";
 import { groupByKey } from "../../lib/group-by-key";
 import { sameItems } from "../../lib/same-items";
@@ -22,7 +22,6 @@ import {
 } from "./subagent-tree";
 import {
   createLiveSubagentReader,
-  createManagedSubagentReader,
   handoffSegments,
   handoffSessionsOf,
 } from "./subagent-tree-sources";
@@ -99,14 +98,18 @@ export function useSubagentTree(
     [inventoryError, queryClient, workspaceId],
   );
   // The memo keeps rows that retry through these reads, so both have the same lifetime.
-  const { reads, memo, readLive, readManaged } = useMemo(
+  const { reads, memo, readLive } = useMemo(
     () => ({
-      reads: createSubagentReads({ queryClient, workspaceId, readSubagentHistory }),
+      reads: createSubagentReads({
+        queryClient,
+        workspaceId,
+        readSubagentHistory,
+        transcriptVersion: (session) => store.getSessionSnapshot(session)?.messages.version ?? 0,
+      }),
       memo: createSubagentTreeMemo(),
       readLive: createLiveSubagentReader(),
-      readManaged: createManagedSubagentReader(),
     }),
-    [queryClient, readSubagentHistory, workspaceId],
+    [queryClient, readSubagentHistory, store, workspaceId],
   );
   const last = useRef<TreeSnapshot | null>(null);
 
@@ -137,11 +140,11 @@ export function useSubagentTree(
         },
         managed: (chat) => {
           const chatKey = agentChatKey(chat);
-          return readManaged(
-            chatKey,
-            liveRuns.readChat(runsScope, chatKey),
-            linksByChat.get(chatKey),
-          );
+          const chatRuns = liveRuns.readChat(runsScope, chatKey);
+          const chatLinks = linksByChat.get(chatKey) ?? [];
+          return chatRuns.length + chatLinks.length > 0
+            ? { runs: chatRuns, links: chatLinks }
+            : null;
         },
         projectManaged: (messages, source, parent) =>
           projectManagedSubagents(
@@ -219,20 +222,9 @@ export function useSubagentTree(
   const current = useSyncExternalStore(subscribe, readTree, readTree);
 
   const sessions = current?.sessions ?? NO_SESSIONS;
-  useEffect(() => reads.follow(sessions), [reads, sessions]);
-  useEffect(() => () => reads.follow(NO_SESSIONS), [reads]);
-
-  // A session that leaves the live store keeps no live state, so its read must catch up.
-  const wasLive = useRef(NO_SESSIONS);
   const live = current?.live ?? NO_SESSIONS;
-  useEffect(() => {
-    const stillLive = new Set(live.map(agentSessionIdentityKey));
-    const left = wasLive.current.filter(
-      (session) => !stillLive.has(agentSessionIdentityKey(session)),
-    );
-    wasLive.current = live;
-    if (left.length > 0) reads.readAgain(left);
-  }, [live, reads]);
+  useEffect(() => reads.follow(sessions, live), [live, reads, sessions]);
+  useEffect(() => () => reads.follow(NO_SESSIONS), [reads]);
 
   return current?.tree ?? LOADING_SUBAGENT_TREE;
 }

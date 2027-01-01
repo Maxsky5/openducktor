@@ -52,10 +52,7 @@ const selectChildTabsSession = (session: AgentSessionState | null) =>
 
 /** The parts of a session that its subagent rows read. */
 type SubagentRowsSession = AgentSessionIdentity &
-  Pick<
-    AgentSessionState,
-    "messages" | "historyPagination" | "pendingApprovals" | "pendingQuestions"
-  >;
+  Pick<AgentSessionState, "messages" | "pendingApprovals" | "pendingQuestions">;
 
 const selectSubagentRowsSession = (
   session: AgentSessionState | null,
@@ -65,10 +62,9 @@ const selectSubagentRowsSession = (
     ...toAgentSessionIdentity(session),
     messages: createSessionMessagesState(
       session.messages.externalSessionId,
-      [...subagentMessagesOf(session.messages)],
+      subagentMessagesOf(session.messages),
       session.messages.version,
     ),
-    historyPagination: session.historyPagination,
     pendingApprovals: session.pendingApprovals,
     pendingQuestions: session.pendingQuestions,
   };
@@ -81,7 +77,6 @@ const sameSubagentRowsSession = (
   if (previous === null || next === null) return previous === next;
   return (
     hasSamePendingInputFields(previous, next) &&
-    previous.historyPagination === next.historyPagination &&
     sameItems(previous.messages.items, next.messages.items)
   );
 };
@@ -268,6 +263,9 @@ const EMPTY_PENDING_QUESTIONS: AgentSessionState["pendingQuestions"] = [];
 /**
  * The direct subagent rows of a session. Call it in the view that shows the rows, not in the page:
  * each change of a subagent renders the caller again.
+ *
+ * It returns no rows for a session that the session store does not hold. Use `useSubagentTree` with
+ * `directOnly` for such a session.
  */
 export function useDirectSubagentRows({
   workspaceId,

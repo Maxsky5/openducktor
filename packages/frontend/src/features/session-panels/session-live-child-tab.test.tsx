@@ -157,11 +157,12 @@ test.each([
 });
 
 test.each([
-  ["the page session", "root", []],
-  ["another subagent", "p", [linkOf("p", "root")]],
+  // The page session is in the store, so its tabs start no history read.
+  ["the page session", "root", [], []],
+  ["another subagent", "p", [linkOf("p", "root")], [1]],
 ] as const)(
   "a run of %s renders only the tab of its own subagent",
-  async (_name, parent, parentLinks) => {
+  async (_name, parent, parentLinks, observers) => {
     const { report, tabRendered, historyObservers, ...view } = renderTabs(
       ["a", "b"],
       [...parentLinks, linkOf("a", parent), linkOf("b", parent), linkOf("c", parent)],
@@ -174,7 +175,7 @@ test.each([
     await waitFor(() => expect(view.getByText("Chat b, Running")).toBeTruthy());
     await act(async () => {});
     // Both tabs share one reader of their parent.
-    expect(historyObservers().every((count) => count === 1)).toBe(true);
+    expect(historyObservers()).toEqual([...observers]);
     tabRendered.mockClear();
     act(() => report(parent, runOf("c", "succeeded")));
     expect(tabRendered).not.toHaveBeenCalled();

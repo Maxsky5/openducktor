@@ -18,12 +18,12 @@ import {
   formatSubagentCounts,
   type Guides,
   indentOf,
+  OVERSCAN_ROWS,
+  ROW_HEIGHT,
   treeConnectors,
   treeGuides,
 } from "./subagent-tree-layout";
 import {
-  OVERSCAN_ROWS,
-  ROW_HEIGHT,
   type SubagentTreeFocus,
   useSubagentRowFocus,
   useSubagentTreeFocus,

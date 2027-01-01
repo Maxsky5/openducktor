@@ -14,7 +14,6 @@ import type { AgentChatMessage, AgentSessionState } from "../../types/agent-orch
 import { activeSideChatSession, childRef } from "../side-chat-model";
 import { subagentMessagesOf } from "./subagent-activity";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
-import type { ManagedSubagentSource } from "./subagent-tree";
 import type { SubagentTreeRoot } from "./subagent-tree-status";
 
 const sourceSessions = (
@@ -63,28 +62,6 @@ export const sideChatSubagentRoot = (sideChat: SideChat): SubagentTreeRoot => {
     },
     chat,
     links,
-  };
-};
-
-const NO_LINKS: readonly SubagentLink[] = [];
-
-/**
- * Reads the OpenDucktor runs and links of one chat. A chat whose runs and links did not change
- * keeps its source, so its level of the tree stays the same while other chats change.
- */
-export const createManagedSubagentReader = () => {
-  const last = new Map<string, ManagedSubagentSource>();
-  return (
-    chatKey: string,
-    runs: ManagedSubagentSource["runs"],
-    links: ManagedSubagentSource["links"] = NO_LINKS,
-  ): ManagedSubagentSource | null => {
-    if (runs.length === 0 && links.length === 0) return null;
-    const previous = last.get(chatKey);
-    if (previous && previous.runs === runs && sameItems(previous.links, links)) return previous;
-    const source = { runs, links };
-    last.set(chatKey, source);
-    return source;
   };
 };
 

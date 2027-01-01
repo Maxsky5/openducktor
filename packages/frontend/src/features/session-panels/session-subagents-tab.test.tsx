@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { expect, jest, mock, test } from "bun:test";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import {
@@ -19,7 +19,8 @@ import {
 import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { Activity, type ReactElement } from "react";
+import { upsertSessionMessage } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { SubagentTreeRoot } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
@@ -74,21 +75,27 @@ const renderTab = (reads: Record<string, AgentSessionHistoryMessage[] | Error>) 
   const runtimeStatus = createHostRuntimeStatusContextValue();
   // Each render of a row reads the profiles of its runner once.
   const forRunner = mock(() => runtimeStatus);
-  const Tree = (): ReactElement => (
+  const Tree = ({ isShown }: { isShown: boolean }): ReactElement => (
     <AgentOperationsContext value={createAgentOperationsFixture({ readSessionSubagentHistory })}>
       <AgentSessionsContext value={store}>
         <HostRuntimeStatusContext value={{ ...runtimeStatus, forRunner }}>
-          <SubagentTreeView root={root} onOpen={open} />
+          <Activity mode={isShown ? "visible" : "hidden"}>
+            <SubagentTreeView root={root} onOpen={open} />
+          </Activity>
         </HostRuntimeStatusContext>
       </AgentSessionsContext>
     </AgentOperationsContext>
   );
-  const view = render(
+  const page = (isShown: boolean) => (
     <QueryProvider connection={connection}>
-      <Tree />
-    </QueryProvider>,
+      <Tree isShown={isShown} />
+    </QueryProvider>
   );
-  return { view, open, showLive, rowRenders: forRunner.mock };
+  const view = render(page(true));
+  const setShown = (isShown: boolean) => view.rerender(page(isShown));
+  const historyReads = () =>
+    readSessionSubagentHistory.mock.calls.map(([{ externalSessionId }]) => externalSessionId);
+  return { view, open, store, showLive, setShown, historyReads, rowRenders: forRunner.mock };
 };
 
 test("shows the subagents of subagents and opens a row", async () => {
@@ -206,6 +213,32 @@ test("keeps the focus on the last row when a new subagent comes above it", async
   const row = view.getByRole("treeitem", { name: /Task a/ });
   expect(row.tabIndex).toBe(0);
   expect(document.activeElement).toBe(row);
+});
+
+test("a list that was hidden for long returns with its rows, and reads only what ran", async () => {
+  const reads = { root: historyOf("b"), a: historyOf("a1"), b: historyOf("b1") };
+  const { view, store, setShown, historyReads } = renderTab(reads);
+  const titles = () =>
+    view.getAllByRole("treeitem").map((item) => item.querySelector("[title^=Task]")?.textContent);
+  await waitFor(() => expect(titles()).toEqual(["Task a", "Task a1", "Task b", "Task b1"]));
+  const firstReads = historyReads().length;
+  setShown(false);
+  // The query cache drops a read without an observer after 10 minutes.
+  await act(async () => void jest.advanceTimersByTime(11 * 60_000));
+  const ran = { ...parent, externalSessionId: "b" };
+  act(() => {
+    store.replaceSession(createAgentSessionFixture({ ...ran, livePresence: "present" }));
+    store.updateSession(ran, (session) => ({
+      ...session,
+      livePresence: "absent",
+      messages: upsertSessionMessage(session, buildMessage("assistant", "Done", { id: "done" })),
+    }));
+  });
+  reads.b = historyOf("b1", "b2");
+  setShown(true);
+  expect(titles()).toEqual(["Task a", "Task a1", "Task b", "Task b1"]);
+  await waitFor(() => expect(titles()).toContain("Task b2"));
+  expect(historyReads().slice(firstReads)).toEqual(["b", "b2"]);
 });
 
 test("formats the counts of the tree, and breaks the line only between counts", () => {

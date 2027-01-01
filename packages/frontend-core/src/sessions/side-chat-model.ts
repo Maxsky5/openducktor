@@ -21,10 +21,10 @@ import {
   handoffLinkIdentities,
   toAgentSessionIdentity,
 } from "../lib/agent-session-identity";
+import { sameEntries } from "../lib/same-entries";
 import type { AgentSessionIdentity, AgentSessionState } from "../types/agent-orchestrator";
 import {
   runnerSessionLiveState,
-  sameEntries,
   type WorkspaceLiveStates,
 } from "../workspace-activity/workspace-activity-state";
 import {
