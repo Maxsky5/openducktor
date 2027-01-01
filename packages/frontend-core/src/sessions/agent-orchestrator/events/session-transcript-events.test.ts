@@ -3,6 +3,7 @@ import {
   sessionMessagesToArray,
   lastSessionMessageForTest,
 } from "../../../test-support/session-message-test-helpers";
+import { transcriptRowId } from "../../transcript/agent-chat-transcript-model";
 import { applyLoadedSessionHistory } from "../support/session-history-page-messages";
 import {
   buildSession,
@@ -302,6 +303,58 @@ describe("agent-orchestrator session transcript events", () => {
         sourceMessageId: "response-1",
       },
     });
+  });
+
+  test("keeps the row of a Claude answer from its first delta to its final message", async () => {
+    const sessionsRef = createSessionsRef([
+      buildSession({ runtimeKind: "claude", status: "running" }),
+    ]);
+    const { handleEvent, unsubscribe } = await observeSession(sessionsRef);
+    const rowIds = () => getSessionMessages(sessionsRef).map(transcriptRowId);
+
+    handleEvent({
+      type: "assistant_delta",
+      externalSessionId: "session-1",
+      channel: "text",
+      messageId: "response-1",
+      delta: "Spec",
+      timestamp: "2026-02-22T08:00:01.000Z",
+    });
+    handleEvent({
+      type: "session_status",
+      externalSessionId: "session-1",
+      timestamp: "2026-02-22T08:00:01.000Z",
+      status: { type: "busy", message: null },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const streamedRowIds = rowIds();
+    expect(streamedRowIds).toHaveLength(1);
+
+    handleEvent({
+      type: "assistant_part",
+      externalSessionId: "session-1",
+      timestamp: "2026-02-22T08:00:02.000Z",
+      part: {
+        kind: "text",
+        messageId: "response-1",
+        partId: "response-1:text",
+        text: "Spec persisted.",
+        completed: true,
+      },
+    });
+    expect(getSessionMessages(sessionsRef)[0]?.id).toBe("text:response-1:response-1:text");
+    expect(rowIds()).toEqual(streamedRowIds);
+
+    handleEvent({
+      type: "assistant_message",
+      externalSessionId: "session-1",
+      messageId: "response-1",
+      timestamp: "2026-02-22T08:00:03.000Z",
+      message: "Spec persisted.",
+    });
+    unsubscribe();
+    expect(getSessionMessages(sessionsRef)[0]?.meta).toMatchObject({ isFinal: true });
+    expect(rowIds()).toEqual(streamedRowIds);
   });
 
   test("keeps same-text final assistant rows distinct by stable id", async () => {

@@ -144,12 +144,23 @@ export const isVisibleTranscriptMessage = (
 
 /**
  * What names the row of a message. The row of a send keeps its name when the host gives the message
- * its own ID, so the row stays in place and only the rows from there build again.
+ * its own ID, and the row of a streamed answer keeps its name when its finished part replaces it.
+ * So the row stays mounted with its entry motion, and only the rows from there build again.
  */
-export const transcriptRowId = (message: AgentChatMessage): string => {
-  const submissionId = message.meta?.kind === "user" ? message.meta.submissionId : undefined;
-  return submissionId === undefined ? message.id : `submission:${submissionId}`;
+export const transcriptRowId = ({ id, meta }: AgentChatMessage): string => {
+  if (meta?.kind === "user" && meta.submissionId !== undefined) {
+    return `submission:${meta.submissionId}`;
+  }
+  return meta?.kind === "assistant" ? (meta.streamedMessageId ?? id) : id;
 };
+
+/**
+ * The agent finished the text before a tool call or a user message that it read. Such a text never
+ * turns final, so without this an answer of an earlier turn would stream again in the next turn. A
+ * steer waits while the text still grows.
+ */
+const endsEarlierText = ({ role, meta }: AgentChatMessage): boolean =>
+  role === "tool" || (role === "user" && !(meta?.kind === "user" && meta.state === "pending"));
 
 const updateAggregateMetadataForMessage = ({
   message,
@@ -160,6 +171,8 @@ const updateAggregateMetadataForMessage = ({
 }): void => {
   if (isAssistantMessageStreaming(message)) {
     metadata.activeStreamingAssistantMessageId = message.id;
+  } else if (endsEarlierText(message)) {
+    metadata.activeStreamingAssistantMessageId = null;
   }
 };
 

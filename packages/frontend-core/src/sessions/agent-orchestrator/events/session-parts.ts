@@ -118,6 +118,7 @@ const upsertLiveAssistantMessage = ({
     nextMeta = { ...assistantMeta };
     if (partId) nextMeta.partId = partId;
     if (sourceMessageId) nextMeta.sourceMessageId = sourceMessageId;
+    if (replacedMessageId) nextMeta.streamedMessageId = replacedMessageId;
   }
   const nextMessage: AgentChatMessage = {
     id: messageId,

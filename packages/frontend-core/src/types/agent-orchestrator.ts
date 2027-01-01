@@ -74,6 +74,8 @@ export type AgentChatMessageMeta =
       kind: "assistant";
       partId?: string;
       sourceMessageId?: string;
+      /** The ID of the streamed message that this part replaced. It keeps naming its row. */
+      streamedMessageId?: string;
       agentRole?: string;
       providerId?: string;
       modelId?: string;

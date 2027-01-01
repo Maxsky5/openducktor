@@ -116,6 +116,33 @@ describe("updateTranscriptModelAtOnce", () => {
     expect(model!.rows.map(({ key }) => key)).toContain(previous.rows.at(-1)!.key);
   });
 
+  test("keeps the row of a streamed answer when its finished part takes another ID", () => {
+    const streamed = buildMessage("assistant", "Run", {
+      id: "response",
+      meta: { kind: "assistant", isFinal: false },
+    });
+    const finished = buildMessage("assistant", "Run the tests.", {
+      id: "text:response:part",
+      meta: {
+        kind: "assistant",
+        isFinal: false,
+        partId: "part",
+        sourceMessageId: "response",
+        streamedMessageId: "response",
+      },
+    });
+    const previous = cached(transcript([...base, streamed], 1), true);
+    const next = transcript([...base, finished, message("tool", "tool-3")], 2);
+    const model = updateTranscriptModelAtOnce({
+      session: next,
+      showThinkingMessages: true,
+      previous,
+    });
+    expect(model).not.toBeNull();
+    expect(renderedRows(model!)).toEqual(renderedRows(fullModel(next, true)));
+    expect(model!.rows.at(-2)?.key).toBe(previous.rows.at(-1)!.key);
+  });
+
   test.each([
     ["a tool call at the end changes", replaceAt(base, 5)],
     [
