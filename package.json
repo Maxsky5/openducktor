@@ -31,6 +31,7 @@
     "release:version:check": "bun run scripts/release-version.ts check",
     "release:homebrew:cask": "bun run scripts/release-homebrew-cask.ts",
     "test:post-build": "bun test scripts/closed-terminal.post-build.test.ts scripts/host-database-import-worker.post-build.test.ts",
+    "eval:routines": "bun packages/evals/src/routines/cli.ts",
     "eval:subagents": "bun packages/evals/src/cli.ts",
     "test:scripts": "bun --config=./scripts/bunfig.toml test --only-failures",
     "build": "bun run --workspaces build",
