@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -134,6 +135,7 @@ const createTestUsageReportService = ({
   }>;
 }) =>
   createUsageReportService({
+    sessionFolders: createSessionFoldersTestDouble(),
     index,
     runtimeProfileService: createTestRuntimeProfileService({
       readAgentRuntimes: () => config.agentRuntimes,

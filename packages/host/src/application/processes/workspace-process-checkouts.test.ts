@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import {
   workspaceCheckoutFixture,
   workspaceRecordFixture,
@@ -16,7 +17,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { WorkspaceRecord } from "@openducktor/contracts";
+import { NO_PROJECT_WORKSPACE_ID, type WorkspaceRecord } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createTaskBranchClaimsTestDouble } from "../../test-support/task-store-test-double";
@@ -31,7 +32,10 @@ import {
   initGitRepository,
 } from "../../test-support/git-repository-fixture";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
-import { createCheckoutSettingsTestDouble } from "../../test-support/service-test-doubles";
+import {
+  createCheckoutSettingsTestDouble,
+  createGitPortTestDouble,
+} from "../../test-support/service-test-doubles";
 import { removeTestDirectory } from "../../test-support/temp-directory";
 import {
   createProcessRead,
@@ -97,15 +101,24 @@ type CoverageOptions = {
   taskADirectories?: string[];
   sessionDirectory?: string | null;
   git?: MachineGitPort;
+  sessionFolders?: string[];
 };
 
 const checkoutCoverageFixture = (
   workspaces: WorkspaceRecord[],
-  { taskADirectories = [], sessionDirectory = null, git: port = git }: CoverageOptions = {},
+  {
+    taskADirectories = [],
+    sessionDirectory = null,
+    git: port = git,
+    sessionFolders = [],
+  }: CoverageOptions = {},
 ) => {
   const dependencies: ProcessCheckoutDependencies = {
     git: port,
     filesystem: { exists: pathExists },
+    sessionFolders: createSessionFoldersTestDouble({
+      listFolders: () => Effect.succeed(sessionFolders),
+    }),
     settingsConfig: createCheckoutSettingsTestDouble({
       readConfig: () =>
         Effect.succeed({
@@ -179,6 +192,25 @@ test("never gives a task the worktree that its stale registration now leads to",
   const result = await coverageOf([workspace("repo", repoPath)]);
   const worktree = result.checkouts.find((checkout) => checkout.checkoutPath === currentPath);
   expect(worktree?.owners.map((owner) => owner.title)).toEqual(["Task B"]);
+});
+
+test("covers each session folder with a saved session, and runs no Git for it", async () => {
+  const folder = join(root, "session-folders", "session-1");
+  const noProject = { ...workspace(NO_PROJECT_WORKSPACE_ID, repoPath), checkouts: [] };
+  const { dependencies, read } = checkoutCoverageFixture([noProject], {
+    git: createGitPortTestDouble({}),
+    sessionDirectory: folder,
+    sessionFolders: [folder, join(root, "session-folders", "without-session")],
+  });
+  const coverage = await Effect.runPromise(readCheckoutCoverage(dependencies, [noProject], read));
+  expect(coverage.issues).toEqual([]);
+  expect(coverage.checkouts).toMatchObject([
+    {
+      checkoutPath: folder,
+      kind: "session_folder",
+      owners: [{ sessionId: "session-1", title: "Main checkout chat" }],
+    },
+  ]);
 });
 
 test("keeps catalog order for a shared checkout when a later read finishes first", async () => {

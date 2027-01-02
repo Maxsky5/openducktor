@@ -86,10 +86,10 @@ export const withTaskWorkflowSettings = (
       readSource().pipe(
         Effect.flatMap((source) => settingsConfig.updateConfig(change(source, edit), workspaceIds)),
       ),
-    applyConfigChange: (edit, workspaceIds, bind) =>
+    applyConfigChange: (edit, workspaceIds, additions) =>
       readSource().pipe(
         Effect.flatMap((source) =>
-          settingsConfig.applyConfigChange(change(source, edit), workspaceIds, bind),
+          settingsConfig.applyConfigChange(change(source, edit), workspaceIds, additions),
         ),
       ),
     readConfig: (workspaceIds) =>

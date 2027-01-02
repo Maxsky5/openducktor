@@ -23,7 +23,7 @@ export const formatRepositoryLabel = (repoPath: string, workspaceName?: string |
 };
 
 /** Reads the display name of a runner when registered, else its runner ID. */
-const resolveRunnerLabel = (
+export const resolveRunnerLabel = (
   runners: Pick<RunnerRegistryPort, "list"> | undefined,
   runnerId?: string | null,
 ): Effect.Effect<string> =>

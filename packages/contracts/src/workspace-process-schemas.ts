@@ -73,7 +73,8 @@ export const workspaceProcessGroupSchema = z.object({
   workspaceId: z.string(),
   workspaceName: z.string(),
   checkoutPath: z.string().min(1),
-  kind: z.enum(["repository", "worktree"]),
+  /** `session_folder` is the folder of a No project session. Only a No project client gets it. */
+  kind: z.enum(["repository", "worktree", "session_folder"]),
   owners: z.array(workspaceCheckoutOwnerSchema),
   processes: z.array(workspaceProcessRowSchema),
 });

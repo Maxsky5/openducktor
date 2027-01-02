@@ -42,6 +42,7 @@ import {
 } from "./runner-operations/session-tool-operation-schemas";
 import { SESSION_FACT_OPERATIONS } from "./runner-operations/session-fact-schemas";
 import { SESSION_AUTOMATION_SERVER_REQUESTS } from "./runner-operations/session-automation-schemas";
+import { SESSION_FOLDER_OPERATIONS } from "./runner-operations/session-folder-operation-schemas";
 import {
   ROLE_POLICY_OPERATIONS,
   SESSION_SERVER_REQUESTS,
@@ -77,6 +78,7 @@ export * from "./runner-operations/runtime-settings-operation-schemas";
 export * from "./runner-operations/server-read-request-schemas";
 export * from "./runner-operations/session-automation-schemas";
 export * from "./runner-operations/session-fact-schemas";
+export * from "./runner-operations/session-folder-operation-schemas";
 export * from "./runner-operations/session-request-schemas";
 export * from "./runner-operations/session-tool-operation-schemas";
 export * from "./runner-operations/task-cleanup-operation-schemas";
@@ -129,6 +131,7 @@ export const RUNNER_OPERATIONS = {
   ...CHECKOUT_READ_OPERATIONS,
   ...WORKTREE_START_OPERATIONS,
   ...SESSION_WORKTREE_OPERATIONS,
+  ...SESSION_FOLDER_OPERATIONS,
 } satisfies Record<string, RunnerLinkOperationSchema>;
 
 /** Losing a read leaves no change pending. Every other operation counts as a write. */

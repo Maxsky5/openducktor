@@ -24,10 +24,13 @@ import {
   unexpectedSyncCall,
 } from "./service-test-doubles";
 
-/** The paths of a test machine. A path method that the test does not give fails each call. */
+/** The paths of a test machine. Another path method that the test does not give fails each call. */
 export const createMachinePathsTestDouble = (
   overrides: Partial<MachinePathsPort> = {},
 ): MachinePathsPort => ({
+  dataFolder: () => unexpectedSyncCall("machine paths", "dataFolder"),
+  // Each check of a repository folder reads this root. No test repository is in it.
+  sessionFoldersRoot: () => "/test-data/session-folders",
   defaultWorktreeBasePath: () => unexpectedSyncCall("machine paths", "defaultWorktreeBasePath"),
   defaultRepoWorktreeBasePath: () =>
     unexpectedSyncCall("machine paths", "defaultRepoWorktreeBasePath"),

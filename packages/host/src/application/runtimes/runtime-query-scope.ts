@@ -16,7 +16,7 @@ type SessionParentReads = Pick<RuntimeQueryAdapter, "readSnapshot"> & {
 };
 
 export type QueryInput = RepoRuntimeRef & {
-  workingDirectory?: string;
+  workingDirectory?: string | undefined;
   externalSessionId?: string;
   sessionScope?: AgentSessionScope | undefined;
 };

@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -34,6 +35,7 @@ test.each<[CloneRepository["provider"], string, string]>([
       applyConfigChange: unexpectedEffectCall("config", "applyConfigChange"),
     },
     git: createGitPortTestDouble({}),
+    sessionFolders: createSessionFoldersTestDouble(),
     checkouts: {
       create: unexpectedEffectCall("checkouts", "create"),
       forget: unexpectedEffectCall("checkouts", "forget"),
@@ -61,11 +63,28 @@ test("names a folder that does not exist on the runner", async () => {
   const git = createGitPortTestDouble({
     canonicalizePath: createFilesystemAdapter().canonicalize,
   });
-  const result = await Effect.runPromise(Effect.result(requireCheckoutRoot(git, folder)));
+  const result = await Effect.runPromise(
+    Effect.result(
+      requireCheckoutRoot({ git, sessionFolders: createSessionFoldersTestDouble() }, folder),
+    ),
+  );
   if (result._tag === "Success") throw new Error("A missing folder has no repository.");
   expect(result.failure.message).toBe(
     `The folder ${folder} does not exist on this runner. Check the path.`,
   );
+});
+
+test("refuses a repository in the session folders when the user chooses it", async () => {
+  const git = createGitPortTestDouble({
+    canonicalizePath: (path) => Effect.succeed(path),
+    readCheckout: (root) => Effect.succeed({ root, commonDirectory: `${root}/.git` }),
+  });
+  const sessionFolders = createSessionFoldersTestDouble({
+    findInside: ({ directories }) => Effect.succeed(directories),
+  });
+  await expect(
+    Effect.runPromise(requireCheckoutRoot({ git, sessionFolders }, "/data/session-folders/one")),
+  ).rejects.toThrow("in the session folders of OpenDucktor: /data/session-folders/one");
 });
 
 const github: GitProviderRepository = { host: "github.com", owner: "acme", name: "demo" };
@@ -99,6 +118,7 @@ test.each([
         applyConfigChange: unexpectedEffectCall("config", "applyConfigChange"),
       },
       git: createGitPortTestDouble({}),
+      sessionFolders: createSessionFoldersTestDouble(),
       checkouts: {
         create: unexpectedEffectCall("checkouts", "create"),
         forget: unexpectedEffectCall("checkouts", "forget"),

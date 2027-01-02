@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -58,6 +59,7 @@ test("checks real legacy directories when the workspace base is absent and rejec
         defaultWorktreeBasePath: () => join(root, "missing-workspace-base"),
         defaultRepoWorktreeBasePath: () => legacyBase,
       }),
+      sessionFolders: createSessionFoldersTestDouble(),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
         getLocalRepoConfig: () =>
           Effect.succeed(
@@ -143,6 +145,7 @@ test("accepts registered worktrees outside the managed worktree roots", async ()
         defaultWorktreeBasePath: () => join(root, "managed"),
         defaultRepoWorktreeBasePath: () => join(root, "legacy"),
       }),
+      sessionFolders: createSessionFoldersTestDouble(),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
         getLocalRepoConfig: () =>
           Effect.succeed(
@@ -199,6 +202,7 @@ for (const base of ["/workspace", "/legacy"]) {
               defaultWorktreeBasePath: () => "/workspace",
               defaultRepoWorktreeBasePath: () => "/legacy",
             }),
+            sessionFolders: createSessionFoldersTestDouble(),
             workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
               getLocalRepoConfig: () =>
                 Effect.succeed(
@@ -241,6 +245,7 @@ test.each(["workflow", "repository"] as const)(
         defaultWorktreeBasePath: () => "/unselected",
         resolveConfiguredPath: (path) => path,
       }),
+      sessionFolders: createSessionFoldersTestDouble(),
       workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
         // The resolver reads the workspace of the input. A workspace without a checkout is in an
         // incomplete removal.

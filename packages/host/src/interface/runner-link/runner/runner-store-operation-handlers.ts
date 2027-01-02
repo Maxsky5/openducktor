@@ -1,5 +1,7 @@
 import { Effect } from "effect";
 import { verifyCheckoutGrant } from "../../../application/workspaces/checkout-review";
+import { requireCheckoutsOutsideSessionFolders } from "../../../application/runner-steps/worktrees/checkout-session-folders";
+import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
 import type { RepositoryFilesPort } from "../../../ports/repository-files-port";
 import type {
   BRANCH_CLAIM_OPERATIONS,
@@ -8,6 +10,10 @@ import type {
 import type { OperationHandlers } from "../runner-link-operations";
 import { claimBranchesUnderPrefix } from "../../../application/runner-steps/tasks/task-branch-claims";
 import type { MachineGitPort } from "../../../ports/git-port";
+import {
+  type MachineSessionFoldersPort,
+  requireOutsideSessionFolders,
+} from "../../../ports/session-folders-port";
 import type { RunnerSettingsPort } from "../../../ports/runner-settings-port";
 import type { RunnerTaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
 import type { RunnerWorkspaceCheckoutsPort } from "../../../ports/workspace-checkouts-port";
@@ -34,14 +40,22 @@ export const createRunnerStoreOperationHandlers = (
   }: Pick<NodeRunnerStorePorts, "checkouts" | "taskBranchClaims">,
   gitPort: Pick<MachineGitPort, "listBranches" | "clone">,
   files: RepositoryFilesPort,
+  sessionFolders: Pick<MachineSessionFoldersPort, "findInside">,
+  worktreeBases: Pick<WorktreeBasesPort, "managedBase">,
   inspectPlacement: import("../../../application/runner-steps/git/worktree-start").MachineWorktreeStart["inspectPlacement"],
 ): OperationHandlers<typeof CHECKOUT_OPERATIONS & typeof BRANCH_CLAIM_OPERATIONS> => ({
   "placement.inspect": (input) => inspectPlacement(input),
   "checkouts.clone": ({ url, destination }) =>
-    Effect.map(gitPort.clone(url, destination), (repoPath) => ({ repoPath })),
+    Effect.gen(function* () {
+      yield* requireOutsideSessionFolders(sessionFolders, destination);
+      return { repoPath: yield* gitPort.clone(url, destination) };
+    }),
   "checkouts.read": ({ workspaceId }) => checkouts.read(workspaceId),
   "checkouts.findByRepoPath": ({ repoPath }) => checkouts.findByRepoPath(repoPath),
-  "checkouts.create": ({ checkout }) => checkouts.create(checkout),
+  "checkouts.create": ({ checkout }) =>
+    requireCheckoutsOutsideSessionFolders({ sessionFolders, worktreeBases }, [checkout]).pipe(
+      Effect.andThen(checkouts.create(checkout)),
+    ),
   "checkouts.forget": ({ workspaceId }) => checkouts.forget(workspaceId),
   "checkouts.readTrust": ({ workspaceId }) => checkouts.readTrust(workspaceId),
   "checkouts.updateTrust": ({ workspaceId, change, expectedRepoPath }) =>

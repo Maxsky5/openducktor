@@ -1,3 +1,4 @@
+import type { AgentSessionRepositoryScope } from "./agent-session-schemas";
 import {
   isOdtBrowserToolName,
   ODT_BROWSER_READ_TOOL_NAMES,
@@ -8,6 +9,7 @@ import {
   ODT_SESSION_READ_TOOL_NAMES,
   ODT_SESSION_TOOL_NAMES,
 } from "./odt-session-tool-schemas";
+import { isNoProjectWorkspace } from "./workspace-id-schemas";
 
 /** The name under which runtimes register the managed OpenDucktor MCP server. */
 export const ODT_MCP_SERVER_NAME = "openducktor";
@@ -27,11 +29,8 @@ export const ODT_WORKSPACE_DISCOVERY_TOOL_NAME = "odt_list_workspaces" as const;
 /** Publishes an HTML preview in the calling session and stores it on the host. */
 export const ODT_HTML_PREVIEW_TOOL_NAME = "odt_publish_html" as const;
 
-/**
- * The tools that a role definition can list. Every session gets the session tools, so no role
- * stores them.
- */
-export const ODT_ROLE_TOOL_NAMES = [
+/** The tools that read or change tasks. They need the task board of a repository workspace. */
+export const ODT_TASK_TOOL_NAMES = [
   "odt_create_task",
   "odt_search_tasks",
   "odt_read_task",
@@ -42,6 +41,15 @@ export const ODT_ROLE_TOOL_NAMES = [
   "odt_update_task",
   "odt_apply_workflow_event",
   "odt_set_pull_request",
+] as const;
+const taskTools: ReadonlySet<string> = new Set(ODT_TASK_TOOL_NAMES);
+
+/**
+ * The tools that a role definition can list. Every session gets the session tools, so no role
+ * stores them.
+ */
+export const ODT_ROLE_TOOL_NAMES = [
+  ...ODT_TASK_TOOL_NAMES,
   ODT_HTML_PREVIEW_TOOL_NAME,
   ...ODT_BROWSER_TOOL_NAMES,
 ] as const;
@@ -106,6 +114,14 @@ export const ODT_READ_ONLY_TOOL_NAMES = [
 
 export const ODT_MCP_TOOL_NAMES = ODT_WORKFLOW_AGENT_TOOL_NAMES;
 export const ODT_TOOL_NAMES = ODT_MCP_TOOL_NAMES;
+
+/** The tools of a Workspace Session. No project has no task board, so it gets no task tool. */
+export const odtToolNamesForRepositoryScope = (
+  scope: Pick<AgentSessionRepositoryScope, "workspaceId">,
+): readonly (typeof ODT_MCP_TOOL_NAMES)[number][] =>
+  isNoProjectWorkspace(scope.workspaceId)
+    ? ODT_MCP_TOOL_NAMES.filter((name) => !taskTools.has(name))
+    : ODT_MCP_TOOL_NAMES;
 
 /** Prompts, role policies and MCP registration must agree on the runner's tools. */
 export const availableOdtTools = <T extends (typeof ODT_MCP_TOOL_NAMES)[number]>(

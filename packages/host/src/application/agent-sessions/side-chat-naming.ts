@@ -69,7 +69,15 @@ export const regenerateSideChatTitle = (
   Effect.gen(function* () {
     const { workspaceId } = child;
     const expectedTitle = chat.kind === "task_session" ? chat.title : displayTitle(chat.record);
-    const outcome = yield* generateChatTitle(deps.naming, workspaceId, readQuestion(deps, child));
+    const outcome = yield* generateChatTitle(
+      deps.naming,
+      {
+        workspaceId,
+        workingDirectory:
+          chat.kind === "task_session" ? null : chat.record.executionTarget.workingDirectory,
+      },
+      readQuestion(deps, child),
+    );
     switch (outcome.status) {
       case "disabled":
         return yield* invalidSideChat(

@@ -8,6 +8,7 @@ import type { HostError } from "../../effect/host-errors";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
 import type { WorkspaceSessionStoreRef } from "../../ports/workspace-session-store-port";
 import { mergedPullRequestHasBranch } from "../pull-requests/merged-pull-request-branch";
+import { requireRepoPath } from "./workspace-session-record-reader";
 import { requireShared } from "./shared-repo-settings-reads";
 import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
 import type { WorkspaceSessionTargetDependencies } from "./workspace-session-target";
@@ -40,7 +41,7 @@ type MergedWorktreePlan =
  */
 export const planMergedWorktreeRemoval = (
   dependencies: MergedWorktreePlanDependencies,
-  ref: WorkspaceSessionStoreRef & { repoPath: string },
+  scope: WorkspaceSessionStoreRef & { repoPath: string | null },
   session: WorkspaceSession,
   /** The last commit of the merged pull request, or null when it is unknown. */
   mergedHeadOid: string | null,
@@ -49,6 +50,7 @@ export const planMergedWorktreeRemoval = (
     const target = session.executionTarget;
     const branchName = workspaceSessionWorktreeBranch(session);
     if (target.kind !== "local_worktree" || branchName === null) return { kind: "keep" };
+    const ref = yield* requireRepoPath(scope);
     if (!(yield* dependencies.filesystem.exists(target.workingDirectory))) return { kind: "keep" };
     const leftover = yield* dependencies.sessionWorktrees.readLeftover({
       workspaceId: ref.workspaceId,

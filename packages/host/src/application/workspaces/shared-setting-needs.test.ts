@@ -61,7 +61,7 @@ test("a chat title uses the naming model that the repository inherits", async ()
               }),
           },
         },
-        "repo",
+        { workspaceId: "repo", workingDirectory: null },
         Effect.succeed("Fix the login"),
       ),
     );

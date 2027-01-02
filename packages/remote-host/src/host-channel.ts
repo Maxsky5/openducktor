@@ -1,3 +1,4 @@
+import { isNoProjectNotification } from "./no-project-projection";
 import type { MediaPreviews } from "./media-preview";
 import {
   type HostCommandInputRecord,
@@ -62,6 +63,8 @@ export type HostChannelOptions = {
   initialEvents?: EventsOpenRequest | null;
   hostEvents: BufferedHostEventStream;
   notifications: EffectNodeHostCommandRouter["notificationStream"];
+  /** True for a remote client that does not show No project, so its events stay out. */
+  hidesNoProject?: boolean;
   /** Task leases of this admission or local operator. */
   leases: TaskEventLeaseManager;
   maxLeases?: number;
@@ -231,7 +234,9 @@ const openEvents = (socket: HostChannelSocket, request: EventsOpenRequest): void
     previous && !hostChanged
       ? hostEvents.replayAfter(previous.hostEventId)
       : { events: [], gaps: [] };
-  for (const event of replay.events) sendFrame(socket, event.frame);
+  const hides = socket.data.options.hidesNoProject === true;
+  for (const event of replay.events)
+    if (!(hides && event.noProject)) sendFrame(socket, event.frame);
   const opened: HostEventsOpened = {
     hostEpoch: hostEvents.hostEpoch,
     hostEventId: hostEvents.currentEventId(),
@@ -240,11 +245,18 @@ const openEvents = (socket: HostChannelSocket, request: EventsOpenRequest): void
   };
   sendResult(socket, request.id, opened);
   // Replay, result, and subscription run in one turn, so no event falls between them.
-  socket.data.stops.add(hostEvents.subscribe((event) => sendEvent(socket, event.frame)));
+  socket.data.stops.add(
+    hostEvents.subscribe((event) => {
+      if (!(hides && event.noProject)) sendEvent(socket, event.frame);
+    }),
+  );
   forkUntilClose(
     socket,
     notifications.subscribe({ cursor: request.notificationCursor }),
-    (frame) => sendEvent(socket, encodeHostChannelFrame({ type: "notification", frame })),
+    (frame) => {
+      if (!(hides && isNoProjectNotification(frame)))
+        sendEvent(socket, encodeHostChannelFrame({ type: "notification", frame }));
+    },
     (cause) => {
       if (socket.data.closed) return;
       // Host shutdown ends notifications before the listener closes.

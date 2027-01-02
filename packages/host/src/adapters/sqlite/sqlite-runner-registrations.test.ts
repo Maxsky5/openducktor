@@ -5,9 +5,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
+import { NO_PROJECT_WORKSPACE_ID } from "@openducktor/contracts";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { openHostDatabaseConnection } from "./sqlite-host-database-connection";
-import { runnerRegistrationTokens, runnerCredentials } from "./sqlite-host-settings-schema";
+import {
+  runnerRegistrationTokens,
+  runnerCredentials,
+  workspaces,
+} from "./sqlite-host-settings-schema";
 import { createSqliteRunnerRegistrations } from "./sqlite-runner-registrations";
 import { createSqliteHostDatabaseManager } from "./sqlite-task-repository-context";
 
@@ -80,6 +85,49 @@ test("only one server instance redeems a token, with independent hashes for the 
   await expect(run(store.authorize({ kind: "embedded", runnerId }))).rejects.toThrow("revoked");
   await expect(run(sibling.authenticate(token))).rejects.toThrow("proof");
   await expect(run(store.redeem(credential, registration()))).rejects.toThrow("proof");
+});
+
+test("each registered runner serves No project after its first use, until its revocation", async () => {
+  const { store, database } = await setup();
+  const register = async () => {
+    const input = registration();
+    const { token } = await run(store.issueToken(url));
+    const { credential } = await run(store.redeem(token, input));
+    return run(store.authenticate(credential));
+  };
+  const first = await register();
+  const second = await register();
+  const workspaceId = NO_PROJECT_WORKSPACE_ID;
+  const bound = async (scope?: Parameters<typeof store.listBindings>[0]) =>
+    (await run(store.listBindings(scope))).map(({ runnerId }) => runnerId);
+  expect(await bound()).toEqual([]);
+
+  await run(
+    database("test.noProject", (session) =>
+      session.execute(
+        (db) =>
+          db.insert(workspaces).values({
+            workspaceId,
+            workspaceName: "No project",
+            branchPrefix: "odt",
+            defaultTargetBranch: "main",
+            closed: false,
+          }),
+        "test.noProject",
+      ),
+    ),
+  );
+  const both = [first.runnerId, second.runnerId].sort();
+  expect(await bound()).toEqual(both);
+  expect(await bound({ workspaceId })).toEqual(both);
+  expect(await bound({ runnerId: first.runnerId })).toEqual([first.runnerId]);
+  expect(await bound({ workspaceId: "repository" })).toEqual([]);
+  await run(store.authorize(first, workspaceId));
+  await expect(run(store.authorize(first, "repository"))).rejects.toThrow();
+
+  await run(store.revoke(first.runnerId));
+  expect(await bound()).toEqual([second.runnerId]);
+  await expect(run(store.authorize(first, workspaceId))).rejects.toThrow("revoked");
 });
 
 test("recovery requires the original identity, preserves its name and cancels other recovery tokens", async () => {

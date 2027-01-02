@@ -69,7 +69,7 @@ export type WorkspaceSessionNamingDependencies = {
 
 export const generateChatTitle = (
   naming: WorkspaceSessionNamingDependencies,
-  workspaceId: string,
+  { workspaceId, workingDirectory }: { workspaceId: string; workingDirectory: string | null },
   text: Effect.Effect<string, HostError>,
 ) =>
   Effect.gen(function* () {
@@ -78,6 +78,7 @@ export const generateChatTitle = (
     if (!repoConfig.namingModel) return { status: "disabled" } as const;
     return yield* naming.service.generate({
       repoConfig,
+      sessionFolder: workingDirectory,
       kind: "title",
       workText: chatNamingWorkText(yield* text),
     });
@@ -144,7 +145,7 @@ export const createWorkspaceSessionNaming = ({
   ) =>
     Effect.gen(function* () {
       if (!text) return;
-      const outcome = yield* generateChatTitle(naming, ref.workspaceId, Effect.succeed(text));
+      const outcome = yield* generateChatTitle(naming, runtimeRef, Effect.succeed(text));
       if (outcome.status === "failed")
         return yield* reportRenameFailure(
           runtimeRef,

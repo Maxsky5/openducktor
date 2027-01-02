@@ -1,7 +1,7 @@
 import type { TransferMove } from "@openducktor/contracts";
 import { Cause, Effect, Exit } from "effect";
 import { errorMessage } from "../../effect/host-errors";
-import { problem } from "./transfer-review";
+import { problem } from "./transfer-problem";
 
 type Step = Effect.Effect<void, Error>;
 

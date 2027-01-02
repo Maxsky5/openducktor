@@ -1,3 +1,4 @@
+import type { MachineSessionFoldersPort } from "../../../ports/session-folders-port";
 import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
 import { homedir } from "node:os";
 import {
@@ -62,6 +63,7 @@ export const createRunnerRuntimeComposition = ({
   runtimeAdmissionGate,
   runtimeInputs,
   worktreeBases,
+  sessionFolders,
   git,
   readWorkspaceCatalogSnapshot,
   publishHostEvent,
@@ -78,6 +80,7 @@ export const createRunnerRuntimeComposition = ({
   /** The runtime profiles and the server reads of the runtimes of the runner. */
   runtimeInputs: NodeRunnerRuntimeInputs;
   worktreeBases: WorktreeBasesPort;
+  sessionFolders: MachineSessionFoldersPort;
   git: RuntimeWorkingDirectoryDependencies["gitPort"];
   /** The workspace catalog of the server, for the runtimes that each workspace needs. */
   readWorkspaceCatalogSnapshot: SettingsConfigPort["readWorkspaceCatalogSnapshot"];
@@ -91,6 +94,7 @@ export const createRunnerRuntimeComposition = ({
     gitPort: git,
     filesystem: machine.filesystem,
     worktreeBases,
+    sessionFolders,
     workspaceSettingsService: runtimeInputs.repoConfigs,
   };
   const { codexAppServer, runtimeExecutableProbes, runtimeHealth, toolDiscovery } = machine;

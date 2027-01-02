@@ -82,7 +82,7 @@ export type WorkspaceSessionImportAdapters = {
 
 export type WorkspaceSessionImportDependencies = Pick<
   WorkspaceSessionServiceDependencies,
-  "store" | "runtime" | "git" | "checkoutReads"
+  "store" | "runtime" | "git" | "checkoutReads" | "sessionFolders"
 > & {
   settings: Pick<WorkspaceSettingsService, "readRepoSettings" | "getWorkspaceCatalog">;
   registry: WorkspaceSessionImportAdapters;

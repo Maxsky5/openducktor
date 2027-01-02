@@ -4,7 +4,7 @@ import {
   type SubagentBinding,
   type SubagentNativePolicy,
   ODT_HTML_PREVIEW_TOOL_NAME,
-  ODT_MCP_TOOL_NAMES,
+  odtToolNamesForRepositoryScope,
   isOdtBrowserToolName,
   resolveAntigravitySessionMode,
   resolveClaudePolicy,
@@ -76,6 +76,7 @@ const restrictsNetwork = ({ kind, policy }: SubagentNativePolicy) => {
 };
 
 export function inheritedPolicy(
+  scope: RuntimeSessionScope,
   role: WorkflowRolePolicy | null,
   policy: SubagentNativePolicy,
   ...inherited: (SubagentBinding | undefined)[]
@@ -87,7 +88,7 @@ export function inheritedPolicy(
     (policy.kind === "codex" && policy.policy.sandboxMode === "read-only"),
   );
   const restrictBrowser = readOnly || restrictsNetwork(policy);
-  const tools = (role?.tools ?? ODT_MCP_TOOL_NAMES).filter(
+  const tools = (role?.tools ?? odtToolNamesForRepositoryScope(scope)).filter(
     (tool) =>
       !reserved.has(tool) &&
       !(restrictBrowser && (isOdtBrowserToolName(tool) || tool === ODT_HTML_PREVIEW_TOOL_NAME)) &&

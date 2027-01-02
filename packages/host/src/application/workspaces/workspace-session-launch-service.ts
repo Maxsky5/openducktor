@@ -3,7 +3,7 @@ import { requireLaunchModel } from "../runtimes/runtime-model-selection";
 import { requireShared } from "./shared-repo-settings-reads";
 import {
   defaultRuntimeProfileId,
-  type AgentSessionControlSendInput,
+  NO_PROJECT_WORKSPACE_ID,
   type AgentSessionUserMessagePart,
   type SessionMcpServerOverrides,
   type WorkspaceSession,
@@ -17,21 +17,17 @@ import { type AgentSessionMcpLaunchPlan, goalCommandBlockedReason } from "@opend
 import { chatNamingWorkText, resolveBuiltinWorkspaceSessionRole } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
 import { checkoutBranch } from "../../domain/task/task-branch-policy";
-import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
 import { HostResourceError, HostValidationError } from "../../effect/host-errors";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import type { SessionLaunchRuntimePort } from "../../ports/session-launch-runtime-port";
+import type { SessionFoldersPort } from "../../ports/session-folders-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { createSessionLaunchService } from "../agent-sessions/session-launch-service";
 import {
   newSessionMessageProblem,
   sessionGoalCommandOf,
 } from "../agent-sessions/session-message-system-command";
-import {
-  finalizeStartup,
-  startupStep,
-  updateStartup,
-} from "../agent-sessions/session-startup-progress";
+import { startupStep, updateStartup } from "../agent-sessions/session-startup-progress";
 import type { resolveSessionMessageParts } from "../attachments/resolve-session-message-parts";
 import { branchNamingStep, nameBranch } from "../naming/branch-naming";
 import type { NamingService } from "../naming/naming-service";
@@ -39,17 +35,17 @@ import {
   fallbackWorkspaceSessionBranch,
   type WorkspaceSessionNaming,
 } from "./workspace-session-naming";
-import type { WorkspaceSessionUpdatedPublisher } from "./workspace-session-persistence-callbacks";
 import {
   createReservedSessionLaunches,
   rememberLaunch,
 } from "./workspace-session-reserved-launches";
 import type { SessionMcpService } from "../agent-assets/session-mcp-service";
-import { createWorkspaceSessionRecordReader } from "./workspace-session-record-reader";
+import { withStartFolder } from "./workspace-session-folder";
 import {
-  createWorkspaceSessionBind,
-  type WorkspaceSessionStartDependencies,
-} from "./workspace-session-start";
+  createWorkspaceSessionLaunchStart,
+  type WorkspaceSessionLaunchStartDependencies,
+} from "./workspace-session-launch-start";
+import { createWorkspaceSessionRecordReader } from "./workspace-session-record-reader";
 import {
   withWorkspaceSessionTarget,
   type WorkspaceSessionTargetBranchNaming,
@@ -58,24 +54,29 @@ import {
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import { withNamingModel, workspaceSessionDestinationSettings } from "./shared-setting-needs";
 
-export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependencies &
+export type WorkspaceSessionLaunchDependencies = WorkspaceSessionLaunchStartDependencies &
   WorkspaceSessionTargetCreationDependencies & {
-    git: WorkspaceSessionStartDependencies["git"] &
+    git: WorkspaceSessionLaunchStartDependencies["git"] &
       WorkspaceSessionTargetCreationDependencies["git"];
-    store: WorkspaceSessionStartDependencies["store"] & Pick<WorkspaceSessionStorePort, "create">;
-    settings: WorkspaceSessionStartDependencies["settings"] &
-      Pick<WorkspaceSettingsService, "readRepoSettings" | "listCustomAgentRoles">;
+    store: WorkspaceSessionLaunchStartDependencies["store"] &
+      Pick<WorkspaceSessionStorePort, "create">;
+    settings: WorkspaceSessionLaunchStartDependencies["settings"] &
+      Pick<
+        WorkspaceSettingsService,
+        "readRepoSettings" | "listCustomAgentRoles" | "ensureNoProjectWorkspace"
+      >;
+    sessionFolders: WorkspaceSessionLaunchStartDependencies["sessionFolders"] &
+      Pick<SessionFoldersPort, "create">;
     chatNaming: Pick<WorkspaceSessionNaming, "registerCreated">;
     naming: NamingService;
     resolveParts: (
       parts: Parameters<typeof resolveSessionMessageParts>[0],
     ) => ReturnType<typeof resolveSessionMessageParts>;
-    runtime: WorkspaceSessionStartDependencies["runtime"] & Pick<RuntimeRegistryPort, "status">;
-    commands: Pick<SessionLaunchRuntimePort, "sendUserMessage">;
-    live: WorkspaceSessionStartDependencies["live"] &
+    runtime: WorkspaceSessionLaunchStartDependencies["runtime"] &
+      Pick<RuntimeRegistryPort, "status">;
+    live: WorkspaceSessionLaunchStartDependencies["live"] &
       Pick<SessionLaunchRuntimePort, "holdWorkflowLaunch" | "stopSession" | "reportLaunchFailure">;
     sessionMcp: Pick<SessionMcpService, "resolveStrict" | "resolveLenient">;
-    publishUpdated: WorkspaceSessionUpdatedPublisher;
   };
 
 const SESSION_TAIL_STEPS = [
@@ -83,10 +84,19 @@ const SESSION_TAIL_STEPS = [
   { id: "instruction", label: "Send first message", state: "pending" as const },
 ] as const;
 
+const SESSION_FOLDER_STEP = { id: "checkout", label: "Create session folder" };
+
 /** Creates a deferred workspace session, starts its runtime, and delivers its first message. */
 export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunchDependencies) => {
   const { recordFor } = createWorkspaceSessionRecordReader(deps);
-  const bindSession = createWorkspaceSessionBind(deps);
+  const startLaunched = createWorkspaceSessionLaunchStart(deps);
+  /** The first session creates No project in the same transaction, so a failure leaves neither. */
+  const createInNoProject = (session: WorkspaceSession) =>
+    Effect.gen(function* () {
+      const { created } = yield* deps.settings.ensureNoProjectWorkspace(session);
+      if (created) return session;
+      return yield* deps.store.create({ workspaceId: NO_PROJECT_WORKSPACE_ID, session });
+    });
   const savedSessionIdByDraftKey = new Map<string, string>();
   const launches = createSessionLaunchService<
     WorkspaceSessionLaunchRequest,
@@ -172,7 +182,10 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
                 workspaceId: request.workspaceId,
                 runtimeKind: request.runtimeKind,
                 runtimeProfileId,
-                workingDirectory: (yield* requireCheckout(config)).repoPath,
+                // The folder of a No project session does not exist yet.
+                ...(request.location !== "session_folder" && {
+                  workingDirectory: (yield* requireCheckout(config)).repoPath,
+                }),
               },
               request.selectedModel,
             );
@@ -205,29 +218,30 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           id: "naming",
           label: "Choose branch name",
         };
-        const branchNaming: WorkspaceSessionTargetBranchNaming | undefined = needsAutoBranch
-          ? {
-              step: namingStep,
-              resolve: (branchRefs) =>
-                startupStep(
-                  namingStep,
-                  nameBranch(
-                    { naming: deps.naming, branchRefs },
-                    {
-                      repoConfig: namingConfig,
-                      workText: chatNamingWorkText(messageText),
-                      reserved: [checkoutBranch(request.targetBranch)],
-                      fallback: fallbackWorkspaceSessionBranch(config.branchPrefix, messageText),
-                      withTitle: true,
-                    },
+        const branchNaming: WorkspaceSessionTargetBranchNaming | undefined =
+          needsAutoBranch && request.location === "local_worktree"
+            ? {
+                step: namingStep,
+                resolve: (branchRefs) =>
+                  startupStep(
+                    namingStep,
+                    nameBranch(
+                      { naming: deps.naming, branchRefs },
+                      {
+                        repoConfig: namingConfig,
+                        workText: chatNamingWorkText(messageText),
+                        reserved: [checkoutBranch(request.targetBranch)],
+                        fallback: fallbackWorkspaceSessionBranch(config.branchPrefix, messageText),
+                        withTitle: true,
+                      },
+                    ),
+                    (result) =>
+                      result.notice
+                        ? { details: [result.branch, result.notice], warning: result.notice }
+                        : { details: [result.branch] },
                   ),
-                  (result) =>
-                    result.notice
-                      ? { details: [result.branch, result.notice], warning: result.notice }
-                      : { details: [result.branch] },
-                ),
-            }
-          : undefined;
+              }
+            : undefined;
 
         const saveRecord = (
           executionTarget: WorkspaceSessionExecutionTarget,
@@ -249,7 +263,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
                 : null,
               generatedTitle,
               manualTitle: null,
-              targetBranch: request.targetBranch,
+              targetBranch: request.location === "session_folder" ? null : request.targetBranch,
               createdAt: now,
               updatedAt: now,
               archivedAt: null,
@@ -259,24 +273,94 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
             }
             return yield* startupStep(
               { id: "save", label: "Save session" },
-              deps.store
-                .create({
-                  workspaceId: request.workspaceId,
-                  ...(request.location === "local_worktree"
-                    ? { worktreeOrigin: "created_for_session" as const }
-                    : request.location === "existing_worktree"
-                      ? { worktreeOrigin: "reused" as const }
-                      : {}),
-                  session,
-                })
-                .pipe(
-                  Effect.tapError(() =>
-                    updateStartup((progress) => progress.ownership({ state: "unknown" })),
-                  ),
+              (request.location === "session_folder"
+                ? createInNoProject(session)
+                : deps.store.create({
+                    workspaceId: request.workspaceId,
+                    ...(request.location === "local_worktree"
+                      ? { worktreeOrigin: "created_for_session" as const }
+                      : request.location === "existing_worktree"
+                        ? { worktreeOrigin: "reused" as const }
+                        : {}),
+                    session,
+                  })
+              ).pipe(
+                Effect.tapError(() =>
+                  updateStartup((progress) => progress.ownership({ state: "unknown" })),
                 ),
+              ),
             );
           });
 
+        let resolvedMcpPlan: AgentSessionMcpLaunchPlan | undefined;
+        const save = (
+          executionTarget: WorkspaceSessionExecutionTarget,
+          retainTarget: () => void,
+          generatedTitle: string | null,
+        ) =>
+          Effect.gen(function* () {
+            yield* attempt.checkCanceled();
+            const resolvedMcp = request.mcpServerOverrides
+              ? yield* deps.sessionMcp.resolveStrict({
+                  workspaceId: request.workspaceId,
+                  runtimeKind: request.runtimeKind,
+                  runtimeProfileId: request.runtimeProfileId,
+                  sessionDirectory: executionTarget.workingDirectory,
+                  overrides: request.mcpServerOverrides,
+                })
+              : { effectiveOverrides: undefined, plan: undefined };
+            resolvedMcpPlan = resolvedMcp.plan;
+            const created = yield* saveRecord(
+              executionTarget,
+              generatedTitle,
+              resolvedMcp.effectiveOverrides,
+            );
+            rememberLaunch(savedSessionIdByDraftKey, draftKey, created.id);
+            retainTarget();
+            attempt.ownershipSaved();
+            attempt.keepInstruction(request.parts);
+            attempt.setResultFields({ sessionId: created.id, record: created });
+            if (created.selectedModel) attempt.setResultFields({ model: created.selectedModel });
+            if (!needsAutoBranch) {
+              deps.chatNaming.registerCreated({
+                workspaceId: request.workspaceId,
+                sessionId: created.id,
+              });
+            }
+            yield* updateStartup((progress) =>
+              progress.ownership({
+                state: "saved",
+                target: { kind: "workspace", record: created },
+              }),
+            );
+            yield* deps.publishUpdated(request.workspaceId, created);
+            return created;
+          });
+
+        const startOf = (saved: WorkspaceSession) =>
+          startLaunched(attempt, saved, { parts, mcpPlan: resolvedMcpPlan });
+        if (request.location === "session_folder") {
+          yield* updateStartup((progress) =>
+            progress.plan([{ ...SESSION_FOLDER_STEP, state: "pending" }, ...SESSION_TAIL_STEPS]),
+          );
+          return yield* withStartFolder(
+            deps.sessionFolders,
+            startupStep(
+              SESSION_FOLDER_STEP,
+              deps.sessionFolders.create({ folderName: sessionId }),
+              (workingDirectory) => ({ details: [workingDirectory] }),
+            ),
+            (workingDirectory, setKept) =>
+              Effect.gen(function* () {
+                const saved = yield* save(
+                  { kind: "session_folder", workingDirectory, folderState: "present" },
+                  () => {},
+                  null,
+                );
+                yield* startOf(saved).inSessionFolder(setKept);
+              }),
+          );
+        }
         const targetInput: Parameters<typeof withWorkspaceSessionTarget>[1] = {
           owner: { workspaceId: request.workspaceId, sessionId },
           destination: request,
@@ -288,98 +372,8 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         if (branchNaming) {
           targetInput.branchNaming = branchNaming;
         }
-        let resolvedMcpPlan: AgentSessionMcpLaunchPlan | undefined;
-        const saved = yield* withWorkspaceSessionTarget(
-          deps,
-          targetInput,
-          (executionTarget, retainTarget, generatedTitle) =>
-            Effect.gen(function* () {
-              yield* attempt.checkCanceled();
-              const resolvedMcp = request.mcpServerOverrides
-                ? yield* deps.sessionMcp.resolveStrict({
-                    workspaceId: request.workspaceId,
-                    runtimeKind: request.runtimeKind,
-                    runtimeProfileId: request.runtimeProfileId,
-                    sessionDirectory: executionTarget.workingDirectory,
-                    overrides: request.mcpServerOverrides,
-                  })
-                : { effectiveOverrides: undefined, plan: undefined };
-              resolvedMcpPlan = resolvedMcp.plan;
-              const created = yield* saveRecord(
-                executionTarget,
-                generatedTitle,
-                resolvedMcp.effectiveOverrides,
-              );
-              rememberLaunch(savedSessionIdByDraftKey, draftKey, created.id);
-              retainTarget();
-              attempt.ownershipSaved();
-              attempt.keepInstruction(request.parts);
-              attempt.setResultFields({ sessionId: created.id, record: created });
-              if (created.selectedModel) attempt.setResultFields({ model: created.selectedModel });
-              if (!needsAutoBranch) {
-                deps.chatNaming.registerCreated({
-                  workspaceId: request.workspaceId,
-                  sessionId: created.id,
-                });
-              }
-              yield* updateStartup((progress) =>
-                progress.ownership({
-                  state: "saved",
-                  target: { kind: "workspace", record: created },
-                }),
-              );
-              yield* deps.publishUpdated(request.workspaceId, created);
-              return created;
-            }),
-        );
-
-        yield* attempt.checkCanceled();
-        const started = yield* bindSession(
-          { workspaceId: request.workspaceId, sessionId: saved.id },
-          {
-            beforeBind: attempt.checkCanceled,
-            onBound: (boundRecord, summary) => {
-              attempt.setResultFields({ record: boundRecord });
-              if (boundRecord.selectedModel) {
-                attempt.setResultFields({ model: boundRecord.selectedModel });
-              }
-              return attempt.createdSession(request.workspaceId, summary, { hold: true });
-            },
-            workStartGuard: { assertCurrent: attempt.assertCurrent },
-            mcpPlan: resolvedMcpPlan,
-          },
-        );
-        const boundRecord = started.session;
-        if (!boundRecord.externalSessionId) {
-          return yield* invalid("The host did not save a runtime session identity.");
-        }
-        const ref = {
-          runnerId: boundRecord.runnerId,
-          workspaceId: request.workspaceId,
-          runtimeKind: boundRecord.runtimeKind,
-          workingDirectory: boundRecord.executionTarget.workingDirectory,
-          externalSessionId: boundRecord.externalSessionId,
-        };
-        const sessionScope = repositoryScopeForSession(
-          request.workspaceId,
-          boundRecord.roleSnapshot?.id,
-        );
-        yield* deps.publishUpdated(request.workspaceId, boundRecord);
-        yield* finalizeStartup(ref);
-
-        const input: AgentSessionControlSendInput = {
-          ...ref,
-          sessionScope,
-          parts,
-          delivery: "new_turn",
-        };
-        yield* attempt.send(request.parts, (options) =>
-          deps.commands.sendUserMessage(input, options),
-        );
-        attempt.setResultFields({
-          record: (yield* recordFor({ workspaceId: request.workspaceId, sessionId: saved.id }))
-            .session,
-        });
+        const saved = yield* withWorkspaceSessionTarget(deps, targetInput, save);
+        yield* startOf(saved).inCheckout;
       }),
   });
   const reserved = createReservedSessionLaunches();

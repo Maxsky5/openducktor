@@ -54,7 +54,7 @@ export type TransferDependencies = {
     "hasTransferWork" | "moveSessions" | "releaseNotices" | "start" | "tools"
   >;
   workspaceSessions: {
-    store: Pick<WorkspaceSessionStorePort, "get">;
+    store: Pick<WorkspaceSessionStorePort, "get" | "setSessionFolderState">;
     operationGate: SessionGate;
     sessionTitleGate: SessionGate;
     readSessionRootRefs(

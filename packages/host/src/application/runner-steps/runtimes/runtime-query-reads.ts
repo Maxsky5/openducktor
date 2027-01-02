@@ -2,6 +2,7 @@ import {
   type AgentRuntimeCatalog,
   type AgentSessionLiveEnvelope,
   defaultRuntimeProfileId,
+  isNoProjectWorkspace,
   resolveRuntimeProfileId,
   type RepoRuntimeRef,
   type RuntimeDescriptor,
@@ -30,6 +31,7 @@ import type {
   RuntimeQuerySessionAccess,
 } from "../../../ports/runtime-query-read-port";
 import type { RuntimeRegistryPort } from "../../../ports/runtime-registry-port";
+import type { MachineSessionFoldersPort } from "../../../ports/session-folders-port";
 import type { WorkspaceCheckoutsPort } from "../../../ports/workspace-checkouts-port";
 import type { WorktreeGates } from "../../tasks/worktrees/task-session-lifecycle-coordinator";
 import {
@@ -48,6 +50,7 @@ export type RuntimeQueryReadDependencies = {
   worktreeGates: Pick<WorktreeGates, "runWorktreeRead">;
   runtimeRegistry: Pick<RuntimeRegistryPort, "requireReady">;
   adapters: RuntimeQueryAdapterRegistry;
+  sessionFolders: Pick<MachineSessionFoldersPort, "dataFolder">;
   /** The paths and file reads that find a removed managed worktree. */
   managedWorktrees: Pick<
     RuntimeHistoryWorkingDirectoryDependencies,
@@ -69,16 +72,19 @@ const DIRECT: RuntimeQuerySessionAccess = { kind: "direct" };
 export const createRuntimeQueryReads = (
   dependencies: RuntimeQueryReadDependencies,
 ): RuntimeQueryReadPort => {
-  const read = <Input extends QueryInput, Value>(
-    method: QueryMethod,
-    input: Input,
-    access: RuntimeQuerySessionAccess,
-    invoke: (
-      queries: RuntimeQueryAdapter["queries"],
-      runtime: RuntimeInstanceSummary,
-    ) => Effect.Effect<Value, RuntimeQueryError>,
-  ): Effect.Effect<Value, RuntimeQueryError> =>
+  /** The checkout of a read and its folder. No project has no checkout, only the data folder. */
+  const readWorkspaceFolder = (method: QueryMethod, input: QueryInput) =>
     Effect.gen(function* () {
+      if (isNoProjectWorkspace(input.workspaceId)) {
+        const folder = yield* dependencies.sessionFolders
+          .dataFolder()
+          .pipe(
+            Effect.mapError((cause) =>
+              runtimeQueryError(method, input, "request_failed", cause.message, cause),
+            ),
+          );
+        return { checkout: null, folder };
+      }
       const record = yield* dependencies.checkouts
         .read(input.workspaceId)
         .pipe(
@@ -102,7 +108,7 @@ export const createRuntimeQueryReads = (
           runtimeQueryError(method, input, "scope_mismatch", cause.message, cause),
         ),
       );
-      const repoPath = yield* dependencies.checkoutReads
+      const folder = yield* dependencies.checkoutReads
         .resolveRepository(checkout.repoPath)
         .pipe(
           Effect.mapError((cause) =>
@@ -115,7 +121,23 @@ export const createRuntimeQueryReads = (
             ),
           ),
         );
-      const directory = input.workingDirectory ?? repoPath;
+      return { checkout, folder };
+    });
+
+  const read = <Input extends QueryInput, Value>(
+    method: QueryMethod,
+    input: Input,
+    access: RuntimeQuerySessionAccess,
+    invoke: (
+      queries: RuntimeQueryAdapter["queries"],
+      runtime: RuntimeInstanceSummary,
+      /** The requested directory, or the folder of the workspace. */
+      directory: string,
+    ) => Effect.Effect<Value, RuntimeQueryError>,
+  ): Effect.Effect<Value, RuntimeQueryError> =>
+    Effect.gen(function* () {
+      const workspace = yield* readWorkspaceFolder(method, input);
+      const directory = input.workingDirectory ?? workspace.folder;
       const directoryFailure = (cause: unknown) =>
         cause instanceof HostValidationError
           ? runtimeQueryError(method, input, "scope_mismatch", cause.message, cause)
@@ -129,24 +151,27 @@ export const createRuntimeQueryReads = (
       return yield* dependencies.worktreeGates.runWorktreeRead(
         directory,
         Effect.gen(function* () {
-          const readsRemovedWorktree = yield* dependencies.checkoutReads
-            .requireRuntimeDirectory({
-              workspaceId: input.workspaceId,
-              checkout,
-              workingDirectory: directory,
-            })
-            .pipe(
-              Effect.as(false),
-              Effect.catchTag("HostOperationError", (cause) =>
-                access.kind !== "staged_handoff" &&
-                readsSavedSession(method) &&
-                input.sessionScope?.kind === "workflow" &&
-                hasNestedNodeErrorCode(cause, "ENOENT")
-                  ? Effect.succeed(true)
-                  : Effect.fail(cause),
-              ),
-              Effect.mapError(directoryFailure),
-            );
+          // A No project read without a session uses the data folder, which is no session folder.
+          const readsDataFolder = workspace.checkout === null && !input.workingDirectory;
+          const requireDirectory = readsDataFolder
+            ? Effect.void
+            : dependencies.checkoutReads.requireRuntimeDirectory({
+                workspaceId: input.workspaceId,
+                checkout: workspace.checkout,
+                workingDirectory: directory,
+              });
+          const readsRemovedWorktree = yield* requireDirectory.pipe(
+            Effect.as(false),
+            Effect.catchTag("HostOperationError", (cause) =>
+              access.kind !== "staged_handoff" &&
+              readsSavedSession(method) &&
+              input.sessionScope?.kind === "workflow" &&
+              hasNestedNodeErrorCode(cause, "ENOENT")
+                ? Effect.succeed(true)
+                : Effect.fail(cause),
+            ),
+            Effect.mapError(directoryFailure),
+          );
           const { runtime, adapter } = yield* resolveAdapter(input, method);
           if (!supportsQuery(runtime.descriptor, method)) {
             return yield* runtimeQueryError(
@@ -160,7 +185,7 @@ export const createRuntimeQueryReads = (
           if (readsRemovedWorktree) {
             yield* requireManagedHistoryDirectoryOf(
               dependencies.managedWorktrees,
-              joinRepoConfig({ workspaceId: input.workspaceId }, checkout),
+              joinRepoConfig({ workspaceId: input.workspaceId }, workspace.checkout),
               {
                 sessionScope: input.sessionScope,
                 runnerId: input.runnerId,
@@ -169,7 +194,7 @@ export const createRuntimeQueryReads = (
               },
             ).pipe(Effect.mapError(directoryFailure));
           }
-          const value = yield* invoke(adapter.queries, runtime);
+          const value = yield* invoke(adapter.queries, runtime, directory);
           const current = yield* requireAdapterBinding(
             input,
             method,
@@ -190,7 +215,7 @@ export const createRuntimeQueryReads = (
 
   return {
     loadRuntimeCatalog: (input) =>
-      read("loadRuntimeCatalog", input, DIRECT, (queries, runtime) =>
+      read("loadRuntimeCatalog", input, DIRECT, (queries, runtime, workingDirectory) =>
         Effect.gen(function* () {
           const applyPreferences = (native: AgentRuntimeCatalog) =>
             applyModelPreferences(
@@ -224,11 +249,12 @@ export const createRuntimeQueryReads = (
               ),
             );
           };
+          const target = { ...input, workingDirectory };
           const native = yield* queries.loadRuntimeCatalog(
             // Only a Claude read starts MCP servers and can answer before they connect.
             input.runtimeKind === "claude" && !input.forSubagent
-              ? { ...input, onPartialCatalog }
-              : input,
+              ? { ...target, onPartialCatalog }
+              : target,
             runtime.descriptor.label,
           );
           return yield* applyPreferences(native);

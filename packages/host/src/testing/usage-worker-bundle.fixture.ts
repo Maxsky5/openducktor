@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../test-support/session-folders";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -125,6 +126,7 @@ try {
     executablePath: "",
   };
   const service = createUsageReportService({
+    sessionFolders: createSessionFoldersTestDouble(),
     index,
     runtimeProfileService: createTestRuntimeProfileService({
       readAgentRuntimes: () => globalConfig.agentRuntimes,
@@ -138,6 +140,8 @@ try {
         }),
     },
     worktreeBases: createWorktreeBases({
+      dataFolder: () => root,
+      sessionFoldersRoot: () => path.join(root, "session-folders"),
       defaultWorktreeBasePath: () => path.join(root, "worktrees"),
       resolveConfiguredPath: (value) => value,
       join: path.join,

@@ -17,6 +17,7 @@ import {
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostValidationError, type HostError } from "../../effect/host-errors";
+import type { SessionFoldersPort } from "../../ports/session-folders-port";
 import type { GitPort, GitPortError } from "../../ports/git-port";
 import type { GitProviderPort } from "../../ports/git-provider-port";
 import type { GitProviderWorkspace } from "../../ports/git-provider-workspace";
@@ -48,6 +49,7 @@ type Session = WorkspaceProviderSetupSession & {
 export const createWorkspaceProviderSetupService = (input: {
   checkout: WorkspaceCheckoutService;
   git: Pick<GitPort, "canonicalizePath" | "readCheckout" | "readBranchRefs">;
+  sessionFolders: Pick<SessionFoldersPort, "findInside">;
   newSetupId: () => string;
   detectRepositories: (
     repoPath: string,
@@ -176,7 +178,7 @@ export const createWorkspaceProviderSetupService = (input: {
         source.kind === "clone"
           ? yield* input.checkout.clone(source.repository, source.destination)
           : source.repoPath;
-      const path = yield* requireCheckoutRoot(input.git, repoPath);
+      const path = yield* requireCheckoutRoot(input, repoPath);
       const resolution = yield* input.settings.resolveWorkspacePath(path);
       if (resolution.kind !== "new")
         return yield* fail("This repository already has a workspace. Select or reopen it instead.");

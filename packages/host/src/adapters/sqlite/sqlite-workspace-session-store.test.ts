@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import {
   type AgentSessionHistoryMessage,
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+  NO_PROJECT_WORKSPACE_ID,
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -72,6 +73,34 @@ describe("SQLite Workspace Session store", () => {
   const ref = (sessionId = "one") => ({ ...scope(), sessionId });
   const store = () => createSqliteWorkspaceSessionStore(harness);
 
+  test("reads No project as empty before its first use, and still refuses an unknown workspace", async () => {
+    const repository = store();
+    const unused = { workspaceId: NO_PROJECT_WORKSPACE_ID };
+    expect(await Effect.runPromise(repository.listActive(unused))).toEqual([]);
+    const missing = await Effect.runPromise(
+      Effect.flip(repository.get({ ...unused, sessionId: "one" })),
+    );
+    expect(missing._tag).toBe("HostResourceError");
+    await expect(
+      Effect.runPromise(repository.listActive({ workspaceId: "unknown" })),
+    ).rejects.toThrow("no longer registered");
+  });
+
+  test("accepts a session folder only in No project", async () => {
+    const session: WorkspaceSession = {
+      ...makeSession(),
+      externalSessionId: null,
+      executionTarget: {
+        kind: "session_folder",
+        workingDirectory: "/data/session-folders/one",
+        folderState: "present",
+      },
+    };
+    await expect(Effect.runPromise(store().create({ ...scope(), session }))).rejects.toThrow(
+      "Only a No project session",
+    );
+  });
+
   test("changes the owner of a saved chat only in the decision transaction and keeps its settings on rollback", async () => {
     const repository = store();
     const run = Effect.runPromise;
@@ -133,7 +162,15 @@ describe("SQLite Workspace Session store", () => {
     await run(transfers.begin(move));
     await run(transfers.advance({ ...move, phase: "moving" }));
     const commit = () =>
-      run(transfers.commit(move, { review, expected: family, native: [], paths: new Map() }));
+      run(
+        transfers.commit(move, {
+          review,
+          targetDirectory: "/other",
+          expected: family,
+          native: [],
+          paths: new Map(),
+        }),
+      );
     await expect(commit()).rejects.toThrow("compatible model");
     expect((await run(transfers.list(owner.workspaceId)))[0]?.decision).toBeNull();
     expect((await run(repository.get(ref()))).runnerId).toBe(session.runnerId);

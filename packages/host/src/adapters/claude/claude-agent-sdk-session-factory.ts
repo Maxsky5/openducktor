@@ -43,7 +43,7 @@ import {
 import { withTimeout } from "../../infrastructure/with-timeout";
 
 export type CreateClaudeAgentSdkSessionInput = {
-  checkoutPath: string;
+  checkoutPath: string | null;
   emit: ClaudeLiveEventEmitter;
   input: ClaudeSessionInput;
   now: () => string;

@@ -28,22 +28,20 @@ const invalid = (message: string) => new HostValidationError({ message });
 export const rebind = (
   tx: HostDatabaseSession,
   move: TransferMove,
-  { review, expected, native, paths }: TransferCommit,
+  { review, targetDirectory: workingDirectory, expected, native, paths }: TransferCommit,
 ) =>
   Effect.gen(function* () {
     const { snapshot: current, saved, messages } = yield* family(tx, move);
     if (
       JSON.stringify(current) !== JSON.stringify(expected) ||
-      current.runnerId !== move.sourceRunnerId ||
-      !review.worktree
+      current.runnerId !== move.sourceRunnerId
     )
       return yield* invalid(
         "Ownership, members or queued messages changed. Review the move again.",
       );
     const { owner, ids, runnerId: source } = current;
     const workspaceId = move.workspaceId;
-    const runnerId = move.targetRunnerId,
-      workingDirectory = review.worktree.targetDirectory;
+    const runnerId = move.targetRunnerId;
     if (native.length) {
       const [conflict] = yield* transferSessionOwners(
         tx,
@@ -106,19 +104,23 @@ export const rebind = (
         );
       else if (member.chatId) {
         const id = member.chatId;
-        const target = review.worktree;
         yield* tx.execute(
           (d) =>
             d
               .update(chats)
               .set({
                 ...update,
-                executionKind: "local_worktree",
                 worktreeState: "present",
-                worktreeOrigin: id === owner.sessionId ? "created_for_session" : null,
-                branchName: target.destinationBranch,
-                targetBranch: target.comparison?.branch ?? null,
-                targetRemote: target.comparison?.remote ?? null,
+                ...(review.worktree
+                  ? {
+                      executionKind: "local_worktree" as const,
+                      worktreeOrigin:
+                        id === owner.sessionId ? ("created_for_session" as const) : null,
+                      branchName: review.worktree.destinationBranch,
+                      targetBranch: review.worktree.comparison?.branch ?? null,
+                      targetRemote: review.worktree.comparison?.remote ?? null,
+                    }
+                  : { executionKind: "session_folder" as const }),
               })
               .where(
                 and(

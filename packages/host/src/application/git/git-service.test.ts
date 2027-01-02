@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import {
   createFilesystemPortTestDouble,
   createGitPortTestDouble,
@@ -803,6 +804,7 @@ describe("createGitWorktreeCreationService", () => {
         filesystem: createFilesystemPortTestDouble({}),
         worktreeBases: createTestWorktreeBases(),
         checkouts,
+        sessionFolders: createSessionFoldersTestDouble(),
       }),
       worktreeFiles: createFakeWorktreeFiles(calls),
       settings: { files: createRepositoryFilesAdapter(), checkouts },

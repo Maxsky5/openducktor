@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { describe, expect, test } from "bun:test";
 import {
   checkoutBinding,
@@ -145,6 +146,7 @@ const createHarness = (
     shutdown: () => Effect.void,
   };
   const service = createUsageReportService({
+    sessionFolders: createSessionFoldersTestDouble(),
     index,
     runtimeProfileService: createTestRuntimeProfileService({
       readAgentRuntimes: () => agentRuntimes,
@@ -350,6 +352,7 @@ describe("createUsageReportService", () => {
   test("synchronizes enabled runtimes before workspace folders load", async () => {
     const enabledUpdates: (readonly RuntimeKind[])[] = [];
     const service = createUsageReportService({
+      sessionFolders: createSessionFoldersTestDouble(),
       index: {
         beginReadScope: () => ({
           syncEnabledRuntimes: (runtimes) =>

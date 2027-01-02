@@ -258,6 +258,8 @@ export type LoadAgentSessionTodosInput = RuntimePolicyBoundSessionRef;
 
 export type LoadAgentRuntimeCatalogInput =
   import("@openducktor/contracts").AgentRuntimeLoadCatalogInput & {
+    /** The runner gives each adapter a folder, also for a No project draft without one. */
+    readonly workingDirectory: string;
     /**
      * Receives the catalog without the prompts of MCP servers that still connect, when the runtime
      * has it before the complete catalog. The read still returns the complete catalog.

@@ -1,5 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { runnerSecretSchema } from "@openducktor/contracts";
+import {
+  isNoProjectWorkspace,
+  NO_PROJECT_WORKSPACE_ID,
+  runnerSecretSchema,
+  type RunnerWorkspaceRef,
+} from "@openducktor/contracts";
 import { and, eq, isNull, lte } from "drizzle-orm";
 import { Clock, Effect, Redacted } from "effect";
 import { runnerFailure } from "../../application/runners/runner-failure";
@@ -13,6 +18,7 @@ import {
   runnerJournalCursors as cursors,
   runnerRegistrationTokens as tokens,
   workspaceRunners,
+  workspaces,
 } from "./sqlite-host-settings-schema";
 import { previewRunnerRemoval, removeRunner } from "./sqlite-runner-removal";
 import type { SqliteHostDatabaseProvider } from "./sqlite-task-repository-context";
@@ -70,9 +76,33 @@ const authorize = (
       admittedHash !== runner.credentialHash
     )
       return yield* runnerFailure(runnerId, "runner_revoked");
-    if (workspaceId !== undefined && runner.binding === null)
+    // Each registered runner can hold session folders, so No project has no saved binding.
+    if (workspaceId !== undefined && !isNoProjectWorkspace(workspaceId) && runner.binding === null)
       return yield* runnerFailure(runnerId, "checkout_missing");
   });
+
+/** The bindings of No project after its first use: each runner that is not revoked. */
+const noProjectBindings = (
+  session: HostDatabaseSession,
+  { workspaceId, runnerId }: Partial<RunnerWorkspaceRef>,
+) =>
+  workspaceId !== undefined && !isNoProjectWorkspace(workspaceId)
+    ? Effect.succeed([])
+    : session.execute(
+        (db) =>
+          db
+            .select({ workspaceId: workspaces.workspaceId, runnerId: runners.runnerId })
+            .from(runners)
+            .innerJoin(workspaces, eq(workspaces.workspaceId, NO_PROJECT_WORKSPACE_ID))
+            .where(
+              and(
+                isNull(runners.revokedAtMs),
+                runnerId === undefined ? undefined : eq(runners.runnerId, runnerId),
+              ),
+            )
+            .orderBy(runners.runnerId),
+        "runner.listNoProjectBindings",
+      );
 
 const registration = (session: HostDatabaseSession, runnerId: string) =>
   session
@@ -110,24 +140,28 @@ export const createSqliteRunnerRegistrations = (
           "runner.list",
         ),
       ),
-    listBindings: ({ workspaceId, runnerId } = {}) =>
+    listBindings: (scope = {}) =>
       read("runner.listBindings", (session) =>
-        session.execute(
-          (db) =>
-            db
-              .select()
-              .from(workspaceRunners)
-              .where(
-                and(
-                  workspaceId === undefined
-                    ? undefined
-                    : eq(workspaceRunners.workspaceId, workspaceId),
-                  runnerId === undefined ? undefined : eq(workspaceRunners.runnerId, runnerId),
-                ),
-              )
-              .orderBy(workspaceRunners.workspaceId, workspaceRunners.runnerId),
-          "runner.listBindings",
-        ),
+        Effect.gen(function* () {
+          const { workspaceId, runnerId } = scope;
+          const saved = yield* session.execute(
+            (db) =>
+              db
+                .select()
+                .from(workspaceRunners)
+                .where(
+                  and(
+                    workspaceId === undefined
+                      ? undefined
+                      : eq(workspaceRunners.workspaceId, workspaceId),
+                    runnerId === undefined ? undefined : eq(workspaceRunners.runnerId, runnerId),
+                  ),
+                )
+                .orderBy(workspaceRunners.workspaceId, workspaceRunners.runnerId),
+            "runner.listBindings",
+          );
+          return [...saved, ...(yield* noProjectBindings(session, scope))];
+        }),
       ),
     authorize: (authority, workspaceId) =>
       read("runner.authorize", (session) => authorize(session, authority, workspaceId)),

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   customAgentRoleInputSchema,
   workspaceSessionExecutionTargetSchema,
+  workspaceSessionReadDirectory,
   workspaceSessionSchema,
 } from "./workspace-session-schemas";
 
@@ -40,6 +41,23 @@ describe("Workspace Session contracts", () => {
     ).toBeNull();
     expect(workspaceSessionSchema.safeParse({ ...session(), externalSessionId: "" }).success).toBe(
       false,
+    );
+  });
+  test("only a No project session that did not start has no folder for its reads", () => {
+    const folder = {
+      executionTarget: {
+        kind: "session_folder",
+        workingDirectory: "/data/session-folders/one",
+        folderState: "present",
+      },
+    } as const;
+    expect(workspaceSessionReadDirectory({ ...folder, externalSessionId: null })).toBeNull();
+    expect(workspaceSessionReadDirectory({ ...folder, externalSessionId: "native" })).toBe(
+      "/data/session-folders/one",
+    );
+    const { executionTarget } = workspaceSessionSchema.parse(session());
+    expect(workspaceSessionReadDirectory({ executionTarget, externalSessionId: null })).toBe(
+      executionTarget.workingDirectory,
     );
   });
   test("accepts an untitled session without a Role or selected model", () => {

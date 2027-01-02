@@ -5,7 +5,7 @@ import {
   type RuntimeSessionScope,
   isWorkflowDesignerSessionScope,
   ODT_MCP_SERVER_NAME,
-  ODT_MCP_TOOL_NAMES,
+  odtToolNamesForRepositoryScope,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
 } from "@openducktor/contracts";
 import {
@@ -55,7 +55,7 @@ export const antigravityManagedMcpServers = (
     sessionScope.subagent?.binding.mcpTools ??
     (sessionScope.kind === "workflow"
       ? resolveWorkflowRolePolicy({ ...sessionScope, externalSessionId }).tools
-      : ODT_MCP_TOOL_NAMES);
+      : odtToolNamesForRepositoryScope(sessionScope));
   const servers = [
     toHttpMcpServer(ODT_MCP_SERVER_NAME, {
       ...server.environment,

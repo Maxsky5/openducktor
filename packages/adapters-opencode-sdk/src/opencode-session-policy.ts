@@ -53,7 +53,7 @@ export const resolveOpencodeSessionPolicy = (
         }
       : {
           permission: [
-            ...buildRepositoryScopedPermissionRules(),
+            ...buildRepositoryScopedPermissionRules(sessionScope),
             ...buildWorkflowsToolPermissionRules(isWorkflowDesignerSessionScope(sessionScope)),
           ],
         };

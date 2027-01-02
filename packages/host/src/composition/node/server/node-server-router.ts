@@ -86,7 +86,11 @@ export function createNodeServerRouter(
     logFailure,
   });
   const hostRouterLifecycle = createNodeHostRouterLifecycle({
-    initializeAdmission: createWorkflowObservationInitializer(workspaceAdmissionService, live),
+    initializeAdmission: createWorkflowObservationInitializer(
+      workspaceAdmissionService,
+      live,
+      ports.runners.registry,
+    ),
     shutdownWorkspaceImports: workspaceChats.workspaceSessionImports.shutdown,
     shutdownWorkspaceSessionPersistence: workspaceSessions.persistence.shutdown,
     drainSessionFacts: () =>

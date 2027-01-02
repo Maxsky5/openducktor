@@ -9,11 +9,19 @@ import {
   settingsSnapshotSchema,
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { CATALOGS } from "@openducktor/product-scenes/sample/models";
 import { DEMO_RUNTIME_KINDS, isDemoRuntimeKind } from "./demo-models";
+import { withoutGit } from "./demo-no-project";
 import { runtimeIdOf } from "./demo-sessions";
 import { DEMO_DONE_VISIBLE_DAYS } from "./demo-tasks";
-import { DEMO_HOST_INSTANCE_ID, DEMO_RUNNER_ID, type DemoWorld, findWorkspace } from "./demo-world";
+import {
+  DEMO_HOST_INSTANCE_ID,
+  DEMO_RUNNER_ID,
+  demoRunners,
+  type DemoWorld,
+  findWorkspace,
+} from "./demo-world";
 
 /** The ID of a provider of the fictional catalogs, such as `kestrel-ai`. */
 const providerIdOf = (provider: string): string =>
@@ -153,23 +161,7 @@ export const createDemoWorkspaceHandlers = (world: DemoWorld) => {
 
   return {
     runtimeDefinitionsList: async () => Object.values(RUNTIME_DESCRIPTORS_BY_KIND),
-    runnersList: async () => ({
-      serverId: "0d3e0000-0000-4000-8000-000000000002",
-      hostInstanceId: DEMO_HOST_INSTANCE_ID,
-      revision: 0,
-      runners: [
-        {
-          runnerId: DEMO_RUNNER_ID,
-          kind: "embedded",
-          displayName: "Demo computer",
-          status: "online",
-          platform: "darwin",
-          appVersion: "demo",
-          instanceId: DEMO_HOST_INSTANCE_ID,
-          capabilities: [],
-        },
-      ],
-    }),
+    runnersList: async () => demoRunners(world),
     runtimeStatus: async () => ({
       hostInstanceId: DEMO_HOST_INSTANCE_ID,
       runtimes: DEMO_RUNTIME_KINDS.map(runtimeStatus),
@@ -294,7 +286,8 @@ export const createDemoWorkspaceHandlers = (world: DemoWorld) => {
     },
     filesystemRefreshTree: async (input) => {
       const { workspace, checkout } = checkoutOf(findWorkspaceOf(input.rootPath), input.rootPath);
-      return workspace.repository.fileTree(checkout, input.targetBranch ?? null);
+      const tree = workspace.repository.fileTree(checkout, input.targetBranch ?? null);
+      return hasRepository(workspace.record) ? tree : withoutGit(tree);
     },
     filesystemReadTextFile: async (input) => {
       const { workspace, checkout } = checkoutOf(findWorkspaceOf(input.rootPath), input.rootPath);

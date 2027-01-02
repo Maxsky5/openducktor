@@ -1,4 +1,4 @@
-import type { RepoConfig } from "@openducktor/contracts";
+import { isNoProjectWorkspace, type RepoConfig } from "@openducktor/contracts";
 import {
   buildNamingPrompt,
   promptSettingsOf,
@@ -10,6 +10,7 @@ import { cleanNamingAnswer } from "../../domain/naming/naming-output";
 import { requireCheckout } from "../../domain/workspace-checkout";
 import { errorMessage } from "../../effect/host-errors";
 import type { AgentTextGenerationPort } from "../../ports/agent-text-generation-port";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 
 /** One naming request waits at most this long, because work waits for the name. */
@@ -24,6 +25,8 @@ export type NamingRepoConfig = Pick<
 export type NamingRequest<K extends NamingKind> = {
   /** The workspace settings at the start of naming. */
   repoConfig: NamingRepoConfig;
+  /** The folder of a No project session. Another session uses the checkout of its workspace. */
+  sessionFolder?: string | null | undefined;
   kind: K;
   workText: string;
 };
@@ -54,7 +57,12 @@ export const createNamingService = ({
   textGeneration: Pick<AgentTextGenerationPort, "generateJson">;
   settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
 }): NamingService => ({
-  generate: <K extends NamingKind>({ repoConfig, kind, workText }: NamingRequest<K>) =>
+  generate: <K extends NamingKind>({
+    repoConfig,
+    sessionFolder,
+    kind,
+    workText,
+  }: NamingRequest<K>) =>
     Effect.gen(function* () {
       const model = repoConfig.namingModel;
       if (!model) return { status: "disabled" } as const;
@@ -65,11 +73,14 @@ export const createNamingService = ({
             buildNamingPrompt({ kind, workText, settings: promptSettingsOf(global, repoConfig) }),
           catch: (cause) => new Error(errorMessage(cause)),
         });
-        const checkout = yield* requireCheckout(repoConfig);
+        const { runnerId, repoPath } =
+          isNoProjectWorkspace(repoConfig.workspaceId) && sessionFolder
+            ? { runnerId: yield* selectedRunnerId, repoPath: sessionFolder }
+            : yield* requireCheckout(repoConfig);
         const answer = yield* textGeneration.generateJson({
-          runnerId: checkout.runnerId,
+          runnerId,
           workspaceId: repoConfig.workspaceId,
-          repoPath: checkout.repoPath,
+          repoPath,
           model,
           instructions,
           prompt,

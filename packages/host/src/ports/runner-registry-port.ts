@@ -1,9 +1,10 @@
-import type {
-  RunnerRegistration,
-  RunnerCredential,
-  RunnersListResult,
-  RunnerSummary,
-  RunnerTokenIssued,
+import {
+  runnerSupportsWorkspace,
+  type RunnerCredential,
+  type RunnerRegistration,
+  type RunnersListResult,
+  type RunnerSummary,
+  type RunnerTokenIssued,
 } from "@openducktor/contracts";
 import { runnerCandidates } from "@openducktor/core";
 import { Context, Effect } from "effect";
@@ -91,9 +92,20 @@ export const checkoutCandidates = (registry: RunnerRegistryPort, workspaceId: st
     return runnerCandidates(runners, bindings);
   });
 
-export const onlineCheckoutIds = (registry: RunnerRegistryPort, workspaceId: string) =>
+/**
+ * The online runners for a read over all runners of a workspace. A runner without session folders
+ * has no session of No project, so such a read leaves it out. An explicit use of it still fails.
+ */
+export const onlineCheckouts = (registry: RunnerRegistryPort, workspaceId: string) =>
   checkoutCandidates(registry, workspaceId).pipe(
     Effect.map((candidates) =>
-      candidates.filter((row) => row.status === "online").map(({ runnerId }) => runnerId),
+      candidates.filter(
+        (runner) => runner.status === "online" && runnerSupportsWorkspace(runner, workspaceId),
+      ),
     ),
+  );
+
+export const onlineCheckoutIds = (registry: RunnerRegistryPort, workspaceId: string) =>
+  onlineCheckouts(registry, workspaceId).pipe(
+    Effect.map((runners) => runners.map(({ runnerId }) => runnerId)),
   );

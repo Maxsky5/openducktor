@@ -81,11 +81,7 @@ export function createSideChatDelivery(
         Effect.sync(() =>
           deps.runBackground(
             Effect.gen(function* () {
-              const outcome = yield* generateChatTitle(
-                deps.naming,
-                row.workspaceId,
-                Effect.succeed(text),
-              );
+              const outcome = yield* generateChatTitle(deps.naming, target, Effect.succeed(text));
               if (outcome.status === "failed")
                 return yield* report(
                   target,

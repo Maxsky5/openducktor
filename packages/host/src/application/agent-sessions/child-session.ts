@@ -1,4 +1,4 @@
-import { checkoutForRunner } from "@openducktor/contracts";
+import { checkoutForRunner, isNoProjectWorkspace } from "@openducktor/contracts";
 import type {
   AgentChatRef,
   AgentSessionControlSummary,
@@ -27,11 +27,11 @@ export const resolveChildOwnershipScope = (
       catalog.openWorkspaces.find((item) => item.workspaceId === workspaceId),
       runnerId,
     );
-    if (!checkout) return yield* stale();
+    if (!checkout && !isNoProjectWorkspace(workspaceId)) return yield* stale();
     return yield* resolveRuntimeOwnershipScopeInCatalog(deps.checkoutReads, catalog, {
       workspaceId,
       runnerId,
-      repoPath: checkout.repoPath,
+      repoPath: checkout?.repoPath ?? null,
     });
   });
 

@@ -1,4 +1,8 @@
-import { checkoutForRunner, type WorkspaceCatalog } from "@openducktor/contracts";
+import {
+  checkoutForRunner,
+  NO_PROJECT_WORKSPACE_NAME,
+  type WorkspaceCatalog,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { CheckoutReadPort } from "../../ports/checkout-read-port";
@@ -13,10 +17,10 @@ export type RuntimeOwnershipScopeDependencies = {
   checkoutReads: Pick<CheckoutReadPort, "readCommonDirectories">;
 };
 
-/** A workspace and its canonical checkout folder. */
+/** A workspace and its canonical checkout folder, which is null only for No project. */
 export type WorkspaceCheckoutScope = WorkspaceSessionStoreScope & {
   runnerId: string;
-  repoPath: string;
+  repoPath: string | null;
 };
 
 /** An ownership scope with the name of each workspace, for messages about a foreign owner. */
@@ -50,6 +54,12 @@ export const resolveRuntimeOwnershipScopeInCatalog = (
   scope: WorkspaceCheckoutScope,
 ): Effect.Effect<NamedRuntimeOwnershipScope, HostError> =>
   Effect.gen(function* () {
+    // A session folder belongs to no repository, so no other workspace shares its conversations.
+    if (scope.repoPath === null)
+      return {
+        catalogRevision: catalog.catalogRevision,
+        workspaces: [{ workspaceId: scope.workspaceId, workspaceName: NO_PROJECT_WORKSPACE_NAME }],
+      };
     const workspaces = [
       ...catalog.openWorkspaces,
       ...catalog.closedWorkspaces,

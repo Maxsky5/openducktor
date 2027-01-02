@@ -247,7 +247,7 @@ export const register = async (server: Server, runnerId: string, repoPath: strin
   const setup = await run(
     server.dispatch("workspace_provider_setup_begin", { runnerId, kind: "folder", repoPath }),
   );
-  await run(
+  const { error } = await run(
     server.dispatch("workspace_provider_setup_commit", {
       setupId: setup.setupId,
       revision: setup.revision,
@@ -257,5 +257,6 @@ export const register = async (server: Server, runnerId: string, repoPath: strin
       agentDefaults: {},
     }),
   );
+  if (error) throw new Error(error);
   return "demo";
 };

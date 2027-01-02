@@ -3,6 +3,7 @@ import type {
   AgentCatalogPort,
   AgentSessionHistoryPort,
   AgentSessionMcpStatusPort,
+  LoadAgentRuntimeCatalogInput,
   UsageLimitRecovery,
   UsageLimitStop,
 } from "@openducktor/core";
@@ -27,10 +28,18 @@ type NativeAgentRuntimeQueryPort = {
 type HostQueryResponse<Method extends keyof NativeAgentRuntimeQueries> =
   Method extends "loadRuntimeCatalog" ? AgentRuntimeCatalog : NativeQueryResponse<Method>;
 
+type HostQueryInput<Method extends keyof NativeAgentRuntimeQueries> =
+  Method extends "loadRuntimeCatalog"
+    ? Omit<LoadAgentRuntimeCatalogInput, "workingDirectory"> & {
+        /** Absent only for a No project draft. */
+        readonly workingDirectory?: string | undefined;
+      }
+    : Parameters<NativeAgentRuntimeQueries[Method]>[0];
+
 /** Application reads. Catalog failures carry user-facing messages. */
 export type AgentRuntimeQueryPort = {
   readonly [Method in keyof NativeAgentRuntimeQueries]: (
-    input: Parameters<NativeAgentRuntimeQueries[Method]>[0],
+    input: HostQueryInput<Method>,
   ) => Effect.Effect<HostQueryResponse<Method>, RuntimeQueryError>;
 };
 

@@ -24,7 +24,6 @@ import {
   type WorkspaceSessionNaming,
   type WorkspaceSessionNamingDependencies,
 } from "./workspace-session-naming";
-import { requireCheckout } from "../../domain/workspace-checkout";
 import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
 import { storeEffect } from "./workspace-session-store-effect";
 import type {
@@ -36,6 +35,7 @@ import {
   findWorkspaceSessionOwner,
   type ReadOpenSessionWorkspace,
 } from "./workspace-session-runtime-owners";
+import { readWorkspaceRepoPath } from "./workspace-repo-path";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import type { SessionMcpService } from "../agent-assets/session-mcp-service";
 import type {
@@ -149,8 +149,11 @@ export const createWorkspaceSessionRuntimePersistence = ({
       const known = yield* find(runtimeRef);
       if (!known) return null;
       yield* requireActive(known.session);
-      const repo = yield* settings.getLocalRepoConfig(known.ref.workspaceId);
-      const { repoPath } = yield* requireCheckout(repo, known.session.runnerId);
+      const repoPath = yield* readWorkspaceRepoPath(
+        settings,
+        known.ref.workspaceId,
+        known.session.runnerId,
+      );
       yield* checkoutReads.validateSessionTarget(repoPath, known.session.executionTarget);
       return known;
     });

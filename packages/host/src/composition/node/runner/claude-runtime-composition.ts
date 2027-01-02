@@ -1,5 +1,5 @@
 import { toHostOperationError } from "../../../effect/host-errors";
-import { createCheckoutPathResolver } from "../shared/node-checkout-path";
+import { readWorkspaceRepoPath } from "../../../application/workspaces/workspace-repo-path";
 import { createClaudeAgentAssets } from "../../../adapters/agent-assets/claude-agent-asset-behavior";
 import { createClaudeTextGeneration } from "../../../adapters/claude/claude-text-generation";
 import type { RuntimeProfileId } from "@openducktor/contracts";
@@ -67,9 +67,6 @@ export const createClaudeRuntimeComposition = ({
   toolDiscovery,
   workingDirectoryDependencies,
 }: CreateClaudeRuntimeCompositionInput): ClaudeRuntimeComposition => {
-  const resolveCheckoutPath = createCheckoutPathResolver(
-    workingDirectoryDependencies.workspaceSettingsService,
-  );
   const sessionStoresByRuntimeId = new Map<string, ClaudeSessionStore>();
   const prepareLiveSessionAdapter: Parameters<
     typeof createClaudeRuntimeStarter
@@ -82,7 +79,10 @@ export const createClaudeRuntimeComposition = ({
     sessionStoresByRuntimeId.set(runtime.runtimeId, sessionStore);
     const service = createClaudeAgentSdkService({
       resolveCheckoutPath: (workspaceId) =>
-        resolveCheckoutPath(workspaceId).pipe(
+        readWorkspaceRepoPath(
+          workingDirectoryDependencies.workspaceSettingsService,
+          workspaceId,
+        ).pipe(
           Effect.mapError((cause) => toHostOperationError(cause, "claude.resolveCheckoutPath")),
         ),
       claudeExecutablePath,

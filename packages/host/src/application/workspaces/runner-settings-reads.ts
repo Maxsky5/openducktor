@@ -1,6 +1,7 @@
 import { observeOnlineRunner, VIEW_WAIT_MS } from "../runners/observe-online-runner";
 import {
   checkoutBinding,
+  isNoProjectWorkspace,
   type RunnerSummary,
   type RunnerWorkspaceRef,
   type GlobalConfig,
@@ -67,13 +68,15 @@ const inventoryReader =
   (workspaceId?: string) =>
     Effect.gen(function* () {
       const selected = yield* CurrentRunner;
-      const [bindings, { runners }] = yield* Effect.all(
+      const [allBindings, { runners }] = yield* Effect.all(
         [
           registry.listBindings(workspaceId === undefined ? undefined : { workspaceId }),
           registry.list(),
         ],
         { concurrency: 2 },
       );
+      // No project has no checkout on any runner.
+      const bindings = allBindings.filter((row) => !isNoProjectWorkspace(row.workspaceId));
       const needed = new Set(bindings.map((row) => row.runnerId));
       // Settings also shows the selected runner's profiles before its first checkout.
       if (workspaceId === undefined && selected) needed.add(selected.authority.runnerId);

@@ -1,5 +1,7 @@
 import {
+  type AgentSessionRepositoryScope,
   ODT_MCP_TOOL_NAMES,
+  odtToolNamesForRepositoryScope,
   ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
   ODT_WORKFLOW_DESIGNER_TOOLS,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
@@ -36,9 +38,13 @@ export const buildRoleScopedPermissionRules = (
   ];
 };
 
-/** A repository session allows every ODT tool. A workflow session allows only the tools of its role. */
-export const buildRepositoryScopedPermissionRules = (): OpencodePermissionRule[] =>
-  buildToolRules(ODT_MCP_TOOL_NAMES);
+/**
+ * A repository session allows every ODT tool that its workspace supports. A workflow session allows
+ * only the tools of its role.
+ */
+export const buildRepositoryScopedPermissionRules = (
+  scope: Pick<AgentSessionRepositoryScope, "workspaceId">,
+): OpencodePermissionRule[] => buildToolRules(odtToolNamesForRepositoryScope(scope));
 
 /** Denies every ODT tool except `allowedTools`. */
 const buildToolRules = (allowedTools: readonly string[]): OpencodePermissionRule[] => {

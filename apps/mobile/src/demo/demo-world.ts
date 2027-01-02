@@ -1,11 +1,14 @@
-import type {
-  AgentSessionRecord,
-  CustomAgentRole,
-  GitTargetBranch,
-  RepoConfig,
-  SourceIssue,
-  TaskRecordData,
-  WorkspaceRecord,
+import {
+  type AgentSessionRecord,
+  type CustomAgentRole,
+  type GitTargetBranch,
+  isNoProjectWorkspace,
+  type RepoConfig,
+  RUNNER_SESSION_FOLDERS_CAPABILITY,
+  type RunnersListResult,
+  type SourceIssue,
+  type TaskRecordData,
+  type WorkspaceRecord,
 } from "@openducktor/contracts";
 import type { DemoClock } from "./demo-clock";
 import type { DemoEvents } from "./demo-host-connection";
@@ -82,7 +85,9 @@ type DemoResources = Map<string, { mime: string; base64: string }>;
 export type DemoWorld = {
   readonly clock: DemoClock;
   readonly events: DemoEvents;
+  /** The open workspaces. No project joins them with its first session. */
   readonly workspaces: Map<string, DemoWorkspace>;
+  readonly noProject: DemoWorkspace;
   readonly resources: DemoResources;
   /** The custom agent roles of the New Session sheet. */
   readonly customRoles: CustomAgentRole[];
@@ -97,10 +102,39 @@ export type DemoWorld = {
 };
 
 export const findWorkspace = (world: DemoWorld, workspaceId: string): DemoWorkspace => {
-  const workspace = world.workspaces.get(workspaceId);
+  const workspace = isNoProjectWorkspace(workspaceId)
+    ? world.noProject
+    : world.workspaces.get(workspaceId);
   if (!workspace) throw new Error(`The demo has no workspace ${workspaceId}. Reset the demo.`);
   return workspace;
 };
+
+/** Lists No project with the open workspaces at its first session, and tells the views. */
+export const openNoProject = (world: DemoWorld): void => {
+  const { workspaceId } = world.noProject.record;
+  if (world.workspaces.has(workspaceId)) return;
+  world.workspaces.set(workspaceId, world.noProject);
+  world.events.runnersChanged({ ...demoRunners(world), bindingsChanged: true });
+};
+
+/** The runner list of the demo host. Its revision grows when No project joins the workspaces. */
+export const demoRunners = ({ noProject, workspaces }: DemoWorld): RunnersListResult => ({
+  serverId: "0d3e0000-0000-4000-8000-000000000002",
+  hostInstanceId: DEMO_HOST_INSTANCE_ID,
+  revision: workspaces.has(noProject.record.workspaceId) ? 1 : 0,
+  runners: [
+    {
+      runnerId: DEMO_RUNNER_ID,
+      kind: "embedded",
+      displayName: "Demo computer",
+      status: "online",
+      platform: "darwin",
+      appVersion: "demo",
+      instanceId: DEMO_HOST_INSTANCE_ID,
+      capabilities: [RUNNER_SESSION_FOLDERS_CAPABILITY],
+    },
+  ],
+});
 
 export const findTask = (workspace: DemoWorkspace, taskId: string): DemoTask => {
   const task = workspace.tasks.get(taskId);

@@ -1,4 +1,8 @@
-import type { RunnerSummary, RunnersListResult } from "@openducktor/contracts";
+import {
+  runnerSupportsWorkspace,
+  type RunnerSummary,
+  type RunnersListResult,
+} from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import { createSerialLane } from "../../effect/serial-gate";
@@ -139,7 +143,10 @@ export const createRunnerRegistry = ({
       yield* check(entry.connection, workspaceId);
       if (entryOf(entry.connection)?.status !== "online")
         return yield* runnerFailure(runnerId, "runner_recovering");
-      if (capability && !entry.connection.capabilities.includes(capability))
+      if (
+        (capability && !entry.connection.capabilities.includes(capability)) ||
+        (workspaceId !== undefined && !runnerSupportsWorkspace(entry.connection, workspaceId))
+      )
         return yield* runnerFailure(runnerId, "function_unavailable");
       return entry.connection;
     });

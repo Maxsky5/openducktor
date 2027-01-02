@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../../test-support/session-folders";
 import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -193,6 +194,7 @@ export const createRunnerEnvironment = (
     worktreeFiles,
     remoteFetch,
     worktreeStart,
+    sessionFolders: createSessionFoldersTestDouble(),
     runners,
     lifecycle,
     runnerId,

@@ -6,6 +6,14 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
+import type { WorktreeOrigin } from "../../ports/workspace-session-store-port";
+import type { HostDatabaseSession } from "./sqlite-host-database-schema";
+import { requireWorkspaceTarget } from "../../domain/workspace-sessions/workspace-session-target";
+import {
+  encodeWorkspaceSessionRecord,
+  validateWorkspaceSessionRecord,
+} from "./sqlite-workspace-session-reads";
+import { workspaceSessions } from "./sqlite-workspace-session-schema";
 
 // The record changes of the Workspace Session store that have rules of their own.
 
@@ -29,3 +37,26 @@ export const withPullRequestMergeAction = (
   const { pullRequestMergeAction: _previous, ...rest } = session;
   return action === null ? rest : { ...rest, pullRequestMergeAction: action };
 };
+
+/** Checks and inserts a new record in the transaction of the caller. */
+export const insertWorkspaceSession = (
+  transaction: HostDatabaseSession,
+  input: {
+    workspaceId: string;
+    session: WorkspaceSession;
+    worktreeOrigin?: WorktreeOrigin | undefined;
+  },
+) =>
+  Effect.gen(function* () {
+    const record = yield* validateWorkspaceSessionRecord(input.session);
+    yield* requireWorkspaceTarget(input.workspaceId, record.executionTarget);
+    yield* transaction.execute(
+      (database) =>
+        database.insert(workspaceSessions).values({
+          ...encodeWorkspaceSessionRecord(input.workspaceId, record),
+          worktreeOrigin: input.worktreeOrigin ?? null,
+        }),
+      "workspaceSessionStore.create",
+    );
+    return record;
+  });

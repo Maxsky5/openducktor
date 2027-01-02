@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import {
   workspaceCheckoutFixture,
   workspaceRecordFixture,
@@ -8,7 +9,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { WorkspaceProcessStopRequest } from "@openducktor/contracts";
+import { NO_PROJECT_WORKSPACE_ID, type WorkspaceProcessStopRequest } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createTaskBranchClaimsTestDouble } from "../../test-support/task-store-test-double";
 import { Effect } from "effect";
@@ -193,6 +194,8 @@ const createService = (
     /** A path whose read fails as a permission error does. */
     unreadablePath?: string;
     git?: typeof git;
+    /** The folder of a No project session, which replaces the repository workspace. */
+    sessionFolder?: string;
   } = {},
 ) =>
   createWorkspaceProcessService({
@@ -211,6 +214,9 @@ const createService = (
             )
           : Effect.sync(() => existsSync(path)),
     },
+    sessionFolders: createSessionFoldersTestDouble({
+      listFolders: () => Effect.succeed(options.sessionFolder ? [options.sessionFolder] : []),
+    }),
     settingsConfig: createCheckoutSettingsTestDouble({
       readConfig: () =>
         Effect.succeed({
@@ -256,12 +262,34 @@ const createService = (
           },
         ]),
     },
-    workspaceSessions: { listForWorktreeOwnership: () => Effect.succeed([chat()]) },
+    workspaceSessions: {
+      listForWorktreeOwnership: () =>
+        Effect.succeed([
+          options.sessionFolder
+            ? {
+                ...chat(),
+                workspaceId: NO_PROJECT_WORKSPACE_ID,
+                workingDirectory: options.sessionFolder,
+              }
+            : chat(),
+        ]),
+    },
     workspaceSettings: createWorkspaceSettingsServiceTestDouble({
       getWorkspaceCatalog: () =>
         Effect.succeed({
           catalogRevision: 1,
-          openWorkspaces: options.open === false ? [] : [workspace()],
+          openWorkspaces:
+            options.open === false
+              ? []
+              : options.sessionFolder
+                ? [
+                    workspaceRecordFixture({
+                      workspaceId: NO_PROJECT_WORKSPACE_ID,
+                      workspaceName: "No project",
+                      checkouts: [],
+                    }),
+                  ]
+                : [workspace()],
           closedWorkspaces: [],
           incompleteRemovals: [],
         }),
@@ -384,6 +412,23 @@ describe("workspace process service", () => {
       suggested: false,
     });
     expect(result.groups[0]?.processes[0]?.listeners[0]?.browser).toEqual({ kind: "non_web" });
+  });
+
+  test("shows a process in a repository inside a session folder under its session", async () => {
+    const sessionFolder = join(root, "session-folders", "chat-1");
+    const nested = join(sessionFolder, "app");
+    await mkdir(join(nested, ".git"), { recursive: true });
+    const { inspector } = createInspector({ processes: () => [process(101, nested)] });
+    const result = await Effect.runPromise(createService(inspector, { sessionFolder }).list());
+    expect(result.issues).toEqual([]);
+    expect(result.groups).toMatchObject([
+      {
+        kind: "session_folder",
+        checkoutPath: sessionFolder,
+        owners: [{ title: "Research chat" }],
+        processes: [{ pid: 101 }],
+      },
+    ]);
   });
 
   // The host process is PID 104. A launcher level and the runtime inherit its input pipe.

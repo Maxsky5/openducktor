@@ -8,6 +8,7 @@ import {
   type KanbanTaskCardView,
   type RepoConfig,
   type RemoteAccessSettings,
+  type RunnerWorkspaceRef,
   type RuntimeProfileSettings,
   repoConfigSchema,
   type SettingsSnapshot,
@@ -23,6 +24,7 @@ import {
   type WorkspaceRemovalPhase,
   type WorkspaceRemovalRecord,
   type WorkspaceRef,
+  type WorkspaceSession,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { FilesystemPort } from "../../ports/filesystem-port";
@@ -81,6 +83,13 @@ export type WorkspaceSettingsService = {
   listWorkspaces(): Effect.Effect<WorkspaceRecord[], WorkspaceSettingsError>;
   getWorkspaceCatalog(): Effect.Effect<WorkspaceCatalog, WorkspaceSettingsError>;
   addWorkspace(input: WorkspaceAddInput): Effect.Effect<WorkspaceRecord, WorkspaceSettingsError>;
+  /**
+   * Creates No project at its first use. With `firstSession`, it saves both in one transaction, so a
+   * failure saves neither. When No project exists, it saves nothing and `created` is false.
+   */
+  ensureNoProjectWorkspace(
+    firstSession?: WorkspaceSession,
+  ): Effect.Effect<{ readonly created: boolean }, WorkspaceSettingsError>;
   selectWorkspace(workspaceId: string): Effect.Effect<WorkspaceRecord, WorkspaceSettingsError>;
   closeWorkspace(workspaceId: string): Effect.Effect<WorkspaceCatalog, WorkspaceSettingsError>;
   reopenWorkspace(workspaceId: string): Effect.Effect<WorkspaceCatalog, WorkspaceSettingsError>;
@@ -328,10 +337,10 @@ export const saveAndReturnWorkspaceRecord = (
   workspaceId: string,
   checkout: WorkspaceCatalogCheckout | null,
   onRegistered?: (workspace: WorkspaceRecord) => void,
-  bind?: import("@openducktor/contracts").RunnerWorkspaceRef,
+  binding?: RunnerWorkspaceRef,
 ) =>
   Effect.gen(function* () {
-    const result = yield* settingsConfig.applyConfigChange(change, [workspaceId], bind);
+    const result = yield* settingsConfig.applyConfigChange(change, [workspaceId], { binding });
     const saved = result.config.workspaces[workspaceId];
     // The server committed the workspace. Report it before a failed preferences step, so that
     // the caller keeps the saved registration.

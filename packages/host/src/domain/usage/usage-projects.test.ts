@@ -57,6 +57,26 @@ describe("createUsageProjectGrouping", () => {
     expect(shared("/code/a/shared").key).toBe("path:/code/a/shared");
   });
 
+  test("counts all sessions of No project as one project, also in a repository that they created", () => {
+    const root = "/home/u/.odt/session-folders";
+    const noProject = createUsageProjectGrouping(
+      [
+        {
+          workspaceId: "no-project",
+          name: "No project",
+          repoPath: root,
+          roots: [root],
+          ownsNestedRepositories: true,
+        },
+      ],
+      [],
+      { ...NO_REPOSITORIES, fromGit: new Map([[`${root}/two/app`, `${root}/two/app`]]) },
+    );
+    for (const folder of ["/one", "/two", "/two/app"])
+      expect(noProject(root + folder).key).toBe("workspace:no-project");
+    expect(noProject("/home/u/.odt/worktrees/repo").key).toStartWith("path:");
+  });
+
   test("keeps a shared folder apart when it is also a repository", () => {
     const shared = createUsageProjectGrouping(
       [

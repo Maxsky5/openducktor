@@ -23,6 +23,11 @@ export type RuntimeCatalogRef = RuntimeWorkingDirectoryRef & {
   runtimeProfileId?: RuntimeProfileId | undefined;
 };
 
+/** The catalog scope of the host. A No project draft has no folder yet. */
+type RuntimeCatalogScopeRef = Omit<RuntimeCatalogRef, "workingDirectory"> & {
+  workingDirectory?: string | undefined;
+};
+
 export const RUNTIME_CATALOG_STALE_TIME_MS = 30 * 60_000;
 const RUNTIME_FILE_SEARCH_STALE_TIME_MS = 15_000;
 
@@ -39,13 +44,13 @@ export const runtimeCatalogQueryKeys = {
     runtimeKind,
     runtimeProfileId,
     workingDirectory,
-  }: RuntimeCatalogRef) =>
+  }: RuntimeCatalogScopeRef) =>
     [
       ...runtimeCatalogQueryKeys.repoCatalogScope(workspaceId),
       runnerId,
       runtimeKind,
       resolveRuntimeProfileId(runtimeKind, runtimeProfileId),
-      normalizeWorkingDirectory(workingDirectory),
+      workingDirectory === undefined ? null : normalizeWorkingDirectory(workingDirectory),
     ] as const,
   preview: (
     runnerId: string,
@@ -148,7 +153,7 @@ export const runtimeCatalogStaleTime = (query: {
  */
 export const showPartialRuntimeCatalog = (
   queryClient: QueryClient,
-  runtimeRef: RuntimeCatalogRef,
+  runtimeRef: RuntimeCatalogScopeRef,
   catalog: AgentRuntimeCatalog,
 ): void => {
   const queryKey = runtimeCatalogQueryKeys.catalog(runtimeRef);

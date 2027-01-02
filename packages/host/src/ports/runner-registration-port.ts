@@ -28,6 +28,10 @@ export type RunnerAuthority =
 
 export type RunnerRegistrationPort = {
   list(): Effect.Effect<Registration[], HostError>;
+  /**
+   * The workspaces of each runner. After its first use, No project belongs to each runner that is
+   * not revoked, without a saved binding.
+   */
   listBindings(scope?: Partial<RunnerWorkspaceRef>): Effect.Effect<RunnerWorkspaceRef[], HostError>;
   describe(
     authority: RunnerAuthority,

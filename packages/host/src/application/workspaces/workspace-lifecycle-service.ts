@@ -1,6 +1,7 @@
 import { checkoutConfigOf, joinRepoConfig } from "../../config/server-settings";
 import {
   checkoutForRunner,
+  isNoProjectWorkspace,
   type RepoConfig,
   type WorkspaceCatalog,
   type WorkspaceRemovalPhase,
@@ -136,6 +137,16 @@ type CreateWorkspaceLifecycleServiceInput = {
 
 const blockingActivityMessage = (blockers: WorkspaceActivityBlocker[]): string =>
   `Stop the running work before closing or removing this workspace: ${blockers.map(({ label }) => label).join("; ")}.`;
+
+const requireRepositoryWorkspace = (workspaceId: string, operation: "close" | "remove") =>
+  isNoProjectWorkspace(workspaceId)
+    ? Effect.fail(
+        new HostValidationError({
+          field: "workspaceId",
+          message: `OpenDucktor cannot ${operation} No project, because it is a system workspace. Archive its sessions instead.`,
+        }),
+      )
+    : Effect.void;
 
 export const createWorkspaceLifecycleService = ({
   activity,
@@ -393,6 +404,7 @@ export const createWorkspaceLifecycleService = ({
   return {
     closeWorkspace(input) {
       return Effect.gen(function* () {
+        yield* requireRepositoryWorkspace(input.workspaceId, "close");
         const saved = yield* requireSaved(input.workspaceId);
         if (saved.closed) {
           return yield* workspaceSettingsService.getWorkspaceCatalog();
@@ -454,6 +466,7 @@ export const createWorkspaceLifecycleService = ({
     },
     removeWorkspace(input) {
       return Effect.gen(function* () {
+        yield* requireRepositoryWorkspace(input.workspaceId, "remove");
         return yield* taskSessionLifecycleCoordinator.runWorkspaceLifecycle(
           input.workspaceId,
           "remove",

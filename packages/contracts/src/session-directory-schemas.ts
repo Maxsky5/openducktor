@@ -114,6 +114,8 @@ export const sessionDirectoryListInputSchema = z.strictObject({
    * other workspaces. A lookup by `sessionIds` ignores it.
    */
   allWorkspaces: z.boolean().optional(),
+  /** Leaves No project out of `allWorkspaces`. The host sets it for a client that cannot show it. */
+  hideNoProject: z.boolean().optional(),
   order: z.enum(["relevance", "recent"]),
   limit: z.number().int().min(1).max(SESSION_DIRECTORY_MAX_LIMIT),
   cursor: z.string().min(1).optional(),

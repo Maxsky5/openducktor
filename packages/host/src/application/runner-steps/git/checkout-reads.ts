@@ -5,6 +5,7 @@ import {
   type GitHistoryPageRequest,
   type GitReadContext,
   type GitTargetBranch,
+  isNoProjectWorkspace,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
@@ -18,6 +19,7 @@ import type {
 } from "../../../ports/checkout-read-port";
 import type { GitHistoryPageInput, GitPortError, MachineGitPort } from "../../../ports/git-port";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
+import type { MachineSessionFoldersPort } from "../../../ports/session-folders-port";
 import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
 import type { RunnerWorkspaceCheckoutsPort } from "../../../ports/workspace-checkouts-port";
 import { validateTaskSessionDirectory } from "../tasks/task-session-directory";
@@ -206,6 +208,7 @@ export type CheckoutReadMachinePorts = {
   worktreeBases: Pick<WorktreeBasesPort, "managedRoots">;
   /** The checkout records of the runner. */
   checkouts: Pick<RunnerWorkspaceCheckoutsPort, "read">;
+  sessionFolders: Pick<MachineSessionFoldersPort, "requireFolder" | "findInside">;
 };
 
 /**
@@ -217,6 +220,7 @@ export const createCheckoutReads = ({
   filesystem,
   worktreeBases,
   checkouts,
+  sessionFolders,
 }: CheckoutReadMachinePorts): MachineCheckoutReadPort => ({
   resolveGitDirectory: ({ repoPath, workingDir, readContext }) =>
     resolveGitWorkingDirectory(git, repoPath, workingDir, readContext),
@@ -224,15 +228,17 @@ export const createCheckoutReads = ({
     readComparisonTarget(git, workingDirectory, target),
   readHistoryPage: (workingDirectory, input) => readHistoryPage(git, workingDirectory, input),
   validateSessionTarget: (repoPath, target, readContext) =>
-    validateWorkspaceSessionTarget({ git }, repoPath, target, readContext),
+    validateWorkspaceSessionTarget({ git, sessionFolders }, repoPath, target, readContext),
   validateTaskSessionDirectory: (input) =>
     validateTaskSessionDirectory({ checkouts, filesystem, worktreeBases }, input),
   readCommonDirectories: (repoPath, peers) => readCheckoutCommonDirectories(git, repoPath, peers),
   resolveRepository: (repoPath) => resolveRepoPath(git, repoPath),
   requireRuntimeDirectory: ({ workspaceId, checkout, workingDirectory }) =>
-    requireRuntimeWorkingDirectoryOf(
-      { gitPort: git, filesystem, worktreeBases },
-      { workspaceId, checkouts: checkout ? [checkoutBinding(checkout)] : [] },
-      { workspaceId, workingDirectory },
-    ),
+    isNoProjectWorkspace(workspaceId)
+      ? sessionFolders.requireFolder(workingDirectory).pipe(Effect.asVoid)
+      : requireRuntimeWorkingDirectoryOf(
+          { gitPort: git, filesystem, worktreeBases },
+          { workspaceId, checkouts: checkout ? [checkoutBinding(checkout)] : [] },
+          { workspaceId, workingDirectory },
+        ),
 });

@@ -16,7 +16,7 @@ const guidance = {
   ],
   function_unavailable: [
     "does not support this operation.",
-    "Update the runner to use this feature.",
+    "Update OpenDucktor on this runner to use this feature.",
   ],
   outcome_unknown: [
     "disconnected before it reported the result.",

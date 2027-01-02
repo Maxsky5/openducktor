@@ -114,5 +114,9 @@ export const withWorktreeDirectoryRelease = ({
     },
   );
 
-  return { git: wrappedGit, worktreeFiles: wrappedWorktreeFiles };
+  return {
+    git: wrappedGit,
+    worktreeFiles: wrappedWorktreeFiles,
+    releaseDirectory: (directory: string) => releasePaths(adapterRegistry.list(), [directory]),
+  };
 };

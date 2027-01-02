@@ -1,3 +1,4 @@
+import { isNoProjectWorkspace } from "@openducktor/contracts";
 import { type Cause, Deferred, Effect, Exit, Ref } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
@@ -102,8 +103,15 @@ export const createTaskSyncLoop = ({
       );
   };
 
+  /** The workspaces with a task board. No project has no task and no pull request to sync. */
   const readOpenWorkspaceIds = () =>
-    settingsConfig.readWorkspaceCatalogSnapshot().pipe(Effect.map(openWorkspaceIdsOf));
+    settingsConfig
+      .readWorkspaceCatalogSnapshot()
+      .pipe(
+        Effect.map((catalog) =>
+          openWorkspaceIdsOf(catalog).filter((id) => !isNoProjectWorkspace(id)),
+        ),
+      );
 
   const syncWorkspace = (workspaceId: string, onFailure: OnSyncFailure) =>
     Effect.gen(function* () {

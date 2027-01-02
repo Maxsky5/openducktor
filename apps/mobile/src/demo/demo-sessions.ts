@@ -371,7 +371,7 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
             requestId: `${run.messageId}-permission`,
             requestType: "file_change",
             title: step.title,
-            summary: "The agent wants to change files in its worktree.",
+            summary: "The agent wants to change files in its folder.",
             affectedPaths: step.paths,
             tool: { name: "edit", title: step.title },
             mutation: "mutating",

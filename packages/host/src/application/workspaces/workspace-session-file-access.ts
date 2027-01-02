@@ -51,7 +51,11 @@ export const createWorkspaceSessionFileAccess = (
       return yield* dependencies.lifecycle.runWorktreeRead(
         guardPath,
         Effect.gen(function* () {
-          if (!(yield* dependencies.filesystem.exists(directory))) {
+          // The check of a session folder names a missing folder and its next action.
+          if (
+            target.kind !== "session_folder" &&
+            !(yield* dependencies.filesystem.exists(directory))
+          ) {
             return yield* invalidRoot(
               target.kind === "local_repo_root"
                 ? `The repository of this session is missing: ${directory}. Restore the repository at this path, or archive this session.`

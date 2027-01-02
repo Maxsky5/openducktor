@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { describe, expect, test } from "bun:test";
 import { type WorkspaceSession } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
@@ -58,6 +59,7 @@ const setup = (chat: WorkspaceSession = session) => {
         ),
       isRegisteredWorktree: (_repo, value) => Effect.succeed(state.registered.has(value)),
     }),
+    sessionFolders: createSessionFoldersTestDouble(),
     filesystem: { exists: (value) => Effect.succeed(state.existing.has(value)) },
     worktreeFiles: createWorktreeFilePortTestDouble({
       resolveWorktreeRemovalPath: (value) => Effect.succeed(value),

@@ -1,3 +1,4 @@
+import type { AgentRuntimeQueryPort } from "../../../ports/agent-runtime-query-port";
 import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { assignedTaskPlacement } from "../../../test-support/task-placement-test-double";
 import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
@@ -29,7 +30,6 @@ import { createRuntimeRegistryPort } from "../../tasks/test-support/task-workflo
 import { createTestRuntimeAdmissionGate } from "../../../test-support/runtime-admission-test-gate";
 import {
   type AgentModelCatalog,
-  type LoadAgentRuntimeCatalogInput,
   agentSessionRefKey,
   withModelAvailability,
 } from "@openducktor/core";
@@ -511,7 +511,7 @@ export const createLaunchHarness = async (
   const lifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   const descriptor = RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind];
   const readyProfileIds: string[] = [];
-  const catalogLoadInputs: LoadAgentRuntimeCatalogInput[] = [];
+  const catalogLoadInputs: Parameters<AgentRuntimeQueryPort["loadRuntimeCatalog"]>[0][] = [];
   const registry = createRuntimeRegistryPort({
     status: () =>
       Effect.succeed({

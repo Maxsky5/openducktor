@@ -7,6 +7,8 @@ import type {
   CheckoutBinding,
   MachineValues,
   LocalCheckoutValues,
+  RunnerWorkspaceRef,
+  WorkspaceSession,
 } from "@openducktor/contracts";
 import type { ServerAgentRuntimes } from "@openducktor/contracts/runner-link";
 import type { Effect } from "effect";
@@ -59,6 +61,13 @@ export type SettingsConfigChange = (
   current: ServerConfigEdit,
   catalog: readonly ServerCatalogRepo[],
 ) => ServerConfigEdit;
+/** The rows that save in the same transaction as a settings change. */
+type SettingsConfigAdditions = {
+  /** Binds a runner to a workspace of the change. */
+  readonly binding?: RunnerWorkspaceRef | undefined;
+  /** The first session of No project, which the change creates. */
+  readonly firstSession?: WorkspaceSession | undefined;
+};
 export type SettingsConfigPersistence = {
   shared: "unchanged" | "saved";
   preferences: "unchanged" | "saved" | { message: string };
@@ -180,7 +189,7 @@ export type SharedSettingsDatabase = {
   updateConfig(
     change: SettingsConfigChange,
     workspaceIds?: readonly string[],
-    bind?: import("@openducktor/contracts").RunnerWorkspaceRef,
+    additions?: SettingsConfigAdditions,
   ): Effect.Effect<
     {
       current: ServerConfig;
@@ -212,7 +221,7 @@ export type SettingsConfigPort = {
   applyConfigChange(
     change: SettingsConfigChange,
     workspaceIds?: readonly string[],
-    bind?: import("@openducktor/contracts").RunnerWorkspaceRef,
+    additions?: SettingsConfigAdditions,
   ): Effect.Effect<SettingsConfigCommit, SettingsConfigError>;
   bumpCatalogRevision(): Effect.Effect<void, SettingsConfigError>;
   updatePreferences(

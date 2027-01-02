@@ -50,9 +50,12 @@ export type MachineCheckoutReadPort = {
       page?: GitHistoryPageRequest["page"];
     },
   ): Effect.Effect<GitHistoryPage, GitPortError>;
-  /** The canonical folder of a saved session target that is still its checkout of the workspace. */
+  /**
+   * The canonical folder of a saved session target that is still its checkout of the workspace.
+   * `repoPath` is null only for a session folder.
+   */
   validateSessionTarget(
-    repoPath: string,
+    repoPath: string | null,
     target: WorkspaceSessionExecutionTarget,
     readContext?: GitReadContext,
   ): Effect.Effect<string, GitPortError>;

@@ -344,7 +344,8 @@ export const agentSessionLiveEnvelopeSchema = z.discriminatedUnion("type", [
        */
       type: z.literal("runtime_catalog_partial"),
       scope: agentSessionLiveScopeSchema.extend({
-        workingDirectory: nonEmptyStringSchema,
+        /** Absent for a No project draft, which has no folder yet. */
+        workingDirectory: nonEmptyStringSchema.optional(),
         runtimeProfileId: runtimeProfileIdSchema,
       }),
       catalog: agentRuntimeCatalogSchema,

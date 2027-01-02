@@ -41,6 +41,7 @@ import {
 } from "../../domain/workspace-sessions/workspace-session-role";
 import {
   createWorkspaceSessionRecordReader,
+  requireRepoPath,
   type WorkspaceSessionRecordReaderDependencies,
 } from "./workspace-session-record-reader";
 import {
@@ -127,7 +128,7 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
               });
             const parentExternalSessionId = source.externalSessionId;
             const sourcePath =
-              source.executionTarget.kind === "local_worktree"
+              source.executionTarget.kind !== "local_repo_root"
                 ? yield* deps.worktreeFiles.resolveWorktreeRemovalPath(
                     source.executionTarget.workingDirectory,
                   )
@@ -186,6 +187,7 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
                     });
                   if (input.destination.kind === "same_folder")
                     return yield* create({ ...source.executionTarget }, () => {});
+                  yield* requireRepoPath(ref);
                   const destination: WorkspaceSessionDestination = {
                     location: "local_worktree",
                     worktree: {
@@ -250,8 +252,8 @@ const forkAndSave = (
   input: {
     workspaceId: string;
     created: boolean;
-    /** The canonical checkout folder of the workspace. */
-    repoPath: string;
+    /** The canonical checkout folder of the workspace. Null only for No project. */
+    repoPath: string | null;
     id: string;
     /** The source session. Its runner also runs the fork. */
     source: WorkspaceSession;

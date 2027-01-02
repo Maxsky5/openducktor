@@ -134,7 +134,7 @@ const buildNodeServerCore = (
   const { modelSettings, ...modelReads } = createNodeModelSettings(ports, runnerPorts, eventBus);
   const setup = createNodeWorkspaceProviderSetup(
     { ...ports, settingsConfig },
-    { ...input, gitlab, removeUnusedConnections, modelSettings },
+    { ...input, gitlab, removeUnusedConnections, modelSettings, logFailure },
     (workspaceId) => observeWorkflowWorkspace(workspaceId),
     readWorkflowSettings,
   );
@@ -411,6 +411,7 @@ const buildNodeServerCore = (
     worktreeStart,
     runners: ports.runners.registry,
     sessionWorktrees,
+    sessionFolders: runnerPorts.sessionFolders,
     filesystem,
     checkoutSettings,
     ownerPaths: taskCleanup,

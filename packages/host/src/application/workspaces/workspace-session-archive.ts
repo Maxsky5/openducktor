@@ -6,6 +6,7 @@ import type {
 } from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type { SessionFoldersPort } from "../../ports/session-folders-port";
 import type {
   WorkspaceSessionStorePort,
   WorkspaceSessionStoreRef,
@@ -34,7 +35,12 @@ import {
 } from "./workspace-session-archive-agents";
 import type { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
 import {
+  requireConfirmedSessionFolder,
+  requireUnsharedSessionFolder,
+} from "./workspace-session-folder";
+import {
   createWorkspaceSessionRecordReader,
+  requireRepoPath,
   type WorkspaceSessionRecordReaderDependencies,
 } from "./workspace-session-record-reader";
 import { acquireWorkspaceSessionTerminalCleanup } from "./workspace-session-terminal-cleanup";
@@ -49,15 +55,21 @@ export type WorkspaceSessionArchiveDependencies = WorkspaceSessionRecordReaderDe
   ArchiveAgentDependencies & {
     lifecycle: Pick<TaskSessionLifecycleCoordinator, "acquireWorktreeLifecycle">;
     operationGate: Pick<ReturnType<typeof createWorkspaceSessionOperationGate>, "run">;
-    store: Pick<WorkspaceSessionStorePort, "archive" | "listSideChatIds" | "setExecutionTarget">;
+    store: Pick<
+      WorkspaceSessionStorePort,
+      "archive" | "listSideChatIds" | "listForWorktreeOwnership" | "setExecutionTarget"
+    >;
     /** The global merge action, for a session without its own choice. */
     settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
+    sessionFolders: Pick<SessionFoldersPort, "remove">;
     hasUnresolvedHandoff: (ref: WorkspaceSessionStoreRef) => boolean;
     /** Tells if messages of a native session wait in its queue. */
     hasQueuedMessages: (ref: AgentSessionLiveRef) => boolean;
     terminalService: Pick<TerminalService, "acquireWorkspaceSessionCleanup">;
     browserTabs: BrowserOwnerCleanupPort;
   };
+
+const REMOVE_FOLDER_STEP = { id: "session-folder", label: "Delete session folder" };
 
 type MergedPullRequestArchiveInput = WorkspaceSessionRefInput & {
   /** The choice that the pass read. The archive skips a session whose choice is another one now. */
@@ -97,6 +109,7 @@ export const createWorkspaceSessionArchive = (
                   { id: "branches", label: "Delete local branch" },
                 ]
               : []),
+            ...(input.removeSessionFolder ? [REMOVE_FOLDER_STEP] : []),
             { id: "chat-archive", label: "Move to archived sessions" },
           );
           if (family.some(dependencies.hasUnresolvedHandoff))
@@ -120,12 +133,13 @@ export const createWorkspaceSessionArchive = (
                 message: "Cannot remove a repository checkout when archiving a session.",
               });
             }
+            const { repoPath } = yield* requireRepoPath(ref);
             removalConfig = {
               ...(yield* requireShared(
                 yield* settings.readRepoSettings(input.workspaceId),
                 DEFAULT_TARGET_SETTINGS,
               )),
-              repoPath: ref.repoPath,
+              repoPath,
             };
             yield* requireNoWorktreeOwners(dependencies, ref, session);
             const preview = yield* readWorkspaceSessionArchivePreview(
@@ -145,6 +159,15 @@ export const createWorkspaceSessionArchive = (
               });
             }
             target = { ...target, branchName: preview.branchName };
+          }
+          const removedFolder = input.removeSessionFolder
+            ? yield* requireConfirmedSessionFolder(session, input.removeSessionFolder)
+            : null;
+          if (removedFolder) {
+            yield* dependencies.lifecycle.acquireWorktreeLifecycle([
+              removedFolder.workingDirectory,
+            ]);
+            yield* requireUnsharedSessionFolder(store, session);
           }
           const agents = yield* releaseWorkspaceSessionAgents(
             dependencies,
@@ -182,6 +205,16 @@ export const createWorkspaceSessionArchive = (
             Effect.gen(function* () {
               // Stop and cleanup can take time. Check again just before the files go.
               if (input.removeWorktree) yield* requireNoWorktreeOwners(dependencies, ref, session);
+              if (removedFolder) {
+                yield* requireUnsharedSessionFolder(store, session);
+                const { workingDirectory } = removedFolder;
+                yield* backgroundStep(
+                  REMOVE_FOLDER_STEP,
+                  dependencies.sessionFolders.remove({ workingDirectory }),
+                  () => ({ details: [workingDirectory] }),
+                );
+                target = { ...removedFolder, folderState: "removed" };
+              }
               if (
                 input.removeWorktree &&
                 target.kind === "local_worktree" &&

@@ -36,6 +36,8 @@ export type TransferFamily = {
 
 export type TransferCommit = {
   review: TransferReview;
+  /** The folder of the moved sessions on the target. */
+  targetDirectory: string;
   expected: TransferFamily;
   native: TransferNative[];
   paths: ReadonlyMap<string, string>;

@@ -9,6 +9,8 @@ export type UsageWorkspace = {
   repoPath: string;
   /** The repository folder and the effective worktree folder. */
   roots: readonly string[];
+  /** True for No project: a repository inside its roots belongs to it. */
+  ownsNestedRepositories?: true;
 };
 
 /** The project of a recorded folder: its workspace, or the folder itself. */
@@ -34,11 +36,12 @@ export type UsageRepositoryEvidence = {
 /**
  * Assigns recorded folders to projects, so the worktrees of one repository count as one project.
  *
- * 1. The repository that git names for the folder.
- * 2. A workspace of this host: a folder inside its repository or its worktree folder. A folder
+ * 1. No project, for each folder of its sessions, also in a repository that a user created there.
+ * 2. The repository that git names for the folder.
+ * 3. A workspace of this host: a folder inside its repository or its worktree folder. A folder
  *    inside a separate folder, which no single workspace owns, stays its own project.
- * 3. The repository inferred for a deleted folder.
- * 4. The folder itself.
+ * 4. The repository inferred for a deleted folder.
+ * 5. The folder itself.
  *
  * A repository of a workspace shows as that workspace.
  */
@@ -77,10 +80,11 @@ export const createUsageProjectGrouping = (
   };
   return (path: string | null): UsageProjectGroup => {
     if (path === null) return UNKNOWN_PROJECT;
-    const fromGit = repositories.fromGit.get(path);
-    if (fromGit !== undefined) return folderGroup(fromGit);
     const comparable = normalizePathForComparison(path);
     const match = roots.find(({ root }) => pathStartsWith(comparable, root));
+    if (match?.workspace?.ownsNestedRepositories) return workspaceGroup(match.workspace);
+    const fromGit = repositories.fromGit.get(path);
+    if (fromGit !== undefined) return folderGroup(fromGit);
     if (match?.workspace) return workspaceGroup(match.workspace);
     if (match) return folderGroup(path);
     const inferred = repositories.inferred.get(path);

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   agentSessionRecordSchema,
+  NO_PROJECT_WORKSPACE_ID,
   type RepoConfig,
   type TaskCard,
   type TaskAgentSessions,
@@ -374,6 +375,17 @@ const createService = ({
 
 describe("workspace lifecycle service", () => {
   const nestedPeer = peerWorkspace("/managed/ws/task-1/nested", null, "/managed/other");
+  test("refuses to close or remove No project", async () => {
+    const service = createService();
+    const input = { workspaceId: NO_PROJECT_WORKSPACE_ID };
+    await expect(Effect.runPromise(service.closeWorkspace(input))).rejects.toThrow(
+      "system workspace",
+    );
+    await expect(
+      Effect.runPromise(service.removeWorkspace({ ...input, removeTaskWorktrees: false })),
+    ).rejects.toThrow("system workspace");
+  });
+
   test.each(["close", "remove"] as const)(
     "%s succeeds after the workspace directory is deleted",
     async (operation) => {

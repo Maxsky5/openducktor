@@ -22,7 +22,7 @@ import {
   fetchTrackingTargetRef,
   requireRemoteUpstreamFetchMapping,
 } from "../git/worktree-target-fetch";
-import { validateWorkspaceSessionTarget } from "../../git/workspace-session-target-check";
+import { validateCheckoutTarget } from "../../git/workspace-session-target-check";
 import {
   invalidTargetField,
   validateWorktreeBranch,
@@ -395,7 +395,7 @@ export const restoreWorkspaceWorktree = (
               owner: { workspaceId: input.workspaceId, sessionId: input.sessionId },
               actions: input.actions,
             });
-            yield* validateWorkspaceSessionTarget({ git }, repoPath, {
+            yield* validateCheckoutTarget(git, repoPath, {
               kind: "local_worktree",
               workingDirectory,
               branchName: branch,

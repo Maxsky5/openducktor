@@ -8,11 +8,21 @@ import {
   type GlobalConfig,
   type SettingsSnapshotSaveInput,
   checkoutForRunner,
+  isNoProjectWorkspace,
 } from "@openducktor/contracts";
 import { ensureRepoPathAvailable } from "./workspace-settings-model";
 import { builtinCustomAgentRoleIdError } from "./custom-agent-role-operations";
 import { configValidationError } from "../../config/config-validation-message";
 import { HostValidationError } from "../../effect/host-errors";
+
+/** No project is a system workspace without a repository. Its identity never changes. */
+const NO_PROJECT_FIXED_SETTINGS = [
+  "workspaceName",
+  "abbreviation",
+  "tileColor",
+  "checkout",
+  "git",
+] as const;
 
 /** Rebase validated field edits on the transaction's current workspace records. */
 export const applySettingsEdits = (
@@ -29,6 +39,15 @@ export const applySettingsEdits = (
         throw new HostValidationError({
           field: "workspaces",
           message: `Workspace ${id} is no longer open. Reload settings and retry.`,
+        });
+      if (
+        isNoProjectWorkspace(id) &&
+        NO_PROJECT_FIXED_SETTINGS.some((field) => patch[field] !== undefined)
+      )
+        throw new HostValidationError({
+          field: "workspaces",
+          message:
+            "The name, the tile, and the repository settings of No project are fixed. Change only its models, naming, actions, and environment variables.",
         });
       if (
         patch.checkout &&

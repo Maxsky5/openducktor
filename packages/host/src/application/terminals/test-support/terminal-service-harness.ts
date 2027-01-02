@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../../test-support/session-folders";
 import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
 import { expect } from "bun:test";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -169,6 +170,7 @@ export const makeService = async (
   const serviceInput: Parameters<typeof createTerminalService>[0] = {
     ...savedRepoSettingsReads(repoConfigFixture({ environment: { ODTTEST: "shared" } })),
     runnerId: TEST_RUNNER_ID,
+    sessionFolders: createSessionFoldersTestDouble(),
     processStartAdmission,
     filesystem: filesystemPort,
     git: targets.git,

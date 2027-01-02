@@ -17,6 +17,7 @@ import {
   DEFAULT_ANTIGRAVITY_RUNTIME_POLICY,
   DEFAULT_CODEX_RUNTIME_POLICY,
   effectiveRepoConfigSchema,
+  NO_PROJECT_WORKSPACE_ID,
   type GlobalConfig,
   type RepoAction,
   type RepoConfig,
@@ -75,6 +76,8 @@ import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 /** The paths of the test runner, which resolve the worktree bases of its checkouts. */
 const testRunnerPaths: MachinePathsPort = {
+  dataFolder: () => "/home/dev/.openducktor",
+  sessionFoldersRoot: () => "/home/dev/.openducktor/session-folders",
   defaultWorktreeBasePath: (workspaceId) => `/home/dev/.openducktor/worktrees/${workspaceId}`,
   defaultRepoWorktreeBasePath: (repoPath) =>
     `/home/dev/.openducktor/worktrees/${repoPath.split("/").at(-1) ?? "repo"}`,
@@ -297,6 +300,67 @@ const savedConfig = (service: WorkspaceSettingsService, workspaceId: string) =>
   Effect.runPromise(service.getEffectiveRepoConfig(workspaceId));
 
 describe("createWorkspaceSettingsService", () => {
+  describe("No project", () => {
+    const noProject = NO_PROJECT_WORKSPACE_ID;
+    const openService = () => {
+      const port = createFakeSettingsConfig({
+        config: globalConfig({
+          workspaces: { a: repoConfig("a", "/repos/a"), b: repoConfig("b", "/repos/b") },
+          workspaceOrder: ["a", "b"],
+        }),
+      });
+      return { port, service: createWorkspaceSettingsService(port) };
+    };
+    const order = async (service: WorkspaceSettingsService) =>
+      (await Effect.runPromise(service.listWorkspaces())).map(({ workspaceId }) => workspaceId);
+
+    test("the first use saves it once, as the last workspace, without a checkout", async () => {
+      const { service } = openService();
+      await Effect.runPromise(service.selectWorkspace(noProject));
+      await Effect.runPromise(service.ensureNoProjectWorkspace());
+      expect(await order(service)).toEqual(["a", "b", noProject]);
+      expect((await Effect.runPromise(service.listWorkspaces())).at(-1)).toMatchObject({
+        workspaceName: "No project",
+        isActive: true,
+        checkouts: [],
+      });
+    });
+
+    test("an order from a client that does not show it keeps its position", async () => {
+      const { service } = openService();
+      await Effect.runPromise(service.ensureNoProjectWorkspace());
+      await Effect.runPromise(service.reorderWorkspaces(["a", noProject, "b"]));
+      await Effect.runPromise(service.reorderWorkspaces(["b", "a"]));
+      expect(await order(service)).toEqual(["b", noProject, "a"]);
+    });
+
+    test("its ID is reserved, and its identity and repository settings are fixed", async () => {
+      const { port, service } = openService();
+      await expect(
+        Effect.runPromise(
+          service.addWorkspace({
+            workspaceId: noProject,
+            workspaceName: "Mine",
+            repoPath: "/repos/a",
+            defaultTargetBranch: { branch: "main" },
+          }),
+        ),
+      ).rejects.toThrow("reserved");
+      await Effect.runPromise(service.ensureNoProjectWorkspace());
+      const writes = port.writtenConfigs.length;
+      const save = (patch: NonNullable<SettingsSnapshotSaveInput["workspaces"]>[string]) =>
+        Effect.runPromise(
+          saveWith(service, { workspaces: { [noProject]: patch } }, (write) => write),
+        );
+      await expect(save({ workspaceName: "Mine" })).rejects.toThrow("are fixed");
+      expect(port.writtenConfigs).toHaveLength(writes);
+      await save({ environment: { REGION: { type: "set", value: "eu" } } });
+      expect(port.writtenConfigs.at(-1)?.workspaces[noProject]?.environment).toEqual({
+        REGION: "eu",
+      });
+    });
+  });
+
   test("rejects unknown workflow roles before settings runtime review and writes", async () => {
     const port = createFakeSettingsConfig({ config: globalConfig() });
     const service = createWorkspaceSettingsService(port);

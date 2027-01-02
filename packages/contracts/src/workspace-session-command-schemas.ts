@@ -16,6 +16,7 @@ import { sessionMcpServerOverridesSchema } from "./session-mcp-schemas";
 import { agentSessionForkPointSchema } from "./agent-session-schemas";
 import {
   WORKSPACE_SESSION_MANUAL_TITLE_LIMIT,
+  type WorkspaceSessionExecutionTarget,
   workspaceSessionSchema,
   workspaceSessionWorkingDirectorySchema,
 } from "./workspace-session-schemas";
@@ -101,18 +102,23 @@ export const workspaceSessionLocationSchema = z.enum([
 ]);
 export type WorkspaceSessionLocation = z.infer<typeof workspaceSessionLocationSchema>;
 
-/** Tracked upstream needs the current checkout. A worktree chat needs an explicit branch. */
+/**
+ * Tracked upstream needs the current checkout. A worktree chat needs an explicit branch. A session
+ * folder has no target branch.
+ */
 export const workspaceSessionAllowsTargetBranch = (
-  location: WorkspaceSessionLocation,
+  location: WorkspaceSessionLocation | WorkspaceSessionExecutionTarget["kind"],
   targetBranch: GitTargetBranch,
-): boolean => location === "local_repo_root" || targetBranch.branch !== UPSTREAM_TARGET_BRANCH;
+): boolean =>
+  location === "local_repo_root" ||
+  (location !== "session_folder" && targetBranch.branch !== UPSTREAM_TARGET_BRANCH);
 
 /**
  * The target that a chat uses. A chat without a saved target follows the repository default.
  * The result is null when the chat location cannot use that default.
  */
 export const effectiveWorkspaceSessionTargetBranch = (
-  location: WorkspaceSessionLocation,
+  location: WorkspaceSessionLocation | WorkspaceSessionExecutionTarget["kind"],
   savedTarget: GitTargetBranch | null,
   repoDefault: GitTargetBranch | null,
 ): GitTargetBranch | null => {
@@ -216,6 +222,11 @@ export const workspaceSessionArchiveInputSchema = workspaceSessionRefInputSchema
   worktreeConfirmation: z
     .strictObject({ workingDirectory: z.string().min(1), branchName: z.string().min(1) })
     .optional(),
+  /**
+   * Deletes the folder of a No project session with its files. The path confirms the folder that
+   * the user saw. The host must have `REMOTE_NO_PROJECT_CAPABILITY`.
+   */
+  removeSessionFolder: z.strictObject({ workingDirectory: z.string().min(1) }).optional(),
 });
 export type WorkspaceSessionArchiveInput = z.infer<typeof workspaceSessionArchiveInputSchema>;
 

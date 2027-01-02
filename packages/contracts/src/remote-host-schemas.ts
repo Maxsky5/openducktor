@@ -165,6 +165,13 @@ export const REMOTE_THEME_READ_CAPABILITY = "theme.read.v1";
  * `branch_auto_update_run`.
  */
 export const REMOTE_BRANCH_AUTO_UPDATE_CAPABILITY = "workspace.branch_auto_update.v1";
+/**
+ * The optional capability of a client that shows No project, and of a host that runs it. The host
+ * accepts the `session_folder` launch location, `removeSessionFolder` on
+ * `workspace_session_archive`, and No project in `workspace_select`. It removes No project and its
+ * sessions from the data of a client without the capability.
+ */
+export const REMOTE_NO_PROJECT_CAPABILITY = "workspace.no_project.v1";
 export const REMOTE_CONNECTION_HEADER = "x-openducktor-connection-id";
 /** A remote host refuses a command reply that is larger than this limit. */
 export const REMOTE_MAX_REPLY_BYTES = 32 * 1024 * 1024;

@@ -406,7 +406,7 @@ export const saveSettingsSnapshotWith = <A, E>(
             );
           },
           Object.keys(edits.workspaces ?? {}),
-          changedFolderBinding(edits),
+          { binding: changedFolderBinding(edits) },
         )
         .pipe(
           Effect.mapError((cause) =>

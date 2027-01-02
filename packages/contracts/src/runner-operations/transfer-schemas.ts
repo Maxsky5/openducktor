@@ -11,12 +11,16 @@ import {
   transferModelSchema,
   transferWorktreeSchema,
 } from "../runner-transfer-schemas";
-import { workspaceSessionExecutionTargetSchema } from "../workspace-session-schemas";
+import {
+  workspaceSessionExecutionTargetSchema,
+  workspaceSessionFolderTargetSchema,
+} from "../workspace-session-schemas";
 import {
   operationFailureResponseSchema,
   voidOperationResultSchema,
   type RunnerLinkOperationSchema,
 } from "./runner-operation-base";
+import { sessionFolderNameSchema } from "./session-folder-operation-schemas";
 import { preparationEventSchema } from "./worktree-start-operation-schemas";
 
 const id = z.string().min(1);
@@ -56,6 +60,8 @@ const item = z.discriminatedUnion("kind", [
     replacement: transferModelSchema.optional(),
   }),
   z.strictObject({ kind: z.literal("file"), key: transferFileSchema }),
+  /** All files of a session folder, as one POSIX tar stream with pax headers. */
+  z.strictObject({ kind: z.literal("folder"), fingerprint: digest }),
 ]);
 export type TransferItem = z.infer<typeof item>;
 const side = z.enum(["source", "target"]);
@@ -101,6 +107,8 @@ export const TRANSFER_OPERATIONS = {
       branchPrefix: z.string().optional(),
       protectedBranch: id.optional(),
       plannedBranch: id.nullable().optional(),
+      /** The target side of a folder move: the name of the new folder. */
+      folderName: sessionFolderNameSchema.optional(),
     }),
     result: inspection,
     access: "read",
@@ -132,6 +140,28 @@ export const TRANSFER_OPERATIONS = {
     ),
     cancellable: true,
   },
+  /** Exports the sessions of a folder move and saves the cleanup plan of its source folder. */
+  "transfer.captureFolder": {
+    input: forTransferOwner({
+      ...scope,
+      sourceTarget: workspaceSessionFolderTargetSchema,
+      sessions: z.array(transferNativeSchema),
+      /** The user confirmed that the source folder stays, because another session uses it. */
+      keepsFolder: z.boolean(),
+    }),
+    result: z.strictObject({ fingerprint: digest }),
+    cancellable: true,
+  },
+  /** Creates the folder that receives the files of a folder move. */
+  "transfer.prepareFolder": {
+    input: forTransferOwner({
+      ...scope,
+      folderName: sessionFolderNameSchema,
+      profiles: z.array(transferMappingSchema),
+    }),
+    result: z.strictObject({ workingDirectory: id }),
+    cancellable: true,
+  },
   "transfer.parts": {
     input: forTransferOwner({
       ...scope,
@@ -159,11 +189,18 @@ export const TRANSFER_OPERATIONS = {
           protectedBranch: id.optional(),
         })
         .optional(),
+      /** The answer of the server to `requiresRemoval` of a session folder. */
+      folder: z.strictObject({ directory: id, action: z.enum(["remove", "keep"]) }).optional(),
     }),
     result: z.strictObject({
       remaining: z.array(id),
       requiresRemoval: z
-        .strictObject({ directory: id, branch: id.nullable(), worktree: z.boolean() })
+        .strictObject({
+          directory: id,
+          branch: id.nullable(),
+          worktree: z.boolean(),
+          folder: z.literal(true).optional(),
+        })
         .optional(),
       failure: operationFailureResponseSchema.optional(),
     }),

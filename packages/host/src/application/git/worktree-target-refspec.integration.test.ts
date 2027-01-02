@@ -202,6 +202,7 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
           worktreeFiles: singleEnv.worktreeFiles,
           lifecycle: singleEnv.lifecycle,
           worktreeStart: singleEnv.worktreeStart,
+          sessionFolders: singleEnv.sessionFolders,
           runners: singleEnv.runners.registry,
         },
         {

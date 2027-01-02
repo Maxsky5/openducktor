@@ -1,4 +1,5 @@
 import { noModelSettings } from "../../test-support/model-settings-test-doubles";
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { describe, expect, mock, test } from "bun:test";
 import { Effect } from "effect";
 import {
@@ -138,6 +139,7 @@ function createWorkspaceProviderSetupHarness() {
       clone,
       attach: () => Effect.die("unexpected attach"),
     },
+    sessionFolders: createSessionFoldersTestDouble(),
     git: {
       canonicalizePath: (value) => Effect.succeed(value),
       readCheckout: (root) => Effect.succeed({ root, commonDirectory: root + "/.git" }),

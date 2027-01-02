@@ -28,6 +28,7 @@ import {
 import { createServerRuntimeLink } from "./remote-runtime-ports";
 import { createRemoteRuntimeProfileSettings, createRemoteUsage } from "./remote-runtime-settings";
 import { createRemoteSessionFacts } from "./remote-session-facts";
+import { createRemoteSessionFolders } from "./remote-session-folders";
 import { createRemoteSessionMcp } from "./remote-session-mcp";
 import { createServerSessionToolLink } from "./remote-session-tools";
 import { createRemoteSessionWorktreeRemoval } from "./remote-session-worktree-removal";
@@ -89,6 +90,7 @@ export const createServerRunnerPorts = ({
     /** The runner reads a checkout and starts a worktree in one operation for each step. */
     checkoutReads: createRemoteCheckoutReads(runner),
     worktreeStart: createRemoteWorktreeStart(runner, capabilities),
+    sessionFolders: createRemoteSessionFolders(runner, capabilities),
     sessionWorktrees: createRemoteSessionWorktreeRemoval(runner, capabilities),
     /** The runner runs the Git and path steps of task cleanup in one operation for each step. */
     taskCleanup: createRemoteTaskCleanup(runner),

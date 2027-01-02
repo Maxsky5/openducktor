@@ -33,6 +33,10 @@ export type SessionLaunchContext<Request, Result extends SessionLaunchResult> = 
     session: AgentSessionControlSummary,
     options: { hold: boolean },
   ) => Effect.Effect<void, HostError>;
+  /** The launch released its created session and removed it from the saved record. */
+  forgetSession: () => void;
+  /** True when the runtime certainly did not get the first instruction, or rejected it. */
+  isUnsent: () => boolean;
   /** The task or workspace already owns a reused session. */
   reusedSession: (workspaceId: string, session: AgentSessionControlSummary) => void;
   ownershipSaved: () => void;

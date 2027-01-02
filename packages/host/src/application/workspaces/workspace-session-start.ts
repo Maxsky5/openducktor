@@ -3,6 +3,7 @@ import {
   type AgentSessionControlStartInput,
   type AgentSessionControlSummary,
   type AgentSessionLiveRef,
+  type RuntimeProfileId,
   type SessionMcpNotice,
   type SessionMcpServerOverrides,
   type WorkspaceSession,
@@ -23,9 +24,11 @@ import { Cause, Effect, Exit } from "effect";
 import { startupStep, updateStartup } from "../agent-sessions/session-startup-progress";
 import { existingCheckoutStepMeta } from "../agent-sessions/worktree-setup-plan";
 import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
+import { withStartFolder } from "./workspace-session-folder";
 import {
   createWorkspaceSessionRecordReader,
   type WorkspaceSessionRecordReaderDependencies,
+  type WorkspaceSessionScope,
 } from "./workspace-session-record-reader";
 import { runtimeTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import {
@@ -34,6 +37,7 @@ import {
 } from "../../domain/workspace-sessions/workspace-session-role";
 import { syncsTitleAfterTurn } from "./workspace-session-runtime-title-sync";
 import type { CheckoutReadPort } from "../../ports/checkout-read-port";
+import type { SessionFoldersPort } from "../../ports/session-folders-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import type { SessionMcpService } from "../agent-assets/session-mcp-service";
@@ -55,6 +59,7 @@ export type WorkspaceSessionStartDependencies = LaunchModelDependencies &
     operationGate: Pick<ReturnType<typeof createWorkspaceSessionOperationGate>, "run">;
     live: Pick<AgentSessionLiveStateService, "startSession" | "releaseSession">;
     sessionMcp: Pick<SessionMcpService, "resolveLenient">;
+    sessionFolders: Pick<SessionFoldersPort, "recreate" | "discardEmpty">;
     markTitleSyncPending: (ref: AgentSessionLiveRef) => void;
   };
 
@@ -65,6 +70,8 @@ export type WorkspaceSessionBindOptions = {
     session: AgentSessionControlSummary,
   ) => Effect.Effect<void, HostError>;
   workStartGuard?: AgentWorkStartGuard;
+  /** Does not report the runtime session to the startup. The caller reports it later. */
+  hidden?: boolean;
   mcpPlan?: AgentSessionMcpLaunchPlan | undefined;
 };
 
@@ -72,71 +79,18 @@ const runStartAndBind = (
   dependencies: WorkspaceSessionStartDependencies,
   input: WorkspaceSessionRefInput,
   preflight: boolean,
-  options?: WorkspaceSessionBindOptions,
+  launch?: WorkspaceSessionBindOptions,
 ) => {
   const { store, settings, live, runtime, git, operationGate, checkoutReads } = dependencies;
   const { recordFor } = createWorkspaceSessionRecordReader({ settings, git, store });
-  return operationGate.run(
-    input,
+  /** Starts the runtime session of a saved session and saves its ID. */
+  const bind = (
+    ref: WorkspaceSessionScope & { sessionId: string },
+    session: WorkspaceSession,
+    runtimeProfileId: RuntimeProfileId,
+    options?: WorkspaceSessionBindOptions,
+  ) =>
     Effect.gen(function* () {
-      const { ref, session } = yield* recordFor(input);
-      yield* updateStartup((progress) =>
-        progress.ownership({ state: "saved", target: { kind: "workspace", record: session } }),
-      );
-      if (session.archivedAt !== null) {
-        return yield* new HostValidationError({
-          field: "sessionId",
-          message: "Restore this Workspace Session before sending a message.",
-        });
-      }
-      if (session.externalSessionId !== null) {
-        return { session, runtimeSession: null } satisfies WorkspaceSessionStartResult;
-      }
-      const runtimeProfileId =
-        session.runtimeProfileId ??
-        session.selectedModel?.runtimeProfileId ??
-        defaultRuntimeProfileId(session.runtimeKind);
-      if (preflight) {
-        const checkoutMeta = existingCheckoutStepMeta(
-          session.executionTarget.workingDirectory,
-          session.executionTarget.kind === "local_repo_root",
-          "Reuse existing worktree",
-        );
-        yield* updateStartup((progress) =>
-          progress.plan([
-            {
-              id: checkoutMeta.id,
-              label: checkoutMeta.label,
-              state: "pending",
-              details: checkoutMeta.details,
-            },
-            { id: "checks", label: "Check runtime availability", state: "pending" },
-            { id: "prepare", label: "Start session", state: "pending" },
-          ]),
-        );
-        yield* startupStep(
-          checkoutMeta,
-          dependencies.checkoutReads.validateSessionTarget(ref.repoPath, session.executionTarget),
-        );
-        yield* startupStep(
-          { id: "checks", label: "Check runtime availability" },
-          runtime.requireReady(runtimeProfileId).pipe(
-            Effect.andThen(
-              requireLaunchModel(
-                dependencies,
-                {
-                  runnerId: session.runnerId,
-                  workspaceId: input.workspaceId,
-                  runtimeKind: session.runtimeKind,
-                  runtimeProfileId,
-                  workingDirectory: session.executionTarget.workingDirectory,
-                },
-                session.selectedModel,
-              ),
-            ),
-          ),
-        );
-      }
       let mcpPlan = options?.mcpPlan;
       let preLaunchMcpNotices: ReadonlyArray<SessionMcpNotice> | undefined;
       let prunedMcpOverrides: { readonly value: SessionMcpServerOverrides | null } | null = null;
@@ -219,12 +173,13 @@ const runStartAndBind = (
             }),
           );
           if (Exit.isSuccess(saved)) {
-            yield* updateStartup((progress) =>
-              progress.ownership({
-                state: "saved",
-                target: { kind: "workspace", record: saved.value, runtimeSession },
-              }),
-            );
+            if (!options?.hidden)
+              yield* updateStartup((progress) =>
+                progress.ownership({
+                  state: "saved",
+                  target: { kind: "workspace", record: saved.value, runtimeSession },
+                }),
+              );
             if (options?.onBound) {
               yield* options.onBound(saved.value, runtimeSession);
             }
@@ -260,6 +215,83 @@ const runStartAndBind = (
           });
         }),
       );
+    });
+  return operationGate.run(
+    input,
+    Effect.gen(function* () {
+      const { ref, session } = yield* recordFor(input);
+      yield* updateStartup((progress) =>
+        progress.ownership({ state: "saved", target: { kind: "workspace", record: session } }),
+      );
+      if (session.archivedAt !== null) {
+        return yield* new HostValidationError({
+          field: "sessionId",
+          message: "Restore this Workspace Session before sending a message.",
+        });
+      }
+      if (session.externalSessionId !== null) {
+        return { session, runtimeSession: null } satisfies WorkspaceSessionStartResult;
+      }
+      const runtimeProfileId =
+        session.runtimeProfileId ??
+        session.selectedModel?.runtimeProfileId ??
+        defaultRuntimeProfileId(session.runtimeKind);
+      const target = session.executionTarget;
+      if (!preflight) return yield* bind(ref, session, runtimeProfileId, launch);
+      const checkoutMeta =
+        target.kind === "session_folder"
+          ? { id: "checkout", label: "Use session folder", details: [target.workingDirectory] }
+          : existingCheckoutStepMeta(
+              target.workingDirectory,
+              target.kind === "local_repo_root",
+              "Reuse existing worktree",
+            );
+      yield* updateStartup((progress) =>
+        progress.plan([
+          {
+            id: checkoutMeta.id,
+            label: checkoutMeta.label,
+            state: "pending",
+            details: checkoutMeta.details,
+          },
+          { id: "checks", label: "Check runtime availability", state: "pending" },
+          { id: "prepare", label: "Start session", state: "pending" },
+        ]),
+      );
+      const checkAndBind = (options?: WorkspaceSessionBindOptions) =>
+        startupStep(
+          { id: "checks", label: "Check runtime availability" },
+          runtime.requireReady(runtimeProfileId).pipe(
+            Effect.andThen(
+              requireLaunchModel(
+                dependencies,
+                {
+                  runnerId: session.runnerId,
+                  workspaceId: input.workspaceId,
+                  runtimeKind: session.runtimeKind,
+                  runtimeProfileId,
+                  workingDirectory: target.workingDirectory,
+                },
+                session.selectedModel,
+              ),
+            ),
+          ),
+        ).pipe(Effect.andThen(bind(ref, session, runtimeProfileId, options)));
+      if (target.kind === "session_folder")
+        // A failed first start removed its empty folder, so the retry creates it again.
+        return yield* withStartFolder(
+          dependencies.sessionFolders,
+          startupStep(
+            checkoutMeta,
+            dependencies.sessionFolders.recreate({ workingDirectory: target.workingDirectory }),
+          ),
+          (_, setKept) => checkAndBind({ onBound: () => Effect.sync(() => setKept(true)) }),
+        );
+      yield* startupStep(
+        checkoutMeta,
+        dependencies.checkoutReads.validateSessionTarget(ref.repoPath, target),
+      );
+      return yield* checkAndBind();
     }),
   );
 };

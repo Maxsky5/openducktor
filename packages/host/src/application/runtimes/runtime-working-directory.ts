@@ -1,5 +1,9 @@
 import { pathStartsWith } from "@openducktor/path-support";
-import type { AgentSessionScope, RepoConfig } from "@openducktor/contracts";
+import {
+  isNoProjectWorkspace,
+  type AgentSessionScope,
+  type RepoConfig,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   hasNestedNodeErrorCode,
@@ -8,6 +12,7 @@ import {
 } from "../../effect/host-errors";
 import { requireCheckout } from "../../domain/workspace-checkout";
 import type { FilesystemPort } from "../../ports/filesystem-port";
+import type { MachineSessionFoldersPort } from "../../ports/session-folders-port";
 import type { WorktreeBasesPort } from "../../ports/worktree-bases-port";
 import {
   classifyWorkspaceCheckout,
@@ -20,6 +25,7 @@ export type RuntimeWorkingDirectoryDependencies = {
   filesystem: Pick<FilesystemPort, "canonicalize">;
   /** The worktree folders of the runner. */
   worktreeBases: Pick<WorktreeBasesPort, "managedRoots">;
+  sessionFolders: Pick<MachineSessionFoldersPort, "requireFolder">;
   workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
 };
 export type RuntimeWorkingDirectoryInput = {
@@ -33,13 +39,16 @@ export const requireRuntimeWorkingDirectory = (
   dependencies: RuntimeWorkingDirectoryDependencies,
   input: RuntimeWorkingDirectoryInput,
 ) =>
-  dependencies.workspaceSettingsService
-    .getLocalRepoConfig(input.workspaceId)
-    .pipe(
-      Effect.flatMap((repoConfig) =>
-        requireRuntimeWorkingDirectoryOf(dependencies, repoConfig, input),
-      ),
+  Effect.gen(function* () {
+    if (isNoProjectWorkspace(input.workspaceId)) {
+      yield* dependencies.sessionFolders.requireFolder(input.workingDirectory);
+      return;
+    }
+    const repoConfig = yield* dependencies.workspaceSettingsService.getLocalRepoConfig(
+      input.workspaceId,
     );
+    yield* requireRuntimeWorkingDirectoryOf(dependencies, repoConfig, input);
+  });
 
 /** Checks a runtime working directory against the checkout of `repoConfig`. */
 export const requireRuntimeWorkingDirectoryOf = (

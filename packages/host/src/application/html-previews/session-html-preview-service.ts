@@ -1,4 +1,5 @@
 import {
+  isNoProjectWorkspace,
   ODT_HTML_PREVIEW_MAX_STORED_BYTES,
   odtHtmlPreviewByteSize,
   type OdtPublishHtmlInput,
@@ -10,6 +11,7 @@ import { Effect } from "effect";
 import { requireCheckout } from "../../domain/workspace-checkout";
 import { HostValidationError, type HostError } from "../../effect/host-errors";
 import type { HtmlPreviewFilePort } from "../../ports/html-preview-file-port";
+import type { MachineSessionFoldersPort } from "../../ports/session-folders-port";
 import type {
   SessionHtmlPreviewStorePort,
   SessionHtmlPreviewStoreReadError,
@@ -56,6 +58,7 @@ export type CreateSessionHtmlPreviewServiceInput = {
   workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
   /** The worktree folders of the runner. */
   worktreeBases: Pick<WorktreeBasesPort, "managedBase">;
+  sessionFolders: Pick<MachineSessionFoldersPort, "root">;
 };
 
 export const createSessionHtmlPreviewService = ({
@@ -63,51 +66,58 @@ export const createSessionHtmlPreviewService = ({
   filePort,
   workspaceSettingsService,
   worktreeBases,
-}: CreateSessionHtmlPreviewServiceInput): SessionHtmlPreviewService => ({
-  publish: ({ workspaceId, title, source }) =>
+  sessionFolders,
+}: CreateSessionHtmlPreviewServiceInput): SessionHtmlPreviewService => {
+  /** The folders that hold the files of a preview: the checkout and its worktrees. */
+  const readWorkspaceRoots = (workspaceId: string) =>
     Effect.gen(function* () {
+      if (isNoProjectWorkspace(workspaceId)) return [yield* sessionFolders.root()];
       const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(workspaceId);
-      const checkout = yield* requireCheckout(repoConfig);
-      const worktreeBase = worktreeBases.managedBase({
-        workspaceId: repoConfig.workspaceId,
-        worktreeBasePath: checkout.worktreeBasePath,
-      });
-      const workspaceRoots = [checkout.repoPath, worktreeBase];
-      const { html: rawHtml, baseDir } =
-        source.kind === "path" ? yield* filePort.readHtmlFile(source.path, workspaceRoots) : source;
-      if (source.kind === "html" && baseDir !== undefined) {
-        yield* filePort.validateImageBaseDir(baseDir, workspaceRoots);
-      }
+      const { repoPath, worktreeBasePath } = yield* requireCheckout(repoConfig);
+      return [repoPath, worktreeBases.managedBase({ workspaceId, worktreeBasePath })];
+    });
+  return {
+    publish: ({ workspaceId, title, source }) =>
+      Effect.gen(function* () {
+        const workspaceRoots = yield* readWorkspaceRoots(workspaceId);
+        const { html: rawHtml, baseDir } =
+          source.kind === "path"
+            ? yield* filePort.readHtmlFile(source.path, workspaceRoots)
+            : source;
+        if (source.kind === "html" && baseDir !== undefined) {
+          yield* filePort.validateImageBaseDir(baseDir, workspaceRoots);
+        }
 
-      const inlinedHtml = yield* inlineLocalHtmlPreviewImages(
-        rewriteHtmlPreviewViewportHeights(rawHtml),
-        workspaceRoots,
-        filePort,
-        baseDir,
-      );
-      const byteSize = odtHtmlPreviewByteSize(inlinedHtml);
-      if (byteSize <= 0 || byteSize > ODT_HTML_PREVIEW_MAX_STORED_BYTES) {
-        return yield* new HostValidationError({
-          field: "html",
-          message: `html must be between 1 and ${ODT_HTML_PREVIEW_MAX_STORED_BYTES} bytes of UTF-8.`,
-        });
-      }
+        const inlinedHtml = yield* inlineLocalHtmlPreviewImages(
+          rewriteHtmlPreviewViewportHeights(rawHtml),
+          workspaceRoots,
+          filePort,
+          baseDir,
+        );
+        const byteSize = odtHtmlPreviewByteSize(inlinedHtml);
+        if (byteSize <= 0 || byteSize > ODT_HTML_PREVIEW_MAX_STORED_BYTES) {
+          return yield* new HostValidationError({
+            field: "html",
+            message: `html must be between 1 and ${ODT_HTML_PREVIEW_MAX_STORED_BYTES} bytes of UTF-8.`,
+          });
+        }
 
-      const previewId = crypto.randomUUID();
-      yield* store.save({
-        workspaceId: repoConfig.workspaceId,
-        previewId,
-        html: inlinedHtml,
-      });
-
-      return {
-        htmlPreview: {
+        const previewId = crypto.randomUUID();
+        yield* store.save({
+          workspaceId,
           previewId,
-          title,
-          byteSize,
-        },
-      };
-    }),
+          html: inlinedHtml,
+        });
 
-  read: ({ workspaceId, previewId }) => store.read({ workspaceId, previewId }),
-});
+        return {
+          htmlPreview: {
+            previewId,
+            title,
+            byteSize,
+          },
+        };
+      }),
+
+    read: ({ workspaceId, previewId }) => store.read({ workspaceId, previewId }),
+  };
+};

@@ -4,6 +4,7 @@ import {
   type AgentSessionRecord,
   formatSessionId,
   formatSessionLink,
+  isNoProjectWorkspace,
   parseSessionId,
   type SessionAddress,
   type SessionDirectoryEntry,
@@ -466,7 +467,9 @@ export const createSessionDirectory = (deps: SessionDirectoryDependencies): Sess
       Effect.gen(function* () {
         const offset = yield* readCursor(input.cursor);
         const scopes = input.allWorkspaces
-          ? yield* deps.workspaceScopes()
+          ? (yield* deps.workspaceScopes()).filter(
+              ({ workspaceId }) => !input.hideNoProject || !isNoProjectWorkspace(workspaceId),
+            )
           : [yield* deps.workspaceScope(input.workspaceId)];
         const loaded = yield* Effect.forEach(
           scopes,

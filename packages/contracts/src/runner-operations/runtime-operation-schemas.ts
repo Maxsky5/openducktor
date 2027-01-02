@@ -128,6 +128,8 @@ export const RUNTIME_QUERY_OPERATIONS = {
     input: queryInput(
       z.object({
         ...runtimeWorkingDirectoryRefSchema.shape,
+        // Only a read for a No project draft omits it.
+        workingDirectory: nonEmptyStringSchema.optional(),
         externalSessionId: nonEmptyStringSchema.optional(),
         forSubagent: z.literal(true).optional(),
         // A runner that does not know this field returns every surface, with the same models.

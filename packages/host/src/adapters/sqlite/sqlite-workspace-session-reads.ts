@@ -10,6 +10,7 @@ import {
   WORKSPACE_SESSION_ARCHIVE_LIMIT,
   workspaceSessionSchema,
   type WorkspaceSession,
+  type WorkspaceSessionExecutionTarget,
 } from "@openducktor/contracts";
 import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { Effect } from "effect";
@@ -43,6 +44,29 @@ export const validateWorkspaceSessionRecord = (value: WorkspaceSession) =>
       new HostValidationError({ message: "Invalid Workspace Session record.", cause }),
   });
 
+const savedFolderState = (target: WorkspaceSessionExecutionTarget) => {
+  switch (target.kind) {
+    case "local_repo_root":
+      return null;
+    case "local_worktree":
+      return target.worktreeState;
+    case "session_folder":
+      return target.folderState;
+  }
+};
+
+const executionTargetOf = (row: WorkspaceSessionRow) => {
+  const { executionKind: kind, workingDirectory, branchName, worktreeState } = row;
+  switch (kind) {
+    case "local_repo_root":
+      return { kind, workingDirectory };
+    case "local_worktree":
+      return { kind, workingDirectory, branchName, worktreeState };
+    case "session_folder":
+      return { kind, workingDirectory, folderState: worktreeState };
+  }
+};
+
 export const encodeWorkspaceSessionRecord = (
   workspaceId: string,
   record: WorkspaceSession,
@@ -65,8 +89,7 @@ export const encodeWorkspaceSessionRecord = (
   workingDirectory: record.executionTarget.workingDirectory,
   branchName:
     record.executionTarget.kind === "local_worktree" ? record.executionTarget.branchName : null,
-  worktreeState:
-    record.executionTarget.kind === "local_worktree" ? record.executionTarget.worktreeState : null,
+  worktreeState: savedFolderState(record.executionTarget),
   roleSnapshotId: record.roleSnapshot?.id ?? null,
   roleSnapshotName: record.roleSnapshot?.name ?? null,
   roleSnapshotSystemPrompt: record.roleSnapshot?.systemPrompt ?? null,
@@ -94,15 +117,7 @@ export const decodeRecord = (row: WorkspaceSessionRow) =>
         runtimeProfileId: row.runtimeProfileId,
         runnerId: row.runnerId,
         externalSessionId: row.externalSessionId,
-        executionTarget:
-          row.executionKind === "local_repo_root"
-            ? { kind: row.executionKind, workingDirectory: row.workingDirectory }
-            : {
-                kind: row.executionKind,
-                workingDirectory: row.workingDirectory,
-                branchName: row.branchName,
-                worktreeState: row.worktreeState,
-              },
+        executionTarget: executionTargetOf(row),
         roleSnapshot:
           row.roleSnapshotId === null
             ? null

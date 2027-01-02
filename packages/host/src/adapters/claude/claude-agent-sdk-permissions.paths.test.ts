@@ -5,7 +5,7 @@ import {
   createClaudePermissionTestSession as createSession,
 } from "./claude-agent-sdk-permissions.test-support";
 
-const worktreeSession = (checkoutPath: string, workingDirectory: string) => {
+const worktreeSession = (checkoutPath: string | null, workingDirectory: string) => {
   const session = createSession("build");
   session.checkoutPath = checkoutPath;
   session.input = { ...session.input, workingDirectory };
@@ -13,6 +13,20 @@ const worktreeSession = (checkoutPath: string, workingDirectory: string) => {
 };
 
 describe("Claude permission path routing", () => {
+  test("keeps each path of a session without a checkout", async () => {
+    const { canUseTool, session } = createClaudePermissionHarness(
+      worktreeSession(null, "/data/session-folders/one"),
+    );
+    const input = { file_path: "/data/session-folders/one/notes.md" };
+    const resultPromise = canUseTool("Write", input, {
+      signal: new AbortController().signal,
+      toolUseID: "tool-use-1",
+      requestId: "sdk-request-1",
+    });
+    session.pendingApprovals.get("request-1")?.resolve({ behavior: "allow" });
+    await expect(resultPromise).resolves.toEqual({ behavior: "allow", updatedInput: input });
+  });
+
   test("routes Windows descendant and blocked paths through the session worktree", async () => {
     const { canUseTool, events, session } = createClaudePermissionHarness(
       worktreeSession("C:\\Repo\\Fairnest", "C:\\Repo\\Fairnest-task-worktree"),

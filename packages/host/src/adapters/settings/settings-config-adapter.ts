@@ -1,4 +1,4 @@
-import { jsonValuesEqual } from "@openducktor/contracts";
+import { isNoProjectWorkspace, jsonValuesEqual } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   type HostPreferences,
@@ -7,6 +7,7 @@ import {
   toHostPreferences,
 } from "../../config/global-config";
 import { serverConfigSchema, serverRepoConfigSchema } from "../../config/server-settings";
+import { noProjectRepoConfig } from "../../config/no-project-workspace";
 import { parseConfig } from "../../config/parse-config";
 import { readHostPreferences, writePreferences } from "./settings-config-file";
 import { HostOperationError, HostValidationError, errorMessage } from "../../effect/host-errors";
@@ -40,7 +41,11 @@ export const createSettingsConfigAdapter = ({
         ...preferences.workspaceUi[repo.workspaceId],
       });
     });
-  const applyConfigChange: SettingsConfigPort["applyConfigChange"] = (change, workspaceIds, bind) =>
+  const applyConfigChange: SettingsConfigPort["applyConfigChange"] = (
+    change,
+    workspaceIds,
+    additions,
+  ) =>
     serialize(
       Effect.gen(function* () {
         const preferences = yield* readPreferences();
@@ -48,7 +53,7 @@ export const createSettingsConfigAdapter = ({
           (current, catalog) =>
             serverConfigSchema.parse(change(composeServerConfig(current, preferences), catalog)),
           workspaceIds,
-          bind,
+          additions,
         );
         const shared = result.changed ? ("saved" as const) : ("unchanged" as const);
         const edit = preferenceEdit(
@@ -106,7 +111,16 @@ export const createSettingsConfigAdapter = ({
     readAutopilotSettings: () => sharedSettings.readAutopilotSettings(),
     bumpCatalogRevision: () => sharedSettings.bumpCatalogRevision(),
     readRepoConfig: (workspaceId) =>
-      withRepoPreferences(sharedSettings.readRepoConfig(workspaceId)),
+      withRepoPreferences(
+        sharedSettings
+          .readRepoConfig(workspaceId)
+          .pipe(
+            Effect.map(
+              (saved) =>
+                saved ?? (isNoProjectWorkspace(workspaceId) ? noProjectRepoConfig() : null),
+            ),
+          ),
+      ),
     readWorkspaceCatalogSnapshot(savedPreferences) {
       return Effect.gen(function* () {
         const snapshot = yield* sharedSettings.readWorkspaceCatalogSnapshot();

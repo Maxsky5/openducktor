@@ -1,3 +1,4 @@
+import type { MachineSessionFoldersPort } from "../../../ports/session-folders-port";
 import type { BrowserVideoPort } from "../../../ports/browser-video-port";
 import { createBrowserTabFiles } from "../../../adapters/browser/files/browser-tab-files";
 import { Cause, Effect } from "effect";
@@ -45,6 +46,7 @@ export const createBrowserRunnerServices = (
   link: Pick<ServerLinkPort, "displayName" | "server" | "publishHostEvent">,
   machine: RunnerLocalCheckouts & {
     worktreeBases: WorktreeBasesPort;
+    sessionFolders: MachineSessionFoldersPort;
     workspaceTools: {
       localAttachments: import("../../../ports/local-attachment-port").LocalAttachmentPort;
     };
@@ -96,6 +98,7 @@ export const createBrowserRunnerServices = (
   const previews = createNodeHtmlPreviewServices(configRoot, {
     workspaceSettingsService: createServerWorkspaceSettingsReads(link.server, machine),
     worktreeBases: machine.worktreeBases,
+    sessionFolders: machine.sessionFolders,
   });
   return {
     /** The transports connect the browser clients and DevTools to this service directly. */

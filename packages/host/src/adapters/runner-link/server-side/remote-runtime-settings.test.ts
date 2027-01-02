@@ -7,6 +7,7 @@ import {
   createRunnerRuntimeSettingsTestDouble,
   createUsageIndexTestDouble,
 } from "../../../test-support/runner-machine-test-ports";
+import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
 import { createRunnerStoreTestPorts } from "../../../test-support/runner-store-test-doubles";
 import { createTestRuntimeProfileService } from "../../../test-support/runtime-profile-test-support";
 import type { RunnerSettingsPort } from "../../../ports/runner-settings-port";
@@ -41,6 +42,7 @@ const openRemoteRuntimeSettings = async (
   const saved: Parameters<RunnerSettingsPort["commitSettings"]>[0][] = [];
   const link = await openRunnerCoreLink(
     {
+      paths: createMachinePathsTestDouble({ resolveConfiguredPath: (path) => path }),
       runtimeSettings: createRunnerRuntimeSettingsTestDouble({
         runtimeProfiles: createTestRuntimeProfileService({
           profiles: [codexWork],

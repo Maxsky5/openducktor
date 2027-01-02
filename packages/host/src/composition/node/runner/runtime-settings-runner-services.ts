@@ -1,3 +1,4 @@
+import type { MachineSessionFoldersPort } from "../../../ports/session-folders-port";
 import { homedir } from "node:os";
 import { Effect } from "effect";
 import { usageHistoryKeys } from "../../../adapters/usage/usage-locations";
@@ -70,6 +71,7 @@ export const createRuntimeSettingsRunnerServices = (
   machine: {
     git: GitPort;
     worktreeBases: WorktreeBasesPort;
+    sessionFolders: MachineSessionFoldersPort;
     store: RunnerLocalCheckouts["store"] & RunnerLocalValues["store"];
     localTools: Pick<NodeRunnerLocalTools, "toolDiscovery" | "userEnvironment">;
     runtimeSettings: NodeRunnerRuntimeSettingsTools;
@@ -84,6 +86,7 @@ export const createRuntimeSettingsRunnerServices = (
     index: usageIndex,
     settingsConfig: createServerSettingsConfigReads(link.server, machine),
     worktreeBases: machine.worktreeBases,
+    sessionFolders: machine.sessionFolders,
     runtimeProfileService: tools.runtimeProfiles,
     taskOwnership: createServerTaskReads(link.server),
     now: Date.now,

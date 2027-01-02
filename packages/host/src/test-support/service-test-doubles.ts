@@ -214,6 +214,10 @@ export const createCheckoutSettingsTestDouble = (
 export const createWorkspaceSettingsServiceTestDouble = (
   overrides: Partial<WorkspaceSettingsService>,
 ): WorkspaceSettingsService => ({
+  ensureNoProjectWorkspace: unexpectedEffectCall(
+    "workspace settings service",
+    "ensureNoProjectWorkspace",
+  ),
   listCustomAgentRoles: unexpectedEffectCall("workspace settings service", "listCustomAgentRoles"),
   createCustomAgentRole: unexpectedEffectCall(
     "workspace settings service",

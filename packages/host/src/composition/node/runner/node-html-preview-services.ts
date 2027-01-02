@@ -14,7 +14,7 @@ export const createNodeHtmlPreviewServices = (
   configRoot: string,
   settings: Pick<
     CreateSessionHtmlPreviewServiceInput,
-    "workspaceSettingsService" | "worktreeBases"
+    "workspaceSettingsService" | "worktreeBases" | "sessionFolders"
   >,
 ) => {
   const store = createNodeSessionHtmlPreviewStore({ configDir: configRoot });

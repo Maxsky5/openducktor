@@ -1,4 +1,8 @@
-import type { AgentSessionLiveRef } from "@openducktor/contracts";
+import {
+  isNoProjectWorkspace,
+  runnerSupportsWorkspace,
+  type AgentSessionLiveRef,
+} from "@openducktor/contracts";
 import {
   RUNNER_DURABLE_JOURNAL,
   RUNNER_SIDE_CHAT_START_ID,
@@ -82,7 +86,10 @@ export const createRunnerRecovery = ({
         yield* reconcileStarts(runnerId);
         yield* runner.runnerSettings.applyRunnerSettings(yield* settingsConfig.readGlobalConfig());
         for (const scope of bindings) {
-          if (!values.checkouts.has(scope.workspaceId)) continue;
+          const available = isNoProjectWorkspace(scope.workspaceId)
+            ? runnerSupportsWorkspace(connection, scope.workspaceId)
+            : values.checkouts.has(scope.workspaceId);
+          if (!available) continue;
           if (connection.capabilities.includes(RUNNER_SIDE_CHAT_START_ID) && sideChats)
             yield* sideChats.reconcileStarts(scope, yield* live.readStartedRoots(scope));
           yield* live.refresh(scope);

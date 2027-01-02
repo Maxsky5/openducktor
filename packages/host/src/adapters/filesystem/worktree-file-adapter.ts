@@ -14,6 +14,7 @@ import {
 } from "../../effect/host-errors";
 import type { MachineWorktreeFilePort, WorktreeFileError } from "../../ports/worktree-file-port";
 import { existingStat } from "./existing-stat";
+import { resolvePathThroughExistingAncestor } from "./resolve-existing-ancestor";
 import { hasErrorCode } from "./filesystem-error-code";
 import { isHeldPathError, retryWhilePathIsHeld } from "./held-path-retry";
 import { ensureCopiedLinkStaysInWorktree, validateSourceTree } from "./worktree-copy-checks";
@@ -22,28 +23,6 @@ import { countLeftoverFiles } from "./worktree-leftover-files";
 import { plainFiles } from "./plain-files";
 import { isStrictPathDescendant } from "../../infrastructure/path-containment";
 
-const resolvePathThroughExistingAncestor = (
-  inputPath: string,
-  missingSegments: string[] = [],
-): Promise<string> => {
-  const absolutePath = path.resolve(inputPath);
-  return plainFiles.realpath(absolutePath).then(
-    (canonicalAncestor) => path.join(canonicalAncestor, ...missingSegments),
-    (cause: unknown) => {
-      if (!hasErrorCode(cause, "ENOENT")) {
-        throw cause;
-      }
-      const parentPath = path.dirname(absolutePath);
-      if (parentPath === absolutePath) {
-        throw cause;
-      }
-      return resolvePathThroughExistingAncestor(parentPath, [
-        path.basename(absolutePath),
-        ...missingSegments,
-      ]);
-    },
-  );
-};
 const pathUsesSymlinkedComponent = async (
   trustedRoot: string,
   candidate: string,

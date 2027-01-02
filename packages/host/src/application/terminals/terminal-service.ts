@@ -110,6 +110,7 @@ export const createTerminalService = ({
   processStartAdmission,
   filesystem,
   git,
+  sessionFolders,
   taskWorktrees,
   workspaceSessions,
   ptyPort,
@@ -152,6 +153,7 @@ export const createTerminalService = ({
     const target = createTerminalTargetResolver({
       filesystem,
       git,
+      sessionFolders,
       taskWorktrees,
       workspaceSessions,
     });

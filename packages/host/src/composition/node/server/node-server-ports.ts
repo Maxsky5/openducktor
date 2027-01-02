@@ -1,3 +1,4 @@
+import { withRunnerNames } from "../../../application/runners/session-folder-runner-names";
 import { observeOnlineRunner } from "../../../application/runners/observe-online-runner";
 import type { ServerInstancePort } from "../../../ports/server-instance-port";
 import { shareRunnerReads } from "../../../application/runners/share-runner-reads";
@@ -62,6 +63,7 @@ export const createNodeServerPorts = (
     };
     const runner = {
       ...calls,
+      sessionFolders: withRunnerNames(calls.sessionFolders, runners.registry),
       runnerSettings: {
         ...calls.runnerSettings,
         readInventory: readRunnerInventory(runners.registry, sharedSettings),
@@ -77,11 +79,11 @@ export const createNodeServerPorts = (
     // the save.
     const observeBinding: SettingsConfigPort = {
       ...storage.settingsConfig,
-      applyConfigChange: (change, ids, binding) =>
-        storage.settingsConfig.applyConfigChange(change, ids, binding).pipe(
+      applyConfigChange: (change, ids, additions) =>
+        storage.settingsConfig.applyConfigChange(change, ids, additions).pipe(
           Effect.tap(() =>
-            binding
-              ? peers.notify({ type: "binding", ...binding }).pipe(
+            additions?.binding
+              ? peers.notify({ type: "binding", ...additions.binding }).pipe(
                   Effect.andThen(runners.publishBindings()),
                   Effect.catch((error) =>
                     input.onBackgroundFailure(toHostOperationError(error, "runner.binding")),

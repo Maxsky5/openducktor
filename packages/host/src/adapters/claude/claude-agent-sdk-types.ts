@@ -33,10 +33,10 @@ import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import type { WorkspaceFileSearch } from "../file-search/workspace-file-search";
 import type { ClaudeSdkHelpers } from "./claude-sdk-helper-client";
 
-/** Resolves the runner-local checkout folder of one workspace. */
+/** Resolves the runner-local checkout folder of one workspace. No project has none. */
 type ClaudeCheckoutPathResolver = (
   workspaceId: string,
-) => Effect.Effect<string, HostOperationErrorAggregate>;
+) => Effect.Effect<string | null, HostOperationErrorAggregate>;
 
 export type ClaudeMcpBridgeConnectionResolver = (
   workspaceId: string,
@@ -203,8 +203,8 @@ export type ClaudeSession = ClaudeEventSession & {
   activeSdkUserTurnCount: number;
   abortController: AbortController;
   input: ClaudeSessionInput;
-  /** The runner-local checkout folder of the workspace of the session. */
-  checkoutPath: string;
+  /** The runner-local checkout folder of the workspace of the session. No project has none. */
+  checkoutPath: string | null;
   model: AgentModelSelection | undefined;
   parentExternalSessionId?: string;
   pendingApprovals: Map<string, PendingApproval>;

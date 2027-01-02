@@ -3,6 +3,7 @@ import {
   type GitCurrentBranch,
   type GitTargetBranch,
   type RepoConfig,
+  type WorkspaceSessionExecutionTarget,
   type WorkspaceSessionLocation,
 } from "@openducktor/contracts";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
@@ -24,7 +25,7 @@ import {
 /** The comparison target of a session or of its draft, and how to change it. */
 export type SessionTargetSource = {
   /** The work location, which decides whether the session can follow its upstream. */
-  location: WorkspaceSessionLocation;
+  location: WorkspaceSessionLocation | WorkspaceSessionExecutionTarget["kind"];
   /** The chosen target, or null when the session follows the repository default. */
   savedTarget: GitTargetBranch | null;
   applyTarget: (target: GitTargetBranch) => Promise<void>;

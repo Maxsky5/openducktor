@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  AgentSessionLiveSnapshot,
-  SideChat,
-  AgentSessionRecord,
-  WorkspaceSession,
+import {
+  type AgentSessionLiveSnapshot,
+  type SideChat,
+  type AgentSessionRecord,
+  NO_PROJECT_WORKSPACE_ID,
+  type WorkspaceSession,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createSessionDirectoryCommandHandlers } from "../../interface/commands/session-directory-command-handlers";
@@ -290,6 +291,39 @@ describe("session directory", () => {
       ["other", "Other", "Login plan"],
       ["other", "Other", "Fix login bug · Builder"],
     ]);
+  });
+
+  test("leaves No project out of the page, the total, and the cursor for an older client", async () => {
+    const sessions = createTestDirectory({
+      workspaceScopes: () =>
+        Effect.succeed([
+          { workspaceId: NO_PROJECT_WORKSPACE_ID, workspaceName: "No project" },
+          { workspaceId: "ws", workspaceName: "Main" },
+        ]),
+      listActiveChats: ({ workspaceId }) =>
+        Effect.succeed(
+          workspaceId === "ws"
+            ? [chat("mine", { manualTitle: "Login" })]
+            : ["a", "b"].map((id) => chat(id, { manualTitle: "Login" })),
+        ),
+    });
+    const search = (hideNoProject?: boolean) =>
+      run(
+        sessions.search({
+          workspaceId: "other",
+          query: "login",
+          allWorkspaces: true,
+          hideNoProject,
+          order: "recent",
+          limit: 1,
+        }),
+      );
+    expect(await search()).toMatchObject({ total: 3, nextCursor: "1" });
+    expect(await search(true)).toMatchObject({
+      entries: [{ sessionId: "chat:mine" }],
+      total: 1,
+      nextCursor: null,
+    });
   });
 
   test("limits side chat reads to the requested tasks and workspace chats", async () => {

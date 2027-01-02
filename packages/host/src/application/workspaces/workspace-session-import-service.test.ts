@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import {
   workspaceCheckoutFixture,
   workspaceRecordFixture,
@@ -145,6 +146,7 @@ const setup = async () => {
   });
   const service = serviceOnTestRunner(
     createWorkspaceSessionImportService({
+      sessionFolders: createSessionFoldersTestDouble(),
       store: {
         ...store,
         // The database has no "other" workspace, so the double adds its owners to the one read.

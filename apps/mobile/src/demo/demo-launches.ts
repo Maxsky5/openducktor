@@ -29,6 +29,7 @@ import {
   type DemoWorld,
   findTask,
   findWorkspace,
+  openNoProject,
 } from "./demo-world";
 
 const workflow = specPlanBuildWorkflow;
@@ -392,21 +393,33 @@ export const createDemoLaunches = ({
     return progress(context, completedSnapshot(chat, scope, steps, liveStateSequence));
   };
 
-  /** The other active chats and the tasks that use the worktree of a chat. */
+  /** The other chats in the folder of a chat. */
+  const folderChats = (
+    chat: DemoSession & { owner: { kind: "chat"; record: WorkspaceSession } },
+    archived: boolean,
+  ) =>
+    chats(chat.workspace).filter(
+      ({ owner: { record } }) =>
+        record !== chat.owner.record &&
+        (record.archivedAt !== null) === archived &&
+        record.executionTarget.workingDirectory ===
+          chat.owner.record.executionTarget.workingDirectory,
+    );
+
+  /** The other active chats and the tasks that use the worktree or session folder of a chat. */
   const worktreeOwners = (
     chat: DemoSession & { owner: { kind: "chat"; record: WorkspaceSession } },
   ) => {
     const folder = chat.owner.record.executionTarget.workingDirectory;
     const workspaceId = chat.workspace.record.workspaceId;
+    const ownerOf = (other: ReturnType<typeof folderChats>[number]) => ({
+      workspaceId,
+      sessionId: other.owner.record.id,
+      title: other.title,
+    });
     return {
-      sharedWith: chats(chat.workspace)
-        .filter(
-          (other) =>
-            other !== chat &&
-            other.owner.record.archivedAt === null &&
-            other.owner.record.executionTarget.workingDirectory === folder,
-        )
-        .map((other) => ({ workspaceId, sessionId: other.owner.record.id, title: other.title })),
+      sharedWith: folderChats(chat, false).map(ownerOf),
+      archivedWith: folderChats(chat, true).map(ownerOf),
       taskOwners: [...chat.workspace.tasks.values()]
         .filter((task) => task.worktree?.workingDirectory === folder)
         .map((task) => ({ workspaceId, taskId: task.record.id, title: task.record.title })),
@@ -519,6 +532,17 @@ export const createDemoLaunches = ({
           state: "completed",
           details: [checkout.workingDirectory],
         });
+      } else if (input.location === "session_folder") {
+        const workingDirectory = `${workspace.worktreeRoot}/chat-${chatNumber}`;
+        workspace.repository.addWorktree({ workingDirectory, branch: workingDirectory });
+        openNoProject(world);
+        executionTarget = { kind: "session_folder", workingDirectory, folderState: "present" };
+        steps.push({
+          id: "checkout",
+          label: "Create session folder",
+          state: "completed",
+          details: [workingDirectory],
+        });
       } else {
         const autoNamed =
           input.worktree.mode === "from_name" &&
@@ -574,7 +598,7 @@ export const createDemoLaunches = ({
         manualTitle: null,
         generatedTitle: title,
         roleSnapshot: role,
-        targetBranch: input.targetBranch,
+        targetBranch: input.location === "session_folder" ? null : input.targetBranch,
       });
       const liveStateSequence = engine.upsert(chat);
       const acceptedMessage = engine.acceptUserMessage(chat, input.parts);
@@ -697,15 +721,22 @@ export const createDemoLaunches = ({
       const checkout = chat.workspace.repository.findCheckout(target.workingDirectory);
       return {
         branchName: target.kind === "local_worktree" ? target.branchName : null,
-        worktreeExists: target.kind === "local_worktree" && checkout !== null,
+        worktreeExists: target.kind !== "local_repo_root" && checkout !== null,
         hasUncommittedChanges: (checkout?.uncommitted.size ?? 0) > 0,
         ...worktreeOwners(chat),
       };
     },
-    workspaceSessionArchive: async ({ workspaceId, sessionId, removeWorktree }) => {
+    workspaceSessionArchive: async ({
+      workspaceId,
+      sessionId,
+      removeWorktree,
+      removeSessionFolder,
+    }) => {
       const chat = findChat(workspaceId, sessionId);
       const target = chat.owner.record.executionTarget;
       let executionTarget = target;
+      if (removeSessionFolder && folderChats(chat, false).length > 0)
+        throw new Error("Another active session uses this folder. Archive it first.");
       if (removeWorktree && target.kind === "local_worktree") {
         const owners = worktreeOwners(chat);
         if (owners.sharedWith.length > 0 || owners.taskOwners.length > 0)
@@ -718,6 +749,11 @@ export const createDemoLaunches = ({
       if (removeWorktree && target.kind === "local_worktree") {
         chat.workspace.repository.removeWorktree(target.workingDirectory);
         executionTarget = { ...target, worktreeState: "removed" };
+      }
+      if (removeSessionFolder && target.kind === "session_folder") {
+        chat.workspace.repository.removeWorktree(target.workingDirectory);
+        executionTarget = { ...target, folderState: "removed" };
+        for (const other of folderChats(chat, true)) saveChat(other, { executionTarget });
       }
       const record = saveChat(chat, { archivedAt: clock.now(), executionTarget });
       engine.retire(chat);
@@ -735,6 +771,13 @@ export const createDemoLaunches = ({
         throw new Error(
           "The worktree of this chat was removed, so it cannot continue. Start a new chat.",
         );
+      if (target.kind === "session_folder" && target.folderState === "removed") {
+        const { workingDirectory } = target;
+        chat.workspace.repository.addWorktree({ workingDirectory, branch: workingDirectory });
+        const executionTarget = { ...target, folderState: "present" as const };
+        for (const other of [chat, ...folderChats(chat, true)])
+          saveChat(other, { executionTarget });
+      }
       const record = saveChat(chat, { archivedAt: null });
       engine.upsert(chat);
       return record;

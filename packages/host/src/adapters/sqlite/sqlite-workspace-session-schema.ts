@@ -25,11 +25,12 @@ export const workspaceSessions = sqliteTable(
       .references(() => runners.runnerId),
     externalSessionId: text("external_session_id"),
     executionKind: text("execution_kind", {
-      enum: ["local_repo_root", "local_worktree"],
+      enum: ["local_repo_root", "local_worktree", "session_folder"],
     }).notNull(),
     workingDirectory: text("working_directory").notNull(),
     branchName: text("branch_name"),
     worktreeOrigin: text("worktree_origin", { enum: ["created_for_session", "reused"] }),
+    /** The state of the worktree, or of the folder of a No project session. */
     worktreeState: text("worktree_state", { enum: ["present", "removed"] }),
     roleSnapshotId: text("role_snapshot_id"),
     roleSnapshotName: text("role_snapshot_name"),
@@ -75,7 +76,7 @@ export const workspaceSessions = sqliteTable(
     ),
     check(
       "chk_workspace_sessions_execution",
-      sql`(${column(table.executionKind)} = 'local_repo_root' and ${column(table.branchName)} is null and ${column(table.worktreeState)} is null) or (${column(table.executionKind)} = 'local_worktree' and ${column(table.worktreeState)} in ('present', 'removed'))`,
+      sql`(${column(table.executionKind)} = 'local_repo_root' and ${column(table.branchName)} is null and ${column(table.worktreeState)} is null) or (${column(table.executionKind)} = 'local_worktree' and ${column(table.worktreeState)} in ('present', 'removed')) or (${column(table.executionKind)} = 'session_folder' and ${column(table.branchName)} is null and ${column(table.worktreeState)} in ('present', 'removed'))`,
     ),
     check(
       "chk_workspace_sessions_role",

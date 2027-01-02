@@ -12,8 +12,8 @@ export const withGlobalConfigCommit = (
   committed: (config: ServerConfig) => Effect.Effect<void>,
 ): SettingsConfigPort => ({
   ...port,
-  applyConfigChange: (change, workspaceIds, bind) =>
-    port.applyConfigChange(change, workspaceIds, bind).pipe(
+  applyConfigChange: (change, workspaceIds, additions) =>
+    port.applyConfigChange(change, workspaceIds, additions).pipe(
       Effect.tap((result) => committed(result.config)),
       Effect.uninterruptible,
     ),
@@ -54,8 +54,8 @@ export const withConfigCommit = (
     });
   return {
     ...port,
-    applyConfigChange: (change, workspaceIds, bind) =>
-      port.applyConfigChange(change, workspaceIds, bind).pipe(
+    applyConfigChange: (change, workspaceIds, additions) =>
+      port.applyConfigChange(change, workspaceIds, additions).pipe(
         Effect.flatMap((result) =>
           observe(result.config, workspaceIds).pipe(
             Effect.map((catalog) => (catalog === undefined ? result : { ...result, catalog })),

@@ -2,7 +2,8 @@ import type { AgentSessionLiveRef } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { Effect } from "effect";
 import type { TransferDependencies } from "./transfer-dependencies";
-import { invalid, type ReadyReview } from "./transfer-review";
+import { invalid } from "./transfer-problem";
+import { type ReadyReview } from "./transfer-review";
 
 export const verifyChildQueues = (
   queues: TransferDependencies["queues"],

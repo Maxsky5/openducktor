@@ -1,15 +1,18 @@
 import {
   checkoutForRunner,
+  isNoProjectWorkspace,
   type GitReadContext,
   type RepoConfig,
   type WorkspaceCheckoutOwner,
+  type WorkspaceProcessGroup,
   type WorkspaceProcessIssue,
   type WorkspaceRecord,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
+import { chatOwner } from "../workspaces/workspace-session-worktree-owners";
 import type { HostError } from "../../effect/host-errors";
 import type { MachineGitPort } from "../../ports/git-port";
+import type { MachineSessionFoldersPort } from "../../ports/session-folders-port";
 import type { CheckoutSettingsReads } from "../../ports/settings-config-port";
 import type { WorktreeBasesPort } from "../../ports/worktree-bases-port";
 import type { TaskBranchClaimsPort } from "../../ports/task-branch-claims-port";
@@ -46,9 +49,13 @@ export type ProcessCheckoutDependencies = CheckoutRootDependencies & {
   /** The branch claims of the tasks, in the runner store. */
   branchClaims: Pick<TaskBranchClaimsPort, "list">;
   workspaceSessions: Pick<WorkspaceSessionStorePort, "listForWorktreeOwnership">;
+  sessionFolders: Pick<MachineSessionFoldersPort, "listFolders">;
 };
 
-/** One checkout whose processes the Processes view shows. Git confirmed it in this read. */
+/**
+ * One checkout whose processes the Processes view shows. Git confirmed it in this read. A session
+ * folder also counts as one, and it holds the repositories that a user created in it.
+ */
 export type CoveredCheckout = {
   workspaceId: string;
   workspaceName: string;
@@ -56,7 +63,7 @@ export type CoveredCheckout = {
   checkoutPath: string;
   /** The platform comparison key of `checkoutPath`. */
   key: string;
-  kind: "repository" | "worktree";
+  kind: WorkspaceProcessGroup["kind"];
   owners: WorkspaceCheckoutOwner[];
 };
 
@@ -209,15 +216,15 @@ const linkOwners = (
       { concurrency: PATH_READ_CONCURRENCY },
     );
     links.sessions.forEach((session, index) => {
-      sessionRoots[index]?.owners.push({
-        kind: "workspace_session",
-        workspaceId: workspace.workspaceId,
-        sessionId: session.id,
-        title: displayTitle(session),
-      });
+      sessionRoots[index]?.owners.push(sessionOwner(session));
     });
     return { roots, issues };
   });
+
+const sessionOwner = (session: WorktreeOwnershipChat) => ({
+  kind: "workspace_session" as const,
+  ...chatOwner(session),
+});
 
 /** The covered checkouts of one workspace: its repository and each confirmed linked root. */
 const coverWorkspace = (
@@ -284,6 +291,32 @@ const coverWorkspace = (
     return { checkouts, roots: coverageRoots, issues: [...listed.issues, ...issues] };
   });
 
+/** The covered folders of No project: each existing session folder with a saved session. */
+const coverSessionFolders = (
+  dependencies: ProcessCheckoutDependencies,
+  workspace: WorkspaceRecord,
+  folders: readonly string[],
+): Effect.Effect<CheckoutCoverage, TaskStoreError> =>
+  Effect.gen(function* () {
+    const keyOf = (path: string) => pathKey(path, dependencies.pathPlatform);
+    const { workspaceId, workspaceName } = workspace;
+    const sessions = yield* dependencies.workspaceSessions.listForWorktreeOwnership({
+      workspaces: [{ workspaceId }],
+    });
+    const sessionsByFolder = Map.groupBy(sessions, (session) => keyOf(session.workingDirectory));
+    const checkouts = folders.flatMap((checkoutPath): CoveredCheckout[] => {
+      const key = keyOf(checkoutPath);
+      const owners = (sessionsByFolder.get(key) ?? []).map(sessionOwner);
+      if (owners.length === 0) return [];
+      return [{ workspaceId, workspaceName, checkoutPath, key, kind: "session_folder", owners }];
+    });
+    return {
+      checkouts,
+      roots: checkouts.map((checkout) => ({ key: checkout.key, checkout })),
+      issues: [],
+    };
+  });
+
 /**
  * Reads the checkouts of the workspaces and their task and Workspace Session links. Closed tasks
  * and archived sessions keep their links while their worktree exists. Git must confirm each
@@ -293,9 +326,37 @@ export const readCheckoutCoverage = (
   dependencies: ProcessCheckoutDependencies,
   workspaces: readonly WorkspaceRecord[],
   read: ProcessRead,
+  /** The existing session folders. The read lists them when the caller did not. */
+  sessionFolders?: readonly string[],
 ): Effect.Effect<CheckoutCoverage, HostError | TaskStoreError> =>
   Effect.gen(function* () {
-    if (workspaces.length === 0) return { checkouts: [], roots: [], issues: [] };
+    const noProject = workspaces.find((row) => isNoProjectWorkspace(row.workspaceId));
+    const repositories = workspaces.filter((row) => row !== noProject);
+    const readFolders = Effect.gen(function* () {
+      if (!noProject) return EMPTY_COVERAGE;
+      const folders = sessionFolders ?? (yield* dependencies.sessionFolders.listFolders());
+      return yield* coverSessionFolders(dependencies, noProject, folders);
+    });
+    const [checkouts, folders] = yield* Effect.all(
+      [readRepositoryCoverage(dependencies, repositories, read), readFolders],
+      { concurrency: 2 },
+    );
+    return {
+      checkouts: [...checkouts.checkouts, ...folders.checkouts],
+      roots: [...checkouts.roots, ...folders.roots],
+      issues: checkouts.issues,
+    };
+  });
+
+const EMPTY_COVERAGE: CheckoutCoverage = { checkouts: [], roots: [], issues: [] };
+
+const readRepositoryCoverage = (
+  dependencies: ProcessCheckoutDependencies,
+  workspaces: readonly WorkspaceRecord[],
+  read: ProcessRead,
+): Effect.Effect<CheckoutCoverage, HostError | TaskStoreError> =>
+  Effect.gen(function* () {
+    if (workspaces.length === 0) return EMPTY_COVERAGE;
     const scopes = workspaces.map((workspace) => ({ workspaceId: workspace.workspaceId }));
     // The Git reads and the stored links load at once. The Git reads keep catalog order for
     // shared checkouts.

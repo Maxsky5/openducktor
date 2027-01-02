@@ -5,6 +5,7 @@ import type { TryGuard } from "./operation-guard-port";
 import type { HostOperationError } from "../effect/host-errors";
 
 export const changeSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("workspace_added"), workspaceId: z.string().min(1) }),
   z.strictObject({ type: z.literal("workspace_removed"), workspaceId: z.string().min(1) }),
   z.strictObject({ type: z.literal("registration"), runnerId: runnerIdSchema }),
   z.strictObject({ type: z.literal("cursor"), runnerId: runnerIdSchema }),
