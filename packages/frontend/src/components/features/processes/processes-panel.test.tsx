@@ -566,7 +566,7 @@ test("shows the resources of the machine above an empty list, and a filter keeps
     runners: async () => withRunnerResources(),
     list: async () => ({ groups: [], issues: [] }),
   });
-  fireEvent.click(await view.findByRole("button", { name: "Processes" }));
+  fireEvent.click(view.getByRole("button", { name: "Processes" }));
   const flyout = await view.findByRole("dialog", { name: "Processes" });
   const resources = await within(flyout).findByRole("list", { name: "Resources of This computer" });
   await waitFor(() => expect(resources.textContent).toBe("CPU62%Memory21 / 32 GBDisk452 / 500 GB"));
