@@ -22,6 +22,7 @@ import {
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act } from "react";
 import { loadedCatalogResource } from "@/components/features/repository/model-defaults/repository-model-defaults.test-support";
 import { selectPickedModel } from "@openducktor/frontend-core/models/model-default-draft";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -177,9 +178,10 @@ describe("RepositoryAgentsSection", () => {
       row("Default model").getByRole("button", { name: "Select model, Codex, o3, Effort low" }),
     );
     const effort = await screen.findByRole("slider", { name: "Effort" });
-    fireEvent.keyDown(effort, { key: "Home" });
+    // The slider settles its own choice after the key event.
+    await act(async () => fireEvent.keyDown(effort, { key: "Home" }));
     expect(onUpdateModel).not.toHaveBeenCalled();
-    fireEvent.keyDown(effort, { key: "ArrowRight" });
+    await act(async () => fireEvent.keyDown(effort, { key: "ArrowRight" }));
     expect(onUpdateModel).toHaveBeenCalledTimes(1);
     expect(onUpdateModel).toHaveBeenCalledWith(
       { kind: "default" },
