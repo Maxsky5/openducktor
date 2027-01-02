@@ -6,6 +6,7 @@ import type {
   BrowserNavigation,
   BrowserTabError,
   DevicePage,
+  DevicePageEvent,
   PortForwardInput,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -17,14 +18,11 @@ import {
 import type { ElectronHostChannelServer } from "../electron-host-channel-server";
 import {
   type DevicePreviewCommand,
-  type DevicePreviewEvent,
   devicePreviewCommandSchema,
   ELECTRON_DEVICE_PREVIEW_EVENT_CHANNEL,
 } from "../../shared/electron-bridge-contract";
 import type { ElectronBrowserEngine } from "./electron-browser-engine";
-import type { GuestWindowOpenDetails } from "./electron-browser-guest";
-import type { ElectronCancelableEvent } from "./electron-debugger-cdp-connection";
-import type { ElectronBrowserView } from "./electron-browser-view-port";
+import type { ElectronBrowserGuest } from "./electron-browser-guest";
 import { refusedBrowserPageScheme } from "./electron-browser-policy";
 
 type Forwards = Pick<ElectronHostChannelServer["forwards"], "preview">;
@@ -32,51 +30,11 @@ type Forwards = Pick<ElectronHostChannelServer["forwards"], "preview">;
 /** The Electron `WebContents` API of the OpenDucktor window that shows the tabs. */
 export type PreviewWindow = {
   isDestroyed(): boolean;
-  send(channel: string, event: DevicePreviewEvent): void;
+  send(channel: string, event: DevicePageEvent): void;
   once(event: "destroyed", listener: () => void): void;
   once(event: "did-navigate", listener: () => void): void;
   off(event: "destroyed", listener: () => void): void;
   off(event: "did-navigate", listener: () => void): void;
-};
-
-/** The Electron `WebContents` API of a page that a preview uses. */
-export type PreviewPage = {
-  readonly navigationHistory: {
-    canGoBack(): boolean;
-    canGoForward(): boolean;
-    goBack(): void;
-    goForward(): void;
-  };
-  getTitle(): string;
-  getURL(): string;
-  isDestroyed(): boolean;
-  isLoading(): boolean;
-  loadURL(url: string): Promise<void>;
-  reload(): void;
-  stop(): void;
-  setWindowOpenHandler(handler: (details: GuestWindowOpenDetails) => { action: "deny" }): void;
-  once(event: "destroyed", listener: () => void): void;
-  on(event: "will-navigate", listener: (event: ElectronCancelableEvent, url: string) => void): void;
-  on(
-    event: "did-start-navigation",
-    listener: (details: { isMainFrame: boolean; isSameDocument: boolean }) => void,
-  ): void;
-  on(event: "did-start-loading", listener: () => void): void;
-  on(event: "did-stop-loading", listener: () => void): void;
-  on(event: "did-navigate", listener: () => void): void;
-  on(event: "did-navigate-in-page", listener: () => void): void;
-  on(event: "page-title-updated", listener: () => void): void;
-  on(event: "render-process-gone", listener: () => void): void;
-  on(
-    event: "did-fail-load",
-    listener: (
-      event: ElectronCancelableEvent,
-      code: number,
-      description: string,
-      url: string,
-      isMainFrame: boolean,
-    ) => void,
-  ): void;
 };
 
 async function relay(socket: Socket, connect: ReturnType<Forwards["preview"]>) {
@@ -110,19 +68,16 @@ type Tunnel = {
   readonly input: PortForwardInput;
   readonly partition: string;
   readonly lifetime: AbortController;
-  readonly tabIds: Set<string>;
 };
 
-type DevicePreview = { readonly tunnel: Tunnel; page: PreviewPage | null };
-
-/** The Electron parts of a preview, which a test replaces. */
-type DevicePreviewPlatform = {
-  prepareSession(partition: string, proxyPort: number): Promise<void>;
-  pageOf(view: ElectronBrowserView): PreviewPage | undefined;
-};
+type DevicePreview = { readonly tunnel: Tunnel; page: ElectronBrowserGuest | null };
 
 /** The state of a page for the tab that shows it. The page URL is empty until the first load. */
-const readPage = (page: PreviewPage, url: string, error: BrowserTabError | null): DevicePage => ({
+const readPage = (
+  page: ElectronBrowserGuest,
+  url: string,
+  error: BrowserTabError | null,
+): DevicePage => ({
   url: error?.url ?? (page.getURL() || url),
   title: page.getTitle() || null,
   loading: page.isLoading(),
@@ -133,13 +88,22 @@ const readPage = (page: PreviewPage, url: string, error: BrowserTabError | null)
 
 /** Reports each change of a page to its window, until the page ends. */
 const followPage = (
-  page: PreviewPage,
-  input: PortForwardInput,
+  page: ElectronBrowserGuest,
+  url: string,
+  runnerName: string,
   report: (state: DevicePage) => void,
 ): void => {
   let error: BrowserTabError | null = null;
+  let reported = "";
+  // Electron sends several events for one change, and events of other frames. Each report renders
+  // the panel, so an equal state goes nowhere.
   const update = () => {
-    if (!page.isDestroyed()) report(readPage(page, input.url, error));
+    if (page.isDestroyed()) return;
+    const state = readPage(page, url, error);
+    const next = JSON.stringify(state);
+    if (next === reported) return;
+    reported = next;
+    report(state);
   };
   page.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
     if (isMainFrame && !isSameDocument) error = null;
@@ -150,12 +114,12 @@ const followPage = (
   page.on("did-navigate", update);
   page.on("did-navigate-in-page", update);
   page.on("page-title-updated", update);
-  page.on("did-fail-load", (_event, _code, description, url, mainFrame) => {
+  page.on("did-fail-load", (_event, _code, description, failedUrl, mainFrame) => {
     if (!mainFrame || description === "ERR_ABORTED") return;
     error = {
       kind: "load_failed",
-      url,
-      message: `Cannot load this page on ${input.runnerName}. Check the address, runner and dev server, then reload the page. (${description})`,
+      url: failedUrl,
+      message: `Cannot load this page on ${runnerName}. Check the address, runner and dev server, then reload the page. (${description})`,
     };
     update();
   });
@@ -212,11 +176,6 @@ async function startPreviewProxy(
   return z.object({ port: z.number() }).parse(proxy.address()).port;
 }
 
-const electronPlatform: DevicePreviewPlatform = {
-  prepareSession: createPreviewSession,
-  pageOf: (view) => electron.webContents.fromId(view.webContents.id),
-};
-
 /**
  * The pages of other runners that this computer renders. The browser engine places each page in
  * the panel of its tab. A page reaches the loopback ports of its runner through a tunnel, and it
@@ -225,11 +184,13 @@ const electronPlatform: DevicePreviewPlatform = {
  */
 export const createDevicePreviews = (
   engine: Pick<ElectronBrowserEngine, "addPreview" | "closeTab">,
-  platform = electronPlatform,
+  forwards: Forwards,
+  /** A test has no Electron session. */
+  prepareSession = createPreviewSession,
 ) => {
   const previews = new Map<string, DevicePreview>();
 
-  const send = (owner: PreviewWindow, event: DevicePreviewEvent): void => {
+  const send = (owner: PreviewWindow, event: DevicePageEvent): void => {
     if (!owner.isDestroyed()) owner.send(ELECTRON_DEVICE_PREVIEW_EVENT_CHANNEL, event);
   };
 
@@ -238,24 +199,20 @@ export const createDevicePreviews = (
     if (!preview) return;
     const { page, tunnel } = preview;
     previews.delete(tabId);
-    tunnel.tabIds.delete(tabId);
     if (page && !page.isDestroyed()) Effect.runSync(engine.closeTab(tabId));
     send(tunnel.owner, { tabId, page: null });
-    if (tunnel.tabIds.size === 0) tunnel.lifetime.abort();
+    if (![...previews.values()].some((other) => other.tunnel === tunnel)) tunnel.lifetime.abort();
   };
 
   const addTab = (tunnel: Tunnel, tabId: string): DevicePreview => {
     const preview: DevicePreview = { tunnel, page: null };
     previews.set(tabId, preview);
-    tunnel.tabIds.add(tabId);
     return preview;
   };
 
   const loadPage = (preview: DevicePreview, tabId: string, url: string, opener?: string): void => {
     const { input, owner, partition } = preview.tunnel;
-    const view = engine.addPreview({ tabId, workspaceId: input.workspaceId, partition });
-    const page = platform.pageOf(view);
-    if (!page) throw new Error("The page closed before it could load.");
+    const page = engine.addPreview({ tabId, workspaceId: input.workspaceId, partition });
     preview.page = page;
     page.once("destroyed", () => close(tabId));
     page.setWindowOpenHandler((details) => {
@@ -267,7 +224,7 @@ export const createDevicePreviews = (
     });
     // The window adds the tab of a popup with this event, so it comes before every other one.
     if (opener) send(owner, { tabId, page: readPage(page, url, null), openerTabId: opener });
-    followPage(page, { ...input, url }, (state) => send(owner, { tabId, page: state }));
+    followPage(page, url, input.runnerName, (state) => send(owner, { tabId, page: state }));
     // The tab shows a load error, which `did-fail-load` reports.
     page.loadURL(url).catch(() => undefined);
   };
@@ -284,7 +241,6 @@ export const createDevicePreviews = (
 
   const open = async (
     owner: PreviewWindow,
-    forwards: Forwards,
     tabId: string,
     input: PortForwardInput,
   ): Promise<void> => {
@@ -295,7 +251,7 @@ export const createDevicePreviews = (
     const lifetime = new AbortController();
     const connect = forwards.preview(input, lifetime);
     const partition = "preview-" + crypto.randomUUID();
-    const tunnel: Tunnel = { owner, input, partition, lifetime, tabIds: new Set() };
+    const tunnel: Tunnel = { owner, input, partition, lifetime };
     const preview = addTab(tunnel, tabId);
     const end = () => lifetime.abort();
     owner.once("destroyed", end);
@@ -305,12 +261,14 @@ export const createDevicePreviews = (
       () => {
         owner.off("destroyed", end);
         owner.off("did-navigate", end);
-        for (const id of tunnel.tabIds) close(id);
+        for (const [id, { tunnel: other }] of previews) {
+          if (other === tunnel) close(id);
+        }
       },
       { once: true },
     );
     try {
-      await platform.prepareSession(partition, await startPreviewProxy(connect, lifetime));
+      await prepareSession(partition, await startPreviewProxy(connect, lifetime));
       lifetime.signal.throwIfAborted();
       loadPage(preview, tabId, url);
     } catch (cause) {
@@ -324,7 +282,7 @@ export const createDevicePreviews = (
     }
   };
 
-  const navigate = (page: PreviewPage, navigation: BrowserNavigation): void => {
+  const navigate = (page: ElectronBrowserGuest, navigation: BrowserNavigation): void => {
     switch (navigation.kind) {
       case "address": {
         const scheme = refusedBrowserPageScheme(navigation.address);
@@ -344,13 +302,9 @@ export const createDevicePreviews = (
   };
 
   return {
-    async run(
-      owner: PreviewWindow,
-      forwards: Forwards,
-      value: DevicePreviewCommand,
-    ): Promise<void> {
+    async run(owner: PreviewWindow, value: DevicePreviewCommand): Promise<void> {
       const command = devicePreviewCommandSchema.parse(value);
-      if (command.type === "open") return open(owner, forwards, command.tabId, command.input);
+      if (command.type === "open") return open(owner, command.tabId, command.input);
       const preview = previews.get(command.tabId);
       if (command.type === "close") {
         if (preview?.tunnel.owner === owner) close(command.tabId);

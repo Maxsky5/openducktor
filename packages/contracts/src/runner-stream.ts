@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { browserTabIdSchema } from "./browser-tab-schemas";
+import {
+  type BrowserNavigation,
+  browserTabIdSchema,
+  devicePageSchema,
+} from "./browser-tab-schemas";
 import { hostChannelErrorSchema } from "./host-channel-schemas";
 import { remoteConnectionTokenSchema } from "./remote-host-schemas";
 import { runnerIdSchema } from "./runner-id-schemas";
@@ -68,6 +72,25 @@ export type PortForwardBridge = {
   open(input: PortForwardInput): Promise<{ url: string; nameResolves: boolean }>;
   setServerAccess(serverId: string, access: PortForwardAccess | null): Promise<void>;
   forgetRunner(serverId: string, runnerId: string): Promise<void>;
+};
+export const devicePageEventSchema = z.strictObject({
+  tabId: browserTabIdSchema,
+  /** The new state of the page, or null when the page ended. */
+  page: devicePageSchema.nullable(),
+  /** The first event of a page that another page opened. */
+  openerTabId: browserTabIdSchema.optional(),
+});
+export type DevicePageEvent = z.infer<typeof devicePageEventSchema>;
+/**
+ * The pages of other runners that the desktop app renders on this computer. The host does not know
+ * these pages.
+ */
+export type DevicePagesBridge = {
+  subscribe(listener: (event: DevicePageEvent) => void): () => void;
+  /** Opens a loopback page of the runner through a tunnel. */
+  open(tabId: string, input: PortForwardInput): Promise<void>;
+  navigate(tabId: string, navigation: BrowserNavigation): Promise<void>;
+  close(tabId: string): Promise<void>;
 };
 export const forwardCommandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("open"), input: portForwardInputSchema }),

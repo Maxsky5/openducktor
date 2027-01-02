@@ -1,5 +1,4 @@
 import { BrowserToolbar } from "./components/browser-toolbar";
-import { loopbackLink } from "@openducktor/frontend-core/browser/browser-links";
 import { isBrowserNavigableUrl } from "@openducktor/contracts";
 import { type ReactElement, useState, useMemo, useSyncExternalStore } from "react";
 import { reportBrowserFailure } from "./browser-page-replacement";
@@ -63,14 +62,14 @@ export function BrowserLauncher({
   workspaceId: string;
   addressFocusRequest: number;
   blocked: string | null;
+  /** Renders a dev page on this computer. Another site opens on the runner. */
   openOnDevice(url: string): Promise<void>;
   openOnRunner(url: string): Promise<void>;
 }) {
   const [onDevice, setOnDevice] = useState(true);
   const visit = async (url: string) => {
     if (blocked) throw new Error(blocked);
-    const local = onDevice && loopbackLink(url);
-    await (local ? openOnDevice(local) : openOnRunner(url));
+    await (onDevice ? openOnDevice(url) : openOnRunner(url));
   };
   return (
     <div data-testid="browser-tab-view" className="flex h-full min-h-0 flex-col">

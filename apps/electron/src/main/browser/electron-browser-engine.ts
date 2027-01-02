@@ -36,7 +36,7 @@ import {
   prepareBrowserGuest,
 } from "./electron-browser-guest";
 import type { ElectronViewBox, ElectronViewPoint } from "./electron-browser-geometry";
-import type { ElectronBrowserView, ElectronBrowserViewPort } from "./electron-browser-view-port";
+import type { ElectronBrowserViewPort } from "./electron-browser-view-port";
 import {
   configureBrowserPartitionSession,
   createBrowserPermissionGrants,
@@ -107,7 +107,7 @@ export type ElectronBrowserEngine = BrowserEnginePort & {
     readonly tabId: string;
     readonly workspaceId: string;
     readonly partition: string;
-  }): ElectronBrowserView;
+  }): ElectronBrowserGuest;
   /** Handles the app `certificate-error` event. Returns true when the page belongs to a tab. */
   handleCertificateError(input: ElectronCertificateError): boolean;
 };
@@ -869,7 +869,7 @@ export const createElectronBrowserEngine = (
         if (tabs.get(tabId) === tab) removeTab(tab);
       });
       applyView(tab);
-      return view;
+      return guest;
     },
     handleCertificateError({ webContentsId, url, error, isMainFrame, callback }) {
       const tabId = tabByGuest.get(webContentsId);

@@ -1,9 +1,8 @@
-import type { BrowserTabSummary } from "@openducktor/contracts";
 import { loopbackLink } from "@openducktor/frontend-core/browser/browser-links";
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import type { ReactElement } from "react";
 import { LoadErrorView } from "./browser-page-replacement";
-import type { BrowserTabContentProps } from "./browser-tab-content";
+import type { ListedTabContentProps } from "./browser-tab-content";
 import { BrowserToolbar } from "./components/browser-toolbar";
 import type { DeviceTabs } from "./device-tabs";
 import { useBrowserTabPage } from "./use-browser-tab-page";
@@ -14,10 +13,7 @@ export function DeviceTabContent({
   deviceTabs,
   isShown,
   addressFocusRequest,
-}: Omit<BrowserTabContentProps, "tab"> & {
-  tab: BrowserTabSummary;
-  deviceTabs: DeviceTabs;
-}): ReactElement {
+}: ListedTabContentProps & { deviceTabs: DeviceTabs }): ReactElement {
   const { tabId } = tab;
   const runner = useRunners().data?.runners.find(({ runnerId }) => runnerId === tab.runnerId);
   const replacement = tab.error ? (

@@ -137,6 +137,13 @@ export class FakeGuest extends EventEmitter implements ElectronBrowserGuest {
   zoomFactor = 1;
   backgroundThrottling = true;
   windowOpenHandler: ((details: GuestWindowOpenDetails) => GuestWindowOpenResponse) | null = null;
+  title = "";
+  readonly navigationHistory = {
+    canGoBack: () => false,
+    canGoForward: () => false,
+    goBack: () => {},
+    goForward: () => {},
+  };
 
   constructor(
     readonly id: number,
@@ -151,6 +158,16 @@ export class FakeGuest extends EventEmitter implements ElectronBrowserGuest {
   getURL(): string {
     return this.url;
   }
+
+  getTitle(): string {
+    return this.title;
+  }
+
+  isLoading(): boolean {
+    return false;
+  }
+
+  stop(): void {}
 
   isDestroyed(): boolean {
     return this.destroyed;

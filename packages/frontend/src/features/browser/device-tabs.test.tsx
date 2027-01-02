@@ -3,7 +3,9 @@ import {
   BROWSER_TAB_LIMIT,
   type BrowserNavigation,
   type BrowserTabOwner,
+  browserTabOwnerKey,
   type DevicePage,
+  type DevicePageEvent,
   REMOTE_BROWSER_CAPABILITY,
   type RunnerSummary,
   type WorkspaceSession,
@@ -28,11 +30,10 @@ import {
   useSessionPanelLayoutStore,
 } from "@/features/session-panels";
 import type { SessionPanelLayoutStore } from "@/features/session-panels";
-import type { DevicePageEvent } from "@/lib/shell-bridge";
 import { workspaceSessionQueryKeys } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { DeviceTabCoordinator } from "./device-tab-coordinator";
-import { useDeviceTabs } from "./device-tabs";
+import { createDeviceTabs, useDeviceTabs } from "./device-tabs";
 import { browserTabPanelOwner } from "./browser-tab-placement";
 import { BrowserLayer } from "./browser-layer";
 import { BrowserRuntimeProvider } from "./browser-runtime";
@@ -276,4 +277,40 @@ test("archiving a session ends its device pages and keeps the pages of other ses
   archive({ ...session, archivedAt: 1 });
   await waitFor(() => expect(model().tabs).toEqual([]));
   expect(calls.at(-1)).toBe(`close ${TAB_ID}`);
+});
+
+test("a page change of one owner leaves the tab list of another owner as it is", async () => {
+  let emit: (event: DevicePageEvent) => void = () => {};
+  const deviceTabs = createDeviceTabs(
+    {
+      subscribe: (listener) => {
+        emit = listener;
+        return () => {};
+      },
+      open: async () => {},
+      navigate: async () => {},
+      close: async () => {},
+      view: createElectronBrowserBridgeFixture(),
+    },
+    "local",
+  );
+  deviceTabs.start({ onPage: () => {}, allowsPopup: () => true, onPopup: () => {} });
+  const runner = testRunnersList().runners[0]!;
+  const owners = ["task-1", "task-2"].map((taskId): BrowserTabOwner => ({
+    kind: "task",
+    workspaceId: "workspace-1",
+    taskId,
+  }));
+  await Promise.all(
+    owners.map((owner, index) =>
+      deviceTabs.open(browserTabIdFixture(index + 1), owner, runner, DEV_URL),
+    ),
+  );
+  const lists = () =>
+    owners.map((owner) => deviceTabs.tabsOf(runner.runnerId, browserTabOwnerKey(owner)));
+  const before = lists();
+  emit({ tabId: TAB_ID, page: page({ title: "Changed" }) });
+  const after = lists();
+  expect(after[0]?.[0]?.title).toBe("Changed");
+  expect(after[1]).toBe(before[1]!);
 });

@@ -626,9 +626,9 @@ const registerIpcHandlers = (
     (_event, command: import("@openducktor/contracts").ForwardCommand) =>
       hostChannelServer.forwards.command(command),
   );
-  const devicePreviews = createDevicePreviews(browserRuntime.engine);
+  const devicePreviews = createDevicePreviews(browserRuntime.engine, hostChannelServer.forwards);
   ipcMain.handle(ELECTRON_DEVICE_PREVIEW_CHANNEL, (event, command: DevicePreviewCommand) =>
-    devicePreviews.run(event.sender, hostChannelServer.forwards, command).then(
+    devicePreviews.run(event.sender, command).then(
       () => null,
       (cause: unknown) => errorMessage(cause),
     ),

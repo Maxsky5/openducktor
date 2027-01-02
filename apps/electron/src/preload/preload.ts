@@ -5,6 +5,9 @@ import {
   appUpdateCommandResultSchema,
   type AppUpdateState,
   appUpdateStateSchema,
+  type DevicePageEvent,
+  devicePageEventSchema,
+  type DevicePagesBridge,
   embeddedShortcutEventSchema,
   type NotificationClickEvent,
   notificationClickEventSchema,
@@ -48,8 +51,7 @@ import {
   ELECTRON_NOTIFICATION_REQUEST_PERMISSION_CHANNEL,
   ELECTRON_NOTIFICATION_SHOW_CHANNEL,
   ELECTRON_OPEN_EXTERNAL_URL_CHANNEL,
-  type DevicePreviewEvent,
-  devicePreviewEventSchema,
+  type DevicePreviewCommand,
   ELECTRON_DEVICE_PREVIEW_CHANNEL,
   ELECTRON_DEVICE_PREVIEW_EVENT_CHANNEL,
   ELECTRON_PORT_FORWARD_CHANNEL,
@@ -250,6 +252,26 @@ const notifications: OpenDucktorElectronNotificationApi = {
   },
 };
 
+const runDevicePreview = async (command: DevicePreviewCommand): Promise<void> => {
+  const failure = z
+    .string()
+    .nullable()
+    .parse(await ipcRenderer.invoke(ELECTRON_DEVICE_PREVIEW_CHANNEL, command));
+  if (failure !== null) throw new Error(failure);
+};
+
+const devicePages: DevicePagesBridge = {
+  subscribe(listener) {
+    const handleEvent = (_event: Electron.IpcRendererEvent, value: DevicePageEvent) =>
+      listener(devicePageEventSchema.parse(value));
+    ipcRenderer.on(ELECTRON_DEVICE_PREVIEW_EVENT_CHANNEL, handleEvent);
+    return () => ipcRenderer.off(ELECTRON_DEVICE_PREVIEW_EVENT_CHANNEL, handleEvent);
+  },
+  open: (tabId, input) => runDevicePreview({ type: "open", tabId, input }),
+  navigate: (tabId, navigation) => runDevicePreview({ type: "navigate", tabId, navigation }),
+  close: (tabId) => runDevicePreview({ type: "close", tabId }),
+};
+
 const electronApi: OpenDucktorElectronApi = {
   getArtifactPreviewEnvironment: async () => ({
     bootstrapUrl: ELECTRON_ARTIFACT_PREVIEW_URL,
@@ -260,19 +282,7 @@ const electronApi: OpenDucktorElectronApi = {
   selectHost: () => ipcRenderer.invoke(ELECTRON_HOST_SELECT_CHANNEL),
   setNativeTheme: (theme) =>
     ipcRenderer.invoke(ELECTRON_NATIVE_THEME_CHANNEL, themePreferenceSchema.unwrap().parse(theme)),
-  async devicePreview(command) {
-    const failure = z
-      .string()
-      .nullable()
-      .parse(await ipcRenderer.invoke(ELECTRON_DEVICE_PREVIEW_CHANNEL, command));
-    if (failure !== null) throw new Error(failure);
-  },
-  subscribeDevicePreviews(listener) {
-    const handleEvent = (_event: Electron.IpcRendererEvent, value: DevicePreviewEvent) =>
-      listener(devicePreviewEventSchema.parse(value));
-    ipcRenderer.on(ELECTRON_DEVICE_PREVIEW_EVENT_CHANNEL, handleEvent);
-    return () => ipcRenderer.off(ELECTRON_DEVICE_PREVIEW_EVENT_CHANNEL, handleEvent);
-  },
+  devicePages,
   forwardPort: async (command) => ipcRenderer.invoke(ELECTRON_PORT_FORWARD_CHANNEL, command),
   hostChannelEndpoint: async () =>
     electronHostChannelEndpointSchema.parse(

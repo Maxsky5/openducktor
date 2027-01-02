@@ -36,13 +36,6 @@ export function browserLinkSource(
     ? null
     : (browserUnavailable(host, runner) ??
       (forwards ? null : "Use the desktop app or a local web runner to forward this port."));
-  const input = (url: string) => ({
-    serverId,
-    workspaceId,
-    runnerId: runner.runnerId,
-    runnerName: runner.displayName,
-    url,
-  });
   return {
     runnerId: runner.runnerId,
     workspaceId,
@@ -52,7 +45,13 @@ export function browserLinkSource(
       if (systemReason) throw new Error(systemReason);
       if (own) return open(url);
       if (!forwards) throw new Error("Open this port in a live tab.");
-      const result = await forwards.open(input(url));
+      const result = await forwards.open({
+        serverId,
+        workspaceId,
+        runnerId: runner.runnerId,
+        runnerName: runner.displayName,
+        url,
+      });
       if (!result.nameResolves)
         notice(
           "Safari cannot resolve this address on this computer. Use Chrome, Firefox or the OpenDucktor browser.",

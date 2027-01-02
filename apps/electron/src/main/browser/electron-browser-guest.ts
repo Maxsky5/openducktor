@@ -69,11 +69,20 @@ export type ElectronBrowserGuest = {
   readonly id: number;
   readonly debugger: ElectronCdpDebugger;
   readonly session: ElectronBrowserPartitionSession;
+  readonly navigationHistory: {
+    canGoBack(): boolean;
+    canGoForward(): boolean;
+    goBack(): void;
+    goForward(): void;
+  };
   getURL(): string;
+  getTitle(): string;
   isDestroyed(): boolean;
+  isLoading(): boolean;
   loadURL(url: string): Promise<void>;
   reload(): void;
   reloadIgnoringCache(): void;
+  stop(): void;
   close(): void;
   focus(): void;
   /** The page zoom: DIP for each CSS px of the page. */
@@ -96,6 +105,22 @@ export type ElectronBrowserGuest = {
   on(
     event: "did-create-window",
     listener: Listener<[ElectronPopupWindow, { readonly url: string }]>,
+  ): void;
+  on(event: "will-navigate", listener: Listener<[ElectronCancelableEvent, string]>): void;
+  on(
+    event: "did-start-navigation",
+    listener: Listener<[{ readonly isMainFrame: boolean; readonly isSameDocument: boolean }]>,
+  ): void;
+  on(event: "did-start-loading", listener: Listener<[]>): void;
+  on(event: "did-stop-loading", listener: Listener<[]>): void;
+  on(event: "did-navigate", listener: Listener<[]>): void;
+  on(event: "did-navigate-in-page", listener: Listener<[]>): void;
+  on(event: "page-title-updated", listener: Listener<[]>): void;
+  on(event: "render-process-gone", listener: Listener<[]>): void;
+  /** The error code, its name, the URL that failed, and whether the main frame failed. */
+  on(
+    event: "did-fail-load",
+    listener: Listener<[ElectronCancelableEvent, number, string, string, boolean]>,
   ): void;
   once(event: "destroyed", listener: Listener<[]>): void;
 };

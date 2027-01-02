@@ -19,7 +19,7 @@ import {
   panelBrowserTabOwner,
   placeBrowserTab,
 } from "./browser-tab-placement";
-import { browserNoticeText } from "./components/browser-notice-text";
+import { showBrowserNotice } from "./components/browser-notice-text";
 
 /** Runs the browser tab coordinator for the app shell. Renders nothing. */
 export function BrowserTabCoordinator() {
@@ -117,12 +117,7 @@ function RunnerTabCoordinator({
           toast.error("Could not save the browser tabs", { description: change.message });
           return;
         }
-        const text = browserNoticeText(change.notice);
-        if (text.tone === "warning") {
-          toast.warning(text.title, { description: text.description });
-          return;
-        }
-        toast.info(text.title, { description: text.description });
+        showBrowserNotice(change.notice);
       }),
     [layoutStore, recentPages, runtime, roleIds],
   );

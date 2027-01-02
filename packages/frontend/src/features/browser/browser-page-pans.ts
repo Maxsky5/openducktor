@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { ElectronPagePan, ElectronPageViewBridge } from "@/lib/shell-bridge";
+import type { ElectronBrowserBridge, ElectronPagePan } from "@/lib/shell-bridge";
 import { reportBrowserFailure } from "./browser-page-replacement";
 
 /** The page point at the top-left corner of the page area. */
@@ -14,7 +14,7 @@ const NO_PAN: BrowserPagePan = { x: 0, y: 0 };
  * the window leaves the pan in DIP as it was, so `useBrowserPagePan` divides by the zoom.
  */
 export const createBrowserPagePans = (
-  bridge: Pick<ElectronPageViewBridge, "subscribePan" | "setPan" | "zoomFactor">,
+  bridge: Pick<ElectronBrowserBridge, "subscribePan" | "setPan" | "zoomFactor">,
 ) => {
   const pans = new Map<string, BrowserPagePan>();
   const listeners = new Set<() => void>();

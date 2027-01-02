@@ -13,7 +13,7 @@ import { HostBrowserClientError } from "@openducktor/host-client";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
-  type BrowserTabViewProps,
+  type BrowserTabView,
   type SessionPanelBrowserModel,
   sessionPanelOwnerKey,
 } from "@/features/session-panels";
@@ -24,8 +24,7 @@ import { BrowserLauncher } from "./browser-new-tab";
 import { BrowserRuntimeScope, useBrowserRunners, type BrowserRuntime } from "./browser-runtime";
 import { BrowserTabContent } from "./browser-tab-content";
 import { browserTabPanelOwner } from "./browser-tab-placement";
-import { DeviceTabContent } from "./device-tab-content";
-import { type DeviceTabs, useDeviceTabList, useDeviceTabs } from "./device-tabs";
+import { useDeviceTabs, useOwnedDeviceTabs } from "./device-tabs";
 import type { BrowserTabsSnapshot } from "@openducktor/frontend-core/browser/browser-tabs-store";
 
 /** The browser tabs of one task or Workspace Session, for its session panels. */
@@ -41,7 +40,6 @@ export const useBrowserPanelModel = (
       : data?.runners.find((r) => r.runnerId === runnerId);
   const runtimes = useBrowserRunners();
   const runtime = runner && runtimes.get(runner.runnerId);
-  const runnerKey = runner?.runnerId;
   const source = useBrowserLinkSource(runner?.runnerId, owner?.workspaceId);
   const blocked = !runner
     ? "Select a runner for this work."
@@ -53,8 +51,8 @@ export const useBrowserPanelModel = (
     runtime?.store.getSnapshot ?? noSnapshot,
   );
   const deviceTabs = useDeviceTabs();
-  const devicePages = useDeviceTabList(deviceTabs);
   const ownerKey = owner === null ? null : browserTabOwnerKey(owner);
+  const ownedDeviceTabs = useOwnedDeviceTabs(deviceTabs, runner?.runnerId, ownerKey);
   const closingTabIds = useSyncExternalStore(
     runtime?.closingTabs.subscribe ?? subscribeNone,
     runtime?.closingTabs.ids ?? noIds,
@@ -73,21 +71,18 @@ export const useBrowserPanelModel = (
     () =>
       !snapshot || ownerKey === null
         ? []
-        : [...snapshot.tabs.values(), ...devicePages.values()].filter(
-            (tab) => tab.runnerId === runnerKey && browserTabOwnerKey(tab.owner) === ownerKey,
-          ),
-    [devicePages, snapshot, ownerKey, runnerKey],
+        : [
+            ...Array.from(snapshot.tabs.values()).filter(
+              (tab) => browserTabOwnerKey(tab.owner) === ownerKey,
+            ),
+            ...ownedDeviceTabs,
+          ],
+    [ownedDeviceTabs, snapshot, ownerKey],
   );
 
   return useMemo(() => {
     if (!owner || !runner || !runtime || !snapshot || !ownerKey) return null;
     const { openingTabs, closingTabs, requests, store } = runtime;
-    /** This computer renders the page, so it needs no browser and no video on the runner. */
-    const openOnDevice = async (tabId: string, url: string) => {
-      if (!deviceTabs || blocked) throw new Error(blocked ?? "This app cannot show this page.");
-      await deviceTabs.open(tabId, owner, runner, url);
-      openingTabs.remove(ownerKey, tabId);
-    };
     const openOnRunner = async (tabId: string, address: string | null) => {
       openingTabs.add(ownerKey, tabId);
       try {
@@ -103,7 +98,10 @@ export const useBrowserPanelModel = (
       if (!deviceTabs || runtime.surface !== "live") return openOnRunner(tabId, address);
       if (address === null) return openingTabs.add(ownerKey, tabId, true);
       const local = loopbackLink(address);
-      return local ? openOnDevice(tabId, local) : openOnRunner(tabId, address);
+      if (!local) return openOnRunner(tabId, address);
+      // This computer renders the page, so it needs no browser and no video on the runner.
+      await deviceTabs.open(tabId, owner, runner, local);
+      openingTabs.remove(ownerKey, tabId);
     };
     const closeTab = async (tabId: string) => {
       if (deviceTabs?.tabs().has(tabId)) {
@@ -136,11 +134,11 @@ export const useBrowserPanelModel = (
               workspaceId={owner.workspaceId}
               addressFocusRequest={props.addressFocusRequest}
               blocked={blocked}
-              openOnDevice={(url) => openOnDevice(props.tab.entry.tabId, url)}
+              openOnDevice={(url) => openTab(props.tab.entry.tabId, url)}
               openOnRunner={(url) => openOnRunner(props.tab.entry.tabId, url)}
             />
           ) : (
-            renderBrowserPanelTab(props, deviceTabs)
+            renderBrowserPanelTab(props)
           )}
         </BrowserRuntimeScope>
       ),
@@ -207,12 +205,6 @@ const browserStartBlockedReason = (
 };
 
 /** Fills the browser tabs of session panels. */
-const renderBrowserPanelTab = (
-  { tab: { entry, tab }, ...view }: BrowserTabViewProps,
-  deviceTabs: DeviceTabs | null,
-) =>
-  tab && deviceTabs?.tabs().has(entry.tabId) ? (
-    <DeviceTabContent tab={tab} deviceTabs={deviceTabs} {...view} />
-  ) : (
-    <BrowserTabContent tab={tab} {...view} />
-  );
+const renderBrowserPanelTab: BrowserTabView = ({ tab, isShown, addressFocusRequest }) => (
+  <BrowserTabContent tab={tab.tab} isShown={isShown} addressFocusRequest={addressFocusRequest} />
+);

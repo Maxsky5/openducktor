@@ -1,13 +1,15 @@
-import type {
-  BrowserNavigation,
-  BrowserTabOwner,
-  BrowserTabSummary,
-  DevicePage,
-  RunnerSummary,
+import {
+  type BrowserNavigation,
+  type BrowserTabOwner,
+  browserTabOwnerKey,
+  type BrowserTabSummary,
+  type DevicePage,
+  type RunnerSummary,
 } from "@openducktor/contracts";
 import { createListeners } from "@openducktor/frontend-core/lib/listeners";
-import { createContext, useContext, useSyncExternalStore } from "react";
-import type { DevicePagesBridge } from "@/lib/shell-bridge";
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
+import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
+import type { ShellBridge } from "@/lib/shell-bridge";
 import { reportBrowserFailure } from "./browser-page-replacement";
 import { createBrowserPagePans } from "./browser-page-pans";
 
@@ -20,21 +22,18 @@ type DeviceTabListener = {
 };
 
 const NO_TABS: ReadonlyMap<string, BrowserTabSummary> = new Map();
+const NO_OWNED_TABS: readonly BrowserTabSummary[] = [];
 
-const openingPage = (url: string): DevicePage => ({
-  url,
+const newTab = (
+  identity: Pick<BrowserTabSummary, "tabId" | "runnerId" | "owner">,
+  page: Pick<DevicePage, "url"> & Partial<DevicePage>,
+): BrowserTabSummary => ({
+  ...identity,
   title: null,
   loading: true,
   canGoBack: false,
   canGoForward: false,
   error: null,
-});
-
-const newTab = (
-  identity: Pick<BrowserTabSummary, "tabId" | "runnerId" | "owner">,
-  page: DevicePage,
-): BrowserTabSummary => ({
-  ...identity,
   ...page,
   revision: 1,
   createdBy: "user",
@@ -55,7 +54,10 @@ const newTab = (
  * The tabs that show a dev page of another runner. This computer renders the page, so it runs at
  * full speed. Only this window knows these tabs: no agent can use them, and a reload ends them.
  */
-export const createDeviceTabs = (bridge: DevicePagesBridge, serverId: string) => {
+export const createDeviceTabs = (
+  bridge: NonNullable<ShellBridge["devicePages"]>,
+  serverId: string,
+) => {
   let tabs = NO_TABS;
   const listeners = createListeners();
   const change = (edit: (next: Map<string, BrowserTabSummary>) => void): void => {
@@ -72,19 +74,35 @@ export const createDeviceTabs = (bridge: DevicePagesBridge, serverId: string) =>
     remove(tabId);
     await bridge.close(tabId);
   };
+  // A device page always fills its area, so it never pans and the store needs no `start`.
   const pans = createBrowserPagePans(bridge.view);
+  const ownedTabs = new Map<string, readonly BrowserTabSummary[]>();
 
   return {
     view: bridge.view,
     pans,
     subscribe: listeners.subscribe,
     tabs: () => tabs,
+    /** The tabs of one owner. The list stays the same while only other owners change. */
+    tabsOf(runnerId: string, ownerKey: string): readonly BrowserTabSummary[] {
+      const key = `${runnerId}:${ownerKey}`;
+      const next = [...tabs.values()].filter(
+        (tab) => tab.runnerId === runnerId && browserTabOwnerKey(tab.owner) === ownerKey,
+      );
+      if (next.length === 0) {
+        ownedTabs.delete(key);
+        return NO_OWNED_TABS;
+      }
+      const known = ownedTabs.get(key);
+      if (known && sameItems(known, next)) return known;
+      ownedTabs.set(key, next);
+      return next;
+    },
     /** Listens to the pages until the returned function runs. */
     start(listener: DeviceTabListener): () => void {
-      const stopPans = pans.start();
-      const stopPages = bridge.subscribe(({ tabId, page, openerTabId }) => {
-        const opener = openerTabId === undefined ? undefined : tabs.get(openerTabId);
-        if (page && openerTabId !== undefined) {
+      return bridge.subscribe(({ tabId, page, openerTabId }) => {
+        if (page && openerTabId) {
+          const opener = tabs.get(openerTabId);
           if (!opener || !listener.allowsPopup(opener)) {
             void bridge.close(tabId).catch(reportBrowserFailure("Could not close the new tab"));
             return;
@@ -98,14 +116,10 @@ export const createDeviceTabs = (bridge: DevicePagesBridge, serverId: string) =>
         const tab = tabs.get(tabId);
         if (!tab) return;
         if (page === null) return remove(tabId);
-        const updated = { ...tab, ...page, revision: tab.revision + 1 };
+        const updated = { ...tab, ...page };
         change((next) => next.set(tabId, updated));
         listener.onPage(updated);
       });
-      return () => {
-        stopPans();
-        stopPages();
-      };
     },
     /**
      * Opens a loopback page of the runner. The tab shows at once, and it is live when its page can
@@ -114,7 +128,7 @@ export const createDeviceTabs = (bridge: DevicePagesBridge, serverId: string) =>
     async open(tabId: string, owner: BrowserTabOwner, runner: RunnerSummary, url: string) {
       const { runnerId, displayName } = runner;
       const { workspaceId } = owner;
-      change((next) => next.set(tabId, newTab({ tabId, runnerId, owner }, openingPage(url))));
+      change((next) => next.set(tabId, newTab({ tabId, runnerId, owner }, { url })));
       try {
         await bridge.open(tabId, { serverId, workspaceId, runnerId, runnerName: displayName, url });
         const opened = tabs.get(tabId);
@@ -144,3 +158,16 @@ const noSubscription = () => () => {};
 const noTabs = () => NO_TABS;
 export const useDeviceTabList = (deviceTabs: DeviceTabs | null) =>
   useSyncExternalStore(deviceTabs?.subscribe ?? noSubscription, deviceTabs?.tabs ?? noTabs);
+
+export const useOwnedDeviceTabs = (
+  deviceTabs: DeviceTabs | null,
+  runnerId: string | undefined,
+  ownerKey: string | null,
+): readonly BrowserTabSummary[] => {
+  const read = useCallback(
+    () =>
+      deviceTabs && runnerId && ownerKey ? deviceTabs.tabsOf(runnerId, ownerKey) : NO_OWNED_TABS,
+    [deviceTabs, runnerId, ownerKey],
+  );
+  return useSyncExternalStore(deviceTabs?.subscribe ?? noSubscription, read);
+};

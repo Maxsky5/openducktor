@@ -65,7 +65,7 @@ export const withElectronDesktopShell = (bridge: ShellBridge): ShellBridge => ({
   client: withElectronNativeTheme(bridge.client, (theme) => getElectronApi().setNativeTheme(theme)),
   shortcuts: getElectronApi().shortcuts,
   systemWake: getElectronApi().systemWake,
-  devicePages: createDevicePagesBridge(getElectronApi()),
+  devicePages: { ...getElectronApi().devicePages, view: getElectronApi().browser },
   getArtifactPreviewEnvironment: () => getElectronApi().getArtifactPreviewEnvironment(),
 });
 
@@ -100,17 +100,6 @@ const connectFrameChannel = async (
   };
 };
 
-const createDevicePagesBridge = (
-  electronApi: OpenDucktorElectronApi,
-): NonNullable<ShellBridge["devicePages"]> => ({
-  subscribe: (listener) => electronApi.subscribeDevicePreviews(listener),
-  open: (tabId, input) => electronApi.devicePreview({ type: "open", tabId, input }),
-  navigate: (tabId, navigation) =>
-    electronApi.devicePreview({ type: "navigate", tabId, navigation }),
-  close: (tabId) => electronApi.devicePreview({ type: "close", tabId }),
-  view: electronApi.browser,
-});
-
 export const createElectronShellBridge = (): ShellBridge => {
   const electronApi = getElectronApi();
   // The desktop host channel. Its per-launch token reaches only OpenDucktor windows.
@@ -123,7 +112,7 @@ export const createElectronShellBridge = (): ShellBridge => {
   return {
     ...hostConnection,
     portForwards: portForwardBridge(electronApi.forwardPort),
-    devicePages: createDevicePagesBridge(electronApi),
+    devicePages: { ...electronApi.devicePages, view: electronApi.browser },
     remoteAccess: { ...electronApi.remoteAccess, subscribeState: observeRemoteAccess },
     getArtifactPreviewEnvironment: () => electronApi.getArtifactPreviewEnvironment(),
     capabilities: {

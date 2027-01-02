@@ -17,7 +17,6 @@ import type {
 import {
   browserNavigationSchema,
   browserTabIdSchema,
-  devicePageSchema,
   portForwardInputSchema,
 } from "@openducktor/contracts";
 import { z } from "zod";
@@ -40,14 +39,6 @@ export const devicePreviewCommandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("close"), tabId: browserTabIdSchema }),
 ]);
 export type DevicePreviewCommand = z.infer<typeof devicePreviewCommandSchema>;
-export const devicePreviewEventSchema = z.strictObject({
-  tabId: browserTabIdSchema,
-  /** Null when the page ended. */
-  page: devicePageSchema.nullable(),
-  /** The first event of a page that another page opened. */
-  openerTabId: browserTabIdSchema.optional(),
-});
-export type DevicePreviewEvent = z.infer<typeof devicePreviewEventSchema>;
 export const ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL = "openducktor:host-channel:endpoint";
 export const electronHostChannelEndpointSchema = z.strictObject({
   url: z.string().startsWith("ws://127.0.0.1:"),
@@ -207,9 +198,7 @@ export type OpenDucktorElectronApi = {
   platform: AppPlatform;
   selectHost(): Promise<void>;
   setNativeTheme(theme: ThemePreference): Promise<void>;
-  /** Opens, navigates, or closes a page of another runner that this computer renders. */
-  devicePreview(command: DevicePreviewCommand): Promise<void>;
-  subscribeDevicePreviews(listener: (event: DevicePreviewEvent) => void): () => void;
+  devicePages: import("@openducktor/contracts").DevicePagesBridge;
   forwardPort(
     command: import("@openducktor/contracts").ForwardCommand,
   ): Promise<{ url: string; nameResolves: boolean } | null>;

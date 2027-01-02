@@ -2,7 +2,6 @@ import { BROWSER_TAB_LIMIT, browserTabOwnerKey } from "@openducktor/contracts";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { useQueries } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { toast } from "sonner";
 import { useSessionPanelLayoutStore } from "@/features/session-panels";
 import { reportBrowserFailure } from "./browser-page-replacement";
 import { useBrowserRecentPages } from "./browser-recent-pages";
@@ -12,7 +11,7 @@ import {
   panelBrowserTabOwner,
   placeBrowserTab,
 } from "./browser-tab-placement";
-import { browserNoticeText } from "./components/browser-notice-text";
+import { showBrowserNotice } from "./components/browser-notice-text";
 import { type DeviceTabs, useDeviceTabList } from "./device-tabs";
 
 const reportCloseFailure = reportBrowserFailure("Could not close the browser tab");
@@ -37,11 +36,7 @@ export function DeviceTabCoordinator({ deviceTabs }: { deviceTabs: DeviceTabs })
             (tab) => browserTabOwnerKey(tab.owner) === ownerKey,
           ).length;
           if (count < BROWSER_TAB_LIMIT) return true;
-          const { title, description } = browserNoticeText({
-            kind: "popup_limit",
-            limit: BROWSER_TAB_LIMIT,
-          });
-          toast.warning(title, { description });
+          showBrowserNotice({ kind: "popup_limit", limit: BROWSER_TAB_LIMIT });
           return false;
         },
         onPopup: (tab) =>
@@ -83,7 +78,11 @@ const useArchivedSessionIds = (deviceTabs: DeviceTabs): readonly string[] => {
     if (owner.kind === "workspace_session") workspaceIds.add(owner.workspaceId);
   }
   return useQueries({
-    queries: [...workspaceIds].map((id) => workspaceSessionListQueryOptions(id, true)),
+    queries: [...workspaceIds].map((id) => ({
+      ...workspaceSessionListQueryOptions(id, true),
+      // Session events keep the list current.
+      staleTime: Number.POSITIVE_INFINITY,
+    })),
     combine: sessionIdsOf,
   });
 };
