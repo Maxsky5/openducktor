@@ -14,6 +14,7 @@ import {
 } from "@openducktor/workflows";
 import {
   queryOptions,
+  QueryObserver,
   type FetchQueryOptions,
   type QueryClient,
   type QueryKey,
@@ -106,6 +107,25 @@ const fetchAgain = <T, K extends QueryKey>(
 };
 
 /**
+ * Waits for a read that other queries and views share. TanStack Query cancels a read when its last
+ * observer leaves, and then a query that waits for it never ends. This observer keeps the read when
+ * a view closes. A recovery still cancels it.
+ */
+const fetchShared = async <T, K extends QueryKey>(
+  queryClient: QueryClient,
+  options: FetchQueryOptions<T, Error, T, K> & { queryKey: K },
+): Promise<T> => {
+  const release = new QueryObserver(queryClient, { ...options, enabled: false }).subscribe(
+    () => {},
+  );
+  try {
+    return await queryClient.fetchQuery(options);
+  } finally {
+    release();
+  }
+};
+
+/**
  * The host resolves and checks the board; the client checks it against the same catalog read.
  * Versions never change, so a cached catalog serves every version that it holds. A context that
  * names a version that the cached catalog lacks, such as a new publication, reads the catalog
@@ -117,7 +137,7 @@ export const workspaceWorkflowQueryOptions = (scope: WorkspaceRef, runnerId?: st
     queryFn: async ({ client, signal }) => {
       const [cached, context] = await Promise.all([
         // A library change marks the catalog stale, so the next workspace read gets current roles.
-        client.fetchQuery(workflowCatalogQueryOptions()),
+        fetchShared(client, workflowCatalogQueryOptions()),
         connectionHost(client).workspaceWorkflowGet(
           runnerId ? { workspaceId: scope.workspaceId, targetRunnerId: runnerId } : scope,
           signal,
@@ -162,7 +182,7 @@ export const resolveTaskCards = async (
 ): Promise<ResolvedTaskCard[]> => {
   const [cached, loadedCards] = await Promise.all([
     // An invalidated workspace read refetches here, so recovery never joins an old catalog.
-    queryClient.fetchQuery(workspaceWorkflowQueryOptions(scope)),
+    fetchShared(queryClient, workspaceWorkflowQueryOptions(scope)),
     cards,
   ]);
   const workspace = knowsCards(cached, loadedCards)
@@ -224,6 +244,7 @@ export const refreshWorkflowMetadata = async (queryClient: QueryClient): Promise
 const loadWorkflowMetadata = async (queryClient: QueryClient) => {
   await queryClient.cancelQueries({ queryKey: workflowQueryKeys.all });
   await queryClient.invalidateQueries({ queryKey: workflowQueryKeys.all, refetchType: "none" });
-  // Workspace reads belong to their task recovery, so one failed board cannot block others.
-  await queryClient.fetchQuery({ ...workflowCatalogQueryOptions(), staleTime: 0 });
+  // The catalog is stale now, so this reads it again. Workspace reads belong to their task recovery,
+  // so one failed board cannot block others.
+  await fetchShared(queryClient, workflowCatalogQueryOptions());
 };

@@ -7,12 +7,18 @@ import {
   taskWorkflowDescriptor,
   type TaskWorkflow,
 } from "@openducktor/workflows";
+import { type QueryClient, QueryObserver } from "@tanstack/react-query";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import { repoTaskDataQueryOptions } from "./tasks";
 import { getProductionTaskViewSync } from "./task-view-sync";
 import { boardEvent, eventCursor } from "./task-view-sync.test-support";
 import { applyWorkflowLibraryChange } from "./workflow-library-changes";
-import { resolveTaskCards, workspaceWorkflowQueryOptions, workflowQueryKeys } from "./workflows";
+import {
+  resolveTaskCards,
+  workflowCatalogQueryOptions,
+  workspaceWorkflowQueryOptions,
+  workflowQueryKeys,
+} from "./workflows";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const scope = { workspaceId: "repo" };
@@ -99,6 +105,47 @@ describe("host workflow reads in the connection task cache", () => {
       await h.connection.dispose();
     }
   });
+
+  test.each([
+    {
+      read: "catalog",
+      openView: (client: QueryClient) =>
+        new QueryObserver(client, workflowCatalogQueryOptions()).subscribe(() => {}),
+    },
+    {
+      read: "workspace",
+      openView: (client: QueryClient) =>
+        new QueryObserver(client, workspaceWorkflowQueryOptions(scope)).subscribe(() => {}),
+    },
+  ])(
+    "a view that closes during the $read read does not stop the task list",
+    async ({ openView }) => {
+      const h = setup();
+      const answer = Promise.withResolvers<void>();
+      const { client } = h.connection.host;
+      client.workflowCatalogGet = async () => {
+        await answer.promise;
+        return h.catalog;
+      };
+      client.workspaceWorkflowGet = async () => {
+        await answer.promise;
+        return h.context;
+      };
+      try {
+        const closeView = openView(h.queryClient);
+        const list = new QueryObserver(h.queryClient, repoTaskDataQueryOptions(scope));
+        const closeList = list.subscribe(() => {});
+        await Bun.sleep(0);
+        closeView();
+        answer.resolve();
+        await Bun.sleep(5);
+        expect(list.getCurrentResult()).toMatchObject({ status: "success", fetchStatus: "idle" });
+        closeList();
+      } finally {
+        await h.connection.dispose();
+      }
+    },
+  );
 
   test("resolves mutation and streamed cards through the same exact definition", async () => {
     const h = setup();
