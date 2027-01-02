@@ -1,10 +1,11 @@
-import type { GitTargetBranch } from "@openducktor/contracts";
+import type { AgentModelDefault, GitTargetBranch, RepoConfig } from "@openducktor/contracts";
+import { resolveModelDefault, resolveNamingModel } from "@openducktor/core";
 import { NAMING_PROMPT_KEYS } from "@openducktor/workflows";
 import { Effect } from "effect";
 import {
   requireShared,
   type RepoConfigFor,
-  type RepoSettingsRead,
+  type RepoSettingsWithModels,
 } from "./shared-repo-settings-reads";
 import type { WorkspaceSessionDestination } from "./workspace-session-target";
 
@@ -112,15 +113,44 @@ export const WORKSPACE_SESSION_WORKTREE_SETTINGS = [
 ] as const;
 
 /**
- * The model default of a session: the role default, then the repository default. Each step needs
- * only its own setting, so a local role default keeps the read usable when the shared file is
- * broken. A session without a role reads the repository default.
+ * The settings of an operation that names a chat or a branch. Without a naming model of the
+ * repository, the one of the runner applies, else the one of all runners.
  */
-export const readModelDefault = (read: RepoSettingsRead, role: string | null) =>
+export const withNamingModel = <Config extends Pick<RepoConfig, "namingModel">>(
+  { inheritedModels }: RepoSettingsWithModels,
+  config: Config,
+): Config => ({
+  ...config,
+  namingModel: config.namingModel ?? resolveNamingModel(inheritedModels)?.model,
+});
+
+/** A default model and the settings page that holds it, for a message about the model. */
+export type SavedModelDefault = {
+  readonly model: AgentModelDefault;
+  readonly settings: "Settings > Repositories > Agents" | "Settings > Models";
+};
+
+/**
+ * The model default of a session: of the repository, else of the runner, else of all runners. In
+ * each level, the role default wins over the default model. Each repository step needs only its own
+ * setting, so a local role default keeps the read usable when the shared file is broken. A session
+ * without a role reads only the default models.
+ */
+export const readModelDefault = (read: RepoSettingsWithModels, role: string | null) =>
   Effect.gen(function* () {
+    const ofRepository = (model: AgentModelDefault): SavedModelDefault => ({
+      model,
+      settings: "Settings > Repositories > Agents",
+    });
     if (role !== null) {
       const roleDefault = (yield* requireShared(read, roleModelSettings(role))).agentDefaults[role];
-      if (roleDefault) return roleDefault;
+      if (roleDefault) return ofRepository(roleDefault);
     }
-    return (yield* requireShared(read, REPOSITORY_MODEL_SETTINGS)).defaultModel ?? null;
+    const { defaultModel } = yield* requireShared(read, REPOSITORY_MODEL_SETTINGS);
+    if (defaultModel) return ofRepository(defaultModel);
+    const inherited = resolveModelDefault(read.inheritedModels, role);
+    return (
+      inherited &&
+      ({ model: inherited.model, settings: "Settings > Models" } satisfies SavedModelDefault)
+    );
   });

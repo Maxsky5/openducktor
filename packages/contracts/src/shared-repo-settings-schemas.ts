@@ -12,6 +12,7 @@ import {
   repoConfigSchema,
 } from "./config-schemas";
 import { gitTargetBranchSchema } from "./git-schemas";
+import { modelDefaultsLevelSchema } from "./model-settings-schemas";
 import {
   agentPromptAppendSchema,
   agentPromptOverrideSchema,
@@ -243,6 +244,8 @@ export const sharedSettingsBlockSchema = z.strictObject({
 export const effectiveRepoConfigSchema = repoConfigSchema.extend({
   actions: effectiveRepoActionsSchema.default(() => ({ items: [], defaultActionId: null })),
   blockedSharedSettings: sharedSettingsBlockSchema.nullable().default(null),
+  /** The global default models below the repository, from specific to general. An older host sends none. */
+  inheritedModels: z.array(modelDefaultsLevelSchema).optional(),
 });
 export type EffectiveRepoConfig = z.infer<typeof effectiveRepoConfigSchema>;
 

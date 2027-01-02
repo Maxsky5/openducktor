@@ -35,7 +35,7 @@ Read the user documentation at [doc.openducktor.dev](https://doc.openducktor.dev
 
 ![Agent runtimes settings with sandbox mode](docs/assets/screenshots/settings-agent-runtimes.webp)
 
-![Per-role default models for a repository](docs/assets/screenshots/settings-default-models.webp)
+![Default models and the model list for all runners](docs/assets/screenshots/settings-default-models.webp)
 
 ![Notification settings](docs/assets/screenshots/settings-notifications.webp)
 

@@ -201,6 +201,7 @@ export const routes = {
   terminal: (owner: WorkOwnerParams | TerminalRouteParams, tabId: string) =>
     ({ pathname: "/work/terminal", params: { ...owner, tabId } }) as const,
   hosts: () => ({ pathname: "/host" }) as const,
+  models: () => ({ pathname: "/host/models" }) as const,
   runners: () => ({ pathname: "/host/runners" }) as const,
   runner: (runnerId: string) => ({ pathname: "/host/runner", params: { runnerId } }) as const,
   runnerRepository: (runnerId: string, workspaceId?: string) =>

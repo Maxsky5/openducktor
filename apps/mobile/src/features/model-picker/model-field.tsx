@@ -1,8 +1,9 @@
-import type { AgentModelFavorite, RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeKind } from "@openducktor/contracts";
 import { type AgentModelSelection, STANDARD_SPEED } from "@openducktor/core";
 
 import type { SelectOption } from "@openducktor/frontend-core/lib/select-option";
 import type {
+  ModelPickerFavoriteState,
   ModelPickerRuntime,
   ModelPickerValue,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
@@ -170,9 +171,10 @@ export function SpeedField({
  */
 export function ModelField({
   runnerId,
-  favorites,
+  favoriteState,
   runtimes,
   selection,
+  inherited = null,
   fallbackRuntimeKind = null,
   placeholder,
   disabled = false,
@@ -183,9 +185,11 @@ export function ModelField({
   onChoose,
 }: {
   runnerId: string | null;
-  favorites: readonly AgentModelFavorite[] | null;
+  favoriteState: ModelPickerFavoriteState;
   runtimes: readonly ModelPickerRuntime[];
   selection: AgentModelSelection | null;
+  /** The model that applies while none is selected. It shows in the tone of a placeholder. */
+  inherited?: AgentModelSelection | null | undefined;
   /** The runtime of a session selection that does not name its runtime. */
   fallbackRuntimeKind?: RuntimeKind | null | undefined;
   placeholder: string;
@@ -200,12 +204,12 @@ export function ModelField({
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
-  const summary = modelSummary(runtimes, selection, fallbackRuntimeKind);
+  const summary = modelSummary(runtimes, selection ?? inherited, fallbackRuntimeKind);
   return (
     <FormField label="Runtime and model" hint={readOnlyReason ?? hint} error={error}>
       <SelectTrigger
-        value={summary.title}
-        placeholder={placeholder}
+        value={selection ? summary.title : null}
+        placeholder={summary.title ?? placeholder}
         detail={summary.detail}
         leading={
           summary.runtimeKind ? (
@@ -223,7 +227,7 @@ export function ModelField({
       />
       <ModelPickerSheet
         runnerId={runnerId}
-        favorites={favorites}
+        favoriteState={favoriteState}
         visible={open}
         runtimes={runtimes}
         selection={selection}

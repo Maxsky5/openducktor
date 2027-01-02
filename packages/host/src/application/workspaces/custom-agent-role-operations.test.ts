@@ -1,3 +1,4 @@
+import { noModelSettings } from "../../test-support/model-settings-test-doubles";
 import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import { saveSettingsSnapshot } from "../../test-support/save-settings-snapshot";
@@ -40,6 +41,7 @@ const setup = () => {
     testWorkflowSettings(),
     createRepositoryFilesAdapter(),
     runner.runtimeProfiles,
+    noModelSettings,
   );
   return { service, config: () => config };
 };

@@ -20,6 +20,8 @@ const PAGE_SETUP = `
   Date.now = () => readClock() + window.clockShift;
 `;
 
+let draftNumber = 0;
+
 beforeAll(async () => {
   app = await serveFixturePage(
     new URL(
@@ -34,6 +36,10 @@ beforeAll(async () => {
   expect(
     await view.evaluate("document.fonts.load('15px \"Space Grotesk\"').then((f) => f.length)"),
   ).toBe(1);
+  // Windows reads its emoji font from the disk at the first emoji. On a cold machine, that can take
+  // longer than the time limit of one test.
+  await open("😀");
+  await view.evaluate("document.querySelector('[role=combobox]').offsetWidth");
 }, 30_000);
 
 afterAll(() => {
@@ -41,7 +47,6 @@ afterAll(() => {
   void app.stop();
 });
 
-let draftNumber = 0;
 /** Opens a draft with its caret at the end. `[a.ts]` is a file chip, and `[@opus]` a model mention. */
 const open = async (
   text: string,

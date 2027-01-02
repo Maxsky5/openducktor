@@ -1,12 +1,8 @@
 import { DEFAULT_BRANCH_AUTO_UPDATE } from "@openducktor/contracts";
 import { useBranchAutoUpdateSupport } from "@openducktor/frontend-core/git/use-branch-auto-update";
 import { ArrowLeft, ArrowRight, ChevronDown, FolderGit2, RefreshCw } from "lucide-react";
-import { type ReactElement, useState } from "react";
-import {
-  applyRepoAgentDefaultField,
-  ensureDraftAgentDefault,
-} from "@/components/features/repository/model-defaults/model-defaults-model";
-import { RepositoryModelDefaultsFields } from "@/components/features/repository/model-defaults/repository-model-defaults-fields";
+import { type ReactElement, useId, useState } from "react";
+import { ModelSlotField } from "@/components/features/repository/model-defaults/model-slot-field";
 import { LoadingStatus } from "./load-status";
 import { RunnerPicker, RunnerStatus } from "@/components/features/runners/runner-picker";
 import { SettingsRunnersSection } from "@/components/features/settings/settings-runners-section";
@@ -23,9 +19,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { BranchAutoUpdateCard } from "./branch-auto-update-card";
 import { DefaultTargetBranchField } from "./default-target-branch-field";
 import { FooterAction } from "./footer-action";
-import type { WorkspaceCreationController, WorkspaceCreationStage } from "./use-workspace-creation";
-import type { WorkspaceCreationModelSurface } from "./use-workspace-creation-models";
-import { getModelWarnings } from "./workspace-model-warnings";
+import type { WorkspaceCreationStage } from "./use-workspace-creation";
+import type {
+  WorkspaceCreationController,
+  WorkspaceCreationModelSurface,
+} from "./use-workspace-creation-models";
 import { WorkspaceProviderFields } from "./workspace-provider-fields";
 
 const STAGES: readonly StepperStep<WorkspaceCreationStage>[] = [
@@ -41,15 +39,24 @@ const STAGES: readonly StepperStep<WorkspaceCreationStage>[] = [
     shortTitle: "Details",
     description: "Name, branch and Git provider",
   },
-  { id: "models", title: "Models", description: "Set your defaults" },
+  {
+    id: "models",
+    title: "Default model",
+    shortTitle: "Model",
+    description: "Used for new sessions",
+  },
 ];
 
 type ControllerProps = { controller: WorkspaceCreationController };
 
-export function WorkspaceCreationStepper({ stage }: { stage: WorkspaceCreationStage }) {
+/** The model step shows only while no global default model applies. */
+export function WorkspaceCreationStepper({
+  controller: { stage, asksDefaultModel },
+}: ControllerProps) {
+  const steps = asksDefaultModel ? STAGES : STAGES.filter(({ id }) => id !== "models");
   return (
     <div className="-mx-1 min-w-0">
-      <Stepper steps={STAGES} step={stage} label="Workspace setup stages" fill />
+      <Stepper steps={steps} step={stage} label="Workspace setup stages" fill />
     </div>
   );
 }
@@ -128,17 +135,21 @@ export function WorkspaceCreationStep({
           </Alert>
         ) : null}
         {stage === "details" ? (
-          <WorkspaceDetailsFields controller={controller} />
+          <>
+            <WorkspaceDetailsFields controller={controller} />
+            <ModelSettingsError controller={controller} />
+            <CreationError controller={controller} />
+          </>
         ) : (
           <fieldset disabled={controller.fieldsLocked} className="grid min-w-0 gap-4">
-            <WorkspaceModelsFields controller={controller} surface={models} />
+            <DefaultModelField controller={controller} surface={models} />
             <CreationError controller={controller} />
           </fieldset>
         )}
       </>
     ),
     action:
-      stage === "details" ? (
+      stage === "details" && controller.asksDefaultModel ? (
         <ContinueAction controller={controller} />
       ) : (
         <CreateAction controller={controller} />
@@ -189,7 +200,8 @@ function ContinueAction({ controller }: ControllerProps): ReactElement {
 }
 
 function CreateAction({ controller }: ControllerProps): ReactElement {
-  const isSubmitting = controller.progress !== "idle";
+  const fromDetails = controller.stage === "details";
+  const isSubmitting = controller.progress !== "idle" || (fromDetails && controller.continuing);
   let label = "Create workspace";
   if (controller.progress === "creating") label = "Creating workspace...";
   else if (controller.progress === "finishing") label = "Opening workspace...";
@@ -198,10 +210,13 @@ function CreateAction({ controller }: ControllerProps): ReactElement {
       type="button"
       className="min-w-0 max-w-full"
       disabled={
-        controller.busy || controller.validationError !== null || machineBlocked(controller)
+        controller.busy ||
+        controller.validationError !== null ||
+        machineBlocked(controller) ||
+        (fromDetails && !controller.canContinue)
       }
       aria-busy={isSubmitting}
-      onClick={() => void controller.submit()}
+      onClick={() => void (fromDetails ? controller.next() : controller.submit())}
     >
       {isSubmitting ? (
         <Spinner className="size-4" />
@@ -213,10 +228,31 @@ function CreateAction({ controller }: ControllerProps): ReactElement {
   );
 }
 
+/** The details step cannot continue before it knows if a global default model applies. */
+function ModelSettingsError({ controller }: ControllerProps): ReactElement | null {
+  if (!controller.modelSettingsError) return null;
+  return (
+    <Alert variant="destructive" className="wrap-anywhere">
+      Could not read the default models. {controller.modelSettingsError}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="mt-2 justify-self-start"
+        onClick={controller.retryModelSettings}
+      >
+        <RefreshCw data-icon="inline-start" /> Retry
+      </Button>
+    </Alert>
+  );
+}
+
 /** The error of the last step, with the read of a creation whose result is unknown. */
 function CreationError({ controller }: ControllerProps): ReactElement | null {
-  const { error, provider } = controller;
-  if (!error && !provider.error) return null;
+  const { error, provider, stage } = controller;
+  // The provider fields of the details step show their own error.
+  const providerError = stage === "details" ? null : provider.error;
+  if (!error && !providerError) return null;
   return (
     <div className="grid min-w-0 justify-items-start gap-3">
       {error ? (
@@ -234,9 +270,9 @@ function CreationError({ controller }: ControllerProps): ReactElement | null {
           <RefreshCw data-icon="inline-start" /> Read saved creation progress
         </Button>
       ) : null}
-      {provider.error ? (
+      {providerError ? (
         <Alert variant="destructive" className="w-full wrap-anywhere">
-          {provider.error} Retry the action.
+          {providerError} Retry the action.
         </Alert>
       ) : null}
     </div>
@@ -381,84 +417,52 @@ function WorkspaceDetailsFields({ controller }: ControllerProps): ReactElement {
   );
 }
 
-function WorkspaceModelsFields({
+/** Asks for the default model of all runners. */
+function DefaultModelField({
   controller,
   surface,
 }: {
   controller: WorkspaceCreationController;
   surface: WorkspaceCreationModelSurface;
 }): ReactElement {
-  const { defaultModelTouched, modelDraft } = controller;
-  const isProposalPending =
-    !defaultModelTouched &&
-    !modelDraft.defaultModel &&
-    surface.catalogResources.some((resource) => resource.isLoading);
+  const labelId = useId();
   return (
     <div className="grid min-w-0 gap-4">
-      <RepositoryModelDefaultsFields
-        runnerId={surface.runnerId}
-        presentation="creation"
-        defaultModelPlaceholder={isProposalPending ? "Loading models…" : undefined}
-        selectedRepoConfig={modelDraft}
-        availableRuntimeDefinitions={surface.availableRuntimeDefinitions}
-        catalogResources={surface.catalogResources}
-        favoriteState={surface.favoriteState}
-        loadingState={{
-          isLoadingSettings: false,
-          isSaving: controller.busy || controller.createdWorkspaceId !== null,
-        }}
-        runtimeDefinitionsError={null}
-        modelWarnings={[...surface.errors, ...getModelWarnings(modelDraft, surface)]}
-        getCatalogForRuntime={surface.getCatalogForRuntime}
-        isCatalogLoadingForRuntime={surface.isCatalogLoadingForRuntime}
-        onUpdateSelectedRepoConfig={controller.updateModelDraft}
-        onUpdateSelectedRepoAgentDefault={(role, field, value) =>
-          controller.updateModelDraft((current) => {
-            const roleDefault = current.agentDefaults[role];
-            const runtimeKind = roleDefault?.runtimeKind ?? current.defaultModel?.runtimeKind;
-            if (!runtimeKind)
-              throw new Error("Choose a runtime for this role before setting its model options.");
-            return {
-              ...current,
-              agentDefaults: {
-                ...current.agentDefaults,
-                [role]: applyRepoAgentDefaultField(
-                  {
-                    ...ensureDraftAgentDefault(roleDefault),
-                    runtimeKind,
-                  },
-                  field,
-                  value,
-                ),
-              },
-            };
-          })
-        }
-        onClearSelectedRepoAgentDefault={(role) =>
-          controller.updateModelDraft((current) => ({
-            ...current,
-            agentDefaults: { ...current.agentDefaults, [role]: undefined },
-          }))
-        }
-        onUpdateSelectedRepoDefaultModel={(field, value) =>
-          controller.updateModelDraft((current) => ({
-            ...current,
-            defaultModel: current.defaultModel
-              ? applyRepoAgentDefaultField(current.defaultModel, field, value)
-              : current.defaultModel,
-          }))
-        }
-        onClearSelectedRepoDefaultModel={controller.clearDefaultModel}
-      />
+      <div role="group" aria-labelledby={labelId} className="grid max-w-xl min-w-0 gap-2">
+        <h3 id={labelId} className="text-sm font-semibold text-foreground">
+          Default model
+        </h3>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {controller.savesForAllRunners
+            ? "You can change it later in Settings > Models."
+            : "New sessions in this repository start with this model."}
+        </p>
+        <ModelSlotField
+          sources={surface.sources}
+          runtimeDefinitions={surface.runtimeDefinitions}
+          slot={{ kind: "default" }}
+          value={controller.defaultModel}
+          effective={null}
+          isLoading={controller.isProposalPending}
+          readOnly={controller.busy || controller.createdWorkspaceId !== null}
+          onChange={controller.chooseDefaultModel}
+        />
+      </div>
       {surface.errors.length > 0 ? (
-        <Button
-          type="button"
-          variant="outline"
-          className="justify-self-start"
-          onClick={() => void surface.retry()}
-        >
-          <RefreshCw data-icon="inline-start" /> Retry model list
-        </Button>
+        <Alert variant="warning" className="text-xs wrap-anywhere">
+          {surface.errors.map((error) => (
+            <p key={error}>{error}</p>
+          ))}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-2 justify-self-start"
+            onClick={() => void surface.retry()}
+          >
+            <RefreshCw data-icon="inline-start" /> Retry model list
+          </Button>
+        </Alert>
       ) : null}
     </div>
   );

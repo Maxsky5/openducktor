@@ -1,9 +1,8 @@
-import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
+import type { RuntimeKind, RuntimeProfileEntry, RuntimeProfileId } from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
   type AgentModelSelection,
   coerceVisibleSelectionToCatalog,
-  disabledSelectionMessage,
   isCatalogModelDisabled,
   resolveInitialModelSelection,
   resolveModelSelectionForPair,
@@ -11,6 +10,10 @@ import {
   resolveModelSelectionForVariantChange,
 } from "@openducktor/core";
 import { useCallback, useMemo } from "react";
+import {
+  modelUnavailableReason,
+  runtimeProfileUnavailableReason,
+} from "../../lib/session-start-errors";
 import type { ModelPickerValue } from "../model-selection/model-picker-model";
 
 type UseSessionStartModalSelectionStateArgs = {
@@ -18,6 +21,9 @@ type UseSessionStartModalSelectionStateArgs = {
   defaultSelection: AgentModelSelection | null;
   intentSelectedModel: AgentModelSelection | null;
   isSelectionActive: boolean;
+  /** The runtime profiles of the runner, and whether the runner still reports them. */
+  profiles: readonly RuntimeProfileEntry[];
+  areRuntimesPending: boolean;
   selection: AgentModelSelection | null;
   selectedRuntimeKind: RuntimeKind | null;
   selectedRuntimeProfileId?: RuntimeProfileId | null | undefined;
@@ -27,7 +33,7 @@ type UseSessionStartModalSelectionStateArgs = {
 
 type UseSessionStartModalSelectionStateResult = {
   resolvedSelection: AgentModelSelection | null;
-  disabledModelReason: string | null;
+  modelUnavailableReason: string | null;
   handleSelectRuntimeProfile: (profileId: string) => void;
   handleSelectPair: (value: ModelPickerValue, targetCatalog: AgentModelCatalog) => void;
   handleSelectVariant: (variant: string) => void;
@@ -42,7 +48,10 @@ const resolveVisibleSelection = ({
   selectedRuntimeKind,
   selectedRuntimeProfileId,
   selectedStartMode,
-}: Omit<UseSessionStartModalSelectionStateArgs, "setSelection">): AgentModelSelection | null => {
+}: Omit<
+  UseSessionStartModalSelectionStateArgs,
+  "setSelection" | "profiles" | "areRuntimesPending"
+>): AgentModelSelection | null => {
   if (!isSelectionActive || selectedStartMode === "reuse" || !selectedRuntimeKind) {
     return null;
   }
@@ -67,17 +76,43 @@ const resolveVisibleSelection = ({
   return normalizedCurrent ?? fallback;
 };
 
-export function useSessionStartModalSelectionState({
-  catalog,
-  defaultSelection,
-  intentSelectedModel,
-  isSelectionActive,
-  selection,
-  selectedRuntimeKind,
-  selectedRuntimeProfileId,
-  selectedStartMode,
-  setSelection,
-}: UseSessionStartModalSelectionStateArgs): UseSessionStartModalSelectionStateResult {
+/** Why the form has no model although one is saved or requested, or null. */
+const resolveUnavailableReason = (
+  requested: AgentModelSelection | null,
+  {
+    catalog,
+    isSelectionActive,
+    profiles,
+    areRuntimesPending,
+    selectedRuntimeKind,
+    selectedStartMode,
+  }: Omit<UseSessionStartModalSelectionStateArgs, "setSelection">,
+): string | null => {
+  if (!isSelectionActive || selectedStartMode === "reuse") return null;
+  if (selectedRuntimeKind) return modelUnavailableReason(catalog, requested, profiles);
+  return selectedStartMode === "fresh" && requested?.runtimeKind && !areRuntimesPending
+    ? runtimeProfileUnavailableReason({
+        runtimeKind: requested.runtimeKind,
+        runtimeProfileId: requested.runtimeProfileId,
+        profiles,
+      })
+    : null;
+};
+
+export function useSessionStartModalSelectionState(
+  args: UseSessionStartModalSelectionStateArgs,
+): UseSessionStartModalSelectionStateResult {
+  const {
+    catalog,
+    defaultSelection,
+    intentSelectedModel,
+    isSelectionActive,
+    selection,
+    selectedRuntimeKind,
+    selectedRuntimeProfileId,
+    selectedStartMode,
+    setSelection,
+  } = args;
   const resolvedSelection = useMemo(
     () =>
       resolveVisibleSelection({
@@ -152,10 +187,9 @@ export function useSessionStartModalSelectionState({
 
   return {
     resolvedSelection,
-    disabledModelReason:
-      !resolvedSelection && selectedStartMode !== "reuse"
-        ? disabledSelectionMessage(catalog, selection ?? intentSelectedModel ?? defaultSelection)
-        : null,
+    modelUnavailableReason: resolvedSelection
+      ? null
+      : resolveUnavailableReason(selection ?? intentSelectedModel ?? defaultSelection, args),
     handleSelectRuntimeProfile,
     handleSelectPair,
     handleSelectVariant,

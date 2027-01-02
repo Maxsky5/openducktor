@@ -777,7 +777,7 @@ describe("host-owned Workspace Session lifecycle", () => {
           }),
         )
       ).message,
-    ).toMatch("No models are enabled");
+    ).toMatch("No models are on");
     expect(h.calls).toEqual([]);
   });
 

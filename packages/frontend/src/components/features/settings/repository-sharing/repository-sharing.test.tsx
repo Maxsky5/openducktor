@@ -1,5 +1,3 @@
-import { modelDefaultsForReview } from "./repository-sharing-model";
-import { findDefaultsUsingProfile } from "../settings-runtime-profiles-model";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
@@ -32,52 +30,6 @@ const claudeCatalog: AgentModelCatalog = {
   ],
   defaultModelsByProvider: { claude: "claude-opus-5-5" },
 };
-
-test("the model warning uses the trusted default and respects local overrides and unsaved shared edits", () => {
-  const model = {
-    runtimeKind: "claude" as const,
-    providerId: "claude",
-    modelId: "claude-opus-5-5",
-  };
-  const shared = settingsReview({ version: 1, defaultModel: model });
-  const local = localConfig();
-  const affected = (snapshot: ReturnType<typeof modelDefaultsForReview>) =>
-    findDefaultsUsingProfile(
-      snapshot,
-      [],
-      "claude",
-      [{ providerId: "claude", modelIds: [model.modelId] }],
-      claudeCatalog,
-    ).map((entry) => entry.scope);
-  const review = [{ data: shared, error: null }];
-  const noDraft = () => undefined;
-  expect(affected(modelDefaultsForReview([local], review, noDraft))).toEqual(["Default model"]);
-  expect(
-    affected(
-      modelDefaultsForReview([local], review, (workspaceId) =>
-        workspaceId === "repo" ? { version: 1, namingModel: model } : undefined,
-      ),
-    ),
-  ).toEqual(["Naming model"]);
-  const override = localConfig({
-    sharedSettingOverrides: [sharedSettingKey({ name: "defaultModel" })],
-  });
-  expect(affected(modelDefaultsForReview([override], review, noDraft))).toEqual([]);
-  expect(
-    affected(
-      modelDefaultsForReview(
-        [local],
-        [{ data: { ...shared, trust: "untrusted" }, error: null }],
-        noDraft,
-      ),
-    ),
-  ).toEqual([]);
-  expect(
-    modelDefaultsForReview([local], [{ error: new Error("Offline"), data: undefined }], noDraft)
-      .notice,
-  ).toContain("Repo");
-  expect(local.defaultModel).toBeUndefined();
-});
 
 const copyPathsField = () => screen.getByRole("textbox", { name: /Files copied to worktrees/ });
 
@@ -214,6 +166,36 @@ describe("repository sharing in Repository settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save shared" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0]?.file).toEqual({ version: 1, beforeWorktreeRemoval: ["make clean"] });
+  });
+
+  test("Save in repository copies a model that the repository inherits into the shared file", async () => {
+    const inheritedModel = {
+      runtimeKind: "claude",
+      providerId: "claude",
+      modelId: "opus",
+    } as const;
+    const saves: SharedRepoSettingsSaveInput[] = [];
+    const state = renderHarness(
+      {
+        workspaceGetSharedRepoSettings: async () => settingsReview({ version: 1 }),
+        workspaceSaveSharedRepoSettings: async (input) => {
+          saves.push(input);
+          return { path: "/repo/.openducktor.json", revision: "file-2" };
+        },
+      },
+      localConfig(),
+      { inheritedModel },
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save Default model in repository" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Default model: In repository" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save shared" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]?.file).toEqual({ version: 1, defaultModel: inheritedModel });
+    expect(state.current.local.defaultModel).toBeUndefined();
   });
 
   test("a local value edits the local value and shows the repository value under the field", async () => {

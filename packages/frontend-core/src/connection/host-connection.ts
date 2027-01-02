@@ -43,6 +43,7 @@ export type RunnerChangeListener = (
         | "openducktor://runner-transfers-updated"
         | "openducktor://runners-changed"
         | "openducktor://model-favorites-changed"
+        | "openducktor://model-settings-changed"
       >
     | ConnectionControlEvent,
 ) => void | Promise<void>;

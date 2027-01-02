@@ -8,6 +8,7 @@ import {
   SUBAGENT_MODEL_PAGE_BYTES,
   agentModelFavoriteKey,
   fitsModelToolResponse,
+  modelRefKey,
   odtStructuredToolResult,
 } from "@openducktor/contracts";
 type Entry = SubagentModelPage["models"][number];
@@ -55,6 +56,7 @@ export function rankSubagentModels(
   catalogs: ProfileCatalog[],
   search: SubagentModelSearch,
   current: AgentModelFavorite | null,
+  /** The `modelRefKey` of each favorite of the runner. */
   favoriteKeys: ReadonlySet<string>,
 ): ModelMatches {
   const query = search.query?.toLowerCase();
@@ -92,7 +94,7 @@ export function rankSubagentModels(
       if (!query) {
         const key = agentModelFavoriteKey({ ...entry, runnerId });
         if (key === currentKey) group = exactOrCurrent;
-        else if (favoriteKeys.has(key)) group = favorites;
+        else if (favoriteKeys.has(modelRefKey(entry))) group = favorites;
       }
       group.push(entry);
     }
@@ -103,7 +105,7 @@ export function rankSubagentModels(
     problem = {
       reason: "No enabled models are available in this scope.",
       correction:
-        "Enable a profile and models in Settings > Agent runtimes or change the search filters.",
+        "Turn on a profile in Settings > Agent runtimes and models in Settings > Models, or change the search filters.",
     };
   }
   return { models: exactOrCurrent.concat(favorites, others), problem };

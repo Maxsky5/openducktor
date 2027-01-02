@@ -5,31 +5,20 @@ import os from "node:os";
 import path from "node:path";
 import {
   REMOTE_BASELINE_CAPABILITIES,
-  REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY,
+  REMOTE_MODEL_SETTINGS_CAPABILITY,
   REMOTE_RUNNER_FAVORITES_CAPABILITY,
   REMOTE_PROTOCOL_VERSION,
   type AgentModelFavorite,
   type RemoteConnectionRequest,
-  type RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createFilesystemAdapter } from "../../host/src/adapters/filesystem/filesystem-adapter";
-import { createRepositoryFilesAdapter } from "../../host/src/adapters/filesystem/repository-files-adapter";
+import { createSqliteModelSettingsStore } from "../../host/src/adapters/sqlite/sqlite-model-settings-store";
 import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
-import { createWorkspaceSettingsService } from "../../host/src/application/workspaces/workspace-settings-service";
-import { createDefaultGlobalConfig } from "../../host/src/config/global-config";
-import { createWorkspaceSettingsCommandHandlers } from "../../host/src/interface/commands/workspace-settings-command-handlers";
+import { createModelSettingsService } from "../../host/src/application/models/model-settings-service";
+import { createModelSettingsCommandHandlers } from "../../host/src/interface/commands/model-settings-command-handlers";
 import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
 import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
-import {
-  createTestRunnerProfileSettings,
-  defaultRuntimeProfilesFromAgentRuntimes,
-} from "../../host/src/test-support/runtime-profile-test-support";
 import { createSharedSettingsFixture } from "../../host/src/test-support/shared-settings-fixture";
-import {
-  builtinTaskWorkflows,
-  testWorkflowSettings,
-} from "../../host/src/test-support/task-workflows";
 import { openRemoteChannelClient } from "./host-channel.test-support";
 import { testRemoteHostServices } from "./remote-host-services.test-support";
 import { createHostCommandLifetime } from "./host-command-lifetime";
@@ -38,76 +27,25 @@ import { startNodeFetchServer } from "./node-fetch-server";
 import { admittedWorkOptions } from "./remote-approval.test-support";
 import { createRemoteWorkInterface } from "./remote-work-interface";
 
-const codexWorkProfile: RuntimeProfileSettings = {
-  id: "codex:work",
-  runtimeKind: "codex",
-  name: "Work",
-  enabled: true,
-  executablePath: "/bin/codex",
-  loginFolder: null,
-  arguments: [],
-  environment: [],
-};
-
-test("remote host shields named-profile favorites from clients without model.favorite_profiles.v1", async () => {
+test("an older client keeps its favorites and cannot use the shared model settings", async () => {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), "openducktor-remote-favorites-"));
-  const configPath = path.join(tempDir, "config.json");
-  const shared = await createSharedSettingsFixture({ configPath });
-  const profiles = [
-    ...defaultRuntimeProfilesFromAgentRuntimes(createDefaultGlobalConfig().agentRuntimes),
-    codexWorkProfile,
-  ];
-  const profileSettings = createTestRunnerProfileSettings(shared.runnerSettings, { profiles });
-  const workspaceSettings = createWorkspaceSettingsService(
-    shared.settingsConfig,
-    {
-      checkouts: shared.checkouts,
-      runnerSettings: profileSettings.runnerSettings,
-      filesystem: createFilesystemAdapter(),
-    },
-    testWorkflowSettings(builtinTaskWorkflows),
-    createRepositoryFilesAdapter(),
-    profileSettings.runtimeProfiles,
-  );
-
-  const defaultCodex: AgentModelFavorite = {
-    runnerId: TEST_RUNNER_ID,
-    runtimeKind: "codex",
-    providerId: "codex",
-    modelId: "gpt-6.3-astra",
-  };
-  const workCodexAstra: AgentModelFavorite = {
-    runnerId: TEST_RUNNER_ID,
-    runtimeKind: "codex",
-    runtimeProfileId: "codex:work",
-    providerId: "codex",
-    modelId: "gpt-6.3-astra",
-  };
-  const workCodexO3: AgentModelFavorite = {
-    runnerId: TEST_RUNNER_ID,
-    runtimeKind: "codex",
-    runtimeProfileId: "codex:work",
-    providerId: "codex",
-    modelId: "o3",
-  };
-  const defaultClaude: AgentModelFavorite = {
-    runnerId: TEST_RUNNER_ID,
-    runtimeKind: "claude",
-    providerId: "anthropic",
-    modelId: "claude-sonnet",
-  };
-
-  await Effect.runPromise(
-    shared.settingsConfig.updatePreferences((current) => ({
-      ...current,
-      agentModelFavorites: [defaultCodex, workCodexAstra, workCodexO3],
-    })),
-  );
-
-  const handlers = createWorkspaceSettingsCommandHandlers(workspaceSettings, {
-    previewSettings: () => Effect.die("Unexpected previewSettings call."),
-    saveSettings: () => Effect.die("Unexpected saveSettings call."),
+  const shared = await createSharedSettingsFixture({
+    configPath: path.join(tempDir, "config.json"),
   });
+  const modelSettings = createModelSettingsService({
+    store: createSqliteModelSettingsStore(shared.manager.withHostDatabase),
+    publish: () => {},
+    notify: () => Effect.void,
+  });
+  const favorite: AgentModelFavorite = {
+    runnerId: TEST_RUNNER_ID,
+    runtimeKind: "codex",
+    providerId: "codex",
+    modelId: "gpt-6.3-astra",
+  };
+  const handlers = createModelSettingsCommandHandlers(modelSettings, () =>
+    Effect.succeed({ repositories: [], failures: [] }),
+  );
   const router = createEffectHostCommandRouter({
     runnerId: TEST_RUNNER_ID,
     handlers,
@@ -120,7 +58,6 @@ test("remote host shields named-profile favorites from clients without model.fav
       ...testRemoteHostServices(),
       dispatch: commands.dispatch,
       hostInstanceId: "host-favorites-test",
-      hostSettings: workspaceSettings,
       notificationStream: notifications,
       ...testRunnerServices(),
     },
@@ -170,73 +107,32 @@ test("remote host shields named-profile favorites from clients without model.fav
   };
 
   try {
-    // Legacy client without model.favorite_profiles.v1 reads and updates only default favorites.
-    const legacyClient = await connectClient([REMOTE_RUNNER_FAVORITES_CAPABILITY]);
+    const older = await connectClient([REMOTE_RUNNER_FAVORITES_CAPABILITY]);
+    const invoke = (client: typeof older, command: string, args = {}) =>
+      client.request({ method: "invoke", command, args });
     try {
-      const snapshotReply = await legacyClient.request({
-        method: "invoke",
-        command: "workspace_get_settings_snapshot",
-        args: {},
+      const added = await invoke(older, "workspace_update_agent_model_favorites", {
+        change: { target: favorite, favorite: true },
       });
-      expect(snapshotReply.header.type).toBe("result");
-      const legacySnapshot = JSON.parse(snapshotReply.body ?? "null");
-      expect(legacySnapshot.agentModelFavorites).toEqual([defaultCodex]);
-
-      const updateReply = await legacyClient.request({
-        method: "invoke",
-        command: "workspace_update_agent_model_favorites",
-        args: { favorites: [defaultClaude] },
+      expect(JSON.parse(added.body ?? "null")).toEqual([favorite]);
+      const list = await invoke(older, "workspace_update_agent_model_favorites", {
+        favorites: [favorite],
       });
-      expect(updateReply.header.type).toBe("error");
-      const named = await legacyClient.request({
-        method: "invoke",
-        command: "workspace_update_agent_model_favorites",
-        args: { change: { target: workCodexAstra, favorite: false } },
-      });
-      expect(named.header.type).toBe("error");
-      const remove = await legacyClient.request({
-        method: "invoke",
-        command: "workspace_update_agent_model_favorites",
-        args: { change: { target: defaultCodex, favorite: false } },
-      });
-      expect(remove.header.type).toBe("result");
-      expect(JSON.parse(remove.body ?? "null")).toEqual([]);
-
-      const persistedAfterLegacy = (
-        await Effect.runPromise(workspaceSettings.getSettingsSnapshot())
-      ).agentModelFavorites;
-      expect(persistedAfterLegacy).toEqual([workCodexAstra, workCodexO3]);
+      expect(list.header.type).toBe("error");
+      expect((await invoke(older, "model_settings_read")).header.type).toBe("error");
     } finally {
-      await legacyClient.close();
+      await older.close();
     }
 
-    // Newer client with model.favorite_profiles.v1 sees every profile.
-    const modernClient = await connectClient([
-      REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY,
-      REMOTE_RUNNER_FAVORITES_CAPABILITY,
-    ]);
+    const current = await connectClient([REMOTE_MODEL_SETTINGS_CAPABILITY]);
     try {
-      const snapshotReply = await modernClient.request({
-        method: "invoke",
-        command: "workspace_get_settings_snapshot",
-        args: {},
-      });
-      expect(snapshotReply.header.type).toBe("result");
-      const modernSnapshot = JSON.parse(snapshotReply.body ?? "null");
-      expect(modernSnapshot.agentModelFavorites).toEqual([workCodexAstra, workCodexO3]);
-
-      const updateReply = await modernClient.request({
-        method: "invoke",
-        command: "workspace_update_agent_model_favorites",
-        args: { change: { target: workCodexAstra, favorite: false } },
-      });
-      expect(updateReply.header.type).toBe("result");
-      expect(JSON.parse(updateReply.body ?? "null")).toEqual([workCodexO3]);
-      expect(
-        (await Effect.runPromise(workspaceSettings.getSettingsSnapshot())).agentModelFavorites,
-      ).toEqual([workCodexO3]);
+      const settings = await invoke(current, "model_settings_read");
+      const { runnerId: _runnerId, ...model } = favorite;
+      expect(JSON.parse(settings.body ?? "null").levels).toEqual([
+        { runnerId: null, choices: [{ ...model, favorite: true }], agentDefaults: {} },
+      ]);
     } finally {
-      await modernClient.close();
+      await current.close();
     }
   } finally {
     work.close();

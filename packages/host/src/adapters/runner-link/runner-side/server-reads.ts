@@ -1,4 +1,6 @@
+import { RUNNER_MODEL_CHOICES_CAPABILITY } from "@openducktor/contracts";
 import { Effect } from "effect";
+import type { ReadServerModelChoices } from "../../../application/runtimes/runtime-model-selection";
 import { buildWorkspaceCatalog } from "../../../application/workspaces/workspace-catalog-model";
 import { reportedCheckouts } from "../../../application/runner-steps/worktrees/worktree-locations";
 import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-model";
@@ -11,7 +13,7 @@ import {
 import { errorMessage, HostValidationError } from "../../../effect/host-errors";
 import type { AgentRuntimesReaderPort } from "../../../ports/agent-runtimes-reader-port";
 import type { RunnerSettingsPort } from "../../../ports/runner-settings-port";
-import type { ServerRequestPort } from "../../../ports/server-request-port";
+import type { ServerLinkPort, ServerRequestPort } from "../../../ports/server-request-port";
 import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
 import {
   SETTINGS_CONFIG_ERRORS,
@@ -132,20 +134,7 @@ export const createServerSettingsConfigReads = (
           store.runnerSettings.readValues(),
         ],
         { concurrency: "unbounded" },
-      ).pipe(
-        Effect.map(([config, runner]) =>
-          joinServerConfig(
-            {
-              ...config,
-              agentModelFavorites: config.agentModelFavorites.map((favorite) => ({
-                ...favorite,
-                runnerId: favorite.runnerId ?? runner.runnerId,
-              })),
-            },
-            runner,
-          ),
-        ),
-      ),
+      ).pipe(Effect.map(([config, runner]) => joinServerConfig(config, runner))),
   };
 };
 
@@ -165,6 +154,21 @@ export const createServerSavedRepoConfigReads = (server: ServerRequestPort) => (
       workspaceIds: [workspaceId],
     }).pipe(Effect.map((config) => config.workspaces[workspaceId] ?? null)),
 });
+
+/** The model choices of the server for this runner. An older server keeps none. */
+export const createServerModelChoiceReads =
+  ({
+    server,
+    serverSupports,
+  }: Pick<ServerLinkPort, "server" | "serverSupports">): ReadServerModelChoices =>
+  (runtimeKind) =>
+    Effect.suspend(() =>
+      serverSupports(RUNNER_MODEL_CHOICES_CAPABILITY)
+        ? serverCaller(server, SETTINGS_CONFIG_ERRORS)("settings.disabledModelsRead", {
+            runtimeKind,
+          })
+        : Effect.succeed(null),
+    );
 
 /** The saved policies of the agent runtimes. */
 export const createServerAgentRuntimesReader = (

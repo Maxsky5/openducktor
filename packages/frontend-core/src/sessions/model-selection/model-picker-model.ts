@@ -1,6 +1,7 @@
 import {
-  type AgentModelFavorite,
   modelProfileKey,
+  type ModelRef,
+  modelRefKey,
   type ModelProfileRef,
   defaultRuntimeProfileId,
   resolveRuntimeProfileId,
@@ -306,19 +307,10 @@ export const matchesRuntimeProfileLock = (
   return true;
 };
 
-/** Returns true when `favorite` targets the same runtime kind and profile as `runtime`. */
-export const matchesFavoriteRuntime = (
-  runtime: Pick<ModelPickerRuntime, "descriptor" | "runtimeProfileId">,
-  favorite: Pick<AgentModelFavorite, "runtimeKind" | "runtimeProfileId">,
-): boolean =>
-  runtime.descriptor.kind === favorite.runtimeKind &&
-  modelPickerRuntimeProfileId(runtime) ===
-    resolveRuntimeProfileId(favorite.runtimeKind, favorite.runtimeProfileId);
-
 /** Only favorites that can produce a picker row make the Favorites tab available. */
 export const hasAvailableModelPickerFavorites = (
   runtimes: readonly ModelPickerRuntime[],
-  favorites: readonly AgentModelFavorite[] | null,
+  favorites: readonly ModelRef[] | null,
   lockedRuntimeKind?: RuntimeKind | null,
   lockedRuntimeProfileId?: RuntimeProfileId | null,
 ): boolean =>
@@ -327,7 +319,7 @@ export const hasAvailableModelPickerFavorites = (
       if (
         !runtime.isEnabledForFavorites ||
         !matchesRuntimeProfileLock(runtime, lockedRuntimeKind, lockedRuntimeProfileId) ||
-        !matchesFavoriteRuntime(runtime, favorite)
+        runtime.descriptor.kind !== favorite.runtimeKind
       )
         return false;
       const catalog = selectableModelPickerCatalog(runtime.resource);
@@ -366,16 +358,13 @@ export const buildModelPickerValue = (
 };
 
 export type ModelPickerFavoriteState = {
-  favorites: AgentModelFavorite[] | null;
+  favorites: readonly ModelRef[] | null;
   isLoading: boolean;
   readError: string | null;
   isMutationPending: boolean;
   mutationError: string | null;
   canMutate: boolean;
-  toggleFavorite: (
-    favorite: ModelPickerValue,
-    savedFavorites?: readonly AgentModelFavorite[],
-  ) => void;
+  toggleFavorite: (favorite: ModelPickerValue, savedFavorites?: readonly ModelRef[]) => void;
   retryRead: () => void;
   retryMutation: () => void;
 };
@@ -402,7 +391,7 @@ export type ModelPickerItem = {
   runtimeProfileId: RuntimeProfileId;
   profileLabel?: string | undefined;
   model: AgentModelCatalog["models"][number];
-  savedFavorites: AgentModelFavorite[];
+  savedFavorites: ModelRef[];
   isFavorite: boolean;
   isEnabledForFavorites: boolean;
 };
@@ -465,7 +454,7 @@ export const buildModelPickerItems = ({
   lockedRuntimeProfileId = null,
 }: {
   runtimes: readonly ModelPickerRuntime[];
-  favorites: readonly AgentModelFavorite[] | null;
+  favorites: readonly ModelRef[] | null;
   activeView: ModelPickerView;
   searchQuery: string;
   prioritizeFavorites?: boolean;
@@ -483,12 +472,11 @@ export const buildModelPickerItems = ({
     ) {
       return [];
     }
-    // Each favorite belongs to one runtime profile; legacy entries without runtimeProfileId map
-    // to the default profile of their runtime.
-    const favoritesByModel = new Map<string, AgentModelFavorite[]>();
+    // A favorite applies to every profile of its runtime.
+    const favoritesByModel = new Map<string, ModelRef[]>();
     for (const favorite of favorites ?? []) {
-      if (!matchesFavoriteRuntime(runtime, favorite)) continue;
-      const key = modelProfileKey(resolveSavedModelAlias(catalog, favorite));
+      if (runtime.descriptor.kind !== favorite.runtimeKind) continue;
+      const key = modelRefKey(resolveSavedModelAlias(catalog, favorite));
       favoritesByModel.set(key, [...(favoritesByModel.get(key) ?? []), favorite]);
     }
     return catalog.models.map((model) => {
@@ -500,7 +488,7 @@ export const buildModelPickerItems = ({
       if (runtime.runtimeProfileId !== undefined) {
         value.runtimeProfileId = runtime.runtimeProfileId;
       }
-      const savedFavorites = favoritesByModel.get(modelProfileKey(value)) ?? [];
+      const savedFavorites = favoritesByModel.get(modelRefKey(value)) ?? [];
       const item: ModelPickerItem = {
         value,
         runtime: runtime.descriptor,

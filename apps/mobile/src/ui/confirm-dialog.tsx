@@ -8,7 +8,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
+import { type EdgeInsets, useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
 import { sansWeight } from "@/theme/tokens";
 import { Button } from "./button";
@@ -17,7 +18,7 @@ import type { IconName } from "./icon";
 import { Text } from "./text";
 import { ModalWindow } from "./modal-window";
 
-type ConfirmOptions = {
+export type ConfirmOptions = {
   title: string;
   message: string;
   confirmLabel: string;
@@ -108,7 +109,8 @@ export function ConfirmModal({
 
 /**
  * The desktop dialog: a popover card with an outline and a shadow over a dim backdrop, the title,
- * the message, an optional choice, then Cancel and the action. A tap outside the card cancels.
+ * the message, an optional choice, then Cancel and the action. The card stays inside the safe area,
+ * and a long message scrolls above the buttons. A tap outside the card cancels.
  */
 function ConfirmDialog({
   question,
@@ -118,8 +120,9 @@ function ConfirmDialog({
   question: ConfirmOptions;
   onAnswer: (confirmed: boolean) => void;
 }>): ReactElement {
+  const insets = useSafeAreaInsets();
   return (
-    <View style={styles.root}>
+    <View style={styles.root(insets)}>
       <Pressable
         style={styles.backdrop}
         onPress={() => onAnswer(false)}
@@ -130,7 +133,9 @@ function ConfirmDialog({
         <Text accessibilityRole="header" style={styles.title}>
           {question.title}
         </Text>
-        <Text style={styles.message}>{question.message}</Text>
+        <ScrollView style={styles.scroll}>
+          <Text style={styles.message}>{question.message}</Text>
+        </ScrollView>
         {children}
         <View style={styles.footer}>
           <View style={styles.action}>
@@ -157,7 +162,15 @@ function ConfirmDialog({
 }
 
 const styles = StyleSheet.create((theme) => ({
-  root: { flex: 1, alignItems: "center", justifyContent: "center", padding: theme.space.xxl },
+  root: (insets: EdgeInsets) => ({
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingTop: insets.top + theme.space.xxl,
+    paddingRight: insets.right + theme.space.xxl,
+    paddingBottom: insets.bottom + theme.space.xxl,
+    paddingLeft: insets.left + theme.space.xxl,
+  }),
   backdrop: {
     position: "absolute",
     top: 0,
@@ -170,6 +183,7 @@ const styles = StyleSheet.create((theme) => ({
   card: {
     width: "100%",
     maxWidth: 448,
+    flexShrink: 1,
     gap: 6,
     padding: theme.space.xxl,
     borderRadius: theme.radius.xl,
@@ -185,6 +199,7 @@ const styles = StyleSheet.create((theme) => ({
     lineHeight: 26,
     color: theme.desktop.foreground,
   },
+  scroll: { flexGrow: 0, flexShrink: 1 },
   message: { fontSize: 14, lineHeight: 20, color: theme.desktop.mutedForeground },
   footer: {
     flexDirection: "row",

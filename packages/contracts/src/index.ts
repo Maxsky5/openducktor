@@ -150,6 +150,7 @@ export * from "./subagent-policy-schemas";
 export * from "./model-mention";
 export * from "./delegation-guidance";
 export * from "./model-availability";
+export * from "./model-settings-schemas";
 export * from "./odt-subagent-tool-schemas";
 export * from "./subagent-notice";
 export * from "./session-directory-schemas";

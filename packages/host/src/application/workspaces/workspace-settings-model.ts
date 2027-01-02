@@ -1,7 +1,6 @@
 import {
   checkoutBinding,
   type AgentModelFavorite,
-  type AgentModelFavoriteEdit,
   type CustomAgentRole,
   type CustomAgentRoleInput,
   type EffectiveRepoConfig,
@@ -30,7 +29,11 @@ import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { RuntimeProfilePlan } from "../runtimes/runtime-profile-settings";
 import type { ReviewedRunnerSettingsCommit } from "./runner-settings-commit";
 import { workspaceRecordForId } from "./workspace-catalog-model";
-import type { LocalRepoConfig, RepoSettingsRead } from "./shared-repo-settings-reads";
+import type {
+  LocalRepoConfig,
+  RepoSettingsRead,
+  RepoSettingsWithModels,
+} from "./shared-repo-settings-reads";
 import type { SharedFilesTrustChange } from "@openducktor/contracts/runner-link";
 import {
   errorMessage,
@@ -53,6 +56,13 @@ export type WorkspaceSettingsError =
   | HostInvariantErrorAggregate
   | HostValidationErrorAggregate
   | SettingsConfigError;
+
+/** The settings reads of an operation that uses no default model, which a runner can also serve. */
+export type RepoSettingsReader = {
+  readRepoSettings(
+    workspace: string | WorkspaceRef,
+  ): Effect.Effect<RepoSettingsRead, WorkspaceSettingsError>;
+};
 
 export type WorkspaceSettingsService = {
   readRemoteAccessSettings(): Effect.Effect<RemoteAccessSettings, WorkspaceSettingsError>;
@@ -107,7 +117,7 @@ export type WorkspaceSettingsService = {
    */
   readRepoSettings(
     workspace: string | WorkspaceRef,
-  ): Effect.Effect<RepoSettingsRead, WorkspaceSettingsError>;
+  ): Effect.Effect<RepoSettingsWithModels, WorkspaceSettingsError>;
   /**
    * The effective settings of a workspace for a client. A broken shared file does not fail the
    * read: blocked settings keep their local values and `blockedSharedSettings` names them.
@@ -161,9 +171,6 @@ export type WorkspaceSettingsService = {
       write: Effect.Effect<SettingsWriteResult, WorkspaceSettingsError>,
     ) => Effect.Effect<A, E>,
   ): Effect.Effect<A, E | WorkspaceSettingsError>;
-  updateAgentModelFavorites(
-    change: AgentModelFavoriteEdit,
-  ): Effect.Effect<AgentModelFavorite[], WorkspaceSettingsError>;
   updateKanbanTaskCardView(
     taskCardView: KanbanTaskCardView,
   ): Effect.Effect<KanbanTaskCardView, WorkspaceSettingsError>;
@@ -214,11 +221,13 @@ export const touchRecentWorkspace = (
 };
 export const toSettingsSnapshot = (
   config: GlobalConfig,
+  agentModelFavorites: readonly AgentModelFavorite[],
   runtimeProfiles?: readonly RuntimeProfileSettings[],
   usageSources?: readonly UsageSource[],
 ): SettingsSnapshot =>
   settingsSnapshotSchema.parse({
     ...config,
+    agentModelFavorites,
     workspaces: Object.fromEntries(
       Object.entries(config.workspaces).filter(
         ([, repoConfig]) => !repoConfig.closed && repoConfig.removal === undefined,

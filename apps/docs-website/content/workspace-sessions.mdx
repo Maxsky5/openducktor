@@ -15,7 +15,7 @@ A workspace session is a session that does not belong to a task. It has no workf
 <Steps>
 <Step>Select the arrow beside <Action>New task</Action>, then <Action>New session</Action>. A draft page opens, and the sidebar shows it with the **Draft** badge.</Step>
 <Step>Under the composer, choose the work location, the target branch, and a custom role if you need one.</Step>
-<Step>Check the model in the composer. It starts with the [**Default model**](/models/#model-choice) of the repository.</Step>
+<Step>Check the model in the composer. It starts with the [**Default model**](/models/#model-choice) that applies to the repository.</Step>
 <Step>Type your first message and send it. The startup steps show in the transcript, then the agent starts.</Step>
 </Steps>
 
@@ -70,7 +70,7 @@ When you move a draft to another workspace, its terminals, web pages, and files 
 
 ### Name work with a model [#naming-model]
 
-When the workspace has a [Naming model](/settings-reference/#repository-agents-naming-model), the model names the work:
+When a [Naming model](/settings-reference/#models-defaults) applies to the workspace, the model names the work:
 
 - The title of a new session comes from its first message. Until the model answers, the session shows the first words of the message. A title that you set yourself stays.
 - A new worktree with an empty **Branch name** gets its branch name from the model, for example `perf/slow-notebook-search`. The startup step **Generate branch name and session title** shows it.

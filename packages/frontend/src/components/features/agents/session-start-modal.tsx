@@ -154,9 +154,9 @@ function SessionStartModelPickerField({
     <div className="grid gap-1.5" data-testid="session-start-model-picker-field">
       <p className="text-sm font-medium text-foreground">Runtime and model</p>
       <SessionStartModelPicker model={model} speed={speed} />
-      {model.disabledModelReason && !isReuseMode && (
+      {model.modelUnavailableReason && !isReuseMode && (
         <p role="alert" className="wrap-anywhere text-sm text-destructive">
-          {model.disabledModelReason}
+          {model.modelUnavailableReason}
         </p>
       )}
       {speed.blockedReason ? (

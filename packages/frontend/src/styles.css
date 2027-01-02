@@ -397,6 +397,11 @@ body {
   -webkit-app-region: no-drag;
 }
 
+/* The scrollbar keeps its space, so a filter that shortens the page moves nothing. */
+.settings-pane:not(:has(> .settings-split)) {
+  scrollbar-gutter: stable;
+}
+
 /* Bound the form width after the last sidebar. The scroll bar stays at the window edge. */
 .settings-pane > :not(.settings-split) {
   max-width: 64rem;

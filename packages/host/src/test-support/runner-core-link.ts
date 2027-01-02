@@ -83,7 +83,11 @@ export const openRunnerCoreLink = async (
   const serverSide: RunnerLinkServerSide = {
     responder: operationResponder(
       SERVER_REQUESTS,
-      { ...unservedServerRequests(), ...serverRequests },
+      {
+        ...unservedServerRequests(),
+        "settings.disabledModelsRead": () => Effect.succeed([]),
+        ...serverRequests,
+      },
       refuseUnknownCommand,
     ),
     onHostEvent: () => {},

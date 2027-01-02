@@ -13,6 +13,8 @@ import { applyMigrations } from "./sqlite-migrations";
 import { prepareRunnerStore } from "./runner-store/sqlite-runner-store-connection";
 
 const REMOTE_RUNNERS_MIGRATION_INDEX = 20;
+/** `0023_model_settings` reads the model choices of the embedded runner from its store. */
+const MODEL_SETTINGS_MIGRATION_INDEX = 23;
 // This preview rebuilt agent_session_turns before main added delegation. Migration 0018 adds it in place.
 const remoteRunnerPreview = {
   originalIndex: 17,
@@ -160,7 +162,61 @@ const runnerMigrationState = (session: HostDatabaseSession) =>
     return { count: row?.[0] ?? 0, preview: row?.[1] === 1 };
   });
 
-/** Migrations 0015 and 0020 update the two databases together in rollback journal mode. */
+/**
+ * Lists the models that the embedded runner turns off, for the shared list of `0023`. A model is off
+ * only when each profile of its runtime turns it off.
+ */
+const readEmbeddedModelChoices = (transaction: HostDatabaseSession, attached: boolean) =>
+  Effect.gen(function* () {
+    yield* runSql(
+      transaction,
+      sql`CREATE TEMP TABLE embedded_disabled_models (runtime_kind TEXT NOT NULL, provider_id TEXT NOT NULL, model_id TEXT NOT NULL)`,
+      "sqliteHost.modelSettings.createTable",
+    );
+    if (!attached) return;
+    yield* runSql(
+      transaction,
+      sql`INSERT INTO temp.embedded_disabled_models (runtime_kind, provider_id, model_id)
+        SELECT profile.runtime_kind, json_extract(provider.value, '$.providerId'), model.value
+        FROM runner.runtime_profiles profile
+        JOIN runners owner ON owner.kind = 'embedded'
+          AND owner.runner_id = (SELECT runner_id FROM runner.runner_identity)
+        JOIN json_each(profile.disabled_models_json) provider
+        JOIN json_each(provider.value, '$.modelIds') model
+        WHERE profile.removed_at_ms IS NULL
+        GROUP BY 1, 2, 3
+        HAVING count(DISTINCT profile.id) = (
+          SELECT count(*) FROM runner.runtime_profiles other
+          WHERE other.runtime_kind = profile.runtime_kind AND other.removed_at_ms IS NULL
+        )`,
+      "sqliteHost.modelSettings.readRunnerStore",
+    );
+  }).pipe(Effect.asVoid);
+
+const dropMigrationTables = (session: HostDatabaseSession) =>
+  Effect.forEach(
+    ["runner_split_task_worktrees", "embedded_disabled_models"],
+    (table) =>
+      runSql(
+        session,
+        sql`DROP TABLE IF EXISTS temp.${sql.identifier(table)}`,
+        "sqliteHost.dropMigrationTable",
+      ),
+    { discard: true },
+  );
+
+const hasEmbeddedRunner = (session: HostDatabaseSession) =>
+  session
+    .execute(
+      (db) => db.values(sql`SELECT 1 FROM runners WHERE kind = 'embedded'`),
+      "sqliteHost.readEmbeddedRunner",
+    )
+    .pipe(Effect.map((rows) => rows.length > 0));
+
+/**
+ * Migrations 0015 and 0020 update the two databases together in rollback journal mode. Migration
+ * 0023 only reads the runner store.
+ */
 export const ensureSchema = (
   session: HostDatabaseSession,
   databasePath: string,
@@ -169,6 +225,7 @@ export const ensureSchema = (
 ): Effect.Effect<void, TaskStoreError> =>
   Effect.gen(function* () {
     let fresh = false;
+    let attached = false;
     const migrate = applyMigrations(
       session,
       hostMigrationsFolder,
@@ -188,10 +245,17 @@ export const ensureSchema = (
           index: REMOTE_RUNNERS_MIGRATION_INDEX,
           run: (tx) => prepareRemoteRunnerUpgrade(tx, fresh && initializeHeadless),
         },
+        {
+          index: MODEL_SETTINGS_MIGRATION_INDEX,
+          run: (tx) => readEmbeddedModelChoices(tx, attached),
+        },
       ],
     );
     const { count, preview } = yield* runnerMigrationState(session);
-    if (preview || count > REMOTE_RUNNERS_MIGRATION_INDEX) return yield* migrate;
+    if (count > MODEL_SETTINGS_MIGRATION_INDEX) return yield* migrate;
+    // A server without an embedded runner has no runner store, so it starts with no model choices.
+    if ((preview || count > REMOTE_RUNNERS_MIGRATION_INDEX) && !(yield* hasEmbeddedRunner(session)))
+      return yield* migrate.pipe(Effect.onExit(() => dropMigrationTables(session)));
     if (count > RUNNER_SPLIT_MIGRATION_INDEX)
       yield* Effect.tryPromise({
         try: () => stat(runnerStorePath),
@@ -202,16 +266,9 @@ export const ensureSchema = (
             cause,
           }),
       });
+    attached = true;
     yield* withAttachedRunnerStore(session, runnerStorePath, () =>
-      migrate.pipe(
-        Effect.onExit(() =>
-          runSql(
-            session,
-            sql`DROP TABLE IF EXISTS temp.runner_split_task_worktrees`,
-            "sqliteHost.runnerSplit.dropWorktreeTable",
-          ),
-        ),
-      ),
+      migrate.pipe(Effect.onExit(() => dropMigrationTables(session))),
     );
   }).pipe(
     Effect.mapError(

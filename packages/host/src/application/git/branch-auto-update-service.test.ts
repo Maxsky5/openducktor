@@ -86,7 +86,8 @@ const createHarness = (
             ...saved.get(workspaceId)!,
             checkouts: [{ runnerId, checkout: { repoPath: `/${runnerId}/${workspaceId}` } }],
           });
-          return options.read ? yield* options.read(read, runnerId) : read;
+          const result = options.read ? yield* options.read(read, runnerId) : read;
+          return { ...result, inheritedModels: [] };
         }).pipe(
           Effect.mapError(
             (cause) => new HostOperationError({ operation: "test", message: cause.message, cause }),

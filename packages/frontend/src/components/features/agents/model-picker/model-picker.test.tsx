@@ -28,7 +28,6 @@ import {
   type ModelPickerCatalogResource,
   type ModelPickerRuntime,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
-import { FavoriteModelPicker } from "./favorite-model-picker";
 import type { SpeedControlModel } from "@openducktor/frontend-core/sessions/model-selection/use-speed-control";
 import { ModelPicker } from "./model-picker";
 import type { ModelPickerProps } from "./model-picker-types";
@@ -152,44 +151,6 @@ const pickerElement = (overrides: Partial<ModelPickerProps> = {}): ReactElement 
     {...overrides}
   />
 );
-test("starring in runner settings keeps the runtime and search rows in place", () => {
-  const runtimes = makeLargeRuntimes(3);
-  const picker = (favorites: AgentModelFavorite[]) => (
-    <FavoriteModelPicker state={favoriteState({ favorites })} runtimes={runtimes} />
-  );
-  const view = render(picker([]));
-  try {
-    const order = () => screen.getAllByRole("option").map((row) => row.textContent);
-    const initial = order();
-    view.rerender(picker([{ ...savedValue, modelId: "model-2" }]));
-    expect(screen.getByRole("option", { name: "Remove Model 2 from favorites" })).toBeDefined();
-    expect(order()).toEqual(initial);
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "model" } });
-    expect(order()).toEqual(initial);
-  } finally {
-    view.unmount();
-  }
-});
-
-test("runner favorites show catalog names and keep a missing profile removable", () => {
-  const missing = { ...savedValue, runtimeProfileId: "retired", modelId: "retired-model" };
-  const state = favoriteState({ favorites: [savedValue, missing] });
-  const view = render(<FavoriteModelPicker state={state} runtimes={makeRuntimes()} />);
-  try {
-    expect(screen.getByText("GPT Five")).toBeDefined();
-    fireEvent.click(screen.getByRole("option", { name: "Remove retired-model from favorites" }));
-    expect(state.toggleFavorite).toHaveBeenCalledWith(missing, [missing]);
-    fireEvent.click(screen.getByRole("button", { name: "Codex runtime" }));
-    fireEvent.click(screen.getByRole("option", { name: "Add GPT 5 Codex to favorites" }));
-    expect(state.toggleFavorite).toHaveBeenCalledWith(
-      expect.objectContaining({ runtimeKind: "codex", modelId: "gpt-5" }),
-      [],
-    );
-  } finally {
-    view.unmount();
-  }
-});
-
 describe("ModelPicker", () => {
   test.each([
     {
@@ -1848,7 +1809,7 @@ describe("ModelPicker", () => {
     );
   });
 
-  test("saves and toggles favorites per runtime profile through useAgentModelFavorites and host-client", async () => {
+  test("a favorite applies to every profile of its runtime", async () => {
     const astraCatalog: AgentModelCatalog = {
       runtime: CODEX_RUNTIME_DESCRIPTOR,
       models: [catalogModel("codex", "Codex", "gpt-6.3-astra", "GPT-6.3-Astra")],
@@ -1888,14 +1849,6 @@ describe("ModelPicker", () => {
       providerId: "codex",
       modelId: "gpt-6.3-astra",
     };
-    const workAstraFavorite: AgentModelFavorite = {
-      runnerId: TEST_RUNNER_ID,
-      runtimeKind: "codex",
-      runtimeProfileId: "codex:work",
-      providerId: "codex",
-      modelId: "gpt-6.3-astra",
-    };
-
     let storedFavorites: AgentModelFavorite[] = [existingFavorite];
     const hostClient = createHostClient(async (command, args, resultSchema) => {
       if (command === "workspace_get_settings_snapshot") {
@@ -1958,25 +1911,8 @@ describe("ModelPicker", () => {
     });
     expect(storedFavorites).toEqual([existingFavorite, defaultAstraFavorite]);
 
-    // Switching to the Work profile shows the model unstarred until starred on Work itself.
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Codex · Work runtime" }));
-    });
-    expect(screen.getByRole("button", { name: "Add GPT-6.3-Astra to favorites" })).toBeTruthy();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Add GPT-6.3-Astra to favorites" }));
-    });
-    await waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: "Remove GPT-6.3-Astra from favorites" }),
-      ).toBeTruthy();
-    });
-    expect(storedFavorites).toEqual([existingFavorite, defaultAstraFavorite, workAstraFavorite]);
-
-    // Removing the favorite on the default profile keeps the Work profile favorite intact.
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Codex runtime" }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Remove GPT-6.3-Astra from favorites" }));
@@ -1984,6 +1920,6 @@ describe("ModelPicker", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Add GPT-6.3-Astra to favorites" })).toBeTruthy();
     });
-    expect(storedFavorites).toEqual([existingFavorite, workAstraFavorite]);
+    expect(storedFavorites).toEqual([existingFavorite]);
   });
 });

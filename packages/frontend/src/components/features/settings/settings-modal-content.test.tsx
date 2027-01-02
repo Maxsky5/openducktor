@@ -67,9 +67,7 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   runtimeDefinitions: [],
   availableRuntimeDefinitions: [],
   getCatalogForRuntime: () => null,
-  isCatalogLoadingForRuntime: () => false,
   catalogResources: [],
-  modelSelection: { resources: [], hasCheckout: false, snapshot, workspaces: [] },
   favoriteState: createFavoriteStateFixture(),
   workspaces: [],
   workspaceIds: [],
@@ -100,7 +98,6 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   setClaudeDangerAcknowledged: () => {},
   requiresCodexDangerAcknowledgement: false,
   isCodexDangerAcknowledged: false,
-  selectedRepoModelWarnings: [],
   selectedRepoPromptValidationErrors: {},
   selectedRepoPromptValidationErrorCount: 0,
   settingsSectionErrorCountById: {
@@ -109,6 +106,7 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
     "remote-access": 0,
     runners: 0,
     git: 0,
+    models: 0,
     runtimes: 0,
     repositories: 0,
     prompts: 0,
@@ -155,10 +153,7 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   savedAutopilotError: null,
   updateGlobalPromptLayers: () => {},
   updateRepoPromptLayers: () => {},
-  updateSelectedRepoAgentDefault: () => {},
-  clearSelectedRepoAgentDefault: () => {},
-  updateSelectedRepoDefaultModel: () => {},
-  clearSelectedRepoDefaultModel: () => {},
+  updateSelectedRepoModel: () => {},
   submit: async () => true,
 });
 

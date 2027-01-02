@@ -56,7 +56,7 @@ import {
   type WorkspaceSessionTargetCreationDependencies,
 } from "./workspace-session-target";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
-import { workspaceSessionDestinationSettings } from "./shared-setting-needs";
+import { withNamingModel, workspaceSessionDestinationSettings } from "./shared-setting-needs";
 
 export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependencies &
   WorkspaceSessionTargetCreationDependencies & {
@@ -133,9 +133,10 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
               "This draft was already used to create a workspace session. Start a new draft instead.",
             );
         }
-        const config = yield* requireShared(
-          yield* deps.settings.readRepoSettings(request.workspaceId),
-          workspaceSessionDestinationSettings(request),
+        const settings = yield* deps.settings.readRepoSettings(request.workspaceId);
+        const config = withNamingModel(
+          settings,
+          yield* requireShared(settings, workspaceSessionDestinationSettings(request)),
         );
         const builtinRole = resolveBuiltinWorkspaceSessionRole(request.customAgentRoleId);
         const roles =

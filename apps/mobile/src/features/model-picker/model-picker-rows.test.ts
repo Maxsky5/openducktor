@@ -117,7 +117,7 @@ describe("modelPickerTabs", () => {
     expect(modelPickerTabs(runtimes, []).map((tab) => tab.view)).toEqual(["opencode", "codex"]);
   });
 
-  test("scopes the Favorites rows to each runtime profile", () => {
+  test("shows a favorite in each profile of its runtime", () => {
     const profiledRuntimes: ModelPickerRuntime[] = [
       {
         descriptor: CODEX_RUNTIME_DESCRIPTOR,
@@ -134,17 +134,10 @@ describe("modelPickerTabs", () => {
         isEnabledForFavorites: true,
       },
     ];
-    const defaultCodexFavorite: AgentModelFavorite = {
-      runnerId: TEST_RUNNER_ID,
-      runtimeKind: "codex",
-      providerId: "openai",
-      modelId: "gpt-5-codex",
-    };
-
     const favoriteRows = buildModelPickerRows({
       items: buildModelPickerItems({
         runtimes: profiledRuntimes,
-        favorites: [defaultCodexFavorite],
+        favorites: [{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5-codex" }],
         activeView: "favorites",
         searchQuery: "",
         lockedRuntimeKind: null,
@@ -153,7 +146,12 @@ describe("modelPickerTabs", () => {
       searching: false,
       selectedValue: null,
     });
-    expect(summary(favoriteRows)).toEqual(["# Codex", "GPT-5 Codex"]);
+    expect(summary(favoriteRows)).toEqual([
+      "# Codex",
+      "GPT-5 Codex",
+      "# Codex · Work",
+      "GPT-5 Codex",
+    ]);
   });
 });
 

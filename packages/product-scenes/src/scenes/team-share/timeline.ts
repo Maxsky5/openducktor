@@ -22,7 +22,7 @@ const HOLD = 3;
 
 /**
  * Sam shares two settings of the repository with Maya. Sam selects Save in repository on the
- * default model and on the naming model, and the controls change to In repository at once. Save
+ * default model and on the naming model, and their source changes to Shared file at once. Save
  * settings writes .openducktor.json and closes Settings. The new file shows, git push takes it to
  * the remote branch, and git pull takes a copy to the checkout of Maya. Maya opens Settings, which
  * asks for a review, reads the values, and trusts the repository. The banner turns to Trusted
@@ -51,14 +51,14 @@ export const build: SceneBuilder = (scene) => {
     mayaModels.show(setting, VIEWS.mayaBefore[setting]);
   }
 
-  // 1. Sam saves the two settings in the repository. Each control changes at once.
+  // 1. Sam saves the two settings in the repository. Each row changes at once.
   const first = cursor.click(() => samModels.control("defaultModel"), 0.5, 0.8);
-  samModels.hover("defaultModel", first - 0.12, first + 0.05);
-  samModels.share("defaultModel", "shared", first + 0.05);
+  samModels.hover("defaultModel", first - 0.12, first + 0.3);
+  samModels.share("defaultModel", VIEWS.samAfter.defaultModel, first + 0.05);
   scene.mark("share", first);
   const second = cursor.click(() => samModels.control("namingModel"), first + 0.6, 0.5);
-  samModels.hover("namingModel", second - 0.12, second + 0.05);
-  samModels.share("namingModel", "shared", second + 0.05);
+  samModels.hover("namingModel", second - 0.12, second + 0.3);
+  samModels.share("namingModel", VIEWS.samAfter.namingModel, second + 0.05);
 
   // 2. Save settings writes the file and closes Settings. The new file shows over the window.
   const saved = cursor.click(samSettings.saveButton, second + 0.65, 0.65);

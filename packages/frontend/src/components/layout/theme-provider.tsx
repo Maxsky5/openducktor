@@ -39,6 +39,8 @@ type ConfirmedThemeState = {
 
 const ThemeProviderContext = createContext<ThemeProviderState | undefined>(undefined);
 const SETTINGS_SNAPSHOT_QUERY_KEY = settingsSnapshotQueryOptions().queryKey;
+// The provider renders the whole app, so it follows only the theme of the settings.
+const readTheme = ({ theme }: SettingsSnapshot): ThemePreference => theme;
 const replaceTheme = (
   _currentPreference: ThemePreference,
   nextPreference: ThemePreference,
@@ -47,9 +49,12 @@ const replaceTheme = (
 export function ThemeProvider({ children }: PropsWithChildren) {
   const queryClient = useQueryClient();
   const hostClient = useHostClient();
-  const { data: settingsSnapshot, fetchStatus } = useQuery(settingsSnapshotQueryOptions());
+  const { data: savedTheme, fetchStatus } = useQuery({
+    ...settingsSnapshotQueryOptions(),
+    select: readTheme,
+  });
   const fallbackTheme = useMemo(readDocumentTheme, []);
-  const loadedTheme = settingsSnapshot?.theme ?? fallbackTheme;
+  const loadedTheme = savedTheme ?? fallbackTheme;
   const [themePreference, selectOptimisticTheme] = useReducer(replaceTheme, loadedTheme);
   const [systemAppearance, setSystemAppearance] = useState<ThemeAppearance>(readSystemAppearance);
   const persistedThemeRef = useRef(themePreference);
@@ -112,7 +117,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     const confirmation = confirmedThemeRef.current;
     if (confirmation !== null) {
-      if (settingsSnapshot === undefined) {
+      if (savedTheme === undefined) {
         return;
       }
       if (loadedTheme !== confirmation.theme) {
@@ -137,7 +142,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     fetchStatus,
     loadedTheme,
     refreshSettingsSnapshot,
-    settingsSnapshot,
+    savedTheme,
     themePreference,
     writePersistedThemeToCache,
   ]);

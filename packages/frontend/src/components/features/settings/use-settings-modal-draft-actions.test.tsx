@@ -120,78 +120,45 @@ describe("useSettingsModalDraftActions", () => {
     await harness.unmount();
   });
 
-  test("updates and clears selected role agent defaults", async () => {
+  test("sets and clears the models of the selected repository", async () => {
     const harness = createHookHarness({
       selectedWorkspaceId: "repo-a",
       initialSnapshot: createInitialSnapshot(),
     });
     await harness.mount();
-
-    await harness.run((state) => {
-      state.updateSelectedRepoAgentDefault("build", "providerId", "openai");
-      state.updateSelectedRepoAgentDefault("build", "modelId", "gpt-5");
-      state.updateSelectedRepoAgentDefault("build", "profileId", "builder");
-      state.clearSelectedRepoAgentDefault("build");
-    });
-
-    const buildDefault =
-      harness.getLatest().snapshotDraft?.workspaces["repo-a"]?.agentDefaults.build;
-    expect(buildDefault).toBeUndefined();
-
-    await harness.unmount();
-  });
-
-  test("updates and clears the selected repository Default Model", async () => {
-    const harness = createHookHarness({
-      selectedWorkspaceId: "repo-a",
-      initialSnapshot: createInitialSnapshot(),
-    });
-    await harness.mount();
-
-    await harness.run((state) => {
-      state.updateSelectedRepoDefaultModel("runtimeKind", "codex");
-      state.updateSelectedRepoDefaultModel("providerId", "openai");
-      state.updateSelectedRepoDefaultModel("modelId", "o3");
-      state.updateSelectedRepoDefaultModel("variant", "high");
-      state.updateSelectedRepoDefaultModel("profileId", "builder");
-    });
-
-    expect(harness.getLatest().snapshotDraft?.workspaces["repo-a"]?.defaultModel).toEqual({
-      runtimeKind: "codex",
+    const repository = () => harness.getLatest().snapshotDraft?.workspaces["repo-a"];
+    const model = {
+      runtimeKind: "codex" as const,
       providerId: "openai",
       modelId: "o3",
       variant: "high",
       profileId: "builder",
+      speed: "fast",
+    };
+
+    await harness.run((state) => {
+      state.updateSelectedRepoModel({ kind: "default" }, model);
+      state.updateSelectedRepoModel({ kind: "naming" }, model);
+      state.updateSelectedRepoModel({ kind: "role", roleId: "build" }, model);
+    });
+    expect(repository()?.defaultModel).toEqual(model);
+    expect(repository()?.agentDefaults.build).toEqual(model);
+    // A naming model has no agent and no speed.
+    expect(repository()?.namingModel).toEqual({
+      runtimeKind: "codex",
+      providerId: "openai",
+      modelId: "o3",
+      variant: "high",
     });
 
     await harness.run((state) => {
-      state.clearSelectedRepoDefaultModel();
+      state.updateSelectedRepoModel({ kind: "default" }, null);
+      state.updateSelectedRepoModel({ kind: "naming" }, null);
+      state.updateSelectedRepoModel({ kind: "role", roleId: "build" }, null);
     });
-
-    expect(harness.getLatest().snapshotDraft?.workspaces["repo-a"]?.defaultModel).toBeUndefined();
-
-    await harness.unmount();
-  });
-
-  test("preserves the inherited repo default runtime when editing role fields", async () => {
-    const harness = createHookHarness({
-      selectedWorkspaceId: "repo-a",
-      initialSnapshot: createInitialSnapshot(),
-    });
-    await harness.mount();
-
-    await harness.run((state) => {
-      state.updateSelectedRepoAgentDefault("planner", "profileId", "planner-agent");
-    });
-
-    expect(harness.getLatest().snapshotDraft?.workspaces["repo-a"]?.agentDefaults.planner).toEqual({
-      runtimeKind: "opencode",
-      providerId: "",
-      modelId: "",
-      variant: "",
-      profileId: "planner-agent",
-    });
-
+    expect(repository()?.defaultModel).toBeUndefined();
+    expect(repository()?.namingModel).toBeUndefined();
+    expect(repository()?.agentDefaults).not.toHaveProperty("build");
     await harness.unmount();
   });
 });

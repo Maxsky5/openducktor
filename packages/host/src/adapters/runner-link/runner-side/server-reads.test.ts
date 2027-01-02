@@ -14,6 +14,7 @@ import {
 } from "../../../test-support/runner-store-test-doubles";
 import {
   createServerAgentRuntimesReader,
+  createServerModelChoiceReads,
   createServerSettingsConfigReads,
   createServerTaskReads,
   createServerWorkspaceSessionReads,
@@ -130,6 +131,10 @@ const serverReads = createServerReadRequests(
         ]),
     },
   },
+  {
+    readDisabledModels: (runnerId, runtimeKind) =>
+      Effect.succeed([{ providerId: runtimeKind, modelIds: [runnerId] }]),
+  },
   TEST_RUNNER_ID,
   () => Effect.succeed(new Set(["repo"])),
 );
@@ -167,15 +172,16 @@ describe("server reads of the runner services", () => {
     ]);
   });
 
-  test("reads version 1 favorites that predate multiple runners", async () => {
-    const favorite = { runtimeKind: "codex" as const, providerId: "provider", modelId: "same-id" };
-    const server = await openServer({
-      ...serverReads,
-      "settings.configRead": () =>
-        Effect.succeed({ ...serverConfig, agentModelFavorites: [favorite] }),
+  test("reads the model choices of the server, and leaves an older server to the runner store", async () => {
+    const server = await openServer();
+    const capabilities: string[] = [];
+    const read = createServerModelChoiceReads({
+      server,
+      serverSupports: (capability) => capabilities.includes(capability),
     });
-    const config = await run(createServerSettingsConfigReads(server, runnerLocal).readConfig());
-    expect(config.agentModelFavorites).toEqual([{ ...favorite, runnerId: TEST_RUNNER_ID }]);
+    expect(await run(read("codex"))).toBeNull();
+    capabilities.push("models.server_choices.v1");
+    expect(await run(read("codex"))).toEqual([{ providerId: "codex", modelIds: [TEST_RUNNER_ID] }]);
   });
 
   test("joins the settings and the catalog with the runner values, and reads runtime policies", async () => {

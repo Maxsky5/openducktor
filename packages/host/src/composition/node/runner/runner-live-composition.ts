@@ -15,7 +15,6 @@ import { createCheckoutPathResolver } from "../shared/node-checkout-path";
 import type { NodeRunnerLiveDeps } from "../../../interface/runner-link/runner/live-operation-handlers";
 import type { NodeRunnerLiveInputs } from "../../../adapters/runner-link/runner-side/server-live-inputs";
 import type { NodeRunnerMcpRuntimeParts } from "./mcp-bridge-runner-services";
-import { readModelPreferences } from "../../../application/runtimes/runtime-model-selection";
 import { createRunnerLiveState } from "./runner-live-state";
 import { createRunnerRuntimeComposition } from "./runner-runtime-composition";
 import type { NodeRunnerInput } from "./node-runner-input";
@@ -23,7 +22,7 @@ import type { NodeRunnerRuntimeInputs } from "./runtime-settings-runner-services
 
 /** The parts of the runner core that its live sessions and runtimes use. */
 type NodeRunnerLiveParts = {
-  link: Pick<ServerLinkPort, "server" | "publishHostEvent">;
+  link: Pick<ServerLinkPort, "server" | "serverSupports" | "publishHostEvent">;
   inputs: NodeRunnerLiveInputs;
   worktreeGates: WorktreeGates;
   runtimeInputs: NodeRunnerRuntimeInputs;
@@ -50,7 +49,7 @@ export const createNodeRunnerLive =
     const runtimeAdmissionGate = createRuntimeAdmissionGate();
     const runtimeAdmission = createRuntimeAdmissionPort(runtimeAdmissionGate);
     const liveState = createRunnerLiveState({
-      readModelPreferences: readModelPreferences(runtimeInputs.runtimeProfiles),
+      readModelPreferences: runtimeInputs.readModelPreferences,
       inputs,
       runtimeAdmission,
       definitions,
@@ -88,7 +87,7 @@ export const createNodeRunnerLive =
         runtime: runtimes.runtime,
         settingsChanges: runtimes.settingsChanges,
         textGeneration: createAgentTextGenerationService({
-          readModelPreferences: readModelPreferences(runtimeInputs.runtimeProfiles),
+          readModelPreferences: runtimeInputs.readModelPreferences,
           runtimeRegistry: runtimes.registry,
           adapterRegistry,
         }),

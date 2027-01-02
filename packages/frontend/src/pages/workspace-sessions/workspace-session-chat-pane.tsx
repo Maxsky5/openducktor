@@ -92,7 +92,10 @@ const WorkspaceSessionChatPaneContent = memo(function WorkspaceSessionChatPaneCo
     () => ({ workspaceId: workspace.workspaceId, sessionId: record.id }),
     [record.id, workspace.workspaceId],
   );
-  const settings = useQuery(settingsSnapshotQueryOptions());
+  const settings = useQuery({
+    ...settingsSnapshotQueryOptions(),
+    select: ({ reusablePrompts }) => reusablePrompts,
+  });
   const { chatSettings, chatSettingsError, retryChatSettingsLoad } = useWorkspaceChatSettings({
     hasWorkspace: true,
   });
@@ -115,7 +118,7 @@ const WorkspaceSessionChatPaneContent = memo(function WorkspaceSessionChatPaneCo
             workspace={workspace}
             record={record}
             chatSettings={chatSettings}
-            reusablePrompts={settings.data?.reusablePrompts ?? EMPTY_REUSABLE_PROMPTS}
+            reusablePrompts={settings.data ?? EMPTY_REUSABLE_PROMPTS}
             onToolRefresh={onToolRefresh}
             isMounted={isMounted}
             isActive={isActive}

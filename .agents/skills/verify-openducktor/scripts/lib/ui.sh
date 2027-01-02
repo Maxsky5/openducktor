@@ -115,6 +115,8 @@ open_repository_folder() {
   press "Use this folder"
   wait_for "the workspace name gets its default" --fn "!!($JS_FIELD)('Workspace name')?.value"
   fill_field "Workspace name" "$name"
-  press "Continue"
+  # The default model step shows only while the host has no global default model.
+  wait_for "the details are ready" --fn "!!($JS_ENABLED_BUTTON)('Continue') || !!($JS_ENABLED_BUTTON)('Create workspace')"
+  if [[ $(ab eval "!!($JS_ENABLED_BUTTON)('Continue')") == true ]]; then press "Continue"; fi
   press "Create workspace"
 }

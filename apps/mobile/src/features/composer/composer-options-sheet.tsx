@@ -212,7 +212,7 @@ function SessionOptions({
     useRuntimeAvailabilityContext(routeIdentity.runnerId);
   const { updateAgentSessionModel } = useAgentOperationsContext();
   const facts = useSessionSelector(identity, selectOptionsFacts);
-  const { favorites } = useModelFavorites(routeIdentity.runnerId);
+  const favoriteState = useModelFavorites(routeIdentity.runnerId);
   const runtimeKind = routeIdentity.runtimeKind;
   const sessionProfileId = facts.runtimeProfileId ?? facts.selectedModel?.runtimeProfileId;
   const runtimeRef = useMemo<RuntimeCatalogRef>(() => {
@@ -347,7 +347,7 @@ function SessionOptions({
           <ModelField
             runnerId={routeIdentity.runnerId}
             {...modelField}
-            favorites={favorites}
+            favoriteState={favoriteState}
             placeholder="Model"
             disabled={disabled}
           />

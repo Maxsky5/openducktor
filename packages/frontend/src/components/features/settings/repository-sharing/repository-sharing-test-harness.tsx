@@ -1,5 +1,6 @@
 /** A Scripts section of Settings with the sharing of its repository, for the sharing tests. */
 import {
+  type AgentModelDefault,
   settingsRepoConfigSchema,
   type RepoSharedSettingsReview,
   type RunnersListResult,
@@ -26,6 +27,7 @@ import { type ReactElement, useState } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
 import { RepositoryScriptsSection } from "../settings-repository-scripts-section";
+import { SharingControl } from "./sharing-control";
 import { RepositorySharingScope } from "./repository-sharing-scope";
 import { type RepositorySharing, useRepositorySharing } from "./use-repository-sharing";
 
@@ -94,11 +96,14 @@ function SharingHarness({
   state,
   catalog,
   runners,
+  inheritedModel,
 }: {
   initial: SettingsRepoConfig;
   runners: RunnersListResult;
   /** The runtime catalog of every runtime, or null when none loaded. */
   catalog: AgentModelCatalog | null;
+  /** The default model that the repository inherits. Its control shows with it. */
+  inheritedModel?: AgentModelDefault | undefined;
   /** What the test reads: the latest local settings and save error. */
   state: HarnessState;
 }): ReactElement {
@@ -129,6 +134,13 @@ function SharingHarness({
         loadingState={{ isLoadingSettings: false, isSaving: false }}
         onUpdateSelectedRepoConfig={sharing.update}
       />
+      {inheritedModel ? (
+        <SharingControl
+          target={{ name: "defaultModel" }}
+          label="Default model"
+          inherited={inheritedModel}
+        />
+      ) : null}
       <p>{sharing.dirty ? "Repository edits" : "No repository edits"}</p>
       <button
         type="button"
@@ -147,7 +159,11 @@ function SharingHarness({
 export const renderHarness = (
   client: Partial<HostClient>,
   initial: SettingsRepoConfig = localConfig(),
-  options: { catalog?: AgentModelCatalog; runners?: RunnersListResult } = {},
+  options: {
+    catalog?: AgentModelCatalog;
+    runners?: RunnersListResult;
+    inheritedModel?: AgentModelDefault;
+  } = {},
 ) => {
   const state: HarnessState = {
     current: { local: initial, saveError: null, update: () => undefined },
@@ -164,6 +180,7 @@ export const renderHarness = (
         state={state}
         catalog={options.catalog ?? null}
         runners={runners}
+        inheritedModel={options.inheritedModel}
       />
     </QueryProvider>,
   );

@@ -2172,7 +2172,7 @@ test("codex checks committed choices for new work and keeps the bound model usab
   await Effect.runPromise(
     service.updateSessionModel({ ...ref, model: { ...ref.model, modelId: "next" } }),
   );
-  await rejectNewWork(start.model, /disabled.*-work.*Settings/);
+  await rejectNewWork(start.model, /is off.*Settings > Models/);
   await rejectNewWork({ ...start.model, providerId: "stale" }, /provider is unavailable/);
   disabled = false;
   await Effect.runPromise(service.updateSessionModel(ref));

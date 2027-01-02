@@ -1,8 +1,11 @@
 import { checkTaskPlacement } from "./task-placement";
 import { selectedRunnerId, type RunnerRegistryPort } from "../../../ports/runner-registry-port";
 import { createWorktreeTargetErrors } from "../../git/worktree-target-errors";
-import { taskWorktreeSetupSettings } from "../../workspaces/shared-setting-needs";
-import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
+import { taskWorktreeSetupSettings, withNamingModel } from "../../workspaces/shared-setting-needs";
+import {
+  requireShared,
+  type RepoSettingsWithModels,
+} from "../../workspaces/shared-repo-settings-reads";
 import { startupStep } from "../../agent-sessions/session-startup-progress";
 import { existingCheckoutStepMeta } from "../../agent-sessions/worktree-setup-plan";
 import { hasSessionInWorktree } from "./task-worktree-recovery";
@@ -55,7 +58,7 @@ export type TaskSessionStartPreparationInput = {
   runtimeProfileId?: RuntimeProfileId;
   targetWorkingDirectory?: string;
   /** The settings that a launch read. Without them, the preparation reads them. */
-  repoSettings?: RepoSettingsRead;
+  repoSettings?: RepoSettingsWithModels;
 };
 
 export type TaskSessionStartPreparationService = ReturnType<
@@ -110,8 +113,10 @@ export const createTaskSessionStartPreparationService = ({
     });
 
   /** The settings of a new task worktree. A reused worktree needs no shared setting. */
-  const requireNewWorktreeSettings = (repoSettings: RepoSettingsRead, task: TaskRecord) =>
-    requireShared(repoSettings, taskWorktreeSetupSettings(task));
+  const requireNewWorktreeSettings = (repoSettings: RepoSettingsWithModels, task: TaskRecord) =>
+    requireShared(repoSettings, taskWorktreeSetupSettings(task)).pipe(
+      Effect.map((config) => withNamingModel(repoSettings, config)),
+    );
 
   return {
     /**
@@ -124,7 +129,7 @@ export const createTaskSessionStartPreparationService = ({
       sessions: readonly AgentSessionRecord[] | undefined;
       role: string;
       targetWorkingDirectory: string | null;
-      repoSettings: RepoSettingsRead;
+      repoSettings: RepoSettingsWithModels;
     }): Effect.Effect<string | null, TaskServiceError> {
       return Effect.gen(function* () {
         // The runner resolves the task worktree. A target directory must be that worktree.

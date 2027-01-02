@@ -1,10 +1,4 @@
-import {
-  runners,
-  runnerReference,
-  runnerRegistrationTokens,
-  runnerCredentials,
-  runnerJournalCursors,
-} from "./sqlite-runner-registry-schema";
+import { runnerReference, runnerRegistryTables } from "./sqlite-runner-registry-schema";
 import {
   PROMPT_OWNER_KINDS,
   REPO_ACTION_ICON_VALUES,
@@ -26,6 +20,7 @@ import {
 import { runtimeSettingsSchema } from "./sqlite-runtime-settings-schema";
 import { globalPromptSchema } from "./sqlite-global-prompt-schema";
 import { hostAutopilotAndRolesSchema } from "./sqlite-host-autopilot-schema";
+import { modelSettingsTables } from "./sqlite-model-settings-schema";
 import { booleanCheck, column, enumCheck } from "./sqlite-schema-sql";
 
 export * from "./sqlite-runtime-settings-schema";
@@ -474,10 +469,8 @@ export const hostSettingsSchema = {
   ...runtimeSettingsSchema,
   ...globalPromptSchema,
   ...hostAutopilotAndRolesSchema,
-  runners,
-  runnerCredentials,
-  runnerJournalCursors,
-  runnerRegistrationTokens,
+  ...modelSettingsTables,
+  ...runnerRegistryTables,
   workspaceRunners,
   workspaceEnvironment,
   workspaces,

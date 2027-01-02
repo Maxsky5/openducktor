@@ -96,7 +96,7 @@ const useTaskBuilderSessions = (
 /**
  * Abort and Ask the agent to resolve for the Git Conflict of a work owner. Abort uses the host
  * command. A task follows the desktop flow: it sends the conflict request to the Builder in the
- * conflict directory, or starts a Builder there with the repository default model. A chat sends
+ * conflict directory, or starts a Builder there with its default model. A chat sends
  * the request to its own agent. One action runs at a time. A lost result shows as Result not confirmed
  * and never runs again by itself.
  */
@@ -174,7 +174,7 @@ export function useGitConflictActions({
   if (task) {
     askDescription = defaultBuilder
       ? "Sends the conflict to the latest Builder in the conflict worktree."
-      : "Starts a Builder with the repository default model in the conflict worktree, then sends the conflict.";
+      : "Starts a Builder with its default model in the conflict worktree, then sends the conflict.";
   }
 
   const run = useCallback(

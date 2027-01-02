@@ -1,6 +1,8 @@
 import { testSyncTargets } from "../../../test-support/task-sync-targets";
-import { blockSharedSettings } from "../../../test-support/repo-settings-test-doubles";
-import { localRepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
+import {
+  blockSharedSettings,
+  savedRepoSettings,
+} from "../../../test-support/repo-settings-test-doubles";
 import { describe, expect, test } from "bun:test";
 import { type TaskMergeStatusSnapshot, type WorkspaceCatalog } from "@openducktor/contracts";
 import { Effect, Fiber } from "effect";
@@ -141,7 +143,7 @@ const createHarness = ({
     workspaceSettingsService: {
       readRepoSettings: () =>
         Effect.sync(() => {
-          const read = localRepoSettingsRead(
+          const read = savedRepoSettings(
             repoConfigFixture({
               checkouts: [
                 {

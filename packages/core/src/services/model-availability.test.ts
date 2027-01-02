@@ -1,9 +1,15 @@
 import { resolveInitialModelSelection } from "./model-selection-state";
-import { sessionModelDescriptor } from "./model-catalog-selection";
+import { pickCatalogDefaultModel, sessionModelDescriptor } from "./model-catalog-selection";
 import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import { expect, test } from "bun:test";
-import { disabledModelsSchema, type AgentModelDescriptor } from "@openducktor/contracts";
 import {
+  type AgentModelCatalog,
+  type AgentModelDescriptor,
+  disabledModelsSchema,
+} from "@openducktor/contracts";
+import {
+  catalogDisabledModels,
+  catalogWithAvailability,
   disabledSelectionMessage,
   exactModelProblem,
   missingEffortProblem,
@@ -19,7 +25,7 @@ const model = (providerId: string, modelId: string): AgentModelDescriptor => ({
   providerName: providerId,
   variants: [],
 });
-test("partitions native models by exact pair and removes excluded defaults", () => {
+test("partitions native models by exact pair", () => {
   const models = [model("a", "x"), model("b", "x"), model("a", "X")];
   const native = {
     models: {
@@ -32,13 +38,12 @@ test("partitions native models by exact pair and removes excluded defaults", () 
   ]).models;
   if (result?.status !== "available") throw new Error("Missing catalog");
   expect(result.catalog.models).toEqual(models.slice(1));
-  expect(result.catalog.disabledEntries).toEqual([models[0]]);
+  expect(result.catalog.disabledEntries).toEqual([{ ...models[0]!, position: 0 }]);
   expect(result.catalog.unlistedDisabledModels).toEqual([{ providerId: "a", modelIds: ["old"] }]);
-  expect(result.catalog.defaultModelsByProvider).toEqual({ b: "x" });
   expect(native.models.catalog.models).toHaveLength(3);
   expect(
     exactModelProblem({ name: "Team" }, result.catalog, { providerId: "a", modelId: "x" }),
-  ).toContain("“x” from “a” is disabled in profile “Team”");
+  ).toContain("“x” from “a” is off. Turn it on in Settings > Models");
   expect(
     exactModelProblem({ name: "Team" }, result.catalog, {
       providerId: "b",
@@ -47,14 +52,67 @@ test("partitions native models by exact pair and removes excluded defaults", () 
     }),
   ).toContain("Set model.effort to null");
 });
-test("a profile with no enabled models directs the user to settings even for an old ID", () => {
+test("a new split of a catalog replaces the earlier one", () => {
+  const catalog = {
+    models: [model("a", "x"), model("a", "y")],
+    defaultModelsByProvider: {},
+  };
+  const off = (...modelIds: string[]) => [{ providerId: "a", modelIds }];
+  const first = catalogWithAvailability(catalog, off("x", "old"));
+  expect(catalogDisabledModels(first)).toEqual(off("x", "old"));
+  const second = catalogWithAvailability(first, off("y"));
+  expect(second.models.map((entry) => entry.modelId)).toEqual(["x"]);
+  expect(catalogDisabledModels(second)).toEqual(off("y"));
+  expect(catalogDisabledModels(catalogWithAvailability(second, []))).toEqual([]);
+});
+test("a model that is on again goes back to its place in the list of the runtime", () => {
+  const ids = (catalog: AgentModelCatalog) => catalog.models.map((entry) => entry.modelId);
+  const models = ["v", "w", "x", "y", "z"].map((id) => model("a", id));
+  const off = (...modelIds: string[]) => [{ providerId: "a", modelIds }];
+  const split = catalogWithAvailability(
+    { models, defaultModelsByProvider: {} },
+    off("w", "y", "z"),
+  );
+  expect(ids(split)).toEqual(["v", "x"]);
+  const second = catalogWithAvailability(split, off("v", "z"));
+  expect(ids(second)).toEqual(["w", "x", "y"]);
+  expect(catalogWithAvailability(second, []).models).toEqual(models);
+
+  const older = { models: [model("a", "x")], disabledEntries: [model("a", "v")] };
+  expect(ids(catalogWithAvailability({ ...older, defaultModelsByProvider: {} }, []))).toEqual([
+    "x",
+    "v",
+  ]);
+});
+test("a catalog with no enabled models directs the user to settings even for an old ID", () => {
   const catalog = { models: [], disabledEntries: [model("a", "x")], defaultModelsByProvider: {} };
   for (const modelId of ["x", "old"]) {
     const problem = exactModelProblem({ name: "Team" }, catalog, { providerId: "a", modelId });
-    expect(problem).toContain("No models are enabled in profile “Team”");
-    expect(problem).toContain("Settings > Agent runtimes");
+    expect(problem).toContain("No models are on");
+    expect(problem).toContain("Settings > Models");
     expect(problem).not.toContain("choose a different model");
   }
+});
+test("the default model of a runtime is the default again after it turns off and on", () => {
+  const catalog = {
+    models: [model("a", "x"), model("a", "y")],
+    defaultModelsByProvider: { a: "y" },
+  };
+  const off = catalogWithAvailability(catalog, [{ providerId: "a", modelIds: ["y"] }]);
+  expect(pickCatalogDefaultModel(off)?.modelId).toBe("x");
+  expect(pickCatalogDefaultModel(catalogWithAvailability(off, []))?.modelId).toBe("y");
+});
+test("the message of a model that is off names it as the pickers do, also for an alias", () => {
+  const opus = { ...model("claude", "claude-opus-5-6"), aliases: ["opus"] };
+  const catalog = {
+    defaultModelsByProvider: {},
+    models: [model("claude", "haiku")],
+    disabledEntries: [{ ...opus, modelName: "Opus 5.6", providerName: "Claude" }],
+  };
+  for (const modelId of ["claude-opus-5-6", "opus"])
+    expect(disabledSelectionMessage(catalog, { providerId: "claude", modelId })).toStartWith(
+      "“Opus 5.6” from “Claude” is off.",
+    );
 });
 test.each(["present", "missing", "alias"])(
   "a disabled saved ID cannot resolve to a different target when %s",
@@ -66,16 +124,12 @@ test.each(["present", "missing", "alias"])(
       models: [{ ...model("team", "new"), aliases: status === "missing" ? [] : ["old"] }],
     };
     if (status === "present") native.models.push({ ...model("team", "old"), aliases: [] });
-    const result = withModelAvailability(
-      { models: { status: "available", catalog: native } },
-      [{ providerId: "team", modelIds: ["old"] }],
-      "Review",
-    ).models;
+    const result = withModelAvailability({ models: { status: "available", catalog: native } }, [
+      { providerId: "team", modelIds: ["old"] },
+    ]).models;
     if (result?.status !== "available") throw new Error("Missing catalog");
     const { catalog } = result;
-    expect(disabledSelectionMessage(catalog, selectedModel)).toContain(
-      "“old” from “team” is disabled in profile “Review”",
-    );
+    expect(disabledSelectionMessage(catalog, selectedModel)).toContain("“old” from “team” is off.");
     expect(
       resolveInitialModelSelection({
         runtimeKind: "opencode",

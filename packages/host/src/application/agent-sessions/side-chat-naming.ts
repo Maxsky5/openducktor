@@ -73,7 +73,7 @@ export const regenerateSideChatTitle = (
     switch (outcome.status) {
       case "disabled":
         return yield* invalidSideChat(
-          "Select a naming model in the workspace settings before regenerating a name.",
+          "Select a naming model in Settings > Models or Settings > Repositories > Agents before regenerating a name.",
         );
       case "timed_out":
         return yield* invalidSideChat(

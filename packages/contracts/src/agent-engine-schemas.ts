@@ -59,6 +59,12 @@ export const agentModelDescriptorSchema = z
   .strict();
 export type AgentModelDescriptor = z.infer<typeof agentModelDescriptorSchema>;
 
+/** A model that is off. An older host sends no position. */
+const disabledModelEntrySchema = agentModelDescriptorSchema.extend({
+  /** The place of the model in the list of the runtime, with the models that are on. */
+  position: z.number().int().nonnegative().optional(),
+});
+
 export const agentDescriptorSchema = z
   .object({
     id: nonEmptyStringSchema.optional(),
@@ -77,8 +83,9 @@ export const agentModelCatalogSchema = z
   .object({
     runtime: runtimeDescriptorSchema.optional(),
     models: z.array(agentModelDescriptorSchema),
-    disabledEntries: z.array(agentModelDescriptorSchema).optional(),
+    disabledEntries: z.array(disabledModelEntrySchema).optional(),
     unlistedDisabledModels: disabledModelsSchema.optional(),
+    /** Only older runners send this name. Nothing reads it. */
     disabledProfileName: z.string().optional(),
     speedAvailability: agentSpeedAvailabilitySchema.optional(),
     defaultModelsByProvider: z.record(z.string(), z.string()),

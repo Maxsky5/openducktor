@@ -6,7 +6,11 @@ export const MEDIA_PREVIEW_CAPABILITY = "filesystem.media_stream.v1";
 export const FILE_DOWNLOAD_CAPABILITY = "filesystem.file_download.v1";
 export const EXTERNAL_FILE_STREAMS_CAPABILITY = "filesystem.external_streams.v1";
 export const REMOTE_SUBAGENTS_CAPABILITY = "session.subagents.v1";
-export const REMOTE_MODEL_SELECTION_CAPABILITY = "runtime.model_selection.v1";
+/**
+ * The host keeps model choices and global default models for all runners. It serves
+ * `model_settings_read` and `model_settings_update`, and publishes `model-settings-changed`.
+ */
+export const REMOTE_MODEL_SETTINGS_CAPABILITY = "model.settings.v1";
 export const REMOTE_SIDE_CHATS_CAPABILITY = "session.side_chats.v1";
 export const REMOTE_SIDE_CHAT_TITLES_CAPABILITY = "session.side_chat_titles.v1";
 /**
@@ -140,11 +144,6 @@ export const REMOTE_WORKFLOW_DESIGNER_CAPABILITY = "workflows.designer.v1";
  * `runtimeProfileId` fields on profile-aware commands and settings patches.
  */
 export const REMOTE_RUNTIME_PROFILES_CAPABILITY = "runtime.profiles.v1";
-/**
- * The optional capability of a host that accepts and stores `runtimeProfileId` on
- * `workspace_update_agent_model_favorites` entries.
- */
-export const REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY = "model.favorite_profiles.v1";
 /**
  * The optional capability of a host that reads and writes the shared files of a checkout:
  * `workspace_get_shared_repo_settings`, `workspace_save_shared_repo_settings`,
@@ -534,6 +533,9 @@ export const runnerCommandCapability = (
       return REMOTE_BRANCH_AUTO_UPDATE_CAPABILITY;
     case "workspace_provider_setup_commit":
       return args.branchAutoUpdate === undefined ? undefined : REMOTE_BRANCH_AUTO_UPDATE_CAPABILITY;
+    case "model_settings_read":
+    case "model_settings_update":
+      return REMOTE_MODEL_SETTINGS_CAPABILITY;
     case "get_theme":
       return REMOTE_THEME_READ_CAPABILITY;
     case "azure_organization_connection_discard":

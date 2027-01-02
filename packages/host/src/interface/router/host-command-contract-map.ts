@@ -58,6 +58,7 @@ import type { createTaskWorktreeCommandHandlers } from "../commands/task-worktre
 import type { createTerminalCommandHandlers } from "../commands/terminal-command-handlers";
 import type { createWorkspaceFilesCommandHandlers } from "../commands/workspace-files-command-handlers";
 import type { createWorkspaceLifecycleCommandHandlers } from "../commands/workspace-lifecycle-command-handlers";
+import type { createModelSettingsCommandHandlers } from "../commands/model-settings-command-handlers";
 import type { createWorkspaceSettingsCommandHandlers } from "../commands/workspace-settings-command-handlers";
 import type { createWorkspaceSessionDraftCommandHandlers } from "../commands/workspace-session-draft-command-handlers";
 import type { createWorkspaceSessionCommandHandlers } from "../commands/workspace-session-command-handlers";
@@ -126,6 +127,7 @@ type AllHostCommandHandlers = {
   ReturnType<typeof createWorkspaceFilesCommandHandlers> &
   ReturnType<typeof createWorkspaceLifecycleCommandHandlers> &
   ReturnType<typeof createWorkspaceSettingsCommandHandlers> &
+  ReturnType<typeof createModelSettingsCommandHandlers> &
   ReturnType<typeof createSharedRepoFilesCommandHandlers> &
   ReturnType<typeof createWorkspaceProcessCommandHandlers> &
   ReturnType<typeof createUsageCommandHandlers> &

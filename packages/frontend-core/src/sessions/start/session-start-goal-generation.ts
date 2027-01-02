@@ -11,7 +11,7 @@ import { loadPromptSettings } from "../../queries/prompt-settings";
 import type { RuntimeBoundModelSelection } from "../../lib/repo-agent-defaults";
 
 export const GOAL_GENERATION_NEEDS_DEFAULT_MODEL =
-  "Set a default model in the repository settings to generate a goal.";
+  "Set a default model in Settings > Models to generate a goal.";
 
 /**
  * Asks the model to write the goal of a launch. The goal prompt of the workflow, with the

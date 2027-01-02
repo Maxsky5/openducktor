@@ -491,8 +491,10 @@ export function useNewSessionDraftLaunch({
   const nextModel = useNextSessionModel(draftId);
   const { updateAgentSessionModel } = useAgentOperationsContext();
 
-  const settings = useQuery(settingsSnapshotQueryOptions());
-  const reusablePrompts = settings.data?.reusablePrompts ?? EMPTY_PROMPTS;
+  const { data: reusablePrompts = EMPTY_PROMPTS } = useQuery({
+    ...settingsSnapshotQueryOptions(),
+    select: (settings) => settings.reusablePrompts,
+  });
   const repoConfig = useDraftRepoConfig(workspaceId, target);
   const hasTarget = target !== null;
   const defaultModelSelection = useMemo(

@@ -72,6 +72,8 @@ export * from "./services/bounded-map";
 export * from "./services/session-launch-failure";
 export * from "./services/model-catalog-selection";
 export * from "./services/model-availability";
+export * from "./services/model-edit-impact";
+export * from "./services/model-settings";
 export * from "./services/subagent-catalog";
 export * from "./services/model-selection-state";
 export * from "./services/model-selection-policy";

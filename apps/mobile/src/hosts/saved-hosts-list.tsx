@@ -3,6 +3,7 @@ import { useIsFocused } from "expo-router";
 import {
   type ComponentRef,
   type ReactElement,
+  type ReactNode,
   useEffect,
   useEffectEvent,
   useRef,
@@ -386,7 +387,8 @@ export function SavedHostsList({
   activeHostId: string | null;
   /** The connection state of the active host. */
   activePhase?: ConnectionPhase | null | undefined;
-  activeHostSettings?: ReactElement;
+  /** The setting rows of the active host. */
+  activeHostSettings?: ReactNode;
   /** Shows an Add Host action when no other host is saved. */
   onAddHost?: (() => void) | undefined;
 }): ReactElement {

@@ -201,12 +201,10 @@ export const useRuntimeState = ({
   runtimeDefinitions,
   snapshotDraft,
   runtimeExecutableValidation,
-  selectedWorkspaceId,
 }: {
   runtimeDefinitions: RuntimeDescriptor[];
   snapshotDraft: SettingsSnapshot | null;
   runtimeExecutableValidation: RuntimeExecutableValidationState;
-  selectedWorkspaceId: string | null;
 }) => {
   const { results, checkingRuntimeKinds } = runtimeExecutableValidation;
   const validation = useSettingsModalRuntimeValidation({
@@ -219,13 +217,8 @@ export const useRuntimeState = ({
   const invalidRuntimeKind = snapshotDraft
     ? (invalidEnabledRuntime(snapshotDraft.agentRuntimes, results)?.kind ?? null)
     : null;
-  const selectedRepoModelWarnings = selectedWorkspaceId
-    ? (validation.warningsByWorkspaceId[selectedWorkspaceId] ?? [])
-    : [];
-
   return {
     runtimeAvailabilityValidationState: validation,
     invalidRuntimeKind,
-    selectedRepoModelWarnings,
   };
 };

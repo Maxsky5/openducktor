@@ -124,7 +124,7 @@ export function findModelMentions(
   let notice: string | null = null;
   if (!items.length && !isLoading && !error) {
     if (!hasChoices && (scopeFound || !resources.length)) {
-      notice = "Enable models in Settings > Agent runtimes.";
+      notice = "Turn on models in Settings > Models.";
     } else if (qualifier) {
       notice = "No models match this search.";
     }

@@ -8,13 +8,13 @@ import {
 describe("session start errors", () => {
   test("names the role and the settings location for a missing default model", () => {
     expect(missingSessionDefaultModelError("Builder")).toBe(
-      "No model is configured for the Builder session. Set a Builder default or the repository Default Model in Settings > Repositories > Agents.",
+      "No default model applies to the Builder session. Set a Builder model or a default model in Settings > Models or Settings > Repositories > Agents.",
     );
   });
 
   test("names the role and runtime for an unavailable default model", () => {
     expect(unavailableSessionDefaultModelError({ role: "QA", runtimeKind: "codex" })).toBe(
-      "The saved QA default or repository Default Model is not available for runtime codex. Update it in Settings > Repositories > Agents.",
+      "The default model of the QA session is not available for runtime codex. Update it in Settings > Models or Settings > Repositories > Agents.",
     );
   });
 
@@ -26,7 +26,7 @@ describe("session start errors", () => {
         causeDetail: "Cannot resolve the selected runtime. Start it from the runtime controls.",
       }),
     ).toBe(
-      "The saved Builder default or repository Default Model for runtime codex could not load. Cannot resolve the selected runtime. Start it from the runtime controls. Update the default in Settings > Repositories > Agents.",
+      "The default model of the Builder session for runtime codex could not load. Cannot resolve the selected runtime. Start it from the runtime controls. Update the default in Settings > Models or Settings > Repositories > Agents.",
     );
   });
 
@@ -38,7 +38,7 @@ describe("session start errors", () => {
         causeDetail: "   ",
       }),
     ).toBe(
-      "The saved QA default or repository Default Model for runtime opencode could not load. Update the default in Settings > Repositories > Agents.",
+      "The default model of the QA session for runtime opencode could not load. Update the default in Settings > Models or Settings > Repositories > Agents.",
     );
   });
 });

@@ -10,7 +10,7 @@ import { isRunnerUnavailable, runnerFailure } from "./runner-failure";
 
 /** A lost link ends only its part of a fan-out read or observation. Explicit targets require a live link. */
 export const observeOnlineRunner = <A>(
-  registry: RunnerRegistryPort,
+  registry: Pick<RunnerRegistryPort, "resolve" | "isCurrent">,
   target: { runnerId: string; workspaceId?: string },
   work: Effect.Effect<A, HostError>,
 ) =>

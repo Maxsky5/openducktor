@@ -1,7 +1,7 @@
 // Shared settings of a repository: Sam saves two settings in the repository, Git takes the file to
 // Maya, and Maya trusts it. Sources: repository-sharing-scope.tsx, sharing-control.tsx, and
 // trust-review-dialog.tsx in packages/frontend/src/components/features/settings/repository-sharing,
-// repository-control.tsx, and repository-model-block.tsx. Each window shows the app under the md
+// repository-control.tsx, and model-defaults-table.tsx. Each window shows the app under the md
 // breakpoint, so the two windows fit side by side. The people and the line of Git over the windows
 // are not app UI. The markup holds the last frame: the file is on the remote branch, and the
 // settings of Maya use its values. A stage without room for two windows shows the window of Maya.
@@ -13,11 +13,12 @@ import { flag } from "../../replicas/flag";
 import { Replica } from "../../replicas/Replica";
 import { CompactSettings } from "../../replicas/settings/CompactSettings";
 import { TrustDialog, TrustNotice } from "../../replicas/settings/RepositoryTrust";
-import { RoleDefault, RoleDefaults } from "../../replicas/settings/RoleDefault";
-import { SharedModels } from "../../replicas/settings/SharedModels";
+import { ModelDefaults, SharedModel } from "../../replicas/settings/ModelDefaults";
 import {
+  MODEL_TABLE_TEXT,
+  type ModelSetting,
   modelValueText,
-  SHARED_MODEL_TEXT,
+  type SharedModelView,
   SHARING_LABELS,
   TRUST_DIALOG_TEXT,
   TRUST_NOTICE_TEXT,
@@ -86,23 +87,32 @@ function Checkout({
   );
 }
 
-/** The start of the section under the two cards. The window cuts it after the first role. */
-function RoleSection(): ReactElement {
+/** The two models that the scene shares. The window leaves out the rows of the roles. */
+function SharedModels({ views }: { views: Record<ModelSetting, SharedModelView> }): ReactElement {
   return (
-    <RoleDefaults>
-      <RoleDefault role="spec" value={null} />
-    </RoleDefaults>
+    <div className="tsh-models">
+      <ModelDefaults>
+        {(["defaultModel", "namingModel"] as const).map((setting) => (
+          <SharedModel
+            key={setting}
+            setting={setting}
+            view={views[setting]}
+            shared={SHARED[setting]}
+          />
+        ))}
+      </ModelDefaults>
+    </div>
   );
 }
 
 export function TeamShareView(props: SceneViewProps): ReactElement {
   const { sam, maya } = PEOPLE;
-  const { defaultModel, namingModel } = SHARED_MODEL_TEXT;
+  const { defaultModel, namingModel, source } = MODEL_TABLE_TEXT;
   return (
     <SceneFrame
       {...props}
       name="team-share"
-      alt={`Two OpenDucktor windows side by side: the checkout of ${sam.name} and the checkout of ${maya.name}, with a line of Git over them. ${sam.name} trusts the checkout already. In Settings, Repositories, Agents, ${sam.name} selects ${SHARING_LABELS.local} on ${defaultModel.title}, ${modelValueText(SHARED.defaultModel)}, and on ${namingModel.title}, ${modelValueText(SHARED.namingModel)}. The two controls change to ${SHARING_LABELS.shared}. ${sam.name} selects Save settings. The new file ${FILE_NAME} shows with the two models. git push takes the file to origin/main, and git pull takes it to the checkout of ${maya.name}. ${maya.name} opens Settings, which shows ${TRUST_NOTICE_TEXT.review.title}. ${maya.name} selects ${TRUST_NOTICE_TEXT.review.action}, reads the two values, and selects ${TRUST_DIALOG_TEXT.confirm}. Settings then shows ${TRUST_NOTICE_TEXT.trusted.title}, and the two settings of ${maya.name} use the models of ${sam.name} with the control ${SHARING_LABELS.shared}.`}
+      alt={`Two OpenDucktor windows side by side: the checkout of ${sam.name} and the checkout of ${maya.name}, with a line of Git over them. ${sam.name} trusts the checkout already. In Settings, Repositories, Agents, ${sam.name} selects ${SHARING_LABELS.local} on ${defaultModel.title}, ${modelValueText(SHARED.defaultModel)}, and on ${namingModel.title}, ${modelValueText(SHARED.namingModel)}. The two controls change to ${SHARING_LABELS.shared}, and the source of the two models changes from ${source.repository} to ${source.file}. ${sam.name} selects Save settings. The new file ${FILE_NAME} shows with the two models. git push takes the file to origin/main, and git pull takes it to the checkout of ${maya.name}. ${maya.name} opens Settings, which shows ${TRUST_NOTICE_TEXT.review.title}. ${maya.name} selects ${TRUST_NOTICE_TEXT.review.action}, reads the two values, and selects ${TRUST_DIALOG_TEXT.confirm}. Settings then shows ${TRUST_NOTICE_TEXT.trusted.title}, and the two settings of ${maya.name} use the models of ${sam.name} with the source ${source.file}.`}
     >
       <Replica className="tsh-scene" data-side="maya">
         <GitTrack />
@@ -117,9 +127,7 @@ export function TeamShareView(props: SceneViewProps): ReactElement {
                 pane: (
                   <>
                     <TrustNotice state="trusted" />
-                    <SharedModels views={VIEWS.samAfter} shared={SHARED}>
-                      <RoleSection />
-                    </SharedModels>
+                    <SharedModels views={VIEWS.samAfter} />
                   </>
                 ),
               }}
@@ -131,9 +139,7 @@ export function TeamShareView(props: SceneViewProps): ReactElement {
                 pane: (
                   <>
                     <TrustNotice state="trusted" />
-                    <SharedModels views={VIEWS.mayaAfter} shared={SHARED}>
-                      <RoleSection />
-                    </SharedModels>
+                    <SharedModels views={VIEWS.mayaAfter} />
                   </>
                 ),
               }}

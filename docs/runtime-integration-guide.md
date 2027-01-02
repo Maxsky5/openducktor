@@ -99,7 +99,7 @@ Each adapter must:
 
 ## Model availability
 
-Apply the committed exclusions of the exact profile at the runner's preview and live catalog boundaries. Keep the native catalog intact. Return enabled models in `models`. Use `disabledEntries` to edit the list and show the current model in a saved conversation. Return excluded IDs that have no catalog entry in `unlistedDisabledModels`. Require an explicit replacement for a disabled selection, even if a different model lists that ID as an alias. A metadata revision invalidates the affected profile's catalog queries.
+The server keeps the [model choices](host-database.md#model-settings) for all runners, with exceptions per runner. Apply the choices of the runner to each profile of the runtime at the preview and live catalog boundaries. Keep the native catalog intact. Return enabled models in `models`. Use `disabledEntries` to edit the list and show the current model in a saved conversation. The `position` of each entry keeps its place in the native list, so a model that is on again returns to that place. Return excluded IDs that have no catalog entry in `unlistedDisabledModels`. Require an explicit replacement for a disabled selection, even if a different model lists that ID as an alias. A changed choice updates the cached catalogs of the clients.
 
 Check the saved choices again when starting a session, forking, switching models, or changing the harness. Only a continuation on the bound model can keep a disabled choice. A profile change or a new ID needs a fresh check.
 
@@ -522,7 +522,7 @@ OpenCode catalog reads register their repository and working directory with the 
 
 Set `modelsOnly` on a host catalog read that uses only `models`, such as the model check before a launch or a model change. Claude then starts its catalog process without the wait for the MCP servers of the user, because only the command and skill lists need them. Do not use `forSubagent` for this purpose. It sets `strictMcpConfig`, and Claude Code [exits on that option](https://code.claude.com/docs/en/managed-mcp#servers-passed-with-mcp-config-or-strict-mcp-config) when the computer has a `managed-mcp.json` file.
 
-For workspace setup and runner favorites, `agent_runtime_preview_models` reads Claude, Codex, or OpenCode models through a short-lived native session or process. The host checks the Git path, does not connect the OpenDucktor MCP bridge, and closes the session or process after the read. Keep this preview out of the host runtime registry and use a separate frontend query key.
+For workspace setup, `agent_runtime_preview_models` reads Claude, Codex, or OpenCode models through a short-lived native session or process. The host checks the Git path, or uses the home folder when the request has no path. It does not connect the OpenDucktor MCP bridge, and closes the session or process after the read. Keep this preview out of the host runtime registry and use a separate frontend query key.
 
 For an OpenCode preview, subscribe to native events before reading the plugin inventory. If the inventory is empty, wait for `plugin.updated` for the canonical checkout directory before reading the models. The server can accept requests before the plugins have registered their models.
 

@@ -1,5 +1,5 @@
 import { requireShared } from "./shared-repo-settings-reads";
-import { NAMING_SETTINGS } from "./shared-setting-needs";
+import { NAMING_SETTINGS, withNamingModel } from "./shared-setting-needs";
 import {
   hasAutomaticWorktreeBranch,
   type AgentSessionControlUpdateTitleInput,
@@ -73,10 +73,8 @@ export const generateChatTitle = (
   text: Effect.Effect<string, HostError>,
 ) =>
   Effect.gen(function* () {
-    const repoConfig = yield* requireShared(
-      yield* naming.settings.readRepoSettings(workspaceId),
-      NAMING_SETTINGS,
-    );
+    const settings = yield* naming.settings.readRepoSettings(workspaceId);
+    const repoConfig = withNamingModel(settings, yield* requireShared(settings, NAMING_SETTINGS));
     if (!repoConfig.namingModel) return { status: "disabled" } as const;
     return yield* naming.service.generate({
       repoConfig,

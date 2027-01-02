@@ -28,7 +28,6 @@ import { RepositoryFolder, WorktreeFolder } from "./runner-folders";
 import { RunnerOverrides } from "./runner-overrides";
 import { WorkspaceVariables } from "./workspace-variables";
 import { CheckoutForm } from "./checkout-form";
-import { RunnerFavorites } from "./runner-favorites";
 import { RunnerHeading } from "./runner-field";
 import { ReconnectGuide } from "./runner-problem";
 
@@ -323,7 +322,6 @@ export function RunnerRepositories({ runner, busy }: RunnerProps) {
           <CheckoutForm runner={runner} />
         </SettingsSection>
       ) : null}
-      <RunnerFavorites runner={runner} disabled={busy} />
     </>
   );
 }

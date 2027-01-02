@@ -22,7 +22,8 @@ export function SettingsModalFooter({
   onCancel,
   onSave,
 }: SettingsModalFooterProps): ReactElement | null {
-  if (location.section === "runners" && !saveState.hasUnsavedChanges) return null;
+  // These sections save each change at once. A draft of another section keeps the footer.
+  if (["runners", "models"].includes(location.section) && !saveState.hasUnsavedChanges) return null;
   if (location.section === "remote-access") {
     return (
       <DialogFooter className="mt-0 flex-row items-center justify-start gap-4 border-t border-border px-6 py-4">

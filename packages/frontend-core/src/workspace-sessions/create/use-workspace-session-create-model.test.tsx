@@ -159,6 +159,45 @@ describe("useWorkspaceSessionCreateModel", () => {
     }
   });
 
+  test("gives the reason when the runner does not list the Default Model", async () => {
+    const harness = renderCreateModel(
+      definitionsWith(async () => createRuntimeCatalogFixture({ models: catalog })),
+      { runtimeKind: "opencode", providerId: "openai", modelId: "retired" },
+    );
+    try {
+      await harness.mount();
+      await harness.waitFor((state) => state.disabledReason !== null);
+      expect(harness.getLatest().selection).toBeNull();
+      expect(harness.getLatest().disabledReason).toContain(
+        "“retired” from “openai” is not available in OpenCode on this runner.",
+      );
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("names the runtime profile of a Default Model that the runner does not report", async () => {
+    const harness = renderCreateModel(
+      definitionsWith(async () => createRuntimeCatalogFixture({ models: catalog })),
+      {
+        runtimeKind: "opencode",
+        runtimeProfileId: "opencode:other",
+        providerId: "openai",
+        modelId: "gpt-5",
+      },
+    );
+    try {
+      await harness.mount();
+      await harness.waitFor((state) => !state.isLoading);
+      expect(harness.getLatest().selection).toBeNull();
+      expect(harness.getLatest().disabledReason).toContain(
+        "which is not available on this runner.",
+      );
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("has no model when the Default Model runtime is unavailable", async () => {
     const harness = renderCreateModel(
       definitionsWith(async () => {

@@ -36,7 +36,10 @@ import {
 } from "../../lib/target-branch";
 import { runtimeReadinessTargetForRuntime } from "../../lib/runtime-readiness";
 import { useRuntimeReadiness } from "../../lib/use-runtime-readiness";
-import { useRuntimeAvailabilityContext } from "../../app-state/app-state-contexts";
+import {
+  useAreRuntimesPending,
+  useRuntimeAvailabilityContext,
+} from "../../app-state/app-state-contexts";
 import { useHostRuntimeProfiles } from "../session-contexts";
 import type { RepoSettingsInput } from "../../types/session-slices";
 import { orderStartModesForDisplay } from "./session-start-display";
@@ -69,7 +72,7 @@ type UseSessionStartModalStateResult = {
   supportsProfiles: boolean;
   supportsVariants: boolean;
   catalogError: string | null;
-  disabledModelReason: string | null;
+  modelUnavailableReason: string | null;
   /** Why the selected runtime is not ready for a start, or null. */
   runtimeBlockedReason: string | null;
   isCatalogLoading: boolean;
@@ -437,6 +440,7 @@ export function useSessionStartModalState({
     runtimeSettingsError,
   } = runtimeAvailability;
   const allProfiles = useHostRuntimeProfiles(workspaceCheckout?.runnerId);
+  const areRuntimesPending = useAreRuntimesPending(workspaceCheckout?.runnerId);
   const retryRuntimeSettings = useCallback(async (): Promise<void> => {
     await refreshRuntimeSettings();
   }, [refreshRuntimeSettings]);
@@ -527,7 +531,7 @@ export function useSessionStartModalState({
 
   const {
     resolvedSelection,
-    disabledModelReason,
+    modelUnavailableReason,
     handleSelectRuntimeProfile,
     handleSelectPair,
     handleSelectVariant,
@@ -536,6 +540,8 @@ export function useSessionStartModalState({
     defaultSelection: activeRoleDefaultSelection,
     intentSelectedModel: intent?.selectedModel ?? null,
     isSelectionActive: activeRole !== null,
+    profiles: allProfiles,
+    areRuntimesPending,
     selection,
     selectedRuntimeKind,
     selectedRuntimeProfileId,
@@ -702,7 +708,7 @@ export function useSessionStartModalState({
     modelPickerRuntimes,
     ...runtimeCapabilities,
     catalogError,
-    disabledModelReason: runnerValidation.isValidating ? null : disabledModelReason,
+    modelUnavailableReason: runnerValidation.isValidating ? null : modelUnavailableReason,
     isCatalogLoading: isCatalogLoading || runnerValidation.isValidating,
     runtimeDefinitionsError,
     isRuntimeDefinitionsLoading: isLoadingRuntimeDefinitions,

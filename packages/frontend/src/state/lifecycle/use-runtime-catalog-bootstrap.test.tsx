@@ -7,7 +7,14 @@ import {
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { expect, mock, test } from "bun:test";
-import { CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
+import {
+  type AgentRuntimePreviewModelsInput,
+  CLAUDE_RUNTIME_DESCRIPTOR,
+  OPENCODE_RUNTIME_DESCRIPTOR,
+  RUNNER_MODEL_CHOICES_CAPABILITY,
+} from "@openducktor/contracts";
+import type { HostClient } from "@openducktor/host-client";
+import { modelSettingsQueryOptions } from "@openducktor/frontend-core/queries/model-settings";
 import type {
   AgentModelCatalog,
   AgentRuntimeCatalog,
@@ -69,8 +76,12 @@ const createArgs = (
   ...overrides,
 });
 
-const createHarness = (client: QueryClient, args: BootstrapArgs) => {
-  const connection = createTestClientConnection({ queryClient: client });
+const createHarness = (
+  client: QueryClient,
+  args: BootstrapArgs,
+  hostClient: Partial<HostClient> = {},
+) => {
+  const connection = createTestClientConnection({ queryClient: client, client: hostClient });
   seedTestRunner(client);
   return createHookHarness((input: BootstrapArgs) => useRuntimeCatalogBootstrap(input), args, {
     wrapper: ({ children }) => (
@@ -214,6 +225,54 @@ test("warms one checkout per runner, including favorites outside the active work
       runtimeProfileId: "work",
     });
     expect(client.getQueryData(repoCatalogKey("/repo"))).toEqual(runtimeCatalog);
+  } finally {
+    await harness.unmount();
+    client.clear();
+  }
+});
+
+test("previews the models of a runner without a repository, and reads the model settings", async () => {
+  const client = new QueryClient();
+  const { list, remote, checkouts } = testTwoRunnerWorkspace();
+  for (const runner of list.runners) runner.capabilities = [RUNNER_MODEL_CHOICES_CAPABILITY];
+  const agentRuntimePreviewModels = mock(
+    async (_input: AgentRuntimePreviewModelsInput) => runtimeCatalog,
+  );
+  const settings = { levels: [] };
+  const args = createArgs({
+    activeWorkspace: {
+      workspaceId: "workspace",
+      workspaceName: "Repo",
+      checkouts: checkouts.slice(0, 1),
+    },
+    statusForRunner: () =>
+      runtimeStatus({
+        profilesById: {
+          opencode: {
+            id: "opencode",
+            runtimeKind: "opencode",
+            name: "OpenCode",
+            removed: false,
+            revision: 1,
+            status: createHostRuntimeStatusFixture({ kind: "opencode" }),
+          },
+        },
+      }),
+    loadRepoRuntimeCatalog: async () => runtimeCatalog,
+  });
+  const harness = createHarness(client, args, {
+    agentRuntimePreviewModels,
+    modelSettingsRead: async () => settings,
+  });
+  client.setQueryData(runnerQueryKeys.list, list);
+  try {
+    await harness.mount();
+    await waitFor(() =>
+      expect(client.getQueryData(modelSettingsQueryOptions().queryKey)).toEqual(settings),
+    );
+    expect(agentRuntimePreviewModels.mock.calls).toEqual([
+      [{ runnerId: remote.runnerId, runtimeKind: "opencode" }],
+    ]);
   } finally {
     await harness.unmount();
     client.clear();

@@ -12,7 +12,7 @@ import {
   readSavedCheckout,
 } from "../../../application/workspaces/shared-repo-settings-reads";
 import { createRepoActionCommandHandlers } from "../../../interface/commands/repo-action-command-handlers";
-import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-model";
+import type { RepoSettingsReader } from "../../../application/workspaces/workspace-settings-model";
 import type { RepositoryFilesPort } from "../../../ports/repository-files-port";
 import { createLocalAttachmentService } from "../../../application/attachments/local-attachment-service";
 import { createTerminalService } from "../../../application/terminals/terminal-service";
@@ -63,7 +63,7 @@ export const createWorkspaceToolRunnerServices = (
 ) => {
   const settings = createServerWorkspaceSettingsReads(link.server, machine);
   const { checkouts } = machine.store;
-  const readRepoSettings: WorkspaceSettingsService["readRepoSettings"] = (workspace) =>
+  const readRepoSettings: RepoSettingsReader["readRepoSettings"] = (workspace) =>
     readSavedCheckout(
       { settingsConfig: createServerSavedRepoConfigReads(link.server), runnerId, checkouts },
       workspace,

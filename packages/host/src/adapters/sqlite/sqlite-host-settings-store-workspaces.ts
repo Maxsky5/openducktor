@@ -8,7 +8,11 @@ import { HostValidationError } from "../../effect/host-errors";
 import type { HostDatabaseSession } from "./sqlite-host-database-schema";
 import * as schema from "./sqlite-host-settings-schema";
 import { workspaceSharedSettingOverrides } from "./sqlite-shared-setting-overrides-schema";
-import { settingsKeyChanges, settingsRowBatches } from "./sqlite-host-settings-store-validation";
+import {
+  modelDefaultColumns,
+  settingsKeyChanges,
+  settingsRowBatches,
+} from "./sqlite-host-settings-store-validation";
 import {
   promptKeyColumns,
   promptKeysMatch,
@@ -50,14 +54,7 @@ export const saveWorkspace = (
           (db) =>
             db.insert(schema.workspaceDefaultModels).values({
               workspaceId,
-              ...defaultModel,
-              runtimeProfileId: resolveRuntimeProfileId(
-                defaultModel.runtimeKind,
-                defaultModel.runtimeProfileId,
-              ),
-              variant: defaultModel.variant ?? null,
-              profileId: defaultModel.profileId ?? null,
-              speed: defaultModel.speed ?? null,
+              ...modelDefaultColumns(defaultModel),
             }),
           operation,
         );
@@ -125,11 +122,7 @@ export const saveWorkspace = (
       models.changed.map(([roleId, model]) => ({
         workspaceId,
         roleId,
-        ...model,
-        runtimeProfileId: resolveRuntimeProfileId(model.runtimeKind, model.runtimeProfileId),
-        variant: model.variant ?? null,
-        profileId: model.profileId ?? null,
-        speed: model.speed ?? null,
+        ...modelDefaultColumns(model),
       })),
     ))
       yield* session.execute(

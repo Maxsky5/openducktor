@@ -58,7 +58,6 @@ export const createSessionTurnPreparation = (deps: {
         });
       return read.models.catalog;
     });
-  /** The role default, then the repository default. */
   const readDefaultModel = (scope: PreparationTarget["sessionScope"]) =>
     deps.settings
       .readRepoSettings({ workspaceId: scope.workspaceId })
@@ -160,12 +159,7 @@ export const createSessionTurnPreparation = (deps: {
         );
         const excluded = saved && excludedCatalogModel(enabled, saved);
         if (use?.kind !== "continuation") {
-          const disabled = disabledSelectionMessage(
-            enabled,
-            saved,
-            enabled.disabledProfileName ??
-              resolveRuntimeProfileId(target.runtimeKind, catalogProfileId),
-          );
+          const disabled = disabledSelectionMessage(enabled, saved);
           if (disabled)
             return yield* new HostValidationError({ field: "model", message: disabled });
         }
@@ -184,7 +178,7 @@ export const createSessionTurnPreparation = (deps: {
           savedSelection: saved,
           catalog,
         })
-          ? yield* readDefaultModel(scope)
+          ? ((yield* readDefaultModel(scope))?.model ?? null)
           : null;
         const decision = resolveSavedSessionModel({
           runtimeKind: target.runtimeKind,

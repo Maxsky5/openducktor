@@ -13,7 +13,10 @@ import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import type { TaskStorePort } from "../../../ports/task-repository-ports";
 import type { TaskWorktreeOwnerReader } from "../../../ports/task-worktree-owner-port";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
-import { blockSharedSettings } from "../../../test-support/repo-settings-test-doubles";
+import {
+  blockSharedSettings,
+  savedRepoSettings,
+} from "../../../test-support/repo-settings-test-doubles";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import {
   noTaskSessionsGuard,
@@ -21,7 +24,6 @@ import {
   unexpectedEffectCall,
 } from "../../../test-support/service-test-doubles";
 import { createTaskStoreTestDouble } from "../../../test-support/task-store-test-double";
-import { localRepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import type { TaskTerminalCleanupPort } from "../task-service";
 import {
   createAgentSessionRecord,
@@ -248,7 +250,7 @@ describe("task worktree cleanup", () => {
         findMergedCloseTarget: () => Effect.succeed({ cleanupTarget: taskWorktree, removesTarget }),
       });
       const services = { settingsConfig: createBuildSettingsConfig(), taskCleanup };
-      const saved = localRepoSettingsRead(repoConfigFixture({ workspaceId: "repo" }));
+      const saved = savedRepoSettings(repoConfigFixture({ workspaceId: "repo" }));
       const brokenSettings = blockSharedSettings(saved, [...SHARED_SETTING_NAMES]);
       const store = taskStoreWith();
 

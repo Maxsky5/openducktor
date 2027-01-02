@@ -93,11 +93,17 @@ flowchart TD
 - Pending requests and the composer share one bounded input scroll view. The transcript keeps its own virtualized list, and the input scroll reveals focused fields within the keyboard viewport.
 - `src/ui/haptics.ts` gives one haptic for each user action. A haptic never carries meaning alone.
 
+### Models
+
+- In **Host**, open **Models**. The screen uses `useModelsPage`, as the desktop **Settings** > **Models** page does. Each change saves immediately.
+- The screen opens on **All runners**. Select a runner at the top to make an exception for that runner. The reset button removes its exceptions. **Roles** shows or hides the roles that use the default model.
+- Select the star of a model to change a favorite, and the switch to turn the model on or off. Select a provider to show its models, and use its switch to turn all of them on or off. **Actions** change only the models that match the search and the filter.
+- Select a default, naming or role model to change it. If you turn off a model that a default uses, the app first names that default.
+
 ### Runners
 
 - In **Host**, open **Runners**. Select **Connect runner** and follow the [connection steps](../../docs/web-runner.md#connect-a-runner).
 - Select a computer to see its repositories. Use the computer menu to rename the runner, copy its ID or revoke its access.
-- Select **Favorite models** on that screen to change the favorites of the computer. A row does the same as its star.
 - Use **New workspace** for a new repository. Select **Existing folder** or **Clone**. After a clone, the app uses the Git provider of that repository. For an existing folder, it asks first. If the provider is not ready, you can continue without it or stop the setup. Use **Advanced** to change the workspace ID or target branch.
 - To use the new workspace on a second computer, turn on **Link another runner after creation**.
 - To use an existing workspace on another computer, select the workspace name in **Tasks**, scroll to the runners of the workspace and select **Link another runner**. Choose its Git folder or clone the configured repository over HTTPS, or over SSH if the form shows both. Select **Cancel clone** to stop a running clone. The link does not change the current runner of the workspace. You can also open **Runners**, select that computer and select **Link** next to the repository.

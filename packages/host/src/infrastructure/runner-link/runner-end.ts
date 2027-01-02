@@ -166,7 +166,7 @@ export const openRunnerLinkEnd = async (
   let openBatches = 0;
   const sendBatchBoundary = (boundary: "start" | "end") =>
     linkEnd.sendFrame(encodeHostChannelFrame({ type: "host_event_batch", boundary }));
-  const connection: Omit<ServerLinkPort, "server"> & {
+  const connection: Omit<ServerLinkPort, "server" | "serverSupports"> & {
     requester: RunnerLinkRequester;
     close(): void;
   } = {

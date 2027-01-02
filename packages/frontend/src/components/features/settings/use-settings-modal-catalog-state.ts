@@ -24,10 +24,6 @@ type SettingsModalCatalogState = {
     runtimeKind: RuntimeKind,
     runtimeProfileId?: RuntimeProfileId,
   ) => AgentModelCatalog | null;
-  isCatalogLoadingForRuntime: (
-    runtimeKind: RuntimeKind,
-    runtimeProfileId?: RuntimeProfileId,
-  ) => boolean;
 };
 
 export const useSettingsModalCatalogState = ({
@@ -56,7 +52,5 @@ export const useSettingsModalCatalogState = ({
     resources,
     getCatalogForRuntime: (runtimeKind, runtimeProfileId) =>
       findRuntimeCatalogResource(resources, runtimeKind, runtimeProfileId)?.catalog ?? null,
-    isCatalogLoadingForRuntime: (runtimeKind, runtimeProfileId) =>
-      findRuntimeCatalogResource(resources, runtimeKind, runtimeProfileId)?.isLoading ?? false,
   };
 };

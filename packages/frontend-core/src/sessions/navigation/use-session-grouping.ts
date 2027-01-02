@@ -31,7 +31,10 @@ export function useSessionGrouping(): SessionGrouping {
   const host = useHostClient();
   const { feedback } = useClientConnection();
   const options = settingsSnapshotQueryOptions();
-  const settings = useQuery(options);
+  const settings = useQuery({
+    ...options,
+    select: ({ appearance }) => appearance.sidebarSessionGrouping,
+  });
   const mutation = useMutation<SidebarSessionGrouping, Error, SidebarSessionGrouping>({
     scope: { id: "sidebar-session-grouping" },
     mutationFn: (grouping) => host.workspaceUpdateSidebarSessionGrouping(grouping),
@@ -62,7 +65,7 @@ export function useSessionGrouping(): SessionGrouping {
   );
   const grouping =
     (isPending ? mutation.variables : null) ??
-    settings.data?.appearance.sidebarSessionGrouping ??
+    settings.data ??
     DEFAULT_APPEARANCE_SETTINGS.sidebarSessionGrouping;
   return useMemo(
     () => ({ grouping, disabled, pending, changeGrouping }),

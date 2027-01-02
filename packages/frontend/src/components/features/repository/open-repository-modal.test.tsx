@@ -1348,8 +1348,8 @@ describe("OpenRepositoryModal", () => {
     });
     await continueToModels();
     const dialog = screen.getByRole("dialog", { name: "New workspace" });
-    const roleDefaults = screen.getByText("Role defaults");
-    const body = Array.from(dialog.children).find((child) => child.contains(roleDefaults));
+    const field = screen.getByRole("group", { name: "Default model" });
+    const body = Array.from(dialog.children).find((child) => child.contains(field));
     expect(body?.classList.contains("overflow-y-auto")).toBe(true);
 
     const footer = within(screen.getByRole("group", { name: "Repository actions" }));
@@ -1384,8 +1384,8 @@ describe("OpenRepositoryModal", () => {
 
     // A user who is faster than the read does not see an empty choice.
     await continueToModels();
-    const field = within(screen.getByRole("region", { name: "Default model" }));
-    field.getByRole("button", { name: "Select model, Loading models…" });
+    const field = within(screen.getByRole("group", { name: "Default model" }));
+    field.getByRole("status", { name: "Loading the model" });
     await act(async () =>
       models.resolve(
         createRuntimeCatalogFixture({
@@ -1410,7 +1410,7 @@ describe("OpenRepositoryModal", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await continueToModels();
-    within(screen.getByRole("region", { name: "Default model" })).getByRole("button", {
+    within(screen.getByRole("group", { name: "Default model" })).getByRole("button", {
       name: /Opus 5.5/,
     });
     expect(preview).toHaveBeenCalledTimes(1);

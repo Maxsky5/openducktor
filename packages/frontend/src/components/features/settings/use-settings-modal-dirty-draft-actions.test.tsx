@@ -50,13 +50,13 @@ describe("useSettingsModalDirtyDraftActions", () => {
       initialSnapshot: createSnapshot(),
     });
     await harness.mount();
-    const { updateGlobalSystemSettings, updateSelectedRepoAgentDefault } = harness.getLatest();
+    const { updateGlobalSystemSettings, updateSelectedRepoModel } = harness.getLatest();
     await harness.run((state) =>
       state.updateGlobalSystemSettings(() => ({ preferredOpenInToolId: "zed" })),
     );
     expect(harness.getLatest().snapshotDraft?.system).toEqual({ preferredOpenInToolId: "zed" });
     expect(harness.getLatest().updateGlobalSystemSettings).toBe(updateGlobalSystemSettings);
-    expect(harness.getLatest().updateSelectedRepoAgentDefault).toBe(updateSelectedRepoAgentDefault);
+    expect(harness.getLatest().updateSelectedRepoModel).toBe(updateSelectedRepoModel);
     await harness.unmount();
   });
 
@@ -73,7 +73,7 @@ describe("useSettingsModalDirtyDraftActions", () => {
     }, undefined);
 
     await harness.mount();
-    await harness.run((actions) => actions.clearSelectedRepoDefaultModel());
+    await harness.run((actions) => actions.updateSelectedRepoModel({ kind: "default" }, null));
     expect(calls).toEqual(["clear error", "update draft"]);
     await harness.unmount();
   });

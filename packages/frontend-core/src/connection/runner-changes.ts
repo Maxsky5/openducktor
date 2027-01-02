@@ -7,6 +7,7 @@ import { isConnectionControlEvent } from "../recovery/connection-control-events"
 import type { HostConnection } from "./host-connection";
 import { workspaceQueryKeys } from "../queries/workspace-keys";
 import { workflowQueryKeys } from "../queries/workflows";
+import { writeModelSettingsToQueries } from "../queries/model-settings";
 import { writeAgentModelFavoritesToQueries } from "../queries/workspace";
 import { runnerQueryKeys } from "../queries/runner-keys";
 import { dropRemovedRunners } from "../queries/removed-runners";
@@ -37,6 +38,8 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
       if (isConnectionControlEvent(event)) return transfers.reset();
       if (event.channel === "openducktor://runner-transfers-updated")
         return transfers.apply(event.payload);
+      if (event.channel === "openducktor://model-settings-changed")
+        return writeModelSettingsToQueries(client, event.payload);
       if (event.channel === "openducktor://model-favorites-changed") {
         return event.payload.favorites
           ? writeAgentModelFavoritesToQueries(client, event.payload.favorites)

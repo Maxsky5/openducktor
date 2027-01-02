@@ -1,20 +1,21 @@
 import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import { workflowSettingsData } from "@openducktor/frontend-core/queries/workflow-settings";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { describe, expect, mock, test } from "bun:test";
-import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
   CLAUDE_RUNTIME_DESCRIPTOR,
-  OPENCODE_RUNTIME_DESCRIPTOR,
   workspaceProviderSetupCommitSchema,
-  type AgentModelDefault,
+  type ModelSettingsUpdateInput,
   type WorkspaceRecord,
 } from "@openducktor/contracts";
-import type { AgentModelCatalog } from "@openducktor/core";
+import { type AgentModelCatalog, EMPTY_MODEL_SETTINGS } from "@openducktor/core";
 import type { HostClient } from "@openducktor/host-client";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
@@ -24,12 +25,12 @@ import {
 } from "@/test-utils/workspace-provider-setup-fixture";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
+import { loadedCatalogResource } from "./model-defaults/repository-model-defaults.test-support";
 import { WorkspaceCreationBackAction, WorkspaceCreationStep } from "./workspace-creation-form";
-import { getModelWarnings } from "./workspace-model-warnings";
 import { useWorkspaceCreation } from "./use-workspace-creation";
 import {
   type WorkspaceCreationModelSurface,
-  useWorkspaceCreationWithRecommendedDefault,
+  useWorkspaceCreationDefaultModel,
 } from "./use-workspace-creation-models";
 import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
@@ -51,25 +52,13 @@ const catalog: AgentModelCatalog = {
 };
 
 const surface: WorkspaceCreationModelSurface = {
-  roles: workflowSettingsData(builtinCompiledCatalogFixture).roles,
-  runnerId: null,
-  availableRuntimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
-  catalogResources: [
-    {
-      runtimeKind: "codex",
-      runtimeProfileId: "codex",
-      catalog,
-      isLoading: false,
-      unavailableReason: null,
-      isEnabled: true,
-      error: null,
-      retry: async () => {},
-    },
-  ],
-  favoriteState: createFavoriteStateFixture(),
+  sources: {
+    runnerId: null,
+    catalogResources: [loadedCatalogResource(catalog)],
+    favoriteState: createFavoriteStateFixture(),
+  },
+  runtimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
   errors: [],
-  getCatalogForRuntime: () => catalog,
-  isCatalogLoadingForRuntime: () => false,
   retry: async () => {},
 };
 
@@ -98,21 +87,11 @@ const claudeCatalog: AgentModelCatalog = {
 };
 const claudeSurface: WorkspaceCreationModelSurface = {
   ...surface,
-  availableRuntimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-  catalogResources: [
-    {
-      runtimeKind: "claude",
-      runtimeProfileId: "claude",
-      catalog: claudeCatalog,
-      isLoading: false,
-      unavailableReason: null,
-      isEnabled: true,
-      error: null,
-      retry: async () => {},
-    },
-    ...surface.catalogResources,
-  ],
-  getCatalogForRuntime: (kind) => (kind === "claude" ? claudeCatalog : catalog),
+  runtimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
+  sources: {
+    ...surface.sources,
+    catalogResources: [loadedCatalogResource(claudeCatalog), ...surface.sources.catalogResources],
+  },
 };
 
 function CreationHarness({
@@ -129,7 +108,7 @@ function CreationHarness({
     commitWorkspaceProviderSetup: commit,
     onSuccess,
   });
-  const creation = useWorkspaceCreationWithRecommendedDefault(rawCreation, modelSurface);
+  const creation = useWorkspaceCreationDefaultModel(rawCreation, modelSurface, true);
   return (
     <>
       <button type="button" onClick={() => void creation.confirmRepo("/repo")}>
@@ -141,31 +120,16 @@ function CreationHarness({
       <button
         type="button"
         onClick={() =>
-          creation.updateModelDraft((current) => ({
-            ...current,
-            defaultModel: {
-              runtimeKind: "codex",
-              providerId: "openai",
-              modelId: "o3",
-              variant: "low",
-              profileId: "",
-            },
-          }))
+          creation.chooseDefaultModel({
+            runtimeKind: "codex",
+            providerId: "openai",
+            modelId: "o3",
+            variant: "low",
+            profileId: "",
+          })
         }
       >
         Choose model
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          creation.updateModelDraft((current) => ({
-            ...current,
-            // @ts-expect-error Pass a malformed draft to test validation before the host commit.
-            defaultModel: { providerId: "openai", modelId: "o3" },
-          }))
-        }
-      >
-        Choose invalid model
       </button>
       <p data-testid="created-id">{creation.createdWorkspaceId ?? ""}</p>
       <WorkspaceCreationStep controller={creation} models={modelSurface}>
@@ -181,9 +145,15 @@ function CreationHarness({
   );
 }
 /** Wraps a tree in a test connection whose provider setup detects no provider. */
-const providerSetupWrapper = (client: Partial<HostClient> = {}) => {
+const providerSetupWrapper = (
+  client: Partial<HostClient> = {},
+  hasCapability: (capability: string) => boolean = () => true,
+) => {
   const connection = createTestClientConnection({
-    client: { ...localOnlyProviderSetupClient(), ...client },
+    host: createTestHostConnection({
+      client: { ...localOnlyProviderSetupClient(), ...client },
+      hasCapability,
+    }),
   });
   connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
   return ({ children }: PropsWithChildren): ReactElement => (
@@ -193,8 +163,9 @@ const providerSetupWrapper = (client: Partial<HostClient> = {}) => {
 const renderHarness = (
   props: Parameters<typeof CreationHarness>[0],
   client?: Partial<HostClient>,
+  hasCapability?: (capability: string) => boolean,
 ) => {
-  const Wrapper = providerSetupWrapper(client);
+  const Wrapper = providerSetupWrapper(client, hasCapability);
   return render(
     <Wrapper>
       <CreationHarness {...props} />
@@ -231,134 +202,74 @@ const continueToModels = async () => {
   fireEvent.click(next);
   await screen.findByRole("button", { name: "Create workspace" });
 };
+const savedModelSettings = { status: "saved", settings: EMPTY_MODEL_SETTINGS } as const;
+
 const advanceToModels = async () => {
   await chooseRepo();
   await continueToModels();
 };
 
 describe("workspace creation", () => {
-  test.each([
-    { runtime: null, profileId: "", expectedProfile: undefined, variant: "", warningCount: 0 },
-    {
-      runtime: CODEX_RUNTIME_DESCRIPTOR,
-      profileId: "",
-      expectedProfile: undefined,
-      variant: "retired",
-      warningCount: 5,
-    },
-    {
-      runtime: CLAUDE_RUNTIME_DESCRIPTOR,
-      profileId: "old-opencode-profile",
-      expectedProfile: undefined,
-      variant: "",
-      warningCount: 0,
-    },
-    {
-      runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-      profileId: "",
-      expectedProfile: undefined,
-      variant: "",
-      warningCount: 0,
-    },
-    {
-      runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-      profileId: "retired",
-      expectedProfile: "retired",
-      variant: "",
-      warningCount: 5,
-    },
-    {
-      runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-      profileId: " build ",
-      expectedProfile: "build",
-      variant: "",
-      warningCount: 0,
-    },
-  ])(
-    "opens with optional defaults, profile '$profileId', and effort '$variant'",
-    async ({ runtime, profileId, expectedProfile, variant, warningCount }) => {
-      const commit = mock(async (input) =>
-        outcome(workspaceProviderSetupCommitSchema.parse(input)),
-      );
-      const success = mock(() => {});
-      const modelCatalog: AgentModelCatalog = {
-        ...catalog,
-        runtime: runtime ?? CODEX_RUNTIME_DESCRIPTOR,
-        profiles: [{ id: "build", label: "Build", mode: "primary" }],
-      };
-      const modelSurface: WorkspaceCreationModelSurface = {
-        ...surface,
-        availableRuntimeDefinitions: runtime ? [runtime] : [],
-        catalogResources: runtime
-          ? [
-              {
-                ...surface.catalogResources[0]!,
-                runtimeKind: runtime.kind,
-                runtimeProfileId: runtime.kind,
-                catalog: modelCatalog,
-              },
-            ]
-          : [],
-        getCatalogForRuntime: () => modelCatalog,
-      };
-      const harness = creationHarness({
-        commitWorkspaceProviderSetup: commit,
-        onSuccess: success,
-      });
-      await harness.mount();
-      try {
-        await harness.run((state) => state.confirmRepo("/optional-model-test"));
-        await harness.waitFor((state) => state.canContinue);
-        await harness.run((state) => state.skipProvider());
-        await harness.run((state) => {
-          if (runtime) {
-            const model = {
-              runtimeKind: runtime.kind,
-              providerId: "openai",
-              modelId: "o3",
-              variant,
-              profileId,
-            };
-            state.updateModelDraft(() => ({
-              defaultModel: model,
-              agentDefaults: { spec: model, planner: model, build: model, qa: model },
-            }));
-          }
-        });
-        await harness.run(async (state) => {
-          const warnings = getModelWarnings(state.modelDraft, modelSurface);
-          expect(warnings).toHaveLength(warningCount);
-          if (warningCount) expect(warnings).toContainEqual(expect.stringMatching(/^QA /));
-          await state.submit();
-        });
-        expect(harness.getLatest().error).toBeNull();
-        expect(success).toHaveBeenCalledTimes(1);
-        expect(commit).toHaveBeenCalledTimes(1);
-        const input = commit.mock.calls[0]?.[0];
-        if (runtime) {
-          const expected: AgentModelDefault = {
-            runtimeKind: runtime.kind,
-            providerId: "openai",
-            modelId: "o3",
-          };
-          if (expectedProfile) expected.profileId = expectedProfile;
-          if (variant) expected.variant = variant;
-          expect(input?.defaultModel).toEqual(expected);
-          expect(Object.values(input?.agentDefaults ?? {})).toEqual([
-            expected,
-            expected,
-            expected,
-            expected,
-          ]);
-        } else {
-          expect(input?.defaultModel).toBeUndefined();
-          expect(input?.agentDefaults).toEqual({});
-        }
-      } finally {
-        await harness.unmount();
-      }
-    },
-  );
+  test("does not ask for a model when a global default applies", async () => {
+    const commit = mock(async (input) => outcome(workspaceProviderSetupCommitSchema.parse(input)));
+    const onSuccess = mock(() => {});
+    const update = mock(async () => savedModelSettings);
+    const model = { runtimeKind: "claude", providerId: "claude", modelId: "opus" } as const;
+    renderHarness(
+      { commit, onSuccess },
+      {
+        modelSettingsRead: async () => ({
+          levels: [{ runnerId: null, choices: [], defaultModel: model, agentDefaults: {} }],
+        }),
+        modelSettingsUpdate: update,
+      },
+    );
+    await chooseRepo();
+    const create = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Create workspace",
+    });
+    await waitFor(() => expect(create.disabled).toBe(false));
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    fireEvent.click(create);
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(commit.mock.calls[0]?.[0].defaultModel).toBeUndefined();
+    expect(commit.mock.calls[0]?.[0].defaultTargetBranch).toEqual({ branch: "main" });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  test("a failed creation without a model step shows its error and retries from the details", async () => {
+    let calls = 0;
+    const commit = mock(async (input) => {
+      if (++calls === 1) throw new Error("The host is busy.");
+      return outcome(input);
+    });
+    const onSuccess = mock(() => {});
+    renderHarness(
+      { commit, onSuccess },
+      {
+        modelSettingsRead: async () => ({
+          levels: [
+            {
+              runnerId: null,
+              choices: [],
+              defaultModel: { runtimeKind: "claude", providerId: "claude", modelId: "opus" },
+              agentDefaults: {},
+            },
+          ],
+        }),
+      },
+    );
+    await chooseRepo();
+    const create = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Create workspace",
+    });
+    await waitFor(() => expect(create.disabled).toBe(false));
+    fireEvent.click(create);
+    expect((await screen.findByRole("alert")).textContent).toBe("The host is busy.");
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(commit).toHaveBeenCalledTimes(2);
+  });
 
   test("saves the repository default branch as the default target branch", async () => {
     const commit = mock(async (input) => outcome(input));
@@ -514,7 +425,7 @@ describe("workspace creation", () => {
           state.confirmRepo(`/unmounted-commit-${failure.replaceAll(" ", "-")}`),
         );
         await h.waitFor((state) => state.canContinue);
-        await h.run((state) => state.skipProvider());
+        await h.run((state) => state.skipProvider(true));
         await h.run((state) => {
           submission = state.submit();
         });
@@ -610,7 +521,7 @@ describe("workspace creation", () => {
       await h.waitFor((state) => state.canContinue);
       expect(h.getLatest().stage).toBe("details");
       await h.run(async (state) => {
-        await state.next();
+        await state.next(true);
       });
       expect(h.getLatest().stage).toBe("models");
       expect(reads).toHaveBeenCalledTimes(1);
@@ -628,11 +539,11 @@ describe("workspace creation", () => {
       reads.mockImplementationOnce(async () => {
         throw new Error("Repository access failed");
       });
-      await h.run((state) => state.next());
+      await h.run((state) => state.next(true));
       expect(reads).toHaveBeenCalledTimes(2);
       expect(h.getLatest().stage).toBe("details");
       expect(h.getLatest().provider.error).toContain("Repository access failed");
-      await h.run((state) => state.next());
+      await h.run((state) => state.next(true));
       expect(reads).toHaveBeenCalledTimes(3);
       expect(h.getLatest().stage).toBe("models");
     } finally {
@@ -726,7 +637,7 @@ describe("workspace creation", () => {
     expect(screen.getByLabelText("Selected repository path").textContent).toBe("/repo");
     fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "Renamed" } });
     await continueToModels();
-    expect(screen.getByRole("region", { name: "Default model" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Default model" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByLabelText<HTMLInputElement>("Workspace name").value).toBe("Renamed");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -772,10 +683,34 @@ describe("workspace creation", () => {
     await screen.findByRole("button", { name: "Create workspace" });
     expect(commit).not.toHaveBeenCalled();
   });
-  test("submits workspace details and current models only on the final action", async () => {
+  test("stops at the details until it can read the global default models", async () => {
+    let fails = true;
+    renderHarness(
+      { commit: mock(async (input) => outcome(input)) },
+      {
+        modelSettingsRead: async () => {
+          if (fails) throw new Error("The database is busy.");
+          return EMPTY_MODEL_SETTINGS;
+        },
+      },
+    );
+    await chooseRepo();
+    const error = await screen.findByText(/Could not read the default models/);
+    expect(error.textContent).toContain("The database is busy.");
+    const next = () =>
+      screen.getByRole<HTMLButtonElement>("button", { name: /^(Continue|Create workspace)$/ });
+    expect(next().disabled).toBe(true);
+
+    fails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(next().textContent).toContain("Continue"));
+    await waitFor(() => expect(next().disabled).toBe(false));
+  });
+  test("saves the chosen model for all runners and creates only on the final action", async () => {
     const commit = mock(async (input) => outcome(workspaceProviderSetupCommitSchema.parse(input)));
     const onSuccess = mock(() => {});
-    renderHarness({ commit, onSuccess });
+    const update = mock(async (_input: ModelSettingsUpdateInput) => savedModelSettings);
+    renderHarness({ commit, onSuccess }, { modelSettingsUpdate: update });
     await advanceToModels();
     expect(commit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
@@ -786,96 +721,58 @@ describe("workspace creation", () => {
       workspaceId: "repo",
       workspaceName: "repo",
       agentDefaults: {},
-      defaultModel: { runtimeKind: "codex", providerId: "openai", modelId: "o3", variant: "low" },
     });
-    expect(commit.mock.calls[0]?.[0].defaultModel).not.toHaveProperty("profileId");
+    expect(commit.mock.calls[0]?.[0].defaultModel).toBeUndefined();
+    expect(update.mock.calls).toEqual([
+      [
+        {
+          edit: {
+            type: "default",
+            runnerId: null,
+            slot: { kind: "default" },
+            model: { runtimeKind: "codex", providerId: "openai", modelId: "o3", variant: "low" },
+          },
+        },
+      ],
+    ]);
     // The tile look is a Settings choice, so a new workspace starts with the automatic tile.
     expect(commit.mock.calls[0]?.[0]).not.toHaveProperty("abbreviation");
     expect(commit.mock.calls[0]?.[0]).not.toHaveProperty("tileColor");
   });
 
-  test("proposes the latest Claude Opus in high effort on creation", async () => {
-    const commit = mock(async (input) => outcome(workspaceProviderSetupCommitSchema.parse(input)));
+  test("proposes the latest Claude Opus in high effort, and keeps another choice across Back", async () => {
+    const update = mock(async (_input: ModelSettingsUpdateInput) => savedModelSettings);
     const onSuccess = mock(() => {});
-
-    renderHarness({ commit, onSuccess, modelSurface: claudeSurface });
+    renderHarness(
+      { commit: async (input) => outcome(input), onSuccess, modelSurface: claudeSurface },
+      { modelSettingsUpdate: update },
+    );
     await advanceToModels();
-
-    // Auto-proposed latest Claude Opus in high effort
     expect(
       await screen.findByRole("button", { name: /Select model, Claude, Opus 5.5, Effort high/ }),
     ).toBeTruthy();
 
-    // Naming model is shown on creation and submits alongside the proposed default model.
-    const namingSection = screen.getByRole("region", { name: "Naming model" });
-    const namingTrigger = within(namingSection).getByRole("button", {
-      name: "Select model, Select a model",
-    });
-    fireEvent.click(namingTrigger);
-    fireEvent.click(await screen.findByRole("button", { name: "Select Opus 4.8 model" }));
-    expect(
-      within(namingSection).getByRole("button", { name: /Select model, Claude, Opus 4.8/ }),
-    ).toBe(namingTrigger);
-    // The picker stays open for the effort. Close it, and wait until it returns the focus.
-    const refocused = new Promise((resolve) =>
-      namingTrigger.addEventListener("focus", resolve, { once: true }),
-    );
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-    await act(() => refocused);
-
-    // Submitting sends both the proposed default model and the chosen naming model.
-    // A browser focuses the action on mouse down, and the focus closes the open picker.
-    const openRepository = screen.getByRole("button", { name: "Create workspace" });
-    act(() => openRepository.focus());
-    expect(screen.queryByRole("button", { name: "Select Opus 4.8 model" })).toBeNull();
-    fireEvent.click(openRepository);
+    fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await continueToModels();
+    expect(screen.getByRole("button", { name: /Select model, Codex, o3/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
-    // The focused button opens its tooltip, which places itself after the submit.
-    await act(async () => {});
+    expect(update.mock.calls[0]?.[0]).toMatchObject({ edit: { model: { modelId: "o3" } } });
+  });
+
+  test("an older host keeps the chosen model on the repository", async () => {
+    const commit = mock(async (input) => outcome(workspaceProviderSetupCommitSchema.parse(input)));
+    renderHarness({ commit, modelSurface: claudeSurface }, {}, () => false);
+    await advanceToModels();
+    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
+    await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
     expect(commit.mock.calls[0]?.[0].defaultModel).toEqual({
       runtimeKind: "claude",
       providerId: "claude",
       modelId: "claude-opus-5-5",
       variant: "high",
     });
-    expect(commit.mock.calls[0]?.[0].namingModel).toEqual({
-      runtimeKind: "claude",
-      providerId: "claude",
-      modelId: "claude-opus-4-8",
-      variant: "low",
-    });
-  });
-
-  test("preserves an explicit Clear on the proposed default model across Back and Next", async () => {
-    const commit = mock(async (input) => outcome(workspaceProviderSetupCommitSchema.parse(input)));
-    const onSuccess = mock(() => {});
-
-    renderHarness({ commit, onSuccess, modelSurface: claudeSurface });
-    await advanceToModels();
-
-    const defaultSection = screen.getByRole("region", { name: "Default model" });
-    expect(
-      within(defaultSection).getByRole("button", {
-        name: /Select model, Claude, Opus 5.5, Effort high/,
-      }),
-    ).toBeTruthy();
-
-    fireEvent.click(within(defaultSection).getByRole("button", { name: "Clear" }));
-    expect(
-      within(defaultSection).getByRole("button", { name: "Select model, Select a model" }),
-    ).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    await continueToModels();
-    expect(
-      within(screen.getByRole("region", { name: "Default model" })).getByRole("button", {
-        name: "Select model, Select a model",
-      }),
-    ).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
-    expect(commit.mock.calls[0]?.[0].defaultModel).toBeUndefined();
   });
   test("retains a partial workspace and retries the same setup", async () => {
     let calls = 0;
@@ -935,7 +832,7 @@ describe("workspace creation", () => {
         ownedId = h.getLatest().provider.session?.setupId;
         await h.waitFor((state) => state.canContinue);
         await h.run(async (state) => {
-          await state.skipProvider();
+          await state.skipProvider(true);
         });
         await h.run(async (state) => {
           await state.submit();
@@ -996,11 +893,11 @@ describe("workspace creation", () => {
       acknowledgement.resolve();
     }
   });
-  test("blocks blank names but saves unavailable optional defaults with a warning", async () => {
+  test("blocks blank names and creates without a model when no model list loads", async () => {
     const commit = mock(async (input) => outcome(input));
     renderHarness({
       commit,
-      modelSurface: { ...surface, catalogResources: [], getCatalogForRuntime: () => null },
+      modelSurface: { ...surface, sources: { ...surface.sources, catalogResources: [] } },
     });
     await chooseRepo();
     fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "" } });
@@ -1008,24 +905,23 @@ describe("workspace creation", () => {
     expect(screen.getByLabelText("Workspace name").getAttribute("aria-invalid")).toBe("true");
     fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "repo" } });
     await continueToModels();
-    fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
-    await screen.findByText(/Default model is unavailable/);
     fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
-    expect(commit.mock.calls[0]?.[0].defaultModel).toEqual({
-      runtimeKind: "codex",
-      providerId: "openai",
-      modelId: "o3",
-      variant: "low",
-    });
   });
-  test("does not offer saved-progress recovery for a local model error", async () => {
+  test("does not offer saved-progress recovery when the model is not saved", async () => {
     const commit = mock(async (input) => outcome(input));
-    renderHarness({ commit });
+    renderHarness(
+      { commit },
+      {
+        modelSettingsUpdate: async () => {
+          throw new Error("The model was not saved.");
+        },
+      },
+    );
     await advanceToModels();
-    fireEvent.click(screen.getByRole("button", { name: "Choose invalid model" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
     fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
-    await screen.findByText(/Default Model.*runtime/);
+    await screen.findByText("The model was not saved.");
     expect(commit).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Read saved creation progress" })).toBeNull();
   });

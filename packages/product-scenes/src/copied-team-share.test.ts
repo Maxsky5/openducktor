@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
+  MODEL_TABLE_TEXT,
   type ModelSetting,
   repositoryValueText,
-  SHARED_MODEL_TEXT,
   SHARING_LABELS,
   TRUST_DIALOG_TEXT,
   TRUST_NOTICE_TEXT,
@@ -13,6 +13,7 @@ import { FILE_LINES, FILE_NAME, SHARED, VIEWS } from "./scenes/team-share/sample
 import { importProduct, readProductWords } from "./test-support/product-source";
 
 const COMPONENTS = "packages/frontend/src/components/features";
+const MODELS = "packages/frontend-core/src/models";
 const SHARING = `${COMPONENTS}/settings/repository-sharing`;
 
 /** A model of the settings file. */
@@ -50,11 +51,11 @@ const words = await readProductWords([
   `${SHARING}/sharing-control.tsx`,
   `${SHARING}/trust-review-dialog.tsx`,
   `${COMPONENTS}/repository/repository-control.tsx`,
-  `${COMPONENTS}/repository/model-defaults/repository-model-block.tsx`,
-  `${COMPONENTS}/repository/model-defaults/repository-default-model.tsx`,
-  `${COMPONENTS}/repository/model-defaults/repository-naming-model.tsx`,
-  `${COMPONENTS}/repository/model-defaults/repository-model-picker-field.tsx`,
-  `${COMPONENTS}/repository/model-defaults/repository-model-defaults-fields.tsx`,
+  `${COMPONENTS}/repository/model-defaults/model-defaults-table.tsx`,
+  `${COMPONENTS}/settings/settings-repository-agents-section.tsx`,
+  `${MODELS}/model-defaults.ts`,
+  `${MODELS}/model-page-text.ts`,
+  `${MODELS}/use-model-slot.ts`,
 ]);
 
 /** A model of the file as the sample catalogs name it. */
@@ -78,18 +79,19 @@ describe("the shared settings copied from the app", () => {
     expect(VIEWS.mayaAfter).toEqual(VIEWS.samAfter);
   });
 
-  test("the controls and the cards have the words of the app", () => {
+  test("the controls and the table have the words of the app", () => {
     for (const label of Object.values(SHARING_LABELS)) expect(words).toContain(`label: "${label}"`);
-    const { defaultModel, namingModel, ...text } = SHARED_MODEL_TEXT;
-    for (const card of [defaultModel, namingModel]) {
-      expect(words).toContain(`title="${card.title}"`);
-      expect(words).toContain(`: "${card.description}"`);
-    }
-    for (const copy of Object.values(text)) expect(words).toContain(copy);
+    const { defaultModel, namingModel, source, title, review, ...text } = MODEL_TABLE_TEXT;
+    for (const row of [defaultModel, namingModel]) expect(words).toContain(`return "${row.title}"`);
+    expect(words).toContain(`NAMING_MODEL_DETAIL = "${namingModel.detail}"`);
+    expect(words).toContain(`title="${title}"`);
+    expect(words).toContain(review);
+    for (const copy of [...Object.values(text), ...Object.values(source)])
+      expect(words).toContain(`"${copy}"`);
     expect(repositoryValueText(SHARED.defaultModel)).toEndWith(". Trust the repository to use it.");
     expect(words).toContain("Repository value: {value}. Trust the repository to use it.");
     for (const name of ["defaultModel", "namingModel"] as const)
-      expect(settingText.sharedSettingLabel({ name }, {})).toBe(SHARED_MODEL_TEXT[name].title);
+      expect(settingText.sharedSettingLabel({ name }, {})).toBe(MODEL_TABLE_TEXT[name].title);
   });
 
   test("each control has the status that the app gives it at that step", () => {

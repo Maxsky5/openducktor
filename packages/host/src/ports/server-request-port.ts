@@ -45,6 +45,8 @@ export type ServerLinkPort = {
   readonly displayName?: string | undefined;
   /** The runner calls server requests through this port. */
   readonly server: ServerRequestPort;
+  /** True when the server of the current link, or else of the last link, has the capability. */
+  serverSupports(capability: string): boolean;
   /** The runner sends one host event to the server. */
   publishHostEvent(envelope: HostEventEnvelope): void;
   /**

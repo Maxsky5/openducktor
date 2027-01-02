@@ -2,7 +2,6 @@ import { createSqliteRuntimeProfileStore } from "../adapters/sqlite/runner-store
 import { resolveRunnerStorePath } from "../adapters/sqlite/runner-store/sqlite-runner-store-connection";
 import { HostOperationError } from "../effect/host-errors";
 import { Effect } from "effect";
-import { isModelDisabled } from "@openducktor/core";
 import type { AgentModelDescriptor, RuntimeProfileSettings } from "@openducktor/contracts";
 import { createNodeCommandTools } from "../composition/node/shared/node-host-environment";
 import {
@@ -129,15 +128,14 @@ export const readEvaluationProfile = (options: NativeOptions, cwd: string) =>
         runtimeKind: profile.runtimeKind,
         runtimeProfileId: profile.id,
       });
-      const enabled = models.filter((m) => !isModelDisabled(profile.disabledModels ?? [], m));
       if (options.list || !options.model)
         return {
-          list: enabled.map((m) => ({
+          list: models.map((m) => ({
             model: m.providerId + "/" + m.modelId,
             efforts: m.variants,
           })),
         };
-      const model = selectModel(enabled, options.model, options.effort);
+      const model = selectModel(models, options.model, options.effort);
       const { redact } = yield* runtimeProfileService.resolveLaunchSettingsById(profile.id, {
         includeSecrets: true,
       });

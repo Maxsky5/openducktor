@@ -9,7 +9,6 @@ import {
   type SubagentModelSearch,
 } from "@openducktor/contracts";
 import { HostValidationError } from "../../effect/host-errors";
-import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createModelDiscovery } from "./model-discovery";
 
 const caller: AgentSessionLiveRef = {
@@ -49,10 +48,7 @@ function fixture(
           : Effect.succeed(Object.keys(catalogs).map(profile)),
     },
     digest: (bytes) => createHash("sha256").update(bytes).digest("base64url"),
-    settings: {
-      readGlobalConfig: () =>
-        Effect.succeed({ ...createDefaultGlobalConfig(), agentModelFavorites: [favorite] }),
-    },
+    modelSettings: { readFavorites: () => Effect.succeed([favorite]) },
     queries: {
       loadRuntimeCatalog: ({ runtimeProfileId }) => {
         const ids = catalogs[runtimeProfileId ?? ""];

@@ -1,30 +1,14 @@
-import {
-  resolveRuntimeProfileId,
-  type SettingsRepoConfig,
-  type RuntimeDescriptor,
-  type RuntimeKind,
-  type RuntimeProfileId,
-  type RuntimeProfileSettings,
-  type SettingsSnapshot,
-} from "@openducktor/contracts";
-import { use, useMemo } from "react";
-import {
-  getAvailableRuntimeDefinitions,
-  runtimeLabelFor,
-} from "@openducktor/frontend-core/lib/agent-runtime";
-import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
-import type { HostRuntimeProfileEntryMap } from "@openducktor/frontend-core/types/diagnostics";
+import type { RuntimeDescriptor, RuntimeKind, SettingsSnapshot } from "@openducktor/contracts";
+import { useMemo } from "react";
 import { runtimeExecutableResultForPath } from "@/state/operations/runtime-executables/runtime-executable-validation";
 import type { RuntimeExecutableValidationResult } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
 
 export type RuntimeAvailabilityValidationState = {
-  warningsByWorkspaceId: Record<string, string[]>;
   runtimeExecutableErrors: string[];
   totalErrorCount: number;
 };
 
 const EMPTY_RUNTIME_AVAILABILITY_VALIDATION_STATE: RuntimeAvailabilityValidationState = {
-  warningsByWorkspaceId: {},
   runtimeExecutableErrors: [],
   totalErrorCount: 0,
 };
@@ -34,39 +18,17 @@ export const buildRuntimeAvailabilityValidationState = ({
   snapshotDraft,
   runtimeExecutableResults,
   checkingRuntimeKinds = [],
-  hostProfilesById,
 }: {
   runtimeDefinitions: RuntimeDescriptor[];
   snapshotDraft: SettingsSnapshot;
   runtimeExecutableResults?: RuntimeExecutableValidationResult[] | undefined;
   checkingRuntimeKinds?: readonly RuntimeKind[];
-  hostProfilesById?: HostRuntimeProfileEntryMap | undefined;
 }): RuntimeAvailabilityValidationState => {
   if (runtimeDefinitions.length === 0) {
     return EMPTY_RUNTIME_AVAILABILITY_VALIDATION_STATE;
   }
 
-  const availableRuntimeDefinitions = getAvailableRuntimeDefinitions({
-    runtimeDefinitions,
-    agentRuntimes: snapshotDraft.agentRuntimes,
-    runtimeProfiles: snapshotDraft.runtimeProfiles,
-  });
   const profiles = snapshotDraft.runtimeProfiles;
-  const warningsByWorkspaceId: Record<string, string[]> = {};
-  for (const [workspaceId, repoConfig] of Object.entries(snapshotDraft.workspaces)) {
-    const warnings = getRepoWarnings({
-      allRuntimeDefinitions: runtimeDefinitions,
-      availableRuntimeDefinitions,
-      profiles,
-      hostProfilesById,
-      repoConfig,
-    });
-    if (warnings.length === 0) {
-      continue;
-    }
-    warningsByWorkspaceId[workspaceId] = warnings;
-  }
-
   const checkingKinds = new Set(checkingRuntimeKinds);
   const executableEntries =
     profiles && profiles.length > 0
@@ -96,7 +58,6 @@ export const buildRuntimeAvailabilityValidationState = ({
       })
     : [];
   return {
-    warningsByWorkspaceId,
     runtimeExecutableErrors,
     totalErrorCount: runtimeExecutableErrors.length,
   };
@@ -113,7 +74,6 @@ export const useSettingsModalRuntimeValidation = ({
   runtimeExecutableResults: RuntimeExecutableValidationResult[] | undefined;
   checkingRuntimeKinds: readonly RuntimeKind[];
 }): RuntimeAvailabilityValidationState => {
-  const hostProfilesById = use(HostRuntimeStatusContext)?.profilesById;
   return useMemo(() => {
     if (!snapshotDraft) {
       return EMPTY_RUNTIME_AVAILABILITY_VALIDATION_STATE;
@@ -121,72 +81,8 @@ export const useSettingsModalRuntimeValidation = ({
     return buildRuntimeAvailabilityValidationState({
       runtimeDefinitions,
       snapshotDraft,
-      hostProfilesById,
       runtimeExecutableResults,
       checkingRuntimeKinds,
     });
-  }, [
-    checkingRuntimeKinds,
-    hostProfilesById,
-    runtimeDefinitions,
-    runtimeExecutableResults,
-    snapshotDraft,
-  ]);
-};
-
-const getRepoWarnings = ({
-  allRuntimeDefinitions,
-  availableRuntimeDefinitions,
-  profiles,
-  hostProfilesById,
-  repoConfig,
-}: {
-  allRuntimeDefinitions: RuntimeDescriptor[];
-  availableRuntimeDefinitions: RuntimeDescriptor[];
-  profiles: readonly RuntimeProfileSettings[] | undefined;
-  hostProfilesById?: HostRuntimeProfileEntryMap | undefined;
-  repoConfig: SettingsRepoConfig;
-}): string[] => {
-  const warnings: string[] = [];
-  const availableKinds = new Set(availableRuntimeDefinitions.map(({ kind }) => kind));
-  const profilesById =
-    profiles && profiles.length > 0
-      ? new Map(profiles.map((profile) => [profile.id, profile]))
-      : null;
-  const warnIfUnavailable = (
-    label: string,
-    model:
-      | { runtimeKind?: RuntimeKind; runtimeProfileId?: RuntimeProfileId | undefined }
-      | undefined,
-  ) => {
-    // A draft default of a role can miss its runtime.
-    if (!model?.runtimeKind) return;
-    const { runtimeKind, runtimeProfileId } = model;
-    if (profilesById) {
-      const resolvedId = resolveRuntimeProfileId(runtimeKind, runtimeProfileId);
-      const profile = profilesById.get(resolvedId);
-      if (!profile) {
-        const removedName = hostProfilesById?.[resolvedId]?.name ?? resolvedId;
-        warnings.push(`${label} runtime profile "${removedName}" was removed.`);
-        return;
-      }
-      if (!profile.enabled) {
-        const runtimeLabel =
-          profile.id === runtimeKind
-            ? runtimeLabelFor({ runtimeDefinitions: allRuntimeDefinitions, runtimeKind })
-            : profile.name;
-        warnings.push(`${label} runtime "${runtimeLabel}" is disabled.`);
-      }
-      return;
-    }
-    if (availableKinds.has(runtimeKind)) return;
-    warnings.push(
-      `${label} runtime "${runtimeLabelFor({ runtimeDefinitions: allRuntimeDefinitions, runtimeKind })}" is disabled.`,
-    );
-  };
-  warnIfUnavailable("Default Model", repoConfig.defaultModel);
-  warnIfUnavailable("Naming model", repoConfig.namingModel);
-  for (const [role, model] of Object.entries(repoConfig.agentDefaults))
-    warnIfUnavailable(`${role} agent`, model);
-  return warnings;
+  }, [checkingRuntimeKinds, runtimeDefinitions, runtimeExecutableResults, snapshotDraft]);
 };

@@ -39,7 +39,7 @@ export function SettingsPicker<Id extends string>({
         wrapOptionLabels
         triggerAriaLabelledBy={labelId}
         triggerClassName="max-[25rem]:gap-0.5 max-[25rem]:px-1.5 max-[25rem]:text-xs max-[25rem]:[&>span]:pr-0"
-        className="flex max-h-(--radix-popover-content-available-height) min-w-[min(21rem,var(--radix-popover-content-available-width))] max-w-[var(--radix-popover-content-available-width)] flex-col"
+        className="flex max-h-(--radix-popover-content-available-height) min-w-[min(24rem,var(--radix-popover-content-available-width))] max-w-[var(--radix-popover-content-available-width)] flex-col"
         options={items.map(({ id, label, errorTitle, icon, description }) =>
           errorTitle
             ? {
@@ -52,7 +52,10 @@ export function SettingsPicker<Id extends string>({
                 value: id,
                 label,
                 icon,
-                ...(description && { ariaLabel: `${label} ${description}` }),
+                ...(description && {
+                  secondaryLabel: description,
+                  ariaLabel: `${label} ${description}`,
+                }),
               },
         )}
         onValueChange={(next) => {

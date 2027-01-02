@@ -33,8 +33,12 @@ import { sessionLiveMcpServersResponseSchema } from "./session-mcp-schemas";
 export const agentRuntimePreviewModelsInputSchema = z
   .object({
     runnerId: runnerIdSchema,
-    /** The folder on the runner. It can be a repository that is not a workspace yet. */
-    repoPath: z.string().trim().min(1),
+    /**
+     * The folder on the runner. It can be a repository that is not a workspace yet. Without it, the
+     * runtime reads the home folder. Send no folder only to a runner with
+     * `RUNNER_MODEL_CHOICES_CAPABILITY`.
+     */
+    repoPath: z.string().trim().min(1).optional(),
     runtimeKind: knownRuntimeKindSchema,
     runtimeProfileId: runtimeProfileIdSchema.optional(),
   })

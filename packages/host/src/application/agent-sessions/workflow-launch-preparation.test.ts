@@ -200,7 +200,7 @@ test.each(["model", "model-alias"])(
     h.setTaskStatus("human_review");
     const result = await launchChangeRequest(h, { modelId });
     expect(result.failure?.message).toContain(
-      `“${modelId}” from “provider” is disabled in profile “Team”`,
+      "“Model” from “Provider” is off. Turn it on in Settings > Models",
     );
     expect(h.getTask().status).toBe("human_review");
     expect(h.appliedEvents).toEqual([]);
@@ -225,12 +225,12 @@ test("manual fresh launch starts a model that the catalog does not list without 
   expect(h.catalogLoads()).toBe(0);
 });
 
-test("automatic launch fails when no role or repository default model is set", async () => {
+test("automatic launch fails when no level sets a default model", async () => {
   const h = await createLaunchHarness();
   h.setModelDefault(undefined);
   const result = await launchAutomatic(h, "startBuilder");
   expect(result.status).toBe("failed");
-  expect(result.failure?.message).toContain("repository default model");
+  expect(result.failure?.message).toContain("Set one in Settings > Models.");
   expect(h.starts).toHaveLength(0);
 });
 
@@ -286,8 +286,7 @@ test("an automatic editor launch keeps the disabled default and explains how to 
   const result = await launchAutomatic(h, "startEditor");
 
   expect(result.status).toBe("failed");
-  expect(result.failure?.message).toContain("No models are enabled in profile “Team”");
-  expect(result.failure?.message).toContain("Settings > Agent runtimes");
+  expect(result.failure?.message).toContain("models are on. Turn on a model in Settings > Models.");
   expect(h.config.agentDefaults.editor).toEqual(selected);
   expect(h.starts).toHaveLength(0);
   expect(h.sends).toHaveLength(0);
@@ -336,7 +335,7 @@ test("automatic fresh launch validates configured default speed against catalog 
   const badSpeed = await launchAutomatic(unsupported, "startBuilder");
   expect(badSpeed.status).toBe("failed");
   expect(badSpeed.failure?.message).toContain("ultrafast");
-  expect(badSpeed.failure?.message).toContain("repository settings");
+  expect(badSpeed.failure?.message).toContain("Settings > Repositories > Agents");
   expect(unsupported.starts).toHaveLength(0);
 
   const blocked = await createLaunchHarness("codex");
@@ -348,7 +347,7 @@ test("automatic fresh launch validates configured default speed against catalog 
   const blockedResult = await launchAutomatic(blocked, "startBuilder");
   expect(blockedResult.status).toBe("failed");
   expect(blockedResult.failure?.message).toContain("Fast mode requires a Pro plan.");
-  expect(blockedResult.failure?.message).toContain("repository settings");
+  expect(blockedResult.failure?.message).toContain("Settings > Repositories > Agents");
   expect(blocked.starts).toHaveLength(0);
 
   const blockedStandard = await createLaunchHarness("codex");
@@ -515,7 +514,7 @@ test("Autopilot checks a saved alias against the fork source profile before crea
   const result = await launchAutomatic(h, "startGeneratePullRequest", { kind: "kickoff" });
   expect(result.status).toBe("failed");
   expect(result.failure?.message).toContain(
-    "“model-alias” from “provider” is disabled in profile “Team”",
+    "“Model” from “Provider” is off. Turn it on in Settings > Models",
   );
   expect(h.catalogLoadInputs).toMatchObject([{ runtimeProfileId: "codex-work", modelsOnly: true }]);
   expect(h.forks).toEqual([]);

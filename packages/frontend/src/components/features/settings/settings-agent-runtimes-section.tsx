@@ -18,7 +18,6 @@ import { RuntimeKindSidebar, RuntimePolicyPanel } from "./settings-agent-runtime
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
 import { RUNTIMES_PANE_CLASS_NAME } from "./settings-runtimes-layout";
 import { RuntimeProfileEditor } from "./settings-runtime-profile-editor";
-import type { ProfileModelSelection } from "./settings-runtime-models";
 import { EMPTY_RUNTIME_PROFILE_VALIDATION } from "./settings-runtime-profiles-model";
 import type { RuntimeProfilesControllerSlice } from "./use-settings-modal-controller-helpers";
 
@@ -28,7 +27,6 @@ type RuntimeExecutableFocusRequest = Extract<
 >;
 
 type AgentRuntimesSectionProps = {
-  modelSelection?: ProfileModelSelection | undefined;
   agentRuntimes: AgentRuntimes | null;
   runtimeProfiles: RuntimeProfilesControllerSlice;
   runtimeDefinitions: RuntimeDescriptor[];
@@ -191,7 +189,6 @@ export function AgentRuntimesSection({ agentRuntimes, ...props }: AgentRuntimesS
 function RuntimeProfiles({
   selectedRuntimeKind,
   onSelectKind,
-  modelSelection,
   agentRuntimes,
   runtimeProfiles,
   runtimeDefinitions,
@@ -314,7 +311,6 @@ function RuntimeProfiles({
           <RuntimeProfileEditor
             key={selectedProfile.id}
             profile={selectedProfile}
-            modelSelection={modelSelection}
             profileValidation={
               validation.byProfileId[selectedProfile.id] ?? EMPTY_RUNTIME_PROFILE_VALIDATION
             }

@@ -5,5 +5,5 @@ import type { HostError } from "../effect/host-errors";
 
 /** `repoPath` is the canonical runner-local folder. The runtime reads it. */
 export type ModelCatalogPreviewReader = (
-  input: AgentRuntimePreviewModelsInput,
+  input: AgentRuntimePreviewModelsInput & { repoPath: string },
 ) => Effect.Effect<AgentModelCatalog, HostError>;

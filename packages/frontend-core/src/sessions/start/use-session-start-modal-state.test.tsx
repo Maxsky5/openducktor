@@ -679,7 +679,6 @@ describe("useSessionStartModalState", () => {
           runtimeCatalogFor({
             ...CATALOG,
             unlistedDisabledModels: [{ providerId: "openai", modelIds: ["old"] }],
-            disabledProfileName: "Team",
           }),
       }),
     );
@@ -691,7 +690,9 @@ describe("useSessionStartModalState", () => {
       });
       await harness.waitFor((state) => !state.isCatalogLoading);
       expect(harness.getLatest().selection).toBeNull();
-      expect(harness.getLatest().disabledModelReason).toContain("disabled in profile “Team”");
+      expect(harness.getLatest().modelUnavailableReason).toContain(
+        "is off. Turn it on in Settings > Models",
+      );
       await harness.run((state) =>
         state.handleSelectModelPair({
           runtimeKind: "opencode",
@@ -700,7 +701,7 @@ describe("useSessionStartModalState", () => {
         }),
       );
       expect(harness.getLatest().selection?.modelId).toBe("gpt-5");
-      expect(harness.getLatest().disabledModelReason).toBeNull();
+      expect(harness.getLatest().modelUnavailableReason).toBeNull();
     } finally {
       await harness.unmount();
     }
@@ -731,6 +732,9 @@ describe("useSessionStartModalState", () => {
       catalogDeferred.resolve(runtimeCatalogFor(CATALOG));
     });
     await harness.waitFor((state) => state.selection === null);
+    expect(harness.getLatest().modelUnavailableReason).toBe(
+      "“does-not-exist” from “openai” is not available in OpenCode on this runner. Choose another model, or update the default in Settings > Models or Settings > Repositories > Agents.",
+    );
 
     await harness.run(() => {
       harness.getLatest().handleSelectModelPair({
@@ -749,6 +753,34 @@ describe("useSessionStartModalState", () => {
     });
 
     await harness.unmount();
+  });
+
+  test("names the runtime profile of a default that the runner does not have", async () => {
+    const harness = createHookHarness(
+      createBaseProps({
+        repoSettings: createRepoSettings({
+          spec: {
+            runtimeKind: "codex",
+            runtimeProfileId: "codex:work",
+            providerId: "codex",
+            modelId: "gpt-5.4-mini",
+            variant: "low",
+            profileId: "",
+          },
+        }),
+      }),
+    );
+    await harness.mount();
+    try {
+      await openModal(harness, "spec", "spec_initial");
+      await harness.waitFor((state) => state.modelUnavailableReason !== null);
+      expect(harness.getLatest().selection).toBeNull();
+      expect(harness.getLatest().modelUnavailableReason).toContain(
+        "which is not available on this runner.",
+      );
+    } finally {
+      await harness.unmount();
+    }
   });
 
   test("resets draft selection on close", async () => {

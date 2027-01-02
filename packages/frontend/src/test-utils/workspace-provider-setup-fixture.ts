@@ -1,3 +1,4 @@
+import { applyModelSettingsEdit, EMPTY_MODEL_SETTINGS } from "@openducktor/core";
 import type { HostClient } from "@openducktor/host-client";
 import type {
   GitTargetBranch,
@@ -31,14 +32,23 @@ type LocalOnlyProviderSetupClient = Pick<
   | "workspaceProviderSetupStatus"
   | "workspaceProviderSetupTargetBranches"
   | "workspaceProviderSetupDiscard"
+  | "modelSettingsRead"
+  | "modelSettingsUpdate"
 >;
 
 /**
- * Host commands for a provider setup that detects no provider and the default branch `main`. Give them to a test connection,
+ * Host commands for a provider setup that detects no provider and the default branch `main`, on a
+ * host without a global default model. Give them to a test connection,
  * for example `createTestClientConnection({ client: localOnlyProviderSetupClient() })`.
  */
 export function localOnlyProviderSetupClient(): LocalOnlyProviderSetupClient {
+  let modelSettings = EMPTY_MODEL_SETTINGS;
   return {
+    modelSettingsRead: async () => modelSettings,
+    modelSettingsUpdate: async ({ edit }) => {
+      modelSettings = applyModelSettingsEdit(modelSettings, edit);
+      return { status: "saved", settings: modelSettings };
+    },
     workspaceProviderSetupBegin: async (input) => {
       const { runnerId } = input;
       const repoPath = input.kind === "folder" ? input.repoPath : input.destination;

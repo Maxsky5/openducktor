@@ -15,7 +15,7 @@ type NewChatModelState =
   | { kind: "loading" }
   | { kind: "ready" }
   | { kind: "disabled"; message: string }
-  /** The repository has no Default Model and the user chose no model. */
+  /** No level has a Default Model and the user chose no model. */
   | { kind: "no_default" }
   /** The repository settings, which hold the Default Model, did not load. */
   | { kind: "settings_failed"; message: string }
@@ -38,7 +38,7 @@ type WorkspaceSessionCreateModel = ReturnType<typeof useWorkspaceSessionCreateMo
 type NewChatModelStateInput = {
   /** The model that the user chose, or the Default Model checked against its catalog. */
   selection: AgentModelSelection | null;
-  /** The repository Default Model, as the settings store it. */
+  /** The Default Model that applies to the repository. */
   defaultSelection: AgentModelSelection | null;
   /** The read of the repository settings, which hold the Default Model. */
   repoSettings: RepoSettingsRead;
@@ -106,7 +106,7 @@ const newChatModelError = (model: NewChatModelState): string | null => {
     case "disabled":
       return model.message;
     case "no_default":
-      return "This repository has no Default Model. Choose a model, or set a Default Model in the repository settings on the host.";
+      return "No Default Model applies to this repository. Choose a model, or set a Default Model in Models on the Host tab.";
     case "settings_failed":
       return `The repository settings did not load, so the Default Model is unknown. ${model.message} Choose a model or retry loading settings.`;
     case "not_in_catalog":

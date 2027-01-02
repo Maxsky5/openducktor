@@ -1,4 +1,3 @@
-import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { expect, mock, test } from "bun:test";
 import {
@@ -152,56 +151,6 @@ test("the compact settings picker shares navigation and Close settings preserves
     await settings.open();
     expect(thinking().getAttribute("aria-checked")).toBe("false");
     expect(settings.saveSettingsSnapshot).not.toHaveBeenCalled();
-  } finally {
-    settings.unmount();
-  }
-});
-
-test("Agent runtimes keeps model changes in the same profile draft until Save settings", async () => {
-  const settings = renderSettings(undefined, {
-    enabledRuntime: true,
-    modelCatalog: createRuntimeCatalogFixture({
-      models: {
-        models: [catalogModel("openai", "OpenAI", "luna", "Luna")],
-        defaultModelsByProvider: {},
-      },
-    }),
-  });
-  const luna = async (content: SettingsContent) => {
-    fireEvent.click(await content.findByRole("button", { name: "Choose models" }));
-    return content.getByRole("switch", { name: /Luna .*OpenAI/ });
-  };
-  try {
-    let content = await settings.open();
-    fireEvent.click(content.getByRole("button", { name: "Agent runtimes" }));
-    expect(content.getByRole("textbox", { name: "Executable path" })).toBeTruthy();
-    fireEvent.click(await luna(content));
-    expect(content.getByText("0 of 1 enabled")).toBeTruthy();
-    fireEvent.click(content.getByRole("button", { name: "Sessions" }));
-    fireEvent.click(content.getByRole("button", { name: "Agent runtimes" }));
-    expect((await luna(content)).getAttribute("aria-checked")).toBe("false");
-    const search = content.getByRole<HTMLInputElement>("textbox", { name: "Search models" });
-    fireEvent.change(search, { target: { value: "other" } });
-    fireEvent.keyDown(search, { key: "Escape" });
-    expect(search.value).toBe("");
-    await settings.close(content);
-    expect(settings.saveSettingsSnapshot).not.toHaveBeenCalled();
-
-    content = await settings.open();
-    const restored = await luna(content);
-    expect(restored.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(restored);
-    await settings.close(content, true);
-    expect(settings.saveSettingsSnapshot).toHaveBeenCalledTimes(1);
-    expect(settings.saveSettingsSnapshot.mock.calls[0]?.[0]).toEqual({
-      global: {
-        runtimeProfiles: {
-          update: [
-            { id: "opencode", disabledModels: [{ providerId: "openai", modelIds: ["luna"] }] },
-          ],
-        },
-      },
-    });
   } finally {
     settings.unmount();
   }

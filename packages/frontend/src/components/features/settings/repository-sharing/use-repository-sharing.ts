@@ -12,10 +12,7 @@ import {
 } from "@openducktor/contracts";
 import { runnerKeeps } from "@openducktor/frontend-core/queries/checkout-overrides";
 import { useFolderReview } from "@openducktor/frontend-core/queries/checkout-review";
-import {
-  useSharedRepoSettingsWrites,
-  useSharedRepoSettingsReviews,
-} from "@openducktor/frontend-core/queries/shared-repo-files";
+import { useSharedRepoSettingsWrites } from "@openducktor/frontend-core/queries/shared-repo-files";
 import { useState } from "react";
 import {
   actionsAfterEdit,
@@ -25,7 +22,6 @@ import {
   hasOverride,
   keptValueOf,
   localAfterEdit,
-  modelDefaultsForReview,
   machineSetting,
   markServerEdits,
   repositoryEditedTargets,
@@ -53,6 +49,8 @@ type SharedSettingState = {
   readonly repositoryValue: SharedSettingValue | undefined;
   /** Copies the local value, or the list that the runner keeps, into the shared file. */
   readonly share: (() => void) | null;
+  /** Writes a value that the setting inherits into the shared file. Null while the file sets one. */
+  readonly shareInherited: ((value: SharedSettingValue) => void) | null;
   /** Removes the setting from the shared file. A repository value that applied becomes local. */
   readonly removeFromRepository: (() => void) | null;
   /** Uses the local value. Without one, the local value starts as a copy of the repository value. */
@@ -80,7 +78,6 @@ export type SelectedRepositorySharing = {
 };
 
 export type RepositorySharing = {
-  readonly modelDefaults: ReturnType<typeof modelDefaultsForReview>;
   /** The repository config that the repository sections show: a shared setting has its file value. */
   readonly view: SettingsRepoConfig | null;
   /** Applies an edit of `view`. A shared setting changes in the shared draft, any other locally. */
@@ -120,17 +117,17 @@ const settingState = (
   const editable = source.file !== null;
   const writeFile = (value: SharedSettingValue | undefined) =>
     edit.file((file) => withSharedSettingFileValue(file, source.workspaceId, target, value));
+  const canShare = editable && status === "local";
+  const share = (value: SharedSettingValue) => {
+    writeFile(value);
+    clearOverride();
+  };
   const overrides = status === "shared" || (status === "blocked" && target.name !== "actions");
   return {
     status,
     repositoryValue,
-    share:
-      editable && status === "local" && ownValue !== undefined
-        ? () => {
-            writeFile(ownValue);
-            clearOverride();
-          }
-        : null,
+    share: canShare && ownValue !== undefined ? () => share(ownValue) : null,
+    shareInherited: canShare ? share : null,
     removeFromRepository:
       editable && repositoryValue !== undefined
         ? () => {
@@ -174,7 +171,6 @@ const settingState = (
 export const useRepositorySharing = ({
   open,
   readFiles,
-  inspectModelDefaults,
   workspace,
   local,
   updateLocal,
@@ -182,8 +178,6 @@ export const useRepositorySharing = ({
   open: boolean;
   /** Read the selected checkout in Repository settings. */
   readFiles: boolean;
-  /** Open checkouts affected by exclusions in Agent runtimes. */
-  inspectModelDefaults?: readonly SettingsRepoConfig[];
   /** The saved workspace of `local`. Null for the draft of a workspace that is gone. */
   workspace: WorkspaceCheckoutRef | null;
   local: SettingsRepoConfig | null;
@@ -197,17 +191,6 @@ export const useRepositorySharing = ({
 
   const discard = () => setDrafts(NO_DRAFTS);
   const dirty = Object.values(drafts).some(isDraftChanged);
-  const checkouts = inspectModelDefaults ?? [];
-  const reviews = useSharedRepoSettingsReviews(
-    workspace
-      ? checkouts.map(({ workspaceId }) => ({ workspaceId, runnerId: workspace.runnerId }))
-      : [],
-  );
-  const modelDefaults = modelDefaultsForReview(checkouts, reviews, (workspaceId) =>
-    workspace
-      ? drafts[runnerWorkspaceKey({ workspaceId, runnerId: workspace.runnerId })]?.file
-      : undefined,
-  );
   const save = async () => {
     // Each checkout has its own file, so the saves run together. A saved draft leaves.
     await Promise.all(
@@ -219,7 +202,7 @@ export const useRepositorySharing = ({
         }),
     );
   };
-  const state = { modelDefaults, dirty, save, discard };
+  const state = { dirty, save, discard };
   const data = review.data;
   const updateServer: UpdateRepoConfig = (updater) =>
     updateLocal((current) => markServerEdits(current, updater(current)));

@@ -1,10 +1,11 @@
 import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { testRunnerLiveDeps } from "../../../test-support/runner-live-deps";
 import { afterEach, describe, expect, test } from "bun:test";
-import type {
-  AgentMessageQueueSnapshot,
-  AgentSessionLiveEnvelope,
-  HostEventEnvelope,
+import {
+  type AgentMessageQueueSnapshot,
+  type AgentSessionLiveEnvelope,
+  type HostEventEnvelope,
+  CLAUDE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
@@ -70,6 +71,7 @@ describe("subagent persistence during shutdown", () => {
     await Effect.runPromise(coordinator.prepareSubagent(child));
     await Effect.runPromise(coordinator.shutdown());
     const forward = createRunnerHostEventForwarder({
+      readDisabledModels: () => Effect.succeed([]),
       scope: runnerInput(child.runnerId),
       publish: () => {},
       observeLive: () => {},
@@ -345,6 +347,7 @@ describe("live server requests", () => {
     const published: HostEventEnvelope[] = [];
     const failures: string[] = [];
     const forward = createRunnerHostEventForwarder({
+      readDisabledModels: () => Effect.succeed([]),
       scope: runnerInput(runnerId),
       publish: (event) => published.push(event),
       messageQueues: { listQueues: () => [], observeChanges: () => Effect.void },
@@ -404,6 +407,7 @@ describe("live server requests", () => {
     const queues: AgentSessionLiveEnvelope[] = [];
     const observer: AgentSessionLiveEnvelope[] = [];
     const forward = createRunnerHostEventForwarder({
+      readDisabledModels: () => Effect.succeed([]),
       scope: runnerInput(),
       confirmQueued: (payload) => {
         if (payload.type !== "transcript_event" || payload.event.type !== "user_message")
@@ -450,6 +454,59 @@ describe("live server requests", () => {
     expect(observer).toMatchObject(confirmed);
   });
 
+  test("a partial catalog of a runner that cannot read the choices hides the models that are off", async () => {
+    const published: HostEventEnvelope[] = [];
+    const forward = createRunnerHostEventForwarder({
+      readDisabledModels: () => Effect.succeed([{ providerId: "claude", modelIds: ["opus"] }]),
+      scope: runnerInput(),
+      publish: (event) => published.push(event),
+      messageQueues: { listQueues: () => [], observeChanges: () => Effect.void },
+      observeLive: () => {},
+      reportFailure: (failure) => Effect.die(failure),
+    });
+    links.push(forward);
+    const entry = (modelId: string) => ({
+      id: modelId,
+      providerId: "claude",
+      providerName: "Claude",
+      modelId,
+      modelName: modelId,
+      variants: [],
+    });
+    forward.onHostEvent({
+      channel: "openducktor://agent-session-live-event",
+      payload: {
+        type: "runtime_catalog_partial",
+        scope: {
+          runnerId: TEST_RUNNER_ID,
+          workspaceId: "repo",
+          runtimeKind: "claude",
+          runtimeProfileId: "claude",
+          workingDirectory: "/repo",
+        },
+        catalog: {
+          runtime: CLAUDE_RUNTIME_DESCRIPTOR,
+          models: {
+            status: "available",
+            catalog: { models: [entry("opus"), entry("haiku")], defaultModelsByProvider: {} },
+          },
+        },
+      },
+    });
+    await Effect.runPromise(forward.flush());
+    expect(published).toMatchObject([
+      {
+        payload: {
+          catalog: {
+            models: {
+              catalog: { models: [{ modelId: "haiku" }], disabledEntries: [{ modelId: "opus" }] },
+            },
+          },
+        },
+      },
+    ]);
+  });
+
   test("hold the failed turn and later events until the queue saves its pause", async () => {
     const persistence = inMemoryQueuePersistence();
     const delivery = createHarness(undefined, persistence);
@@ -466,6 +523,7 @@ describe("live server requests", () => {
         : Effect.void;
     const published: HostEventEnvelope[] = [];
     const forward = createRunnerHostEventForwarder({
+      readDisabledModels: () => Effect.succeed([]),
       scope: runnerInput(),
       publish: (event) => published.push(event),
       messageQueues: delivery.service,
@@ -510,6 +568,7 @@ describe("live server requests", () => {
     const published: string[] = [];
     const { promise: forwarded, resolve } = Promise.withResolvers<void>();
     const forward = createRunnerHostEventForwarder({
+      readDisabledModels: () => Effect.succeed([]),
       scope: runnerInput(),
       publish: (envelope) => {
         published.push(
@@ -573,6 +632,7 @@ describe("live server requests", () => {
     const failures: string[] = [];
     const { promise: reported, resolve } = Promise.withResolvers<void>();
     const forward = createRunnerHostEventForwarder({
+      readDisabledModels: () => Effect.succeed([]),
       scope: runnerInput(),
       publish: (envelope) =>
         published.push(
@@ -617,6 +677,7 @@ describe("live server requests", () => {
     const observed: string[] = [];
     const { promise: forwarded, resolve } = Promise.withResolvers<void>();
     const forward = createRunnerHostEventForwarder({
+      readDisabledModels: () => Effect.succeed([]),
       scope: runnerInput(),
       publish: (envelope) => {
         published.push(envelope);

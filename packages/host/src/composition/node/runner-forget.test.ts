@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, onTestFinished, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RunnersListResult } from "@openducktor/contracts";
@@ -9,7 +9,7 @@ import { Effect } from "effect";
 import { createSqliteJournalStore } from "../../adapters/sqlite/runner-store/sqlite-journal-store";
 import { createSqliteRunnerStoreManager } from "../../adapters/sqlite/runner-store/sqlite-runner-store-manager";
 import { insertRawTask } from "../../adapters/sqlite/sqlite-task-store-test-support";
-import { createDefaultGlobalConfig, hostPreferencesSchema } from "../../config/global-config";
+import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createHostEventBus } from "../../events/host-event-bus";
 import { createInMemoryLinkTransport } from "../../infrastructure/runner-link/in-memory-link-transport";
 import { resolveSqliteHostDatabasePath } from "../../infrastructure/sqlite/sqlite-host-database-path";
@@ -200,18 +200,20 @@ test("a forgotten machine frees its tasks and workspaces, and can come back as a
       }),
     );
   await attach(folders.laptop);
-  const favorite = {
-    runnerId,
-    runtimeKind: "codex",
-    providerId: "openai",
-    modelId: "gpt-5",
-  } as const;
-  const kept = { ...favorite, runnerId: TEST_RUNNER_ID };
-  const readPreferences = async () =>
-    hostPreferencesSchema.parse(JSON.parse(await readFile(configPath, "utf8")));
-  await writeFile(
-    configPath,
-    JSON.stringify({ ...(await readPreferences()), agentModelFavorites: [favorite, kept] }),
+  const model = { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" } as const;
+  const exceptions = [
+    { type: "choices", runnerId, models: [model], enabled: false },
+    { type: "default", runnerId, slot: { kind: "default" }, model },
+  ] as const;
+  for (const edit of exceptions) await run(host.router.dispatch("model_settings_update", { edit }));
+  const shared = await run(
+    host.router.dispatch("model_settings_update", {
+      edit: { type: "choices", runnerId: null, models: [model], favorite: true },
+    }),
+  );
+  if (shared.status !== "saved") throw new Error("The host did not save the favorite.");
+  expect(shared.settings.levels.map((level) => level.runnerId).sort()).toEqual(
+    [null, runnerId].sort(),
   );
 
   const session = {
@@ -260,7 +262,9 @@ test("a forgotten machine frees its tasks and workspaces, and can come back as a
       "Could not remove the unused Azure DevOps connections of workspace repo:",
     ),
   ]);
-  expect((await readPreferences()).agentModelFavorites).toEqual([kept]);
+  expect((await run(host.router.dispatch("model_settings_read"))).levels).toEqual([
+    { runnerId: null, choices: [{ ...model, favorite: true }], agentDefaults: {} },
+  ]);
 
   for (const [index, instance] of [host, sibling].entries()) {
     await instance.until(({ runners }) => !runners.some((row) => row.runnerId === runnerId));

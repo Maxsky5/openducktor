@@ -41,6 +41,7 @@ export const createStandaloneLink = ({
   let displayName: string | undefined;
   let connection = { online: false };
   let active: ServerLinkPort | undefined;
+  let serverSupports: ServerLinkPort["serverSupports"] = () => false;
   let batch: { target: ServerLinkPort | undefined; count: number } | undefined;
   // Offline appends are durable. A peer without replay gets its own link-relative journal.
   const journal = () => (active ? active.journal : durable.journal);
@@ -69,6 +70,7 @@ export const createStandaloneLink = ({
               ),
         ),
     },
+    serverSupports: (capability) => serverSupports(capability),
     publishHostEvent: (envelope) => {
       if (!batch || batch.target === active) active?.publishHostEvent(envelope);
     },
@@ -152,6 +154,7 @@ export const createStandaloneLink = ({
             displayName = opened.welcome.displayName;
             active = runnerLinkPort(opened);
             connection = { online: true };
+            serverSupports = active.serverSupports;
             yield* Effect.tryPromise({
               try: opened.startJournal,
               catch: (cause) =>

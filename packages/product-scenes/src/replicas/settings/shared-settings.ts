@@ -7,6 +7,7 @@ import { modelTrigger } from "../models/model-trigger";
 import { modal } from "../studio/modal";
 import {
   type ModelSetting,
+  modelSourceText,
   type SharedModelView,
   SHARING_LABELS,
   type SharingStatus,
@@ -14,50 +15,53 @@ import {
 } from "./sharing";
 
 type SharedSettingsSteps = {
-  /** Build time: the card of `setting` shows `view`. */
+  /** Build time: the row of `setting` shows `view`. */
   show: (setting: ModelSetting, view: SharedModelView) => void;
-  /** The control in the header of the card of `setting`. */
+  /** The repository control in the row of `setting`. */
   control: (setting: ModelSetting) => HTMLElement;
   /** The pointer rests on the control of `setting` from `at` until `until`. */
   hover: (setting: ModelSetting, at: number, until: number) => void;
-  /** The setting gets `status` at `at`, and it keeps its value. */
-  share: (setting: ModelSetting, status: SharingStatus, at: number) => void;
+  /** The setting gets `view` at `at`. */
+  share: (setting: ModelSetting, view: SharedModelView, at: number) => void;
 };
 
-/** The model cards of the Agents section in the window `root`. */
+/** The models table of the Agents section in the window `root`. */
 export function sharedSettings(scene: Scene, root: HTMLElement): SharedSettingsSteps {
-  const card = (setting: ModelSetting): HTMLElement =>
+  const row = (setting: ModelSetting): HTMLElement =>
     must(root, `[data-shared-model="${setting}"]`);
   const control = (setting: ModelSetting): HTMLElement =>
-    must(card(setting), "[data-sharing-control]");
+    must(row(setting), "[data-sharing-control]");
 
   const setStatus = (setting: ModelSetting, status: SharingStatus): void => {
     const button = control(setting);
     button.dataset.status = status;
     button.removeAttribute("data-hover");
     must(button, "[data-sharing-label]").textContent = SHARING_LABELS[status];
-    must(card(setting), "[data-sharing-hint]").hidden = status !== "untrusted";
+    must(row(setting), "[data-sharing-hint]").hidden = status !== "untrusted";
   };
 
   const setValue = (setting: ModelSetting, value: ModelChoice | null): void => {
-    const trigger = must(card(setting), "[data-model-trigger]");
+    const trigger = must(row(setting), "[data-model-trigger]");
     trigger.hidden = value === null;
-    must(card(setting), "[data-model-empty]").hidden = value !== null;
-    must(card(setting), "[data-model-clear]").toggleAttribute("data-disabled", value === null);
+    must(row(setting), "[data-model-empty]").hidden = value !== null;
+    must(row(setting), "[data-model-clear]").hidden = value === null;
     if (value) modelTrigger(trigger).set(value);
   };
 
+  const show = (setting: ModelSetting, view: SharedModelView): void => {
+    setStatus(setting, view.status);
+    setValue(setting, view.value);
+    must(row(setting), "[data-model-source]").textContent = modelSourceText(view);
+  };
+
   return {
-    show: (setting, view) => {
-      setStatus(setting, view.status);
-      setValue(setting, view.value);
-    },
+    show,
     control,
     hover: (setting, at, until) => {
       scene.at(at, () => control(setting).toggleAttribute("data-hover", true));
       scene.at(until, () => control(setting).removeAttribute("data-hover"));
     },
-    share: (setting, status, at) => scene.at(at, () => setStatus(setting, status)),
+    share: (setting, view, at) => scene.at(at, () => show(setting, view)),
   };
 }
 

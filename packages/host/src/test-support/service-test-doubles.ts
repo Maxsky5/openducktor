@@ -284,10 +284,6 @@ export const createWorkspaceSettingsServiceTestDouble = (
   selectWorkspace: unexpectedEffectCall("workspace settings service", "selectWorkspace"),
   getTheme: unexpectedEffectCall("workspace settings service", "getTheme"),
   setTheme: unexpectedEffectCall("workspace settings service", "setTheme"),
-  updateAgentModelFavorites: unexpectedEffectCall(
-    "workspace settings service",
-    "updateAgentModelFavorites",
-  ),
   updateKanbanTaskCardView: unexpectedEffectCall(
     "workspace settings service",
     "updateKanbanTaskCardView",

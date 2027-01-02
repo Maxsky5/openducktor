@@ -27,7 +27,7 @@ export const SCENES = {
   },
   palette: TOUR_SCENES.palette,
   runtimes: {
-    size: { width: 640, height: 536 },
+    size: { width: 640, height: 528 },
     timeline: async () => (await import("./scenes/runtimes/timeline")).build,
   },
   autopilot: {

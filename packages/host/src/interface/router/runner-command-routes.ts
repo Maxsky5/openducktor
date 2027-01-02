@@ -34,6 +34,8 @@ export const serverCommandRoutes = {
   custom_agent_role_list: "server",
   custom_agent_role_update: "server",
   get_theme: "server",
+  model_settings_read: "server",
+  model_settings_update: "server",
   gitlab_account_add_token: "server",
   gitlab_accounts_list: "server",
   gitlab_connection_status: "server",

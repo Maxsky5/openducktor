@@ -43,8 +43,11 @@ export function OpenInMenu({
   // The menu stays mounted with its kept view, so a switch closes it.
   useOnSessionViewHide(() => setIsOpen(false));
   const [pendingToolId, setPendingToolId] = useState<SystemOpenInToolId | null>(null);
-  const settingsQuery = useQuery(settingsSnapshotQueryOptions());
-  const preferredToolId = settingsQuery.data?.system.preferredOpenInToolId;
+  const settingsQuery = useQuery({
+    ...settingsSnapshotQueryOptions(),
+    select: ({ system }) => system.preferredOpenInToolId,
+  });
+  const preferredToolId = settingsQuery.data;
   const {
     query: toolsQuery,
     isRefreshing: isRefreshingTools,

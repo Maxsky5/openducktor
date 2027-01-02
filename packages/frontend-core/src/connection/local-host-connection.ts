@@ -1,5 +1,11 @@
-import { RUNNER_STREAM_PROTOCOL, REMOTE_SOCKET_AUTHORIZATION_PREFIX } from "@openducktor/contracts";
-import { type HostEventChannel, type RemoteAccessState } from "@openducktor/contracts";
+import {
+  type HostEventChannel,
+  type HostEventEnvelope,
+  type HostEventEnvelopeFor,
+  REMOTE_SOCKET_AUTHORIZATION_PREFIX,
+  type RemoteAccessState,
+  RUNNER_STREAM_PROTOCOL,
+} from "@openducktor/contracts";
 import {
   BROWSER_EVENT_STREAM_NAME,
   createAgentSessionLiveAttachment,
@@ -35,6 +41,15 @@ const TASK_MERGE_STATUS_EVENT_CHANNEL = "openducktor://task-merge-status-updated
 const BRANCH_AUTO_UPDATE_EVENT_CHANNEL = "openducktor://branch-auto-update-updated";
 const WORKFLOW_LIBRARY_EVENT_CHANNEL = "openducktor://workflow-library-changed";
 const BROWSER_EVENT_CHANNEL = "openducktor://browser-event";
+const RUNNER_CHANGE_CHANNELS = [
+  "openducktor://runners-changed",
+  "openducktor://runner-transfers-updated",
+  "openducktor://model-favorites-changed",
+  "openducktor://model-settings-changed",
+] as const;
+type RunnerChange = HostEventEnvelopeFor<(typeof RUNNER_CHANGE_CHANNELS)[number]>;
+const isRunnerChange = (event: HostEventEnvelope): event is RunnerChange =>
+  RUNNER_CHANGE_CHANNELS.some((channel) => channel === event.channel);
 const DEFAULT_EVENT_NAME = "message";
 const INITIAL_CHANNEL_READY_TIMEOUT_MS = 10_000;
 
@@ -186,40 +201,25 @@ export const createLocalHostConnection = ({
         BACKGROUND_OPERATION_EVENT_STREAM_NAME,
       ),
     subscribeRunnerChanges: async (listener) => {
-      const runners = await subscribeReady("openducktor://runners-changed", (event) => {
-        if (isConnectionControlEvent(event) || event.channel === "openducktor://runners-changed")
-          return listener(event);
-      });
-      let releaseTransfers: (() => void) | undefined;
-      try {
-        const transfers = await subscribeReady(
-          "openducktor://runner-transfers-updated",
-          (event) => {
-            if (
-              !isConnectionControlEvent(event) &&
-              event.channel === "openducktor://runner-transfers-updated"
-            )
-              return listener(event);
-          },
-        );
-        releaseTransfers = transfers;
-        const favorites = await subscribeReady("openducktor://model-favorites-changed", (event) => {
-          if (
-            !isConnectionControlEvent(event) &&
-            event.channel === "openducktor://model-favorites-changed"
-          )
-            return listener(event);
-        });
-        return () => {
-          runners();
-          transfers();
-          favorites();
-        };
-      } catch (cause) {
-        releaseTransfers?.();
-        runners();
-        throw cause;
-      }
+      const channels = await Promise.allSettled(
+        RUNNER_CHANGE_CHANNELS.map((channel) =>
+          subscribeReady(channel, (event) => {
+            // Each channel reports the same stream loss, so only the runner list forwards it.
+            if (isConnectionControlEvent(event)) {
+              if (channel === "openducktor://runners-changed") return listener(event);
+              return;
+            }
+            if (isRunnerChange(event)) return listener(event);
+          }),
+        ),
+      );
+      const release = () => {
+        for (const channel of channels) if (channel.status === "fulfilled") channel.value();
+      };
+      const failure = channels.find((channel) => channel.status === "rejected");
+      if (!failure) return release;
+      release();
+      throw failure.reason;
     },
     subscribeRuntimeChanges: (listener) =>
       subscribeReady(RUNTIME_CHANGED_EVENT_CHANNEL, (event) => {

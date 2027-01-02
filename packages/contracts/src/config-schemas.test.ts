@@ -545,7 +545,6 @@ describe("config-schemas", () => {
     expect(snapshot.appearance).toEqual(DEFAULT_APPEARANCE_SETTINGS);
     expect(globalConfig.appearance).toEqual(DEFAULT_APPEARANCE_SETTINGS);
     expect(snapshot.agentModelFavorites).toEqual([]);
-    expect(globalConfig.agentModelFavorites).toEqual([]);
   });
 
   test("defaults existing appearance settings to task grouping and rejects unknown modes", () => {

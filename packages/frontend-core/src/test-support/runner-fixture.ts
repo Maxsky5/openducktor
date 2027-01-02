@@ -5,6 +5,7 @@ import type { RunnerChoice } from "../queries/runners";
 import {
   checkoutBinding,
   RUNNER_RESOURCES_CAPABILITY,
+  RUNNER_MODEL_CHOICES_CAPABILITY,
   RUNNER_SUBAGENTS_CAPABILITY,
   RUNNER_MODEL_SELECTION_CAPABILITY,
   RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,
@@ -59,6 +60,7 @@ export const testRunnersList = (): RunnersListResult => ({
       status: "online",
       instanceId: "test-runner",
       capabilities: [
+        RUNNER_MODEL_CHOICES_CAPABILITY,
         RUNNER_SUBAGENTS_CAPABILITY,
         RUNNER_MODEL_SELECTION_CAPABILITY,
         RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,

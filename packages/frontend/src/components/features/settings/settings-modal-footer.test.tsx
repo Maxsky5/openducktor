@@ -46,28 +46,31 @@ const renderFooter = (overrides: Partial<FooterProps> = {}) => {
 };
 
 describe("SettingsModalFooter", () => {
-  test("keeps Save available for edits made before opening Runners", () => {
-    const location = { section: "runners", repositorySection: "configuration" } as const;
-    const clean = renderFooter({ location });
-    try {
-      expect(screen.queryByRole("button")).toBeNull();
-    } finally {
-      clean.unmount();
-    }
-    const pending = renderFooter({
-      location,
-      saveState: { ...saveState, hasUnsavedChanges: true },
-    });
-    try {
-      expect(screen.getByRole("button", { name: "Save settings" })).toHaveProperty(
-        "disabled",
-        false,
-      );
-      expect(screen.getByRole("button", { name: "Cancel" })).toBeDefined();
-    } finally {
-      pending.unmount();
-    }
-  });
+  test.each(["runners", "models"] as const)(
+    "keeps Save available for edits made before opening %s",
+    (section) => {
+      const location = { section, repositorySection: "configuration" } as const;
+      const clean = renderFooter({ location });
+      try {
+        expect(screen.queryByRole("button")).toBeNull();
+      } finally {
+        clean.unmount();
+      }
+      const pending = renderFooter({
+        location,
+        saveState: { ...saveState, hasUnsavedChanges: true },
+      });
+      try {
+        expect(screen.getByRole("button", { name: "Save settings" })).toHaveProperty(
+          "disabled",
+          false,
+        );
+        expect(screen.getByRole("button", { name: "Cancel" })).toBeDefined();
+      } finally {
+        pending.unmount();
+      }
+    },
+  );
 
   test("names the place of the first prompt placeholder error, so the user can find it", () => {
     const promptPlaceholderErrorPlace = "Fix Kickoff (Bug Triage, System prompts)";
