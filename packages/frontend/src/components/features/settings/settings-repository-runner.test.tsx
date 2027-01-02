@@ -6,6 +6,7 @@ import type {
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { sharedRepoFilesQueryKeys } from "@openducktor/frontend-core/queries/shared-repo-files";
+import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
 import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import {
   TEST_RUNNER_ID,
@@ -172,6 +173,10 @@ test("an offline runner shows its last values locked and names the cause once", 
   connection.queryClient.setQueryData(
     sharedRepoFilesQueryKeys.review({ workspaceId: "repo", runnerId: TEST_RUNNER_ID }),
     upgradedReview(),
+  );
+  connection.queryClient.setQueryData(
+    workspaceQueryKeys.repoConfig("repo", null),
+    effectiveRepoConfigFixture(),
   );
   const view = render(
     <QueryProvider connection={connection}>

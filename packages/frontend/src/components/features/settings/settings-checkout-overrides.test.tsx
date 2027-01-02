@@ -1,4 +1,5 @@
 import { expect, mock, test } from "bun:test";
+import type { RepoSharedSettingsReview } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
@@ -132,6 +133,7 @@ const workspaceReads = () => {
 const renderKeptValues = (
   client: Partial<HostClient> = {},
   checkouts = testWorkspaceRecordCheckouts(),
+  changes: Partial<RepoSharedSettingsReview> = {},
 ) => {
   const shared = keptAction("shared");
   const items = ["setup", "test", "lint"].map(keptAction);
@@ -154,6 +156,7 @@ const renderKeptValues = (
         { name: "beforeWorktreeRemoval", source: "local" },
         { name: "worktreeCopyPaths", source: "default" },
       ],
+      ...changes,
     },
   );
   review.effective.actions = { items: [shared, ...items], defaultActionId: "setup" };
@@ -270,6 +273,23 @@ test("the default of a single runner also moves to the workspace, for a runner t
     expect(save.mock.calls[0]?.[0].workspaces?.repo).toEqual({
       actions: { items: [last, keptAction("lint")], defaultActionId: "lint" },
     });
+  } finally {
+    await dispose();
+  }
+});
+
+test("a customized action of the shared file stays on its runner while the file waits for trust", async () => {
+  const { save, press, dispose } = renderKeptValues({}, testTwoRunnerWorkspace().checkouts, {
+    trust: "commands_changed",
+    overrides: { actions: [keptAction("shared")] },
+  });
+  try {
+    await screen.findByRole("button", { name: "Use lint on all runners" });
+    expect(screen.queryByRole("button", { name: "Use shared on all runners" })).toBeNull();
+    await press("Set shared as default");
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    // Only the default changes, so the runner keeps its version of the action.
+    expect(save.mock.calls[0]?.[0].workspaces?.repo).toEqual({ defaultActionId: "shared" });
   } finally {
     await dispose();
   }

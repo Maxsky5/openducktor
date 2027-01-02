@@ -40,8 +40,10 @@ export const rebaseSettingsDraft = (
       const before = baseline.workspaces[id]?.actions.items;
       const edited = draft.workspaces[id]?.actions.items;
       const saved = fresh.workspaces[id]?.actions.items;
-      if (!before || !edited || !saved) return [id, workspace];
-      const items = rebaseOrderedRecords(before, edited, saved, (action) => action.id);
+      const items =
+        before && edited && saved
+          ? rebaseOrderedRecords(before, edited, saved, (action) => action.id)
+          : workspace.actions.items;
       return [id, { ...workspace, actions: { ...workspace.actions, items } }];
     }),
   );

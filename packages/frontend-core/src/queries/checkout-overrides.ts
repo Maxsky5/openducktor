@@ -86,11 +86,9 @@ export function checkoutSource(review: RepoSharedSettingsReview, target: SharedS
   return runnerValueLabel(review, target) ?? labels[sourceOf(review, target) ?? "default"];
 }
 
-/** True when the trusted shared file has the action. */
-const isFileAction = ({ settings, trust }: RepoSharedSettingsReview, id: string) =>
-  trust === "trusted" &&
-  settings.state === "valid" &&
-  !!settings.values.actions?.some((action) => action.id === id);
+/** True when the shared file has the action, also while the user did not trust the file yet. */
+const isFileAction = ({ settings }: RepoSharedSettingsReview, id: string) =>
+  settings.state === "valid" && !!settings.values.actions?.some((action) => action.id === id);
 
 /**
  * The edits of an action that the upgrade kept on this checkout, or null for any other action. It
@@ -98,10 +96,10 @@ const isFileAction = ({ settings, trust }: RepoSharedSettingsReview, id: string)
  * null move has no action to pass.
  */
 export function keptActionEdits(review: RepoSharedSettingsReview, id: string) {
-  const { local, overrides } = review;
+  const { trust, local, overrides } = review;
   const kept = (local.actions ?? []).map(({ action }) => action.id);
-  // An action of the file replaces a kept action with the same ID, so that one does not show.
-  const shown = kept.filter((entry) => !isFileAction(review, entry));
+  // An action of a trusted file replaces a kept action with the same ID, so that one does not show.
+  const shown = kept.filter((entry) => trust !== "trusted" || !isFileAction(review, entry));
   const place = shown.indexOf(id);
   if (place === -1) return null;
   const swap = (other: string | undefined): MachineEdits | null =>

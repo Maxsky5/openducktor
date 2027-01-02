@@ -12,6 +12,8 @@ import {
 } from "@openducktor/frontend-core/queries/checkout-overrides";
 import { useRunnerName } from "@openducktor/frontend-core/queries/runners";
 import { useSharedRepoSettingsReview } from "@openducktor/frontend-core/queries/shared-repo-files";
+import { repoConfigQueryOptionsOrSkip } from "@openducktor/frontend-core/queries/workspace";
+import { useQuery } from "@tanstack/react-query";
 import { type ReactElement, useContext } from "react";
 import {
   RepositorySharingContext,
@@ -47,7 +49,10 @@ export function RepositoryRunnerFolders({
   );
 }
 
-/** The review of the shown checkout. An offline runner keeps the last one that it gave. */
+/**
+ * The review of the shown checkout. An offline runner keeps the last one that it gave. It waits for
+ * the workspace actions, because they decide the buttons of each action row.
+ */
 export function useRepositoryRunnerReview(repositoryRunner: RepositoryRunner | null) {
   const review = useContext(RepositorySharingContext)?.sharing.review;
   const scope = repositoryRunner && {
@@ -55,7 +60,8 @@ export function useRepositoryRunnerReview(repositoryRunner: RepositoryRunner | n
     runnerId: repositoryRunner.runner.runnerId,
   };
   const last = useSharedRepoSettingsReview(scope, false).data;
-  return review ?? last;
+  const workspaceConfig = useQuery(repoConfigQueryOptionsOrSkip(scope && scope.workspaceId, null));
+  return scope && workspaceConfig.isPending ? undefined : (review ?? last);
 }
 
 /** The runner of the Scripts settings and the review with the values that it keeps. */
