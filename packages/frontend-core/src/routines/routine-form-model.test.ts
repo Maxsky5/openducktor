@@ -16,7 +16,7 @@ import {
   routineFormValues,
   routineScheduleOf,
 } from "./routine-form-model";
-import { routinePromptText } from "./routine-prompt";
+import { routinePromptDraft, routinePromptText } from "./routine-prompt";
 
 const routine = createRoutineFixture({
   settings: {
@@ -109,21 +109,42 @@ test("an incomplete schedule has no preview and shows its field", () => {
   });
 });
 
-test("the prompt keeps its references in the form that the host resolves", () => {
-  const file = (path: string) =>
-    createFileReferenceSegment({ id: path, path, name: path, kind: "default" });
+test("a saved prompt gets its chips back, and text that only looks like one stays text", () => {
+  const file = (path: string, kind: "default" | "directory" = "default") =>
+    createFileReferenceSegment({ id: path, path, name: path, kind });
+  const saved = routinePromptText({
+    segments: [
+      createTextSegment("Use "),
+      createSkillReferenceSegment({ id: "deslop", name: "deslop", path: "/skills/deslop" }),
+      createTextSegment(" on "),
+      file("docs/my notes.md"),
+      createTextSegment(", "),
+      file("src/app.ts"),
+      createTextSegment(", "),
+      file("src/host", "directory"),
+      createTextSegment(" and "),
+      file("Makefile"),
+      createTextSegment(", not $HOME or @types/node."),
+    ],
+  });
+  // The quotes tell the last two apart from a name or a package after an `@`.
+  expect(saved).toBe(
+    'Use $deslop on @"docs/my notes.md", @src/app.ts, @"src/host/" and @"Makefile", not $HOME or @types/node.',
+  );
+  const draft = routinePromptDraft(saved);
   expect(
-    routinePromptText({
-      segments: [
-        createTextSegment("Use "),
-        createSkillReferenceSegment({ id: "deslop", name: "deslop", path: "/skills/deslop" }),
-        createTextSegment(" on "),
-        file("docs/my notes.md"),
-        createTextSegment(" and "),
-        file("src/app.ts"),
-      ],
+    draft.segments.flatMap((segment) => {
+      if (segment.kind === "skill_mention") return [segment.skill.name];
+      return segment.kind === "file_reference" ? [`${segment.file.kind} ${segment.file.path}`] : [];
     }),
-  ).toBe('Use $deslop on @"docs/my notes.md" and @src/app.ts');
+  ).toEqual([
+    "deslop",
+    "default docs/my notes.md",
+    "code src/app.ts",
+    "directory src/host",
+    "default Makefile",
+  ]);
+  expect(routinePromptText(draft)).toBe(saved);
 });
 
 test("a refused setting shows beside its field, and another failure does not", () => {

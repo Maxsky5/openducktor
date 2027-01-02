@@ -185,6 +185,32 @@ export function Toggle({
   );
 }
 
+/** A switch without a visible label, such as in the header of a card. */
+export function ToggleSwitch({
+  accessibilityLabel,
+  value,
+  onValueChange,
+}: {
+  accessibilityLabel: string;
+  value: boolean;
+  onValueChange: (value: boolean) => void;
+}): ReactElement {
+  return (
+    <Pressable
+      onPress={() => {
+        haptics.selection();
+        onValueChange(!value);
+      }}
+      hitSlop={12}
+      accessibilityRole="switch"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ checked: value }}
+    >
+      <Toggle value={value} />
+    </Pressable>
+  );
+}
+
 /** A row with a switch. The whole row toggles it, with a selection haptic. */
 export function SwitchRow({
   label,

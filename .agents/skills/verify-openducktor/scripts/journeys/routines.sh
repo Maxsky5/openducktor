@@ -14,15 +14,21 @@ open_app "routines?workspace=$WORKSPACE_NAME"
 press "New Routine"
 fill_field "Name" "$name"
 ab click "[role=dialog] [data-composer-editor]" >/dev/null
+ab keyboard type "$" >/dev/null
+wait_for "the skill menu shows" --fn "!!document.querySelector('[role=listbox] [role=option]')"
+ab screenshot "$E/01-menu.png" >/dev/null
+# The scroll area of the dialog must not cut the menu, so each of its corners is on the screen.
+expect_equal "the whole menu is visible" true "$(eval_text "(() => { const list = document.querySelector('[role=listbox]'); const { left, right, top, bottom } = list.getBoundingClientRect(); return [[left + 20, top + 4], [right - 20, bottom - 4]].every(([x, y]) => list.contains(document.elementFromPoint(x, y))); })()")"
+ab press Backspace >/dev/null
 ab keyboard type "List the open tasks." >/dev/null
 press "Once"
 fill_field "Date" "2099-06-01"
 fill_field "Time" "22:30"
 wait_for "the next run shows" --text "Next run: Jun 1, 2099 at 22:30"
-ab screenshot "$E/01-form.png" >/dev/null
+ab screenshot "$E/02-form.png" >/dev/null
 press "Create Routine"
 wait_for "the row of '$name' shows its next run" --fn "$(row_has "Jun 1, 2099 at 22:30")"
-ab screenshot "$E/02-list.png" >/dev/null
+ab screenshot "$E/03-list.png" >/dev/null
 expect_equal "saved prompt" "List the open tasks." "$(routine_value prompt)"
 expect_equal "saved date" "2099-06-01T22:30" "$(routine_value "json_extract(schedule, '$.localDateTime')")"
 expect_equal "the Routine has a next due time" 1 "$(routine_value "next_run_at_ms is not null")"

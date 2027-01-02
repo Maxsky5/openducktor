@@ -5,7 +5,7 @@ import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import {
   isInvalidRoutineToolResult,
   readRoutineToolResult,
-  transcriptRoutineFacts,
+  savedRoutineCard,
 } from "./routine-tool-call";
 import { buildToolSummary } from "./tool-summary";
 
@@ -22,17 +22,20 @@ const call = (tool: string, meta: Partial<ToolMeta>): ToolMeta => ({
   ...meta,
 });
 
-test("a saved Routine shows a card in the time zone of its schedule", () => {
+test("the card shows the schedule as the agent or the user wrote it", () => {
   const meta = call("odt_create_routine", { output: JSON.stringify({ routine }) });
-  const result = readRoutineToolResult(meta);
-  expect(transcriptRoutineFacts(result!)).toEqual([
-    { label: "Schedule", value: "Every day at 08:00" },
-    { label: "Next run", value: "Tue, Jan 5 at 08:00 · Europe/Paris" },
-    { label: "Model", value: "Claude · haiku · high" },
-    { label: "Runner", value: "No runner" },
-    { label: "Work location", value: "New worktree" },
-    { label: "Target branch", value: "origin/main" },
-  ]);
+  const result = readRoutineToolResult(meta)!;
+  expect(savedRoutineCard(result)).toMatchObject({
+    scheduleText: "Every day at 08:00",
+    scheduleKind: "words",
+    problem: "Needs a runner",
+    model: "haiku · high",
+    place: "New worktree · origin/main",
+  });
+  const kindOf = (schedule: string, scheduleText: string) =>
+    savedRoutineCard({ ...result, schedule, scheduleText }).scheduleKind;
+  expect(kindOf("*/15 9-17 * * 1-5 Europe/Paris", "*/15 9-17 * * 1-5")).toBe("cron");
+  expect(kindOf("2027-02-01T22:00 Europe/Paris", "Once on Feb 1, 2027 at 22:00")).toBe("once");
   expect(buildToolSummary(meta, "")).toBe("Morning review");
 });
 

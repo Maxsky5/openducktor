@@ -1,18 +1,16 @@
 import {
+  type GitTargetBranch,
   ODT_ROUTINE_TOOL_SCHEMAS,
   type OdtRoutineToolName,
   parseJsonWith,
+  type Routine,
   ROUTINE_WORK_LOCATION_LABELS,
   routineToolViewSchema,
 } from "@openducktor/contracts";
 import { z } from "zod";
 import { plural } from "../../lib/plural";
 import { canonicalTargetBranch } from "../../lib/target-branch";
-import {
-  noNextRunText,
-  routineInstantWithZone,
-  routineModelText,
-} from "../../routines/routine-labels";
+import { routineProblem } from "../../routines/routine-labels";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { getToolLifecyclePhase, hasNonEmptyText } from "./tool-lifecycle";
 import { parseCompletedToolOutput } from "./tool-output-utils";
@@ -25,6 +23,7 @@ const transcriptRoutineSchema = z.object({
   name: shown.name,
   state: shown.state,
   prompt: shown.prompt,
+  schedule: shown.schedule,
   timeZone: shown.timeZone,
   scheduleText: shown.scheduleText,
   nextRunAt: shown.nextRunAt,
@@ -66,26 +65,79 @@ export const isInvalidRoutineToolResult = (
 export const INVALID_ROUTINE_TOOL_RESULT_MESSAGE =
   "OpenDucktor returned an invalid Routine result. Open the tool details to inspect the response.";
 
-/** What the card of a Routine shows under its name. */
-export const transcriptRoutineFacts = (
-  routine: TranscriptRoutine,
-): readonly { label: string; value: string }[] => {
-  const { model, nextRunAt, timeZone } = routine;
-  return [
-    { label: "Schedule", value: routine.scheduleText },
-    {
-      label: "Next run",
-      value: nextRunAt ? routineInstantWithZone(nextRunAt, timeZone) : noNextRunText(routine),
-    },
-    { label: "Model", value: routineModelText(model.runtimeKind, model.modelId, model.effort) },
-    { label: "Runner", value: routine.runner ?? "No runner" },
-    {
-      label: "Work location",
-      value:
-        ROUTINE_WORK_LOCATION_LABELS[routine.currentCheckout ? "current_checkout" : "new_worktree"],
-    },
-    { label: "Target branch", value: canonicalTargetBranch(routine.targetBranch) },
-  ];
+/** What the card of a Routine shows, from the call or from the current Routine. */
+export type RoutineCardView = {
+  name: string;
+  state: Routine["state"];
+  scheduleText: string;
+  /** A schedule for one run already names its only date, and a cron expression shows as code. */
+  scheduleKind: "once" | "cron" | "words";
+  nextRunAt: string | null;
+  /** What stops or delays the next run now. */
+  problem: string | null;
+  timeZone: string;
+  /** The prompt without its empty lines, because the card shows only its first lines. */
+  promptStart: string;
+  runtimeKind: string;
+  /** The model and its effort. The icon of the harness stands beside it. */
+  model: string;
+  /** Null when the Routine needs another runner. */
+  runner: string | null;
+  place: string;
+};
+
+const modelText = (modelId: string, effort: string | null | undefined): string =>
+  effort ? `${modelId} · ${effort}` : modelId;
+
+const withoutEmptyLines = (text: string): string => text.trim().replace(/\n\s*\n/gu, "\n");
+
+const placeText = (isCurrentCheckout: boolean, targetBranch: GitTargetBranch): string =>
+  `${ROUTINE_WORK_LOCATION_LABELS[isCurrentCheckout ? "current_checkout" : "new_worktree"]} · ${canonicalTargetBranch(targetBranch)}`;
+
+/** The card of a Routine as its call saved it. */
+export const savedRoutineCard = (routine: TranscriptRoutine): RoutineCardView => {
+  const { model, name, nextRunAt, prompt, runner, schedule, scheduleText, state, timeZone } =
+    routine;
+  // The call gives a date for one run, and a cron expression for every other schedule.
+  const isCron = schedule.startsWith(scheduleText);
+  return {
+    name,
+    state,
+    scheduleText,
+    scheduleKind: /^\d{4}-/u.test(schedule) ? "once" : isCron ? "cron" : "words",
+    nextRunAt,
+    problem: runner === null ? "Needs a runner" : null,
+    timeZone,
+    promptStart: withoutEmptyLines(prompt),
+    runtimeKind: model.runtimeKind,
+    model: modelText(model.modelId, model.effort),
+    runner,
+    place: placeText(routine.currentCheckout, routine.targetBranch),
+  };
+};
+
+/** The card of the current Routine. */
+export const currentRoutineCard = (
+  routine: Routine,
+  runner: string | undefined,
+): RoutineCardView => {
+  const { settings, state, scheduleText, nextRunAt } = routine;
+  const { model, schedule } = settings;
+  const { kind } = schedule;
+  return {
+    name: settings.name,
+    state,
+    scheduleText,
+    scheduleKind: kind === "once" || kind === "cron" ? kind : "words",
+    nextRunAt,
+    problem: routineProblem(routine, runner),
+    timeZone: schedule.timeZone,
+    promptStart: withoutEmptyLines(settings.prompt),
+    runtimeKind: model.runtimeKind,
+    model: modelText(model.modelId, model.variant),
+    runner: runner ?? null,
+    place: placeText(settings.workLocation === "current_checkout", settings.targetBranch),
+  };
 };
 
 /** The summary line of a Routine tool call: the name of the Routine, or what the call found. */

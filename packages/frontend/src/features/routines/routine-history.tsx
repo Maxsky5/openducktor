@@ -19,7 +19,7 @@ import {
 } from "@openducktor/frontend-core/routines/routine-labels";
 import { useQuery } from "@tanstack/react-query";
 import { History, MessageSquare } from "lucide-react";
-import { memo, type ReactElement, useMemo } from "react";
+import { memo, type ReactElement, useCallback, useMemo } from "react";
 import { Link } from "react-router";
 import { WorkspaceTile } from "@/components/layout/workspace-tile";
 import { WORKSPACE_TILE_ON_CARD } from "@/components/layout/workspace-tile-styles";
@@ -244,20 +244,35 @@ export function AllRoutinesHistorySkeleton(): ReactElement {
 }
 
 /** The runs of one Routine, newest first. */
-export function RoutineHistory({ routine }: { routine: Routine }): ReactElement {
+export function RoutineHistory({
+  routine,
+  onOpenSession,
+}: {
+  routine: Routine;
+  /** Runs before a session opens. */
+  onOpenSession?: (() => void) | undefined;
+}): ReactElement {
   const { workspaceId, id: routineId, settings } = routine;
   const recent = useQuery(routineHistoryQueryOptions(null));
   // The page already has the newest runs, so the details open with them. A full read can only add
   // older runs below.
+  const hasNoRun = routine.lastRun === null;
   const known = useMemo(
-    () => recent.data?.filter((run) => run.routineId === routineId),
-    [recent.data, routineId],
+    () => (hasNoRun ? [] : recent.data?.filter((run) => run.routineId === routineId)),
+    [hasNoRun, recent.data, routineId],
   );
   const runs = useQuery({
     ...routineRunsQueryOptions({ workspaceId, routineId }),
-    placeholderData: () => (known?.length || routine.lastRun === null ? known : undefined),
+    placeholderData: () => (known?.length || hasNoRun ? known : undefined),
   });
-  const open = useOpenRoutineSession(workspaceId);
+  const openSession = useOpenRoutineSession(workspaceId);
+  const open = useCallback(
+    (session: RoutineSessionRef) => {
+      onOpenSession?.();
+      openSession(session);
+    },
+    [onOpenSession, openSession],
+  );
   if (runs.error)
     return (
       <RoutineReadError

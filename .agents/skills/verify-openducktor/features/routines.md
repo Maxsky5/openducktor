@@ -7,11 +7,11 @@ A Routine is a saved prompt with a schedule. At each due time, the host starts a
 - The **Routines** icon at the bottom of the sidebar, or **Routines** in the command palette, opens `/routines`. The page shows the Routines of every open workspace.
 - **New Routine** and **Edit** open the same form. The row menu and the details have **Run now**, **Pause** or **Resume**, and **Delete**.
 - A row opens the details with the history. **Open session** opens the session of a run.
-- An agent can list, create, change, and delete Routines with the `odt_*_routine` tools. The user approves each change in the session, and the chat shows a card with **Open**.
+- An agent can list, create, change, and delete Routines with the `odt_*_routine` tools. The user approves each change in the session, and the chat shows a card with the current state, the switch, the row menu, and **Open**, which shows the details over the chat.
 
 ## Journey
 
-`routines` creates a Routine for a date in 2099 in `verify-scratch`, pauses it with the switch of its row, and deletes it. It checks the next run in the form and in the row, the state in the row, and the saved rows. It also checks that the history and the details show no skeleton and no other text before their content, or while the details close. No session starts, so it bills nothing.
+`routines` creates a Routine for a date in 2099 in `verify-scratch`, pauses it with the switch of its row, and deletes it. It checks the next run in the form and in the row, the state in the row, and the saved rows. It also checks that the dialog does not cut the skill menu of the prompt, and that the history and the details show no skeleton and no other text before their content, or while the details close. No session starts, so it bills nothing.
 
 ## Check by hand
 

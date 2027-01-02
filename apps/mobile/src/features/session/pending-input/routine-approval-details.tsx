@@ -5,6 +5,7 @@ import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { sansWeight } from "@/theme/tokens";
 import { Text } from "@/ui/text";
+import { RoutinePromptText } from "../routine-prompt-text";
 
 function Value({ label, children }: { label: string; children: string }): ReactElement {
   return (
@@ -38,9 +39,7 @@ export function RoutineApprovalDetails({
         <View style={styles.field}>
           <Text style={[styles.line, styles.muted]}>Prompt</Text>
           <View style={styles.box}>
-            <Text selectable style={styles.line}>
-              {prompt}
-            </Text>
+            <RoutinePromptText prompt={prompt} />
           </View>
         </View>
       )}

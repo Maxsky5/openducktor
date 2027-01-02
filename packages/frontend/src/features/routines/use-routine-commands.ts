@@ -1,11 +1,9 @@
 import type { Routine } from "@openducktor/contracts";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { showSavedRoutine, showStartedRun } from "@openducktor/frontend-core/queries/routines";
-import {
-  refusedRoutineSetting,
-  type RoutineFormErrors,
-} from "@openducktor/frontend-core/routines/routine-form-model";
+import { showStartedRun } from "@openducktor/frontend-core/queries/routines";
+import type { RoutineFormErrors } from "@openducktor/frontend-core/routines/routine-form-model";
+import { useRoutineActivation } from "@openducktor/frontend-core/routines/use-routine-activation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pause, Pencil, Play, Trash2, Zap } from "lucide-react";
 import { toast } from "sonner";
@@ -30,23 +28,13 @@ export function useRoutineCommands(routine: Routine, dialogs: RoutineDialogs) {
     onSuccess: (run) => showStartedRun(queryClient, ref, run),
     onError: (cause) => toast.error(`${name} did not start`, { description: errorMessage(cause) }),
   });
-  const setPaused = useMutation({
-    mutationFn: (paused: boolean) => host.routineSetPaused({ ...ref, paused }),
-    onSuccess: (saved) => showSavedRoutine(queryClient, saved),
-    onError: (cause, paused) => {
-      const errors = paused ? null : refusedRoutineSetting(cause);
-      if (errors) dialogs.edit(routine, errors);
-      else
-        toast.error(`${name} could not ${paused ? "pause" : "resume"}`, {
-          description: errorMessage(cause),
-        });
-    },
-  });
+  const activation = useRoutineActivation(routine, (errors) => dialogs.edit(routine, errors));
+  const { isPending, setActive } = activation;
 
   const pauseCommand =
     routine.state === "active"
-      ? { label: "Pause", Icon: Pause, run: () => setPaused.mutate(true) }
-      : { label: "Resume", Icon: Play, run: () => setPaused.mutate(false) };
+      ? { label: "Pause", Icon: Pause, run: () => setActive(false) }
+      : { label: "Resume", Icon: Play, run: () => setActive(true) };
   return {
     run: {
       label: "Run now",
@@ -61,17 +49,9 @@ export function useRoutineCommands(routine: Routine, dialogs: RoutineDialogs) {
     pause:
       routine.state === "completed"
         ? null
-        : { ...pauseCommand, disabled: setPaused.isPending, busy: setPaused.isPending },
-    /** The switch of a row. It follows the click before the host answers. Null as for `pause`. */
-    activation:
-      routine.state === "completed"
-        ? null
-        : {
-            isActive: setPaused.isPending ? !setPaused.variables : routine.state === "active",
-            setActive: (isActive: boolean) => {
-              if (!setPaused.isPending) setPaused.mutate(!isActive);
-            },
-          },
+        : { ...pauseCommand, disabled: isPending, busy: isPending },
+    /** The switch of a row. Null as for `pause`. */
+    activation: routine.state === "completed" ? null : activation,
     remove: {
       label: "Delete",
       Icon: Trash2,

@@ -136,6 +136,15 @@ export const routineModelText = (
 export const noNextRunText = ({ state }: Pick<Routine, "state">): string =>
   state === "paused" ? "Paused" : "Finished";
 
+/** What stops or delays the next run now, or null. */
+export const routineProblem = (
+  { waiting, settings }: Pick<Routine, "waiting" | "settings">,
+  runnerName: string | undefined,
+): string | null => {
+  if (settings.runnerId === null) return "Needs a runner";
+  return waiting ? `Waits for ${runnerName ?? "its runner"}` : null;
+};
+
 /** How a run started, if it is not at its due time: by the user, or late. */
 export const routineRunNote = ({ trigger, at, startedAt }: RoutineRun): string | null => {
   if (trigger === "manual") return "Run now";

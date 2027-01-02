@@ -35,6 +35,7 @@ import { useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
 import { RoutineScheduleText } from "./routine-schedule-text";
 import { RoutineTime } from "./routine-time";
 import { RoutineHistory } from "./routine-history";
+import { RoutinePromptView } from "./routine-prompt-view";
 import { type RoutineDialogs, useRoutineCommands } from "./use-routine-commands";
 
 function Fact({ label, children }: { label: string; children: ReactNode }): ReactElement {
@@ -152,10 +153,12 @@ function RoutineDetails({
   routine,
   workspace,
   dialogs,
+  onOpenSession,
 }: {
   routine: Routine;
   workspace: WorkspaceRecord | undefined;
   dialogs: RoutineDialogs;
+  onOpenSession: (() => void) | undefined;
 }): ReactElement {
   const { run, edit, pause, remove } = useRoutineCommands(routine, dialogs);
   const { name, prompt } = routine.settings;
@@ -189,15 +192,16 @@ function RoutineDetails({
           <h3 id="routine-prompt" className="text-sm font-semibold">
             Prompt
           </h3>
-          <p className="max-h-56 overflow-y-auto rounded-lg border border-border bg-card px-4 py-3 text-sm whitespace-pre-wrap wrap-anywhere">
-            {prompt}
-          </p>
+          <RoutinePromptView
+            prompt={prompt}
+            className="max-h-56 overflow-y-auto rounded-lg border border-border bg-card px-4 py-3"
+          />
         </section>
         <section aria-labelledby="routine-history" className="flex flex-col gap-2">
           <h3 id="routine-history" className="text-sm font-semibold">
             History
           </h3>
-          <RoutineHistory routine={routine} />
+          <RoutineHistory routine={routine} onOpenSession={onOpenSession} />
         </section>
       </div>
     </>
@@ -222,6 +226,7 @@ export function RoutineDetailsSheet({
   workspace,
   dialogs,
   onClose,
+  onOpenSession,
 }: {
   open: boolean;
   /** Null when no open workspace has the Routine. */
@@ -229,6 +234,8 @@ export function RoutineDetailsSheet({
   workspace: WorkspaceRecord | undefined;
   dialogs: RoutineDialogs;
   onClose: () => void;
+  /** Runs before a session of the history opens. */
+  onOpenSession?: () => void;
 }): ReactElement {
   // The address names no Routine while the sheet closes, so the sheet keeps what it showed.
   const [shown, setShown] = useState({ routine, workspace });
@@ -242,7 +249,12 @@ export function RoutineDetailsSheet({
         onOpenAutoFocus={focusDialogContent}
       >
         {shown.routine ? (
-          <RoutineDetails routine={shown.routine} workspace={shown.workspace} dialogs={dialogs} />
+          <RoutineDetails
+            routine={shown.routine}
+            workspace={shown.workspace}
+            dialogs={dialogs}
+            onOpenSession={onOpenSession}
+          />
         ) : (
           <MissingRoutine />
         )}

@@ -4,6 +4,7 @@ import {
   foreignTimeZoneText,
   noNextRunText,
   ROUTINE_RESULT_LABELS,
+  routineProblem,
 } from "@openducktor/frontend-core/routines/routine-labels";
 import { CalendarClock, TriangleAlert } from "lucide-react";
 import { memo, type ReactElement } from "react";
@@ -60,12 +61,7 @@ function NextRun({
   runner: RunnerSummary | undefined;
 }): ReactElement {
   const { waiting, nextRunAt, settings } = routine;
-  const problem =
-    settings.runnerId === null
-      ? "Needs a runner"
-      : waiting
-        ? `Waits for ${runner?.displayName ?? "its runner"}`
-        : null;
+  const problem = routineProblem(routine, runner?.displayName);
   if (problem)
     return (
       <span title={problem} className="flex min-w-0 items-center gap-1.5 text-warning-muted">

@@ -1,6 +1,7 @@
 import type { RoutineApprovalReview } from "@openducktor/contracts";
 import { routineApprovalView } from "@openducktor/frontend-core/sessions/pending-input/routine-approval-model";
 import type { ReactElement } from "react";
+import { RoutinePromptView } from "@/features/routines/routine-prompt-view";
 import { cn } from "@/lib/utils";
 
 const TEXT_BOX =
@@ -25,7 +26,7 @@ export function RoutineApprovalDetails({
       {prompt === null ? null : (
         <div className="space-y-1">
           <p className={LABEL}>Prompt</p>
-          <p className={TEXT_BOX}>{prompt}</p>
+          <RoutinePromptView prompt={prompt} className={TEXT_BOX} />
         </div>
       )}
       {facts.length > 0 ? (

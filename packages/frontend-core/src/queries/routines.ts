@@ -8,6 +8,7 @@ import type {
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { connectionHost, connectionOf } from "../connection/client-connection";
 import { observeHostStream } from "./observe-host-stream";
+import { customAgentRolesQueryOptions } from "./workspace-sessions";
 
 export const routineQueryKeys = {
   all: ["routines"] as const,
@@ -46,10 +47,11 @@ export const routineHistoryQueryOptions = (workspaceId: string | null) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-/** Reads what the Routines page shows, before it opens. */
+/** Reads what the Routines page and the details of a Routine show, before they open. */
 export const preloadRoutines = (client: QueryClient): void => {
   void client.prefetchQuery(routinesQueryOptions());
   void client.prefetchQuery(routineHistoryQueryOptions(null));
+  void client.prefetchQuery({ ...customAgentRolesQueryOptions(), staleTime: Infinity });
 };
 
 /** The text and the next due time of a schedule that is not saved. The time passes, so no cache. */
