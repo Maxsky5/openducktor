@@ -6,7 +6,7 @@ import type {
   WorkspaceRecord,
 } from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { useHostClient } from "../connection/client-connection-react";
 import { sessionComparisonOptions } from "../git/session-comparison-options";
@@ -14,7 +14,6 @@ import { errorMessage } from "../lib/errors";
 import { runtimeReadinessTargetForRuntime } from "../lib/runtime-readiness";
 import { useRuntimeReadiness } from "../lib/use-runtime-readiness";
 import { repoBranchesQueryOptions } from "../queries/git";
-import { routineSchedulePreviewQueryOptions } from "../queries/routines";
 import { toRepoSettingsInput } from "../queries/workspace";
 import { customAgentRolesQueryOptions } from "../queries/workspace-sessions";
 import { useSessionPromptInput } from "../sessions/composer/prompt-input/use-session-prompt-input";
@@ -32,9 +31,9 @@ import {
   type RoutineFormDefaults,
   type RoutineFormErrors,
   routineFormValues,
-  routineScheduleOf,
   type RoutineFormValues,
 } from "./routine-form-model";
+import { useSchedulePreview } from "./use-schedule-preview";
 
 const NO_BRANCHES: GitBranch[] = [];
 // A saved prompt is text, and the host cannot expand a reusable prompt of a client.
@@ -122,7 +121,9 @@ function useRoutineChoices(
     promptInput,
     mentionScope,
     targetBranch,
-    branches: { choices: branchChoices, isLoading: branches.isLoading },
+    // The defaults of the workspace are a part of both, so no choice shows before its default.
+    isModelLoading: repoConfig.isLoading || model.runtimesPending || model.isLoading,
+    branches: { choices: branchChoices, isLoading: repoConfig.isLoading || branches.isLoading },
     roles: { choices: roleChoices, isPending: roles.isPending },
     defaults,
     /** The choices that the form cannot show, or null. */
@@ -191,12 +192,8 @@ export function useRoutineForm({
     [choices.defaults, isChecked, values],
   );
 
-  const schedule = useMemo(() => routineScheduleOf(values.schedule), [values.schedule]);
-  const preview = useQuery({
-    ...routineSchedulePreviewQueryOptions(schedule),
-    placeholderData: keepPreviousData,
-  });
-  const shownPreview = schedule && preview.data ? preview.data : null;
+  const schedule = useSchedulePreview(values.schedule, routine);
+  const preview = schedule.answer?.preview;
 
   const save = useMutation({
     mutationFn: async (settings: RoutineSettings): Promise<Routine> => {
@@ -215,18 +212,13 @@ export function useRoutineForm({
     },
   });
   const scheduleProblem: RoutineFormErrors =
-    shownPreview?.status === "invalid"
-      ? { [`schedule.${shownPreview.field}`]: shownPreview.message }
-      : {};
+    preview?.status === "invalid" ? { [`schedule.${preview.field}`]: preview.message } : {};
 
   return {
     values,
     change,
     ...choices,
-    schedule: {
-      preview: shownPreview?.status === "valid" ? shownPreview : null,
-      error: schedule && preview.error ? errorMessage(preview.error) : null,
-    },
+    schedule,
     errors: {
       ...formErrors,
       ...scheduleProblem,

@@ -21,6 +21,8 @@ import {
 } from "@/pages";
 import { REMOTE_ROUTINES_CAPABILITY } from "@openducktor/contracts";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { preloadRoutines } from "@openducktor/frontend-core/queries/routines";
+import { useQueryClient } from "@tanstack/react-query";
 
 const KANBAN_ROUTE = "/kanban";
 
@@ -165,6 +167,7 @@ export function SidebarFooterLinks({
 }: Pick<SidebarNavigationProps, "onBeforeNavigate">): ReactElement {
   const usageTitle = useShortcutTitle("usage", "Usage");
   const workflowsTitle = useShortcutTitle("workflows", "Workflows");
+  const queryClient = useQueryClient();
   const supportsRoutines = useHostCapability(REMOTE_ROUTINES_CAPABILITY);
   const agentAssetsTitle = useShortcutTitle("agent-assets", "Agent assets");
   return (
@@ -193,7 +196,10 @@ export function SidebarFooterLinks({
                 label: "Routines",
                 title: "Routines",
                 icon: CalendarClock,
-                preload: routinesPageLoader.preload,
+                preload: () => {
+                  routinesPageLoader.preload();
+                  preloadRoutines(queryClient);
+                },
               },
             ]
           : []),

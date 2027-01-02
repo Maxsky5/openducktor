@@ -228,7 +228,7 @@ function RunRowSkeletons({ hasClock }: { hasClock: boolean }): ReactElement {
 }
 
 /** The history of all Routines while it loads. */
-function AllRoutinesHistorySkeleton(): ReactElement {
+export function AllRoutinesHistorySkeleton(): ReactElement {
   return (
     <div
       role="status"
@@ -246,7 +246,17 @@ function AllRoutinesHistorySkeleton(): ReactElement {
 /** The runs of one Routine, newest first. */
 export function RoutineHistory({ routine }: { routine: Routine }): ReactElement {
   const { workspaceId, id: routineId, settings } = routine;
-  const runs = useQuery(routineRunsQueryOptions({ workspaceId, routineId }));
+  const recent = useQuery(routineHistoryQueryOptions(null));
+  // The page already has the newest runs, so the details open with them. A full read can only add
+  // older runs below.
+  const known = useMemo(
+    () => recent.data?.filter((run) => run.routineId === routineId),
+    [recent.data, routineId],
+  );
+  const runs = useQuery({
+    ...routineRunsQueryOptions({ workspaceId, routineId }),
+    placeholderData: () => (known?.length || routine.lastRun === null ? known : undefined),
+  });
   const open = useOpenRoutineSession(workspaceId);
   if (runs.error)
     return (
@@ -292,33 +302,57 @@ function OwnedRunRow({ run, owner }: { run: RoutineRun; owner: RunOwner }): Reac
   );
 }
 
+/**
+ * The runs for the history of the Routines page. The page reads them before the history opens, so
+ * the history shows at once. The runs can include those of other workspaces than the filter.
+ */
+export function useRoutinesHistory(filterWorkspaceId: string | null) {
+  const all = useQuery(routineHistoryQueryOptions(null));
+  // Older runs of one workspace can be past the limit of the read of all workspaces.
+  const needsOwnRead =
+    filterWorkspaceId !== null &&
+    all.data !== undefined &&
+    all.data.length >= ROUTINE_HISTORY_LIMIT;
+  const own = useQuery({
+    ...routineHistoryQueryOptions(filterWorkspaceId),
+    enabled: needsOwnRead,
+    placeholderData: () => all.data,
+  });
+  return needsOwnRead ? own : all;
+}
+
 /** The runs of all Routines that the page shows, newest first. */
 export function AllRoutinesHistory({
+  runs,
   routines,
   workspaces,
   filterWorkspaceId,
 }: {
+  runs: ReturnType<typeof useRoutinesHistory>;
   /** Undefined while they load. Each run takes its name from here. */
   routines: readonly Routine[] | undefined;
   workspaces: readonly WorkspaceRecord[];
   filterWorkspaceId: string | null;
 }): ReactElement {
-  const runs = useQuery(routineHistoryQueryOptions(filterWorkspaceId));
   const owners = useMemo(
     () =>
       new Map(
-        routines?.map((routine): [string, RunOwner] => [
-          routine.id,
-          {
-            routine,
-            workspace: workspaces.find(({ workspaceId }) => workspaceId === routine.workspaceId),
-            filterWorkspaceId,
-          },
-        ]),
+        routines
+          ?.filter(
+            ({ workspaceId }) => filterWorkspaceId === null || workspaceId === filterWorkspaceId,
+          )
+          .map((routine): [string, RunOwner] => [
+            routine.id,
+            {
+              routine,
+              workspace: workspaces.find(({ workspaceId }) => workspaceId === routine.workspaceId),
+              filterWorkspaceId,
+            },
+          ]),
       ),
     [filterWorkspaceId, routines, workspaces],
   );
-  // A run of a Routine that was deleted a moment ago leaves with the next read.
+  // The other runs are of other workspaces, or of a Routine that was deleted a moment ago.
   const shown = useMemo(
     () => runs.data?.filter(({ routineId }) => owners.has(routineId)),
     [owners, runs.data],
@@ -346,7 +380,7 @@ export function AllRoutinesHistory({
         runs={shown}
         rowOf={(run) => <OwnedRunRow key={run.id} run={run} owner={owners.get(run.routineId)!} />}
       />
-      {runs.data && runs.data.length >= ROUTINE_HISTORY_LIMIT ? (
+      {!runs.isPlaceholderData && runs.data && runs.data.length >= ROUTINE_HISTORY_LIMIT ? (
         <p className="text-center text-xs text-muted-foreground">
           These are the newest {ROUTINE_HISTORY_LIMIT} runs. The details of a Routine show its own.
         </p>

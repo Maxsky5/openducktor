@@ -46,6 +46,12 @@ export const routineHistoryQueryOptions = (workspaceId: string | null) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+/** Reads what the Routines page shows, before it opens. */
+export const preloadRoutines = (client: QueryClient): void => {
+  void client.prefetchQuery(routinesQueryOptions());
+  void client.prefetchQuery(routineHistoryQueryOptions(null));
+};
+
 /** The text and the next due time of a schedule that is not saved. The time passes, so no cache. */
 export const routineSchedulePreviewQueryOptions = (schedule: RoutineSchedule | null) =>
   queryOptions<RoutineSchedulePreview>({
@@ -85,6 +91,36 @@ export const refreshWorkspaceRoutines = async (
           : routineQueryKeys.runs({ workspaceId, routineId }),
     }),
   ]);
+};
+
+/**
+ * Shows a Routine that the host answered, and reads the list again. The answer can be older than
+ * the last run of the list.
+ */
+export const showSavedRoutine = (client: QueryClient, saved: Routine): void => {
+  client.setQueryData(
+    routinesQueryOptions().queryKey,
+    (routines) => routines && [...routines.filter(({ id }) => id !== saved.id), saved],
+  );
+  void client.invalidateQueries({ queryKey: routineQueryKeys.list });
+};
+
+/** Shows a run that the host started in every list at once, and reads them again. */
+export const showStartedRun = (client: QueryClient, ref: RoutineRef, run: RoutineRun): void => {
+  const { workspaceId, routineId } = ref;
+  client.setQueryData(routinesQueryOptions().queryKey, (routines) =>
+    routines?.map((routine) => (routine.id === routineId ? { ...routine, lastRun: run } : routine)),
+  );
+  for (const { queryKey } of [
+    routineRunsQueryOptions(ref),
+    routineHistoryQueryOptions(workspaceId),
+    routineHistoryQueryOptions(null),
+  ])
+    client.setQueryData(
+      queryKey,
+      (runs) => runs && [run, ...runs.filter(({ id }) => id !== run.id)],
+    );
+  void refreshWorkspaceRoutines(client, workspaceId, routineId);
 };
 
 /**

@@ -8,7 +8,7 @@ type BranchSelectorProps = {
   options: ComboboxOption[];
   onValueChange: (branchName: string) => void;
   disabled?: boolean;
-  placeholder?: string;
+  placeholder?: ReactNode;
   className?: string;
   popoverClassName?: string;
   triggerClassName?: string;

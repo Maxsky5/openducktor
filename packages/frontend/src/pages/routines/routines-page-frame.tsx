@@ -11,7 +11,7 @@ export function RoutinesPageFrame({
 }): ReactElement {
   const isDesktopApp = useLocalHost() === "electron";
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto">
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto [scrollbar-gutter:stable]">
       <div className="flex w-full flex-col gap-8 px-6 py-5">
         <header className="electron-titlebar-safe-area flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">

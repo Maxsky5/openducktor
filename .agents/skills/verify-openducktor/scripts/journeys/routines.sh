@@ -27,6 +27,17 @@ expect_equal "saved prompt" "List the open tasks." "$(routine_value prompt)"
 expect_equal "saved date" "2099-06-01T22:30" "$(routine_value "json_extract(schedule, '$.localDateTime')")"
 expect_equal "the Routine has a next due time" 1 "$(routine_value "next_run_at_ms is not null")"
 
+# A view and the details show their content from the first frame, also while the details close.
+eval_text "window.verifyFlashes = new Set(); new MutationObserver(() => { if (document.querySelector('[aria-label=\"Loading history\"]')) window.verifyFlashes.add('history skeleton'); if (document.body.textContent.includes('This Routine was deleted')) window.verifyFlashes.add('deleted text'); }).observe(document.body, { childList: true, subtree: true, characterData: true })" >/dev/null
+press "History"
+wait_for "the history shows" --fn "location.search.includes('view=history') && !document.querySelector('[aria-label=\"Loading history\"]')"
+press "Routines"
+ab find role link click --name "$name" --exact >/dev/null
+wait_for "the details show" --text "This Routine has no run yet."
+ab press Escape >/dev/null
+wait_for "the details are closed" --fn "!document.querySelector('[role=dialog]')"
+expect_equal "flashes of other content" "" "$(eval_text "[...window.verifyFlashes].join(', ')")"
+
 press "$name is active"
 wait_for "the row of '$name' is paused" --fn "$(row_has Paused)"
 expect_equal "state after Pause" "paused|1" "$(routine_value "state, next_run_at_ms is null")"

@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { focusDialogContent } from "@/lib/focus-dialog-content";
 import { useCreateModelPickerProps } from "@/pages/workspace-sessions/use-workspace-session-model-picker";
@@ -150,7 +151,7 @@ function ModelSection({ id, form }: FormPartProps): ReactElement {
           },
           speed: { control: picker.speed },
         }}
-        placeholder={picker.isLoading ? "Loading models…" : "Select a model"}
+        isLoading={form.isModelLoading}
         triggerClassName="w-full justify-between"
       />
       <RoutineFieldError id={`${id}-model`} message={problem} />
@@ -180,7 +181,7 @@ function PlaceSection({ id, form }: FormPartProps): ReactElement {
             triggerAriaLabelledBy={`${id}-branch-label`}
             value={targetBranchSelectionValueOrEmpty(targetBranch)}
             options={branches.choices}
-            placeholder={branches.isLoading ? "Loading…" : "Select a branch"}
+            placeholder={branches.isLoading ? <Skeleton className="h-4 w-28" /> : "Select a branch"}
             onValueChange={(selection) =>
               change({ targetBranch: targetBranchFromSelection(selection) })
             }

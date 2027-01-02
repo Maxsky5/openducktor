@@ -1,5 +1,5 @@
 import type { Routine, WorkspaceRecord } from "@openducktor/contracts";
-import { refreshWorkspaceRoutines } from "@openducktor/frontend-core/queries/routines";
+import { showSavedRoutine } from "@openducktor/frontend-core/queries/routines";
 import type { RoutineFormErrors } from "@openducktor/frontend-core/routines/routine-form-model";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactElement, useCallback, useMemo, useRef } from "react";
@@ -17,7 +17,10 @@ type RoutineForm = {
 };
 
 /** The form and the delete question of the Routines page. */
-export function useRoutineDialogs(workspaces: readonly WorkspaceRecord[]) {
+export function useRoutineDialogs(
+  workspaces: readonly WorkspaceRecord[],
+  onDeleted: (routineId: string) => void,
+) {
   const queryClient = useQueryClient();
   const form = useDialogEditor<RoutineForm>();
   const removal = useDialogEditor<Routine>();
@@ -60,9 +63,7 @@ export function useRoutineDialogs(workspaces: readonly WorkspaceRecord[]) {
           onCloseAutoFocus={onCloseAutoFocus}
           workspaces={workspaces}
           {...form.editor.value}
-          onSaved={({ workspaceId, id }) =>
-            void refreshWorkspaceRoutines(queryClient, workspaceId, id)
-          }
+          onSaved={(saved) => showSavedRoutine(queryClient, saved)}
         />
       ) : null}
       {removal.editor ? (
@@ -70,6 +71,7 @@ export function useRoutineDialogs(workspaces: readonly WorkspaceRecord[]) {
           key={removal.editor.key}
           routine={removal.editor.value}
           open={removal.editor.open}
+          onDeleted={onDeleted}
           onOpenChange={(open) => !open && removal.close()}
           onCloseAutoFocus={onCloseAutoFocus}
         />

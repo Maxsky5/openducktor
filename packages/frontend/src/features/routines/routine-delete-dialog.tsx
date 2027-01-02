@@ -12,20 +12,23 @@ export function RoutineDeleteDialog({
   open,
   onOpenChange,
   onCloseAutoFocus,
+  onDeleted,
 }: {
   routine: Routine;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus: (event: Event) => void;
+  onDeleted: (routineId: string) => void;
 }): ReactElement {
   const host = useHostClient();
   const queryClient = useQueryClient();
   const { workspaceId, id: routineId } = routine;
   const remove = useMutation({
     mutationFn: () => host.routineDelete({ workspaceId, routineId }),
-    onSuccess: async () => {
-      await refreshWorkspaceRoutines(queryClient, workspaceId, routineId);
+    onSuccess: () => {
+      onDeleted(routineId);
       onOpenChange(false);
+      void refreshWorkspaceRoutines(queryClient, workspaceId, routineId);
     },
   });
   return (

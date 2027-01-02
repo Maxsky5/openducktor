@@ -1,7 +1,7 @@
 import type { Routine } from "@openducktor/contracts";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { refreshWorkspaceRoutines } from "@openducktor/frontend-core/queries/routines";
+import { showSavedRoutine, showStartedRun } from "@openducktor/frontend-core/queries/routines";
 import {
   refusedRoutineSetting,
   type RoutineFormErrors,
@@ -22,18 +22,17 @@ export function useRoutineCommands(routine: Routine, dialogs: RoutineDialogs) {
   const queryClient = useQueryClient();
   const { workspaceId, id: routineId } = routine;
   const ref = { workspaceId, routineId };
-  const refresh = () => refreshWorkspaceRoutines(queryClient, workspaceId, routineId);
   const { name, runnerId } = routine.settings;
   const needsRunner = runnerId === null;
 
   const runNow = useMutation({
     mutationFn: () => host.routineRunNow(ref),
-    onSuccess: refresh,
+    onSuccess: (run) => showStartedRun(queryClient, ref, run),
     onError: (cause) => toast.error(`${name} did not start`, { description: errorMessage(cause) }),
   });
   const setPaused = useMutation({
     mutationFn: (paused: boolean) => host.routineSetPaused({ ...ref, paused }),
-    onSuccess: refresh,
+    onSuccess: (saved) => showSavedRoutine(queryClient, saved),
     onError: (cause, paused) => {
       const errors = paused ? null : refusedRoutineSetting(cause);
       if (errors) dialogs.edit(routine, errors);

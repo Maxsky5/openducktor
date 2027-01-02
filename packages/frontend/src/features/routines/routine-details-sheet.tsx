@@ -15,7 +15,7 @@ import {
 import { selectedWorkspaceSessionRoleName } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-role-choices";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarX2, Loader2, TriangleAlert } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { RunnerStatus } from "@/components/features/runners/runner-picker";
 import { WorkspaceTile } from "@/components/layout/workspace-tile";
@@ -49,15 +49,18 @@ function Fact({ label, children }: { label: string; children: ReactNode }): Reac
 function CommandButton({
   command: { label, Icon, run, disabled, busy, reason },
   variant,
+  className,
 }: {
   command: MenuCommand;
   variant: "default" | "outline";
+  className?: string;
 }): ReactElement {
   return (
     <Button
       type="button"
       size="sm"
       variant={variant}
+      className={className}
       disabled={disabled}
       aria-busy={busy}
       title={reason}
@@ -174,11 +177,12 @@ function RoutineDetails({
         <div className="flex items-center gap-2">
           <CommandButton command={run} variant="default" />
           <CommandButton command={edit} variant="outline" />
-          {pause ? <CommandButton command={pause} variant="outline" /> : null}
+          {/* Pause and Resume have one width, so the menu beside them keeps its place. */}
+          {pause ? <CommandButton command={pause} variant="outline" className="min-w-24" /> : null}
           <ActionMenu label={`More actions for ${name}`} commands={[remove]} />
         </div>
       </SheetHeader>
-      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 py-5">
+      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 py-5 [scrollbar-gutter:stable]">
         <RoutineNotices routine={routine} />
         <RoutineFacts routine={routine} />
         <section aria-labelledby="routine-prompt" className="flex flex-col gap-2">
@@ -226,6 +230,10 @@ export function RoutineDetailsSheet({
   dialogs: RoutineDialogs;
   onClose: () => void;
 }): ReactElement {
+  // The address names no Routine while the sheet closes, so the sheet keeps what it showed.
+  const [shown, setShown] = useState({ routine, workspace });
+  if (open && (shown.routine !== routine || shown.workspace !== workspace))
+    setShown({ routine, workspace });
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       {/* The sheet takes the focus, so Enter does not start a run. */}
@@ -233,8 +241,8 @@ export function RoutineDetailsSheet({
         className="gap-0 p-0 outline-none sm:max-w-[680px]"
         onOpenAutoFocus={focusDialogContent}
       >
-        {routine ? (
-          <RoutineDetails routine={routine} workspace={workspace} dialogs={dialogs} />
+        {shown.routine ? (
+          <RoutineDetails routine={shown.routine} workspace={shown.workspace} dialogs={dialogs} />
         ) : (
           <MissingRoutine />
         )}

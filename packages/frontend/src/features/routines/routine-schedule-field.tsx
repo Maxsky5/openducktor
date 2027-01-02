@@ -72,7 +72,7 @@ function TimeInput({ id, draft, errors, onChange }: ScheduleFieldProps): ReactEl
 function DaysInput({ id, draft, errors, onChange }: ScheduleFieldProps): ReactElement {
   const error = errors["schedule.days"];
   return (
-    <div className={cn(FIELD, "sm:col-span-2")}>
+    <div className={FIELD}>
       <span id={`${id}-days-label`} className="text-sm font-medium">
         Days
       </span>
@@ -80,7 +80,7 @@ function DaysInput({ id, draft, errors, onChange }: ScheduleFieldProps): ReactEl
         role="group"
         aria-labelledby={`${id}-days-label`}
         aria-describedby={error ? `${id}-days-error` : undefined}
-        className="grid grid-cols-7 gap-1.5"
+        className="grid grid-cols-7 gap-1"
       >
         {ROUTINE_WEEKDAY_VALUES.map((day) => {
           const selected = draft.days.includes(day);
@@ -92,7 +92,7 @@ function DaysInput({ id, draft, errors, onChange }: ScheduleFieldProps): ReactEl
               aria-pressed={selected}
               aria-label={ROUTINE_WEEKDAY_LABELS[day].long}
               className={cn(
-                "h-9 min-w-0 rounded-md border bg-card text-sm shadow-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+                "h-9 min-w-0 rounded-md border bg-card text-[13px] shadow-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
                 selected
                   ? "border-primary-emphasis font-medium text-foreground"
                   : "border-field-border text-muted-foreground hover:text-foreground",
@@ -120,7 +120,7 @@ function KindInput(props: ScheduleFieldProps): ReactElement {
   switch (draft.kind) {
     case "once":
       return (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
           <DateInput {...props} />
           <TimeInput {...props} />
         </div>
@@ -144,10 +144,10 @@ function KindInput(props: ScheduleFieldProps): ReactElement {
       return <TimeInput {...props} />;
     case "weekly":
       return (
-        <>
+        <div className="grid grid-cols-1 gap-x-3 gap-y-4 sm:grid-cols-[minmax(0,1fr)_6.5rem]">
           <DaysInput {...props} />
           <TimeInput {...props} />
-        </>
+        </div>
       );
     case "cron":
       return (
@@ -192,6 +192,7 @@ export function RoutineScheduleField({
     [draft.timeZone],
   );
   const now = useMinuteClock();
+  const { answer } = schedule;
   const problem = routineScheduleError(errors) ?? schedule.error;
   return (
     <fieldset className="flex min-w-0 flex-col gap-3">
@@ -208,7 +209,8 @@ export function RoutineScheduleField({
           </ToggleTabsItem>
         ))}
       </ToggleTabs>
-      <div className="grid grid-cols-1 items-start gap-x-3 gap-y-4 sm:grid-cols-2">
+      {/* The inputs of every choice fill one row, so a change of the choice moves nothing. */}
+      <div className="grid grid-cols-1 items-start gap-x-3 gap-y-4 sm:grid-cols-[minmax(0,1fr)_12.5rem]">
         <KindInput {...props} />
         <div className={FIELD}>
           <span id={`${id}-zone-label`} className="text-sm font-medium">
@@ -229,20 +231,20 @@ export function RoutineScheduleField({
         <RoutineFieldError id={`${id}-schedule`} message={problem} />
       ) : (
         <p role="status" className="min-h-5 text-sm text-muted-foreground">
-          {schedule.preview ? (
+          {answer?.preview?.status === "valid" ? (
             <>
               {/* The field above already shows the expression. */}
-              {draft.kind === "cron" ? null : (
-                <span className="text-foreground">{schedule.preview.text}. </span>
+              {answer.kind === "cron" ? null : (
+                <span className="text-foreground">{answer.preview.text}. </span>
               )}
               Next run:{" "}
-              <time dateTime={schedule.preview.nextRunAt}>
-                {routineMoment(schedule.preview.nextRunAt, now, draft.timeZone)}
+              <time dateTime={answer.preview.nextRunAt}>
+                {routineMoment(answer.preview.nextRunAt, now, draft.timeZone)}
               </time>
             </>
-          ) : (
-            PLACEHOLDERS[draft.kind]
-          )}
+          ) : answer ? (
+            PLACEHOLDERS[answer.kind]
+          ) : null}
         </p>
       )}
     </fieldset>

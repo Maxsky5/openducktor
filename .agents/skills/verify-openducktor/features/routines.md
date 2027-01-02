@@ -11,7 +11,7 @@ A Routine is a saved prompt with a schedule. At each due time, the host starts a
 
 ## Journey
 
-`routines` creates a Routine for a date in 2099 in `verify-scratch`, pauses it with the switch of its row, and deletes it. It checks the next run in the form and in the row, the state in the row, and the saved rows. No session starts, so it bills nothing.
+`routines` creates a Routine for a date in 2099 in `verify-scratch`, pauses it with the switch of its row, and deletes it. It checks the next run in the form and in the row, the state in the row, and the saved rows. It also checks that the history and the details show no skeleton and no other text before their content, or while the details close. No session starts, so it bills nothing.
 
 ## Check by hand
 

@@ -1,5 +1,9 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import { REMOTE_ROUTINES_CAPABILITY, type Routine } from "@openducktor/contracts";
+import {
+  REMOTE_ROUTINES_CAPABILITY,
+  ROUTINE_HISTORY_LIMIT,
+  type Routine,
+} from "@openducktor/contracts";
 import { type HostClient, HostInvokeError } from "@openducktor/host-client";
 import {
   createRoutineFixture,
@@ -53,6 +57,7 @@ const renderPage = ({
       client: {
         routinesList: async () => routines,
         routineRunsList: async () => [],
+        routineHistoryList: async () => [],
         customAgentRoleList: async () => [],
         ...client,
       },
@@ -153,34 +158,56 @@ test("the history opens the session of a run, and an archived one in Archived se
 });
 
 test("the history mixes the runs of every Routine and opens their sessions", async () => {
-  const inputs: unknown[] = [];
   renderPage({
-    address: "/routines?view=history&workspace=other",
     routines: [
       createRoutineFixture({ workspaceId: "other" }),
       createRoutineFixture({ id: "b", workspaceId: "other", settings: { name: "Weekly audit" } }),
     ],
     client: {
-      routineHistoryList: async (input) => {
-        inputs.push(input);
-        return [
-          createRoutineRunFixture({
-            id: "run-2",
-            routineId: "b",
-            result: "failed",
-            reason: { code: "launch_failed", message: "The model is disabled." },
-            session: null,
-          }),
-          createRoutineRunFixture(),
-        ];
-      },
+      routineHistoryList: async () => [
+        createRoutineRunFixture({
+          id: "run-2",
+          routineId: "b",
+          result: "failed",
+          reason: { code: "launch_failed", message: "The model is disabled." },
+          session: null,
+        }),
+        createRoutineRunFixture(),
+      ],
     },
   });
-  const failed = (await screen.findByRole("link", { name: "Weekly audit" })).closest("li")!;
+  await screen.findByRole("switch", { name: "Weekly audit is active" });
+  fireEvent.click(screen.getByRole("radio", { name: "History" }));
+  // No wait: the first frame of the history has its runs.
+  const failed = screen.getByRole("link", { name: "Weekly audit" }).closest("li")!;
   expect(within(failed).getByText("Failed. The model is disabled.")).toBeDefined();
-  expect(inputs).toEqual([{ workspaceId: "other" }]);
   fireEvent.click(screen.getByRole("button", { name: "Open session" }));
   expect(address()).toBe("/sessions?workspace=other&kind=workspace&session=session-1");
+});
+
+test.each([
+  { allRuns: 2, title: "filters the runs that the page has" },
+  { allRuns: ROUTINE_HISTORY_LIMIT, title: "reads the older runs of a workspace past the limit" },
+])("the history of one workspace $title", async ({ allRuns }) => {
+  const older = createRoutineRunFixture({ id: "older", result: "missed", session: null });
+  renderPage({
+    address: "/routines?view=history&workspace=repo",
+    routines: [
+      createRoutineFixture(),
+      createRoutineFixture({ id: "b", workspaceId: "other", settings: { name: "Weekly audit" } }),
+    ],
+    client: {
+      routineHistoryList: async ({ workspaceId }) =>
+        workspaceId === null
+          ? Array.from({ length: allRuns }, (_, index) =>
+              createRoutineRunFixture({ id: `run-${index}`, routineId: index ? "b" : "routine-1" }),
+            )
+          : [createRoutineRunFixture({ id: "run-0" }), older],
+    },
+  });
+  await screen.findByRole("img", { name: allRuns > 2 ? "Missed" : "Started" });
+  expect(screen.getAllByRole("link", { name: "Morning review" })).toHaveLength(allRuns > 2 ? 2 : 1);
+  expect(screen.queryByText("Weekly audit")).toBeNull();
 });
 
 test("the switch of a row pauses its Routine", async () => {
@@ -204,7 +231,7 @@ test("a link to a deleted Routine says so", async () => {
   expect(await screen.findByText("This Routine was deleted")).toBeDefined();
 });
 
-test("Delete asks first, then removes the Routine", async () => {
+test("Delete asks first, then removes the Routine and closes its details", async () => {
   const routineDelete = mock(async () => {});
   renderPage({ address: "/routines?routine=routine-1", client: { routineDelete } });
   fireEvent.pointerDown(
@@ -219,6 +246,7 @@ test("Delete asks first, then removes the Routine", async () => {
   await waitFor(() =>
     expect(routineDelete).toHaveBeenCalledWith({ workspaceId: "repo", routineId: "routine-1" }),
   );
+  await waitFor(() => expect(address()).toBe("/routines"));
 });
 
 test("Run now shows why it cannot start", async () => {
