@@ -117,6 +117,12 @@ test("moves an action with its ID and place, and keeps the default that names it
   ]);
 });
 
+test("a shared action does not take the place of the default that the runner shows", async () => {
+  const { edits, run, saved } = await renderEdits();
+  expect(await run(() => edits().giveToAllRunners(lint))).toBeNull();
+  expect(saved()[0]).toEqual({ actions: { items: [server, lint], defaultActionId: "setup" } });
+});
+
 test("the default of a single runner moves too, for a runner that the user links later", async () => {
   const { edits, run, saved } = await renderEdits({ checkouts: testWorkspaceRecordCheckouts() });
   expect(edits().canGiveToAllRunners(lint)).toBe(false);

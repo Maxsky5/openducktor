@@ -234,7 +234,7 @@ test("gives an action to all runners, and shows why a move failed", async () => 
     save.mockRejectedValueOnce(new Error("The server is busy."));
     await press("Use lint on all runners");
     expect((await screen.findByRole("alert")).textContent).toBe("The server is busy.");
-    expect(saved()?.defaultActionId).toBeNull();
+    expect(saved()?.defaultActionId).toBe("setup");
 
     save.mockRejectedValueOnce(new Error("The server is busy."));
     await press("Set lint as default");

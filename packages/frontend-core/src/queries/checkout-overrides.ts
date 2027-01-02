@@ -225,15 +225,15 @@ async function moveActionToWorkspace(
   save: (patch: WorkspaceSettingsPatch) => Promise<void>,
   { review, action, asDefault }: RunnerActionMove,
 ) {
-  const { local, effective } = review;
+  const { items, defaultActionId } = review.effective.actions;
   const snapshot = await host.workspaceGetSettingsSnapshot(review.runnerId);
   const current = snapshot.workspaces[review.workspaceId]?.actions;
   if (!current) throw new Error("The workspace is no longer open. Reopen it and try again.");
-  const keptDefault = local.defaultActionId === action.id ? action.id : null;
   await save({
     actions: {
-      items: withRunnerAction(current.items, action, effective.actions.items),
-      defaultActionId: asDefault ? action.id : (current.defaultActionId ?? keptDefault),
+      items: withRunnerAction(current.items, action, items),
+      // The workspace actions come first, so the runner could get another default without a choice.
+      defaultActionId: asDefault ? action.id : (current.defaultActionId ?? defaultActionId),
     },
   });
   const overrides = keptActionEdits(review, action.id)?.remove ?? {
