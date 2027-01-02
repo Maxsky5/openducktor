@@ -1,6 +1,11 @@
 import { expect, mock, test } from "bun:test";
 import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { machineResourcesFixture } from "@openducktor/frontend-core/test-support/machine-resources-fixture";
+import {
+  TEST_RUNNER_ID,
+  withRunnerResources,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import {
@@ -88,4 +93,35 @@ test("gives the focus back to its button when the user closes it", async () => {
   fireEvent.keyDown(await view.findByTestId("session-details-overlay"), { key: "Escape" });
   await waitFor(() => expect(document.activeElement === trigger).toBe(true));
   view.unmount();
+});
+
+test.each([
+  ["the resources of the only runner", "online", "CPU62%Memory21 / 32 GBDisk452 / 500 GB"],
+  ["no resources of an offline runner", "offline", null],
+] as const)("shows %s", async (_name, status, text) => {
+  const list = withRunnerResources();
+  list.runners[0]!.status = status;
+  const connection = createTestClientConnection({
+    client: {
+      runnersList: async () => list,
+      runnerResourcesRead: async () => machineResourcesFixture(),
+    },
+  });
+  const view = render(
+    <QueryProvider connection={connection}>
+      <SessionDetailsOverlay runnerId={TEST_RUNNER_ID} workingDirectory="/repo" />
+    </QueryProvider>,
+  );
+  fireEvent.click(view.getByTestId("session-details-trigger"));
+  const details = await view.findByTestId("session-details-overlay");
+  if (text) {
+    await waitFor(() =>
+      expect(view.getByLabelText("Resources of This computer").textContent).toBe(text),
+    );
+  } else {
+    await waitFor(() => expect(details.textContent).toContain("Offline"));
+    expect(view.queryByLabelText("Resources of This computer")).toBeNull();
+  }
+  view.unmount();
+  await connection.dispose();
 });

@@ -16,6 +16,7 @@ import { Effect } from "effect";
 import { HostOperationError, type HostError } from "../../effect/host-errors";
 import type { TaskService } from "../tasks/task-service";
 import type { RunnerRegistryPort } from "../../ports/runner-registry-port";
+import { createRunnerResourceObserver, type RunnerMachineReads } from "./runner-resource-observer";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service.types";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { SettingsConfigView, SettingsConfigPort } from "../../ports/settings-config-port";
@@ -44,6 +45,7 @@ export const createNotificationService = ({
   live,
   workspaceSessions,
   readReply,
+  runnerMachines,
   boundIdentity,
 }: {
   settingsConfig: SettingsConfigPort;
@@ -53,6 +55,7 @@ export const createNotificationService = ({
   live: Pick<AgentSessionLiveStateService, "attach">;
   workspaceSessions: Pick<WorkspaceSessionStorePort, "listActive">;
   readReply: ReadReply;
+  runnerMachines: RunnerMachineReads;
   boundIdentity(identity: string): string;
 }) => {
   const stream = createNotificationStream();
@@ -65,6 +68,8 @@ export const createNotificationService = ({
   let preferenceRevision = 0;
   let stopped = false;
   let committedConfig: SettingsConfigView | null = null;
+  /** The records of `workspaces` in the order of the workspace rail. */
+  let openWorkspaces: readonly NotificationWorkspace[] = [];
   let startup: "pending" | "starting" | "ready" = "pending";
   const startupInputs: Array<{ workspaceId: string; input: WorkspaceNotificationInput }> = [];
 
@@ -133,8 +138,16 @@ export const createNotificationService = ({
           cause,
         }),
     });
+  const runnerResources = createRunnerResourceObserver({
+    registry,
+    stream,
+    machines: runnerMachines,
+    openWorkspaces: () => openWorkspaces,
+    select,
+  });
   const updateWorkspaces = (records: NotificationWorkspace[]) =>
     Effect.gen(function* () {
+      openWorkspaces = records;
       const removed = [...workspaces.values()].filter(
         ({ record }) => !records.some((next) => next.workspaceId === record.workspaceId),
       );
@@ -209,6 +222,7 @@ export const createNotificationService = ({
         startup = "ready";
       }).pipe(
         Effect.catch((cause) => Effect.sync(() => failure("application", "settings", cause))),
+        Effect.andThen(runnerResources.start()),
       ),
     configCommitted: (config: SettingsConfigView): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -319,6 +333,7 @@ export const createNotificationService = ({
         startupInputs.length = 0;
         // Stop all observers before interrupting a worker, which can yield.
         for (const { observer } of workspaces.values()) observer.deactivate();
+        yield* runnerResources.dispose();
         for (const { observer } of workspaces.values()) yield* observer.dispose();
         workspaces.clear();
         selections.clear();

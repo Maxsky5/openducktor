@@ -107,6 +107,7 @@ export const HOST_READ_COMMAND_NAMES = [
   "runner_transfer_review",
   "runner_forget_preview",
   "runner_token_list",
+  "runner_resources_read",
   "workspace_processes_list",
   "workspace_provider_setup_target_branches",
   "workspace_resolve_local_attachment_path",

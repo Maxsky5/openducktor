@@ -4,6 +4,7 @@ import { runnersForDisplay } from "@openducktor/core";
 import type { RunnerChoice } from "../queries/runners";
 import {
   checkoutBinding,
+  RUNNER_RESOURCES_CAPABILITY,
   RUNNER_SUBAGENTS_CAPABILITY,
   RUNNER_MODEL_SELECTION_CAPABILITY,
   RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,
@@ -64,6 +65,14 @@ export const testRunnersList = (): RunnersListResult => ({
       ],
     },
   ],
+});
+/** The runner list whose runners serve the resources of their machine. */
+export const withRunnerResources = (list = testRunnersList()): RunnersListResult => ({
+  ...list,
+  runners: list.runners.map((row) => ({
+    ...row,
+    capabilities: [...row.capabilities, RUNNER_RESOURCES_CAPABILITY],
+  })),
 });
 export const testWorkspaceRecordCheckouts = (repoPath = "/repo") => [
   checkoutBinding(testWorkspaceRecordCheckout(repoPath)),

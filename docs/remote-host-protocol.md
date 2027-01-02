@@ -187,6 +187,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `usage.aggregate.v1` | Read one usage window across runners with named gaps. |
 | `usage.sources.v1` | List enabled usage sources on one runner. |
 | `usage.runners.v1` | Send `targetRunnerId` on `usage_report_read` to read one runner. Send `readyRunners: true` to get the runners that are ready, with the others in `pending`. A client without it hides the runner menu and waits for all runners. |
+| `runner.resources.v1` | Read the CPU, the memory, the disks, and the alerts of one runner machine with `runner_resources_read`. The host reads `notifications.runnerResourcesLow` and sends `runner.resources_low` notifications. See [machine resources](processes.md#machine-resources). |
 | `host.channel_open.v1` | Start [event replay during the channel upgrade](#portable-client-and-recovery). |
 | `host.channel_probe.v1` | The host answers a `probe` request on the current channel with a `null` result and the same request ID. The request runs no command. |
 | `model.runner_favorites.v1` | Set or clear one runner and profile favorite. |
@@ -515,6 +516,8 @@ The sender gives each ready writer one chunk per turn and reserves send capacity
 The server uses `checkout.manage.v1` for new checkout operations, `placement.inspect.v1` to inspect pending placement, `usage.window.v1` for common report windows and `usage.all_time.v1` for a `usage.read` without a start date. Check both ends before using a new operation or field.
 
 The client and the runner negotiate `usage.sources.v1` with the server separately. The server relays `usage_sources_list` to the specified runner. The reply contains source IDs, runtime kinds and profile names. History paths stay on the runner.
+
+The client and the runner negotiate `runner.resources.v1` with the server separately too. The server relays `runner_resources_read`, and its [alert observer](processes.md#reads-and-notifications) uses the same relay.
 
 With `usage.histories.v1`, the server can request `usage.histories` and send `excludeSourceIds` with `usage.read` to [count shared histories once](usage.md#data-flow).
 

@@ -3,8 +3,12 @@
 
 #[cfg(target_os = "linux")]
 pub(crate) mod linux;
+#[cfg(target_os = "linux")]
+pub(crate) mod linux_machine;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
+#[cfg(target_os = "macos")]
+pub(crate) mod macos_machine;
 
 use crate::issues::{read_issue, stop_failure};
 use crate::model::{

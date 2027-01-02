@@ -17,6 +17,7 @@ import {
   REMOTE_RUNNERS_CAPABILITY,
   REMOTE_CHECKOUTS_CAPABILITY,
   TASK_WORKTREE_RESTORE_CAPABILITY,
+  RUNNER_RESOURCES_CAPABILITY,
 } from "@openducktor/contracts";
 import type {
   HostConnection,
@@ -110,6 +111,7 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
     hasCapability: (capability) =>
       capability !== TASK_WORKTREE_RESTORE_CAPABILITY &&
       capability !== REMOTE_RUNNERS_CAPABILITY &&
+      capability !== RUNNER_RESOURCES_CAPABILITY &&
       capability !== REMOTE_CHECKOUTS_CAPABILITY &&
       capability !== REMOTE_AGENT_ASSETS_CAPABILITY &&
       capability !== REMOTE_SUBAGENTS_CAPABILITY &&

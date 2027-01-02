@@ -22,9 +22,36 @@ pub(crate) fn without_verbatim_prefix(path: String) -> String {
   }
 }
 
+/// The root of the volume that holds a resolved path, with its trailing separator:
+/// `\\?\Volume{<guid>}\`, `C:\`, or `\\server\share\`.
+pub(crate) fn volume_root(path: &str) -> Option<String> {
+  let (prefix, names, count) = if let Some(rest) = path.strip_prefix(r"\\?\Volume{") {
+    (r"\\?\Volume{", rest, 1)
+  } else if let Some(share) = path.strip_prefix(r"\\") {
+    (r"\\", share, 2)
+  } else {
+    ("", path, 1)
+  };
+  let parts: Vec<&str> = names.split('\\').take(count).collect();
+  let complete = parts.len() == count && parts.iter().all(|part| !part.is_empty());
+  complete.then(|| format!("{prefix}{}\\", parts.join(r"\")))
+}
+
 #[cfg(test)]
 mod tests {
-  use super::{directory_path, without_verbatim_prefix};
+  use super::{directory_path, volume_root, without_verbatim_prefix};
+  use crate::parse::drive_letter;
+
+  #[test]
+  fn finds_the_root_of_each_volume_form() {
+    let root = |path: &str| volume_root(path).unwrap_or_default();
+    assert_eq!(root(r"\\?\Volume{1a-2b}\work\repo"), r"\\?\Volume{1a-2b}\");
+    assert_eq!(root(r"C:\work"), r"C:\");
+    assert_eq!(root(r"\\server\share\work"), r"\\server\share\");
+    assert_eq!(volume_root(r"\\server"), None);
+    assert_eq!(drive_letter(r"z:\work").as_deref(), Some("Z:"));
+    assert_eq!(drive_letter(r"\\server\share"), None);
+  }
 
   #[test]
   fn removes_the_trailing_separator_except_on_a_root() {

@@ -31,6 +31,7 @@ export * from "./services/git-change-rules";
 export * from "./services/repository-clone";
 export * from "./services/runner-candidates";
 export * from "./services/runner-display-names";
+export * from "./services/machine-resources";
 export * from "./services/gitlab-repository-identity";
 export * from "./services/html-templates";
 export * from "./services/odt-tools";

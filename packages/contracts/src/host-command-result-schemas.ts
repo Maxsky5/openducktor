@@ -160,6 +160,7 @@ import {
   terminalPreparePathInputResponseSchema,
   terminalRestartResponseSchema,
 } from "./terminal-schemas";
+import { machineResourcesSchema } from "./machine-resource-schemas";
 import { aggregateUsageReportSchema, usageSourceSchema } from "./usage-schemas";
 import { workflowCatalogSchema, workspaceWorkflowContextSchema } from "./workflow-client-schemas";
 import { workflowLaunchResultSchema } from "./workflow-launch-schemas";
@@ -364,6 +365,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   runner_rename: runnerSummarySchema,
   runner_revoke: voidResultSchema,
   runner_token_create: runnerTokenIssuedSchema,
+  runner_resources_read: machineResourcesSchema,
   runner_token_list: z.array(runnerTokenSummarySchema),
   runner_token_revoke: voidResultSchema,
   runners_list: runnersListResultSchema,

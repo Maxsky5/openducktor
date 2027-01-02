@@ -357,6 +357,7 @@ const buildNodeServerCore = (
     workspaceSettingsService,
   });
   const notificationService = notificationComposition.attach({
+    runner: runnerPorts,
     taskWorkflows,
     tasks: taskService,
     registry: ports.runners.registry,

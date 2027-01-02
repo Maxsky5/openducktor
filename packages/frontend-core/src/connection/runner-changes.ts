@@ -10,6 +10,7 @@ import { workflowQueryKeys } from "../queries/workflows";
 import { writeAgentModelFavoritesToQueries } from "../queries/workspace";
 import { runnerQueryKeys } from "../queries/runner-keys";
 import { dropRemovedRunners } from "../queries/removed-runners";
+import { dropDisconnectedResources } from "../queries/runner-resources";
 import { refreshReconnectedUsage } from "../queries/usage";
 
 export const newerRunnerList = (current: RunnersListResult | undefined, next: RunnersListResult) =>
@@ -80,6 +81,7 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
       }
       client.setQueryData(runnerQueryKeys.list, next);
       dropRemovedRunners(client, previous, next);
+      dropDisconnectedResources(client, previous, next);
       refreshReconnectedUsage(client, next);
       const missed =
         previous &&
@@ -123,6 +125,7 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
       const previous = client.getQueryData<RunnersListResult>(runnerQueryKeys.list);
       const current = newerRunnerList(previous, next);
       dropRemovedRunners(client, previous, current);
+      dropDisconnectedResources(client, previous, current);
       refreshReconnectedUsage(client, current);
       return next;
     },

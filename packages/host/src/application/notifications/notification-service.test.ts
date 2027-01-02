@@ -1,3 +1,4 @@
+import { unusedRunnerMachines } from "../../test-support/runner-machine-reads";
 import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import { withSettingsConfigMutationTestMethods } from "../../test-support/settings-config-mutations";
@@ -185,6 +186,7 @@ const harness = (
     live: options.live ?? { attach: attachLive },
     workspaceSessions: { listActive },
     readReply: options.readReply ?? (() => Effect.succeed(null)),
+    runnerMachines: unusedRunnerMachines,
     boundIdentity: (id) => id,
   });
   services.push(service);

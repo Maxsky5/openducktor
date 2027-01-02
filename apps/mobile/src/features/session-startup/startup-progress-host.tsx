@@ -20,7 +20,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { Platform, ScrollView, useWindowDimensions, View } from "react-native";
 import Animated, {
@@ -40,7 +39,7 @@ import { FullWindowOverlay } from "react-native-screens";
 import { StyleSheet } from "react-native-unistyles";
 import { useStore } from "zustand";
 import { useFeedbackStore } from "@/app-shell/app-services";
-import { appStateVisibility } from "@/composition/app-visibility";
+import { useAppHidden } from "@/composition/app-visibility";
 import { startupCoveredBy, toastWindowOf } from "@/feedback/feedback-store";
 import { toastStyles } from "@/feedback/toast-styles";
 import { useStackOverflow } from "@/feedback/use-stack-overflow";
@@ -106,11 +105,7 @@ function StartupStack({
   const measured = useRef({ viewport: 0, content: 0 });
   const [heldSize, setHeldSize] = useState<{ viewport: number; content: number } | null>(null);
   const { startupAttempts, backgroundOperations } = useClientConnection();
-  const hidden = useSyncExternalStore(
-    appStateVisibility.subscribe,
-    appStateVisibility.isHidden,
-    appStateVisibility.isHidden,
-  );
+  const hidden = useAppHidden();
   const feedback = useFeedbackStore();
   const covered = useStore(feedback.store, startupCoveredBy);
   const toastStackHeight = useStore(feedback.store, (state) => state.toastStackHeight);

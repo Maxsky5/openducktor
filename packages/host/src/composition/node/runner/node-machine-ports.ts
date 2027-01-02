@@ -33,6 +33,7 @@ import { type LocalAttachmentPort } from "../../../ports/local-attachment-port";
 import { type OpenInToolsPort } from "../../../ports/open-in-tools-port";
 import type { RuntimeExecutableProbesByKind } from "../../../ports/runtime-executable-probe-port";
 import { type RuntimeHealthPort } from "../../../ports/runtime-health-port";
+import type { MachineResourcesPort } from "../../../ports/machine-resources-port";
 import type { ProcessInspectorPort } from "../../../ports/process-inspector-port";
 import { type SystemCommandPort } from "../../../ports/system-command-port";
 import { type TerminalPtyPort } from "../../../ports/terminal-pty-port";
@@ -43,9 +44,10 @@ import {
   type CreateNodeHostEnvironmentInput,
   type NodeHostEnvironment,
 } from "../shared/node-host-environment";
+import { createNativeMachineResources } from "../../../adapters/node/native-machine-resources";
+import { createProcessNativeLoader } from "../../../adapters/node/process-native-module";
 import {
   createNativeProcessInspector,
-  createProcessNativeLoader,
   createWindowsFileRevealer,
   createWindowsShellOpener,
 } from "../../../adapters/node/native-process-inspector";
@@ -69,6 +71,7 @@ export type NodeMachinePorts = {
   toolDiscovery: ToolDiscoveryPort;
   terminalPty: TerminalPtyPort;
   processInspector: ProcessInspectorPort;
+  machineResources: MachineResourcesPort;
   /** The processes of the shell around the host, such as the Electron helpers. */
   shellProcessIds: () => readonly number[];
   browserEngine: BrowserEnginePort;
@@ -98,6 +101,7 @@ export type CreateNodeHostDefaultPortsInput = CreateNodeHostEnvironmentInput & {
     localAttachments: LocalAttachmentPort;
     openInTools: OpenInToolsPort;
     processInspector: ProcessInspectorPort;
+    machineResources: MachineResourcesPort;
     /** The processes of the shell around the host. The Processes view never shows them. */
     shellProcessIds: () => readonly number[];
     runtimeExecutableProbes: RuntimeExecutableProbesByKind;
@@ -164,6 +168,7 @@ export const createNodeMachinePorts = (
           toolDiscovery,
           terminalPty: input.terminalPty,
           processInspector: input.processInspector ?? createNativeProcessInspector(processNative),
+          machineResources: input.machineResources ?? createNativeMachineResources(processNative),
           shellProcessIds: input.shellProcessIds ?? (() => []),
           browserAutomation: createPlaywrightBrowserAutomation(),
           worktreeFiles: createWorktreeFileAdapter(),

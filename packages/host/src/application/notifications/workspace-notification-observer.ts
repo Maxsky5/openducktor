@@ -161,6 +161,7 @@ export const createWorkspaceNotificationObserver = ({
         case "agent_studio_task":
         case "kanban_task":
         case "archived_workspace_session":
+        case "processes":
           return occurrence;
       }
 

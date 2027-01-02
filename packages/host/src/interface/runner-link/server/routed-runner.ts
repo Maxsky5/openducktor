@@ -13,6 +13,7 @@ import {
   MEDIA_PREVIEW_CAPABILITY,
   REMOTE_BROWSER_CAPABILITY,
   USAGE_SOURCES_CAPABILITY,
+  RUNNER_RESOURCES_CAPABILITY,
   REMOTE_MAX_REPLY_BYTES,
   isHostReadCommand,
   type HostCommandInputRecord,
@@ -95,6 +96,8 @@ const requiredCapabilities = (command: string, args: HostCommandInputRecord): re
       return [RUNNER_USAGE_WINDOW];
     case "usage_sources_list":
       return [USAGE_SOURCES_CAPABILITY];
+    case "runner_resources_read":
+      return [RUNNER_RESOURCES_CAPABILITY];
     case "live.startSession":
     case "live.forkSession":
       return args.sideChat ? [RUNNER_SIDE_CHAT_START_ID] : [];

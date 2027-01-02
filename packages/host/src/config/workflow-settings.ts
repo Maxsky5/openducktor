@@ -7,7 +7,7 @@ import {
   isRepositoryScopedId,
   isRepositoryScopedIdOf,
   parsePromptOverrideKey,
-  withSessionNotificationDefaults,
+  withOwnFieldNotificationDefaults,
   type AgentRoleDefinition,
   type AutopilotRule,
   type NotificationKindSetting,
@@ -183,7 +183,7 @@ const withNotificationDefaults = (
   notifications: NotificationSettings,
   workflowDefaults: Record<string, NotificationKindSetting>,
 ): NotificationSettings =>
-  withSessionNotificationDefaults({
+  withOwnFieldNotificationDefaults({
     ...notifications,
     kinds: {
       ...DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS,

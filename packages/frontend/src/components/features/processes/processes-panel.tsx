@@ -15,8 +15,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { RunnerStatus } from "@/components/features/runners/runner-picker";
 import { Button } from "@/components/ui/button";
+import { MachineRow } from "./machine-row";
 import { RunnerGroups } from "./runner-groups";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -174,9 +174,6 @@ const RunnerProcesses = memo(function RunnerProcesses({
           className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
           onChange={(event) => changeFilter(event.target.value)}
         />
-        {actions.showRunner && runners.length === 1 && runners[0] && (
-          <RunnerStatus runner={runners[0]} compact className="max-w-40" />
-        )}
         {filter ? (
           <Button
             type="button"
@@ -208,14 +205,9 @@ const RunnerProcesses = memo(function RunnerProcesses({
         )}
       >
         <div ref={listRef} onKeyDown={onListKeyDown} className="flex flex-col">
-          {waiting && allViews.length === 0 ? <ListSkeleton /> : null}
           {sections.map(({ runner, query, views: matches }) => (
-            <div key={runner.runnerId}>
-              {actions.showRunner && runners.length > 1 && (
-                <div className="px-3 py-1">
-                  <RunnerStatus runner={runner} compact />
-                </div>
-              )}
+            <div key={runner.runnerId} className="border-border/60 not-first:border-t">
+              <MachineRow runner={runner} showName={actions.showRunner} />
               {query.isError && (
                 <ReadFailure
                   error={query.error}
@@ -236,6 +228,7 @@ const RunnerProcesses = memo(function RunnerProcesses({
               />
             </div>
           ))}
+          {waiting && allViews.length === 0 ? <ListSkeleton /> : null}
           <EmptyStates
             issues={issues}
             ready={!waiting && queries.some((q) => !!q.data)}

@@ -1,10 +1,11 @@
 import { expect, mock, test } from "bun:test";
-import type {
-  RunnersListResult,
-  WorkspaceProcessList,
-  WorkspaceProcessStopRequest,
-  WorkspaceProcessStopResponse,
-  WorkspaceProcessStopResult,
+import {
+  type MachineResources,
+  type RunnersListResult,
+  type WorkspaceProcessList,
+  type WorkspaceProcessStopRequest,
+  type WorkspaceProcessStopResponse,
+  type WorkspaceProcessStopResult,
 } from "@openducktor/contracts";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
@@ -15,12 +16,19 @@ import { FloatingWindowLayer } from "@/components/ui/floating-window";
 import { WorkspaceScopeContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
-import { ProcessesProvider } from "./processes-context";
+import {
+  machineDiskFixture,
+  machineResourcesFixture,
+  memoryAlertFixture,
+} from "@openducktor/frontend-core/test-support/machine-resources-fixture";
+import { useState } from "react";
+import { ProcessesProvider, useProcessesRail } from "./processes-context";
 import { ProcessesFloatingWindow, ProcessesRailButton } from "./processes-surfaces";
 import { TaskServerPortsMenu } from "./task-server-links";
 import {
   TEST_RUNNER_ID,
   testRunnersList,
+  withRunnerResources,
   testTwoRunnerWorkspace,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -102,6 +110,17 @@ const processes = (): WorkspaceProcessList => ({
   ],
 });
 
+/** Opens the view as the **Open** action of a notification does. */
+function OpenProcessesButton() {
+  const rail = useProcessesRail();
+  const [reason, setReason] = useState<string | null>(null);
+  return (
+    <button type="button" onClick={() => setReason(rail?.openProcesses() ?? null)}>
+      Open from a notification {reason}
+    </button>
+  );
+}
+
 const mount = (
   input: {
     route?: string;
@@ -110,6 +129,7 @@ const mount = (
     list?: () => Promise<WorkspaceProcessList>;
     stop?: () => Promise<WorkspaceProcessStopResult>;
     runners?: () => Promise<RunnersListResult>;
+    resources?: (runnerId: string) => Promise<MachineResources>;
   } = {},
 ) => {
   const active = input.active ?? workspace;
@@ -122,12 +142,14 @@ const mount = (
       return { results: request.processRefs.map((processRef) => ({ processRef, result })) };
     },
   );
+  const runnerResourcesRead = mock(input.resources ?? (async () => machineResourcesFixture()));
   const openExternalUrl = mock(async (_runnerId: string, _url: string) => {});
   const connection = createTestClientConnection({
     client: {
       workspaceProcessesList,
       workspaceProcessStop,
       openExternalUrl,
+      runnerResourcesRead,
       runnersList: input.runners ?? (async () => testRunnersList()),
     },
   });
@@ -158,6 +180,7 @@ const mount = (
                   <TaskServerPortsMenu taskId="task-2" />
                 </header>
                 <ProcessesFloatingWindow />
+                <OpenProcessesButton />
               </ProcessesProvider>
             </FloatingWindowLayer>
           </WorkspaceScopeContext.Provider>
@@ -178,6 +201,7 @@ const mount = (
     workspaceProcessesList,
     workspaceProcessStop,
     openExternalUrl,
+    runnerResourcesRead,
   };
 };
 
@@ -504,4 +528,116 @@ test("clears the filter with the first Escape and closes the flyout with the nex
   expect(view.getByRole("dialog", { name: "Processes" })).toBeTruthy();
   fireEvent.keyDown(filter, { key: "Escape" });
   await waitFor(() => expect(view.queryByRole("dialog", { name: "Processes" })).toBeNull());
+});
+
+test("shows the resources of the machine above an empty list, and a filter keeps them", async () => {
+  const { view } = mount({
+    runners: async () => withRunnerResources(),
+    list: async () => ({ groups: [], issues: [] }),
+  });
+  fireEvent.click(await view.findByRole("button", { name: "Processes" }));
+  const flyout = await view.findByRole("dialog", { name: "Processes" });
+  const resources = await within(flyout).findByRole("list", { name: "Resources of This computer" });
+  await waitFor(() => expect(resources.textContent).toBe("CPU62%Memory21 / 32 GBDisk452 / 500 GB"));
+  expect(await within(flyout).findByText("No running processes")).toBeTruthy();
+  fireEvent.change(within(flyout).getByRole("textbox", { name: "Filter processes" }), {
+    target: { value: "nothing" },
+  });
+  expect(within(flyout).getByRole("list", { name: "Resources of This computer" })).toBeTruthy();
+});
+
+test("reads the resources at once when the view opens", async () => {
+  const { openFlyout, runnerResourcesRead, view } = mount({
+    runners: async () => withRunnerResources(),
+  });
+  await view.findByRole("button", { name: "Processes, 2 commands running" });
+  await waitFor(() => expect(runnerResourcesRead).toHaveBeenCalledTimes(1));
+  await openFlyout();
+  // The next timed read comes 2 seconds after this one.
+  await waitFor(() => expect(runnerResourcesRead).toHaveBeenCalledTimes(2));
+});
+
+test("reads the resources when the pointer reaches the rail button, before the view opens", async () => {
+  const { runnerResourcesRead, view } = mount({ runners: async () => withRunnerResources() });
+  const button = await view.findByRole("button", { name: "Processes, 2 commands running" });
+  await waitFor(() => expect(runnerResourcesRead).toHaveBeenCalledTimes(1));
+  fireEvent.pointerEnter(button);
+  await waitFor(() => expect(runnerResourcesRead).toHaveBeenCalledTimes(2));
+  expect(view.queryByRole("dialog")).toBeNull();
+});
+
+test("opens the line of a machine to show each resource and every disk", async () => {
+  const { view, openFlyout } = mount({
+    runners: async () => withRunnerResources(),
+    resources: async () =>
+      machineResourcesFixture({
+        disks: [machineDiskFixture("C:", 90), machineDiskFixture("D:", 20)],
+      }),
+  });
+  await view.findByRole("button", { name: "Processes, 2 commands running" });
+  const flyout = await openFlyout();
+  // The closed line shows the fullest disk only.
+  expect(await within(flyout).findByText("480")).toBeTruthy();
+  expect(within(flyout).queryByText("410")).toBeNull();
+  const details = within(flyout).getByRole("button", {
+    name: "Resource details of This computer",
+  });
+  fireEvent.click(details);
+  expect(details.getAttribute("aria-expanded")).toBe("true");
+  expect(within(flyout).getByText("410")).toBeTruthy();
+  // The values move to their own lines, so none shows twice.
+  expect(within(flyout).getAllByText("480")).toHaveLength(1);
+});
+
+test("marks the rail button until the user sees the problem in the view", async () => {
+  const { list, checkouts, remote } = testTwoRunnerWorkspace();
+  const { view } = mount({
+    active: { ...workspace, checkouts },
+    runners: async () => withRunnerResources(list),
+    resources: async (runnerId) =>
+      machineResourcesFixture({
+        alerts: runnerId === remote.runnerId ? [] : [memoryAlertFixture()],
+      }),
+  });
+  const marked = await view.findByRole("button", {
+    name: "Processes, 4 commands running. This computer is low on memory.",
+  });
+  expect(marked.title).toContain("This computer is low on memory.");
+  expect(view.getByTestId("processes-resource-alert")).toBeTruthy();
+
+  fireEvent.click(marked);
+  const flyout = await view.findByRole("dialog", { name: "Processes" });
+  // The measure shows its alert, also to a screen reader.
+  const resources = await within(flyout).findByRole("list", { name: "Resources of This computer" });
+  expect(within(resources).getByText("This computer is low on memory.")).toBeTruthy();
+
+  fireEvent.click(within(flyout).getByRole("button", { name: "Close processes" }));
+  expect(await view.findByRole("button", { name: "Processes, 4 commands running" })).toBeTruthy();
+  expect(view.queryByTestId("processes-resource-alert")).toBeNull();
+});
+
+test("tells to update a runner that does not give its resources", async () => {
+  const { openFlyout } = mount();
+  const flyout = await openFlyout();
+  expect(within(flyout).getByText("Update OpenDucktor to see resources.")).toBeTruthy();
+});
+
+test("a notification opens the view and never closes it", async () => {
+  const { view } = mount();
+  await view.findByRole("button", { name: "Processes, 2 commands running" });
+  const open = view.getByRole("button", { name: /Open from a notification/ });
+  fireEvent.click(open);
+  expect(await view.findByRole("dialog", { name: "Processes" })).toBeTruthy();
+  fireEvent.click(open);
+  expect(view.getByRole("dialog", { name: "Processes" })).toBeTruthy();
+});
+
+test("a notification gives the reason when no machine is covered", async () => {
+  const list = testRunnersList();
+  list.runners[0]!.status = "offline";
+  const { view } = mount({ runners: async () => list });
+  await view.findByTitle("Runner offline. Reconnect This computer to continue.");
+  fireEvent.click(view.getByRole("button", { name: /Open from a notification/ }));
+  expect(view.getByText(/Runner offline\. Reconnect This computer/)).toBeTruthy();
+  expect(view.queryByRole("dialog")).toBeNull();
 });

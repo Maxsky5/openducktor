@@ -8,7 +8,7 @@ OpenDucktor stores shared workspace data and settings in `<config-root>/database
 |---|---|
 | `database.sqlite` | Workspaces and runner bindings, runner registrations and proof hashes, replay cursors, tasks, session records, handoffs, turns, subagents, snoozes, queues, workflows, roles, prompts, policies, Git defaults, workspace environment, host identity and remote access settings. |
 | `runner.sqlite` | Runner identity and server binding, checkouts, trust, worktree settings, branch claims, runner overrides, runtime profiles, journal counter and pending facts. |
-| `config.json` | Theme, appearance, chat, Kanban, general UI, notifications with `notifications.snoozeEnded`, reusable prompts, runner and profile model favorites, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
+| `config.json` | Theme, appearance, chat, Kanban, general UI, notifications with `notifications.snoozeEnded` and `notifications.runnerResourcesLow`, reusable prompts, runner and profile model favorites, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
 | `usage-index.sqlite` | A disposable cache of the native runtime history and the last downloaded API rates for the Usage page. Deleting it costs one rebuild. See [Usage](usage.md#index). |
 | Existing external files | Asset bytes and owner markers, worktrees, browser permissions and saved tabs, MCP discovery, logs, Electron profiles, and keychain secrets. |
 | Files of a registered checkout | The shared settings in `.openducktor.json` and the shared workflows in `.openducktor/workflows`. The team edits them through Git. See [Shared repository files](#shared-repository-files). |
@@ -128,6 +128,8 @@ Migration `0017_session_snoozes` adds the `session_snoozes` table. Each row snoo
 - The host deletes a row at its wake time, when the session needs the user, and when the conversation leaves the session list. It does not change the task, the saved session records, or the runtime.
 
 `notifications.snoozeEnded` in `config.json` holds the **Snooze ended** setting. It is not a key of `notifications.kinds`, because an older client rejects an unknown key there. When the field is missing, a read adds the default: enabled, with in-app and OS delivery and the global sound.
+
+`notifications.runnerResourcesLow` holds the **Runner low on memory or disk** setting in the same way. Its default is enabled, with in-app delivery and the global sound. An older version of OpenDucktor refuses a `config.json` with this field, so restore the `config.json` of that version before you run it.
 
 ### OpenDucktor subagents
 

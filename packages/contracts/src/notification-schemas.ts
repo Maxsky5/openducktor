@@ -27,6 +27,9 @@ export const SESSION_NOTIFICATION_KIND_VALUES = [
   "session.auto_archive_blocked",
 ] as const;
 
+/** Notifications of the machine of a runner. They have their own settings field too. */
+export const RUNNER_NOTIFICATION_KIND_VALUES = ["runner.resources_low"] as const;
+
 export const NOTIFICATION_CUE_VALUES = [
   "chime",
   "sparkle",
@@ -61,10 +64,12 @@ export const notificationKindSchema = z.union([
   workflowNotificationKindSchema,
 ]);
 export const sessionNotificationKindSchema = z.enum(SESSION_NOTIFICATION_KIND_VALUES);
-/** The kind of a notification occurrence: a kind of `kinds`, or a session kind. */
+export const runnerNotificationKindSchema = z.enum(RUNNER_NOTIFICATION_KIND_VALUES);
+/** The kind of a notification occurrence: a kind of `kinds`, a session kind, or a runner kind. */
 export const notificationOccurrenceKindSchema = z.union([
   notificationKindSchema,
   sessionNotificationKindSchema,
+  runnerNotificationKindSchema,
 ]);
 export const notificationCueSchema = z.enum(NOTIFICATION_CUE_VALUES);
 export const notificationTargetSchema = z.enum(NOTIFICATION_TARGET_VALUES);
@@ -81,6 +86,7 @@ export type TaskNotificationKind = z.infer<typeof taskNotificationKindSchema>;
 export type WorkflowNotificationKind = z.infer<typeof workflowNotificationKindSchema>;
 export type NotificationKind = z.infer<typeof notificationKindSchema>;
 export type SessionNotificationKind = z.infer<typeof sessionNotificationKindSchema>;
+export type RunnerNotificationKind = z.infer<typeof runnerNotificationKindSchema>;
 export type NotificationOccurrenceKind = z.infer<typeof notificationOccurrenceKindSchema>;
 export type NotificationCue = z.infer<typeof notificationCueSchema>;
 export type NotificationTarget = z.infer<typeof notificationTargetSchema>;
@@ -110,10 +116,10 @@ export const DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS = {
 } satisfies Record<TaskNotificationKind, NotificationKindSetting>;
 
 /**
- * The settings field and the default of each session rule. A config from before a rule has no field
+ * The settings field and the default of each rule outside `kinds`. A config from before a rule has no field
  * for it, so the host adds the default when it reads the settings.
  */
-export const SESSION_NOTIFICATION_RULES = {
+export const OWN_FIELD_NOTIFICATION_RULES = {
   "session.snooze_ended": {
     field: "snoozeEnded",
     default: { enabled: true, target: "both", sound: "inherit" },
@@ -126,10 +132,17 @@ export const SESSION_NOTIFICATION_RULES = {
     field: "sessionAutoArchiveBlocked",
     default: { enabled: true, target: "both", sound: "inherit" },
   },
+  "runner.resources_low": {
+    field: "runnerResourcesLow",
+    default: { enabled: true, target: "in_app", sound: "inherit" },
+  },
 } as const satisfies Record<
-  SessionNotificationKind,
+  OwnFieldNotificationKind,
   { field: string; default: NotificationKindSetting }
 >;
+
+/** The kinds whose setting has its own field. */
+export type OwnFieldNotificationKind = SessionNotificationKind | RunnerNotificationKind;
 
 /** The host adds the workflow kinds of the workflow and rejects other workflow kinds. */
 const notificationKindSettingsSchema = z
@@ -154,22 +167,24 @@ export const notificationSettingsSchema = z
     sessionAutoArchived: notificationKindSettingSchema.optional(),
     /** The **Session not archived** setting. A host without session pull requests has no field. */
     sessionAutoArchiveBlocked: notificationKindSettingSchema.optional(),
+    /** The **Runner low on memory or disk** setting. A host without runner resources has no field. */
+    runnerResourcesLow: notificationKindSettingSchema.optional(),
   })
   .default(() => createDefaultNotificationSettings());
 export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
 
-/** The settings with the default of each session rule that they lack. */
-export function withSessionNotificationDefaults(
+/** The settings with the default of each rule outside `kinds` that they lack. */
+export function withOwnFieldNotificationDefaults(
   settings: NotificationSettings,
 ): NotificationSettings {
   const complete = { ...settings };
-  for (const rule of Object.values(SESSION_NOTIFICATION_RULES))
+  for (const rule of Object.values(OWN_FIELD_NOTIFICATION_RULES))
     complete[rule.field] ??= { ...rule.default };
   return complete;
 }
 
 export function createDefaultNotificationSettings(): NotificationSettings {
-  return withSessionNotificationDefaults({
+  return withOwnFieldNotificationDefaults({
     globalCue: "chime",
     volumePercent: 30,
     osFocus: "suppress_if_focused",
@@ -183,15 +198,18 @@ export function createDefaultNotificationSettings(): NotificationSettings {
 
 export const isSessionNotificationKind = (
   kind: NotificationOccurrenceKind,
-): kind is SessionNotificationKind => Object.hasOwn(SESSION_NOTIFICATION_RULES, kind);
+): kind is SessionNotificationKind => sessionNotificationKindSchema.safeParse(kind).success;
 
-/** The setting of one occurrence kind. A session kind reads its own field. */
+const hasOwnField = (kind: NotificationOccurrenceKind): kind is OwnFieldNotificationKind =>
+  Object.hasOwn(OWN_FIELD_NOTIFICATION_RULES, kind);
+
+/** The setting of one occurrence kind. A session or runner kind reads its own field. */
 export function notificationKindSettingOf(
   settings: NotificationSettings,
   kind: NotificationOccurrenceKind,
 ): NotificationKindSetting | undefined {
-  return isSessionNotificationKind(kind)
-    ? settings[SESSION_NOTIFICATION_RULES[kind].field]
+  return hasOwnField(kind)
+    ? settings[OWN_FIELD_NOTIFICATION_RULES[kind].field]
     : settings.kinds[kind];
 }
 
@@ -252,6 +270,8 @@ export const notificationNavigationTargetSchema = z.discriminatedUnion("type", [
     ...notificationRepoTargetFields,
     sessionId: withMaxUtf16Length(z.string().trim().min(1), 128),
   }),
+  /** Opens the Processes view, which shows the resources of each machine. */
+  z.strictObject({ type: z.literal("processes") }),
 ]);
 export type NotificationNavigationTarget = z.infer<typeof notificationNavigationTargetSchema>;
 

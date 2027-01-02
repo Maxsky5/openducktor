@@ -31,6 +31,7 @@ import type { FloatingWindowRect } from "@/components/ui/floating-window";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { useOpenExternalUrl } from "@/lib/open-external-url";
 import { useWorkspaceScope } from "@/state/app-state-provider";
+import { AmbientResourceRead } from "./resource-alerts";
 
 /** Closed, open as a flyout beside the rail, or detached as a window that floats over the app. */
 type ProcessesView = "closed" | "flyout" | "floating";
@@ -62,6 +63,8 @@ export type ProcessesActions = {
  * offline, so the other buttons of the rail do not move.
  */
 type ProcessesRail = Pick<ProcessesActions, "toggleProcesses" | "closeProcesses" | "detach"> & {
+  /** Opens the view, or gives the reason why it cannot open. It never closes an open view. */
+  openProcesses(): string | null;
   /** Why the view cannot open. Null while the workspace and its runner load: it opens after them. */
   unavailable: string | null;
 };
@@ -227,9 +230,26 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
   );
   const unavailable =
     !runners.length && activeWorkspace && !choice.isPending ? choice.reason : null;
+  // While the runners load, the view opens after them.
+  const closedReason =
+    runners.length || choice.isPending
+      ? null
+      : (unavailable ?? "Connect a runner with a repository of an open workspace.");
   const rail = useMemo(
-    () => (supported ? { unavailable, toggleProcesses, closeProcesses, detach } : null),
-    [supported, unavailable, toggleProcesses, closeProcesses, detach],
+    () =>
+      supported
+        ? {
+            unavailable,
+            toggleProcesses,
+            closeProcesses,
+            detach,
+            openProcesses: () => {
+              if (closedReason === null) setOpen(true);
+              return closedReason;
+            },
+          }
+        : null,
+    [supported, unavailable, closedReason, toggleProcesses, closeProcesses, detach],
   );
   const viewState = useMemo(() => ({ view, focus }), [view, focus]);
   const placement = useMemo(
@@ -243,6 +263,9 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
           <PlacementContext value={placement}>
             {runners.map(({ runnerId }) => (
               <LiveProcessRead key={runnerId} runnerId={runnerId} open={view !== "closed"} />
+            ))}
+            {runners.map(({ runnerId }) => (
+              <AmbientResourceRead key={runnerId} runnerId={runnerId} />
             ))}
             {children}
           </PlacementContext>

@@ -51,6 +51,8 @@ export type NotificationNavigationDependencies<Workspace extends { workspaceId: 
   openArchivedSession: (workspace: Workspace, sessionId: string) => void;
   reportStale: (message: string) => void;
   openSettings(): void;
+  /** Opens the Processes view, or gives the reason why it cannot open. */
+  openProcesses(): string | null;
   beforeNavigate?: (selectWorkspace: () => Promise<void>) => Promise<boolean>;
 };
 
@@ -60,6 +62,11 @@ export const navigateToNotificationTarget = async <Workspace extends { workspace
 ): Promise<void> => {
   if (target.type === "notification_settings") {
     dependencies.openSettings();
+    return;
+  }
+  if (target.type === "processes") {
+    const reason = dependencies.openProcesses();
+    if (reason !== null) dependencies.reportStale(reason);
     return;
   }
   const workspace = dependencies.workspaces.find(
@@ -160,7 +167,7 @@ export const navigateToNotificationTarget = async <Workspace extends { workspace
 const notificationTargetContentKind = (
   target: Exclude<
     NotificationNavigationTarget,
-    { type: "notification_settings" | "archived_workspace_session" }
+    { type: "notification_settings" | "processes" | "archived_workspace_session" }
   >,
 ): SessionsPageKind | null => {
   if (target.type === "kanban_task") return null;
@@ -179,7 +186,8 @@ export const notificationTargetReplacesContent = (
   activeWorkspaceId: string | null,
   visibleKind: SessionsPageKind | null,
 ): boolean => {
-  if (target.type === "notification_settings" || visibleKind === null) return false;
+  if (target.type === "notification_settings" || target.type === "processes") return false;
+  if (visibleKind === null) return false;
   // Archived sessions opens a dialog over the current content.
   if (target.type === "archived_workspace_session") return target.workspaceId !== activeWorkspaceId;
   return (

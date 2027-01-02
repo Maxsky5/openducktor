@@ -113,6 +113,38 @@ describe("process native module input", () => {
   });
 });
 
+describe("machine resources", () => {
+  test("reads the load of the machine", async () => {
+    const first = await native.readMachineLoad();
+    expect(first.memory.value?.availableBytes).toBeGreaterThan(0);
+    expect(first.memory.value?.totalBytes).toBeGreaterThan(first.memory.value?.availableBytes ?? 0);
+    expect(first.cpuTicks.value?.total).toBeGreaterThan(first.cpuTicks.value?.busy ?? 0);
+    const sources = new Map([
+      ["linux", "linux_psi"],
+      ["darwin", "macos_level"],
+      ["win32", "windows_commit"],
+    ]);
+    // A Linux kernel can run without pressure stall information. The fact then gives the reason.
+    const { value, error } = first.memoryPressure;
+    if (value) expect<string>(value.source).toBe(sources.get(process.platform) ?? "");
+    else expect(error).toContain("pressure");
+  });
+
+  test("gives folders of one volume the same identity, and null for a missing folder", async () => {
+    const directory = realpathSync(mkdtempSync(path.join(tmpdir(), "odt-volume-")));
+    directories.push(directory);
+    const [parent, child, missing] = await Promise.all([
+      native.readVolume(path.dirname(directory)),
+      native.readVolume(directory),
+      native.readVolume(path.join(directory, "missing")),
+    ]);
+    expect(child?.id).toBe(parent?.id);
+    expect(child?.name).toBeTruthy();
+    expect(child?.totalBytes).toBeGreaterThanOrEqual(child?.freeBytes ?? Number.NaN);
+    expect(missing).toBeNull();
+  });
+});
+
 describe("macOS page hit clips", () => {
   // The checks need real AppKit views on the main thread of their own process, so the test builds
   // and runs `macos_page_hits_test.m` with the hook.

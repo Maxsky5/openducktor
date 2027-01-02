@@ -2,6 +2,7 @@
 //! omits each field whose value is `None`. `src/index.ts` declares the same shapes.
 
 use napi_derive::napi;
+use std::io;
 use std::net::IpAddr;
 
 /// One live process. `identity` is a lossless decimal value that is unique for the process
@@ -122,6 +123,122 @@ pub enum StopMode {
   Pid,
 }
 
+/// The time of all processors since the system started, in units of the system.
+#[napi(object)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeCpuTicks {
+  pub busy: i64,
+  pub total: i64,
+}
+
+/// Exactly one field has a value, as in each `Fact` struct.
+#[napi(object)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CpuTicksFact {
+  pub value: Option<NativeCpuTicks>,
+  pub error: Option<String>,
+}
+
+/// The physical memory. `available_bytes` includes what the system can reclaim at once.
+#[napi(object)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeMemory {
+  pub total_bytes: i64,
+  pub available_bytes: i64,
+}
+
+#[napi(object)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemoryFact {
+  pub value: Option<NativeMemory>,
+  pub error: Option<String>,
+}
+
+/// The memory pressure signal of the system.
+#[napi(discriminant = "source", discriminant_case = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NativeMemoryPressure {
+  /// The share of the last 10 seconds, in percent, in which all active processes waited for memory.
+  LinuxPsi { full_avg10: f64 },
+  /// 1 for normal, 2 for warning, and 4 for critical.
+  MacosLevel { level: u32 },
+  /// The memory that Windows can still commit.
+  WindowsCommit { available_commit_bytes: i64 },
+}
+
+#[napi(object)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MemoryPressureFact {
+  pub value: Option<NativeMemoryPressure>,
+  pub error: Option<String>,
+}
+
+#[napi(object)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct NativeMachineLoad {
+  pub cpu_ticks: CpuTicksFact,
+  pub memory: MemoryFact,
+  pub memory_pressure: MemoryPressureFact,
+}
+
+/// The volume that holds a folder, with the space that the host account can use.
+#[napi(object)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeVolume {
+  pub id: String,
+  pub name: String,
+  pub free_bytes: i64,
+  pub total_bytes: i64,
+}
+
+/// Splits a result into the value and the error text of a `Fact` struct.
+fn fact<T>(what: &str, result: io::Result<T>) -> (Option<T>, Option<String>) {
+  match result {
+    Ok(value) => (Some(value), None),
+    Err(error) => (None, Some(format!("The system did not report {what}: {error}"))),
+  }
+}
+
+impl NativeMachineLoad {
+  pub(crate) fn new(
+    cpu: io::Result<NativeCpuTicks>,
+    memory: io::Result<NativeMemory>,
+    pressure: io::Result<NativeMemoryPressure>,
+  ) -> Self {
+    let (cpu_value, cpu_error) = fact("the CPU time", cpu);
+    let (memory_value, memory_error) = fact("its memory", memory);
+    let (pressure_value, pressure_error) = fact("its memory pressure", pressure);
+    Self {
+      cpu_ticks: CpuTicksFact {
+        value: cpu_value,
+        error: cpu_error,
+      },
+      memory: MemoryFact {
+        value: memory_value,
+        error: memory_error,
+      },
+      memory_pressure: MemoryPressureFact {
+        value: pressure_value,
+        error: pressure_error,
+      },
+    }
+  }
+}
+
+/// A system count as the integer that crosses the boundary.
+pub(crate) fn count(value: u64) -> i64 {
+  i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+/// The largest integer that a JavaScript number holds exactly.
+const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+
+/// A size in bytes, at most the largest exact integer of JavaScript. Some network file systems
+/// report more, such as Amazon EFS with 8 EiB.
+pub(crate) fn byte_count(value: u64) -> i64 {
+  count(value).min(MAX_SAFE_INTEGER)
+}
+
 impl NativeListener {
   pub(crate) fn new(address: IpAddr, port: u16) -> Self {
     Self {
@@ -192,5 +309,16 @@ impl NativeStopRequest {
       "The process now runs another executable."
     };
     NativeStopOutcome::with(StopOutcomeKind::Changed, message)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::{MAX_SAFE_INTEGER, byte_count};
+
+  #[test]
+  fn limits_the_size_of_an_elastic_file_system() {
+    assert_eq!(byte_count(1 << 63), MAX_SAFE_INTEGER);
+    assert_eq!(byte_count(1 << 50), 1 << 50);
   }
 }

@@ -68,6 +68,29 @@ export type NativePageHitRect = { x: number; y: number; width: number; height: n
 /** A browser page view and the part of it that the user sees. */
 export type NativePageHitClip = { page: NativePageHitRect; visible: NativePageHitRect };
 
+/** One system fact, or the reason why the system did not report it. */
+export type NativeFact<Value> =
+  | { value: Value; error?: undefined }
+  | { error: string; value?: undefined };
+
+export type NativeMachineLoad = {
+  /** The time of all processors since the system started, in units of the system. */
+  cpuTicks: NativeFact<{ busy: number; total: number }>;
+  /** `availableBytes` includes what the system can reclaim at once, such as its file cache. */
+  memory: NativeFact<{ totalBytes: number; availableBytes: number }>;
+  memoryPressure: NativeFact<
+    /** The percentage of the last 10 seconds in which all active processes waited for memory. */
+    | { source: "linux_psi"; fullAvg10: number }
+    /** 1 for normal, 2 for warning, and 4 for critical. */
+    | { source: "macos_level"; level: number }
+    /** The memory that Windows can still commit. */
+    | { source: "windows_commit"; availableCommitBytes: number }
+  >;
+};
+
+/** The volume that holds a folder, with the space that the host account can use. */
+export type NativeVolume = { id: string; name: string; freeBytes: number; totalBytes: number };
+
 /** The functions of the native module. It omits object fields that have no value. */
 export type ProcessNativeModule = {
   listProcesses(): Promise<NativeProcess[]>;
@@ -76,6 +99,14 @@ export type ProcessNativeModule = {
   /** Reads what the standard input of each instance reads from. */
   readStandardInputs(targets: NativeProcessTarget[]): Promise<NativeStandardInput[]>;
   stopMode(): "instance" | "pid";
+  readMachineLoad(): Promise<NativeMachineLoad>;
+  /**
+   * Null when the folder does not exist. Each read has its own thread, so a disk that does not
+   * answer only delays its own promise.
+   */
+  readVolume(path: string): Promise<NativeVolume | null>;
+  /** The mount folders of the Windows drives in WSL, or null on any other system. */
+  listWslDrives(): Promise<string[] | null>;
   /** Opens a URL or a file with `ShellExecuteExW`. It fails on other systems. */
   openUrl(url: string): Promise<void>;
   /** Shows a file selected in File Explorer with `SHOpenFolderAndSelectItems`. Windows only. */

@@ -1,4 +1,6 @@
 import { RunnerName } from "@/components/features/runners/runner-owner";
+import { SessionRunnerResources } from "@/components/features/runners/runner-resources";
+import { useResourcesRefresh } from "@openducktor/frontend-core/queries/runner-resources";
 import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import { SessionChildRows } from "@/features/session-panels/session-child-list";
 import { SessionSubagentDetails } from "@/features/session-panels/session-subagent-details";
@@ -567,6 +569,21 @@ function ContextWindowMeter({
   );
 }
 
+/** What the session uses: the machine that runs it, and the context window. */
+function SessionMeters({
+  runnerId,
+  contextUsage,
+}: Pick<SessionDetailsOverlayProps, "runnerId" | "contextUsage">): ReactElement {
+  return (
+    <>
+      {runnerId ? <SessionRunnerResources runnerId={runnerId} /> : null}
+      {contextUsage && contextUsage.totalTokens > 0 ? (
+        <ContextWindowMeter contextUsage={contextUsage} />
+      ) : null}
+    </>
+  );
+}
+
 function SessionDetailsInspectorIcon({ className }: { className?: string }): ReactElement {
   return (
     <svg
@@ -650,9 +667,11 @@ export function SessionDetailsOverlay({
   const mcpSupported = useSessionMcpCapability();
   const hasNotices =
     mcp?.mode === "readonly" && mcp.mcpNotices !== undefined && mcp.mcpNotices.length > 0;
+  const refreshResources = useResourcesRefresh();
   const handlePrefetch = useCallback(() => {
     prefetchSessionMcp(queryClient, mcp, mcpSupported);
-  }, [mcp, mcpSupported, queryClient]);
+    refreshResources();
+  }, [mcp, mcpSupported, queryClient, refreshResources]);
   const handleOpenDiffs = onOpenDiffs
     ? () => {
         setOpen(false);
@@ -735,9 +754,7 @@ export function SessionDetailsOverlay({
             <SessionMcpInlineSection mcp={mcp} open={open} onNavigateAway={() => setOpen(false)} />
           ) : null}
 
-          {contextUsage && contextUsage.totalTokens > 0 ? (
-            <ContextWindowMeter contextUsage={contextUsage} />
-          ) : null}
+          <SessionMeters runnerId={runnerId} contextUsage={contextUsage} />
         </div>
       </PopoverContent>
     </Popover>

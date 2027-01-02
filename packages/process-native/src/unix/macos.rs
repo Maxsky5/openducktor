@@ -56,7 +56,7 @@ unsafe extern "C" {
 }
 
 /// Text from a fixed C character buffer that ends with a NUL byte or at its end.
-fn c_text(chars: &[c_char]) -> String {
+pub(super) fn c_text(chars: &[c_char]) -> String {
   let len = chars.iter().position(|char| *char == 0).unwrap_or(chars.len());
   let slice = chars.get(..len).unwrap_or(&[]);
   // SAFETY: `c_char` has the same size and alignment (1 byte) as `u8`, and `slice` is valid for `len` bytes.
