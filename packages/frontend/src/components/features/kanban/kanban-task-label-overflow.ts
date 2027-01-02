@@ -1,4 +1,4 @@
-import { KANBAN_CARD_CONTENT_WIDTH_PX, KANBAN_LABEL_ROW_GAP_PX } from "./kanban-layout";
+import { KANBAN_LABEL_ROW_GAP_PX } from "./kanban-layout";
 
 const LABEL_CHIP_ICON_AND_GAP_PX = 18;
 const LABEL_CHIP_HORIZONTAL_PADDING_PX = 20;
@@ -8,7 +8,7 @@ const LABEL_CHIP_BASE_WIDTH_PX =
 const OVERFLOW_CHIP_HORIZONTAL_PADDING_PX = 20;
 const OVERFLOW_CHIP_BORDER_PX = 2;
 const OVERFLOW_CHIP_BASE_WIDTH_PX = OVERFLOW_CHIP_HORIZONTAL_PADDING_PX + OVERFLOW_CHIP_BORDER_PX;
-const MEASURE_ROOT_STYLE =
+const MEASURE_STYLE =
   "position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none;white-space:nowrap;";
 
 // Keep these utility classes aligned with TaskLabelChip's text styles.
@@ -16,7 +16,7 @@ const LABEL_TEXT_CLASS = "text-[11px] font-medium whitespace-nowrap";
 const OVERFLOW_TEXT_CLASS = "text-[11px] font-semibold whitespace-nowrap";
 
 type ResolveTaskLabelOverflowOptions = {
-  availableWidthPx?: number;
+  availableWidthPx: number;
   gapPx?: number;
   measureLabelWidth?: (label: string) => number;
   measureOverflowWidth?: (hiddenCount: number) => number;
@@ -27,61 +27,39 @@ type TaskLabelOverflowResult = {
   hiddenLabels: string[];
 };
 
-type TextMeasureElements = {
-  label: HTMLSpanElement;
-  overflow: HTMLSpanElement;
-};
-
-let textMeasureElements: TextMeasureElements | undefined;
+let measureElement: HTMLSpanElement | undefined;
 const measuredTextWidthCache = new Map<string, number>();
 
-const getTextMeasureElements = (): TextMeasureElements => {
-  if (textMeasureElements !== undefined) {
-    return textMeasureElements;
-  }
-
-  const root = document.createElement("div");
-  root.setAttribute("style", MEASURE_ROOT_STYLE);
-
-  const label = document.createElement("span");
-  label.className = LABEL_TEXT_CLASS;
-  root.appendChild(label);
-
-  const overflow = document.createElement("span");
-  overflow.className = OVERFLOW_TEXT_CLASS;
-  root.appendChild(overflow);
-
-  (document.body ?? document.documentElement).appendChild(root);
-  textMeasureElements = { label, overflow };
-  return textMeasureElements;
-};
-
-const measureTextWidth = ({ text, kind }: { text: string; kind: "label" | "overflow" }): number => {
-  const cacheKey = `${kind}:${text}`;
+/** The width of a text in one line with the text styles of `className`. */
+export const measureTextWidth = (text: string, className: string): number => {
+  const cacheKey = `${className}:${text}`;
   const cachedWidth = measuredTextWidthCache.get(cacheKey);
-  if (cachedWidth !== undefined) {
-    return cachedWidth;
-  }
+  if (cachedWidth !== undefined) return cachedWidth;
 
-  const target = getTextMeasureElements()[kind];
-  target.textContent = text;
-  const width = Math.ceil(target.getBoundingClientRect().width);
+  if (!measureElement) {
+    measureElement = document.createElement("span");
+    measureElement.setAttribute("style", MEASURE_STYLE);
+    (document.body ?? document.documentElement).appendChild(measureElement);
+  }
+  measureElement.className = className;
+  measureElement.textContent = text;
+  const width = Math.ceil(measureElement.getBoundingClientRect().width);
   measuredTextWidthCache.set(cacheKey, width);
   return width;
 };
 
 const defaultMeasureLabelWidth = (label: string): number =>
-  LABEL_CHIP_BASE_WIDTH_PX + measureTextWidth({ text: label, kind: "label" });
+  LABEL_CHIP_BASE_WIDTH_PX + measureTextWidth(label, LABEL_TEXT_CLASS);
 
 const defaultMeasureOverflowWidth = (hiddenCount: number): number =>
-  OVERFLOW_CHIP_BASE_WIDTH_PX + measureTextWidth({ text: `+${hiddenCount}`, kind: "overflow" });
+  OVERFLOW_CHIP_BASE_WIDTH_PX + measureTextWidth(`+${hiddenCount}`, OVERFLOW_TEXT_CLASS);
 
 export const resolveTaskLabelOverflow = (
   labels: string[],
-  options: ResolveTaskLabelOverflowOptions = {},
+  options: ResolveTaskLabelOverflowOptions,
 ): TaskLabelOverflowResult => {
   const {
-    availableWidthPx = KANBAN_CARD_CONTENT_WIDTH_PX,
+    availableWidthPx,
     gapPx = KANBAN_LABEL_ROW_GAP_PX,
     measureLabelWidth = defaultMeasureLabelWidth,
     measureOverflowWidth = defaultMeasureOverflowWidth,

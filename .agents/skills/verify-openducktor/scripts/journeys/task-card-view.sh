@@ -4,9 +4,9 @@
 pick_seeded_workspace
 HEADER_VIEW='main [role=radiogroup][aria-label="Task card view"]'
 SETTINGS_VIEW='[role=dialog] [role=radiogroup][aria-labelledby="kanban-task-card-view-label"]'
-# A compact card shows its issue type as an icon button. A normal card shows it as a text badge.
+# A normal card shows the short task ID. A compact card shows only its copy button.
 JS_CARDS="[...document.querySelectorAll('article[data-kanban-task-id]')]"
-JS_COMPACT_CARD="(card) => !!card.querySelector('button[aria-label^=\"Issue type: \"]')"
+JS_COMPACT_CARD="(card) => ![...card.querySelectorAll('span')].some((span) => span.textContent === card.dataset.kanbanTaskId.split('-').pop())"
 
 # Prints <cards>|<compact cards>|<average card height in px> of the open board.
 card_state() {

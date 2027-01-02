@@ -51,30 +51,35 @@ export const PRIORITY_STYLES = {
   0: {
     ...PRIORITY_LABELS[0],
     dotClassName: "bg-rose-500",
+    barsClassName: "text-rose-500",
     badgeClassName:
       "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/(--chip-edge) dark:bg-rose-500/(--chip-fill) dark:text-rose-300",
   },
   1: {
     ...PRIORITY_LABELS[1],
     dotClassName: "bg-orange-500",
+    barsClassName: "text-orange-500",
     badgeClassName:
       "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-800/(--chip-edge) dark:bg-orange-500/(--chip-fill) dark:text-orange-300",
   },
   2: {
     ...PRIORITY_LABELS[2],
     dotClassName: "bg-amber-500",
+    barsClassName: "text-muted-foreground",
     badgeClassName:
       "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/(--chip-edge) dark:bg-amber-500/(--chip-fill) dark:text-amber-300",
   },
   3: {
     ...PRIORITY_LABELS[3],
     dotClassName: "bg-sky-500",
+    barsClassName: "text-muted-foreground",
     badgeClassName:
       "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800/(--chip-edge) dark:bg-sky-500/(--chip-fill) dark:text-sky-300",
   },
   4: {
     ...PRIORITY_LABELS[4],
     dotClassName: "bg-muted-foreground",
+    barsClassName: "text-muted-foreground",
     badgeClassName:
       "border-border bg-muted text-foreground dark:border-violet-800/(--chip-edge) dark:bg-violet-500/(--chip-fill) dark:text-violet-300",
   },
@@ -84,6 +89,7 @@ export const PRIORITY_STYLES = {
     label: string;
     hint: string;
     dotClassName: string;
+    barsClassName: string;
     badgeClassName: string;
   }
 >;

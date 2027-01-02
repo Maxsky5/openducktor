@@ -57,7 +57,11 @@ export type WorkflowPendingState = {
 
 const NO_RECORDS: readonly AgentSessionRecord[] = [];
 
-export type CardLayout = { contentRevision: string; hasSessionShortcuts: boolean };
+export type CardLayout = {
+  contentRevision: string;
+  hasFooter: boolean;
+  hasSessionShortcuts: boolean;
+};
 
 export const getTaskFooter = ({
   task,
@@ -155,11 +159,22 @@ export const getTaskFooter = ({
   };
 };
 
-export const getCardLayout = (inputs: FooterInputs): CardLayout => {
+export const hasTaskFooterControls = (task: TaskCard, footer: Footer): boolean =>
+  taskHasSessionPage(task) &&
+  (footer.actions.allActions.length > 0 ||
+    footer.shortcuts.length > 0 ||
+    footer.leadingCoreAction !== null ||
+    footer.leadingActiveSession !== null);
+
+/** `runnerName` is the runner that the card shows. */
+export const getCardLayout = (
+  inputs: FooterInputs & { runnerName?: string | undefined },
+): CardLayout => {
   const footer = getTaskFooter(inputs);
   const { task } = inputs;
   const contentRevision = JSON.stringify([
     task.updatedAt,
+    Boolean(inputs.runnerName),
     task.title,
     task.status,
     task.issueType,
@@ -196,7 +211,11 @@ export const getCardLayout = (inputs: FooterInputs): CardLayout => {
       agentSessionIdentityKey(session.options.session),
     ]),
   ]);
-  return { contentRevision, hasSessionShortcuts: footer.shortcuts.length > 0 };
+  return {
+    contentRevision,
+    hasFooter: hasTaskFooterControls(task, footer),
+    hasSessionShortcuts: footer.shortcuts.length > 0,
+  };
 };
 
 type RoleSession = { role: string; action: string; label: string } & {

@@ -26,6 +26,6 @@ row=$(db_value "select t.status || '|' || t.issue_type || '|' || t.priority || '
   left join task_labels l on l.workspace_id = t.workspace_id and l.task_id = t.id
   where w.workspace_name = $(sql_string "$W") and t.title = $(sql_string "$title")")
 printf '%s\n' "$row" >"$E/04-task-row.txt"
-expect_true "the card shows in the Backlog lane" snapshot_region_has "$E/03-board-after.txt" "Backlog lane" "article \"$title"
+expect_true "the card shows in the Backlog lane" snapshot_region_has "$E/03-board-after.txt" "Backlog lane" "Open details for $title"
 expect_equal "task row (status|type|priority|description|label)" "open|task|2|Print a greeting from a shell script.|verify" "$row"
 expect_equal "task count of '$W'" "$((before + 1))" "$(count_tasks)"

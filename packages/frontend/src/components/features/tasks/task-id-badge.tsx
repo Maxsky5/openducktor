@@ -9,14 +9,12 @@ import { cn } from "@/lib/utils";
 type TaskIdBadgeProps = {
   taskId: string;
   className?: string;
-  iconOnly?: boolean;
   shortcutAvailable?: boolean;
 };
 
 function TaskIdBadgeComponent({
   taskId,
   className,
-  iconOnly = false,
   shortcutAvailable = false,
 }: TaskIdBadgeProps): ReactElement {
   const { copied, copyToClipboard } = useCopyToClipboard({
@@ -26,11 +24,9 @@ function TaskIdBadgeComponent({
 
   return (
     <div className={cn("inline-flex items-center gap-1", className)}>
-      {iconOnly ? null : (
-        <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">
-          {taskId}
-        </span>
-      )}
+      <span className="trim-text min-w-0 truncate font-mono text-[11px] text-muted-foreground">
+        {taskId}
+      </span>
       <TooltipProvider>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -38,10 +34,7 @@ function TaskIdBadgeComponent({
               type="button"
               variant="ghost"
               size="icon"
-              className={cn(
-                iconOnly ? "size-6" : "size-4",
-                "text-muted-foreground hover:bg-muted hover:text-foreground",
-              )}
+              className="size-4 text-muted-foreground hover:bg-muted hover:text-foreground"
               onClick={(event) => {
                 event.stopPropagation();
                 event.preventDefault();
@@ -59,7 +52,7 @@ function TaskIdBadgeComponent({
           <TooltipContent side="top">
             <p>
               <ShortcutText id="task-copy-id" available={shortcutAvailable}>
-                {iconOnly ? (copied ? "Copied" : "Copy task ID") : "Copy"}
+                Copy
               </ShortcutText>
             </p>
           </TooltipContent>

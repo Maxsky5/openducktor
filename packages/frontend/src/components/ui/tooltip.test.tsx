@@ -107,3 +107,22 @@ test("ignores pending hover timer opens after the enclosing session view hides",
   });
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
+
+test("opens on a click when its trigger has `openOnClick`, and stays closed without it", async () => {
+  render(
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger openOnClick>Issues</TooltipTrigger>
+        <TooltipContent>Builder error</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger>Copy</TooltipTrigger>
+        <TooltipContent>Copy the ID</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Issues" })));
+  expect(screen.getByRole("tooltip").textContent).toBe("Builder error");
+});
