@@ -1,4 +1,6 @@
-import type { ShortcutActionId } from "@openducktor/contracts";
+import type { RunnerSummary, ShortcutActionId } from "@openducktor/contracts";
+import { runnerCaption } from "@openducktor/frontend-core/connection/runner-selection";
+import { RunnerIcon } from "@/components/features/runners/runner-owner";
 import { ShortcutScope, ShortcutText } from "@/features/shortcuts/shortcut-controls";
 import {
   BROWSER_BLANK_URL,
@@ -78,6 +80,8 @@ export type BrowserToolbarProps = {
    * permissions, downloads, and DevTools of this browser, and agents cannot use it.
    */
   tools: BrowserPageTools | null;
+  /** The runner that serves a page which this computer draws. An icon before the address shows it. */
+  servedBy?: RunnerSummary | undefined;
 };
 
 type ToolbarError = {
@@ -169,6 +173,7 @@ export function BrowserToolbar({
   onFocusPage,
   onAddressLoad,
   tools,
+  servedBy,
 }: BrowserToolbarProps): ReactElement {
   const [storedError, setStoredError] = useState<ToolbarError | null>(null);
   const errorId = useId();
@@ -241,6 +246,7 @@ export function BrowserToolbar({
             ) : null}
             <BrowserAddressBar
               url={url}
+              icon={servedBy ? <ServedByIcon runner={servedBy} /> : null}
               focusRequest={addressFocusRequest}
               onFocusPage={onFocusPage}
               errorId={error ? errorId : null}
@@ -270,6 +276,24 @@ export function BrowserToolbar({
         </div>
       </TooltipProvider>
     </ShortcutScope>
+  );
+}
+
+/** Tells a loopback page of a runner from a page of this computer, which has the same address. */
+function ServedByIcon({ runner }: { runner: RunnerSummary }): ReactElement {
+  const text =
+    runner.status === "online"
+      ? `Served by ${runner.displayName}, drawn by this computer`
+      : runnerCaption(runner);
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span role="img" aria-label={text} className="inline-flex text-muted-foreground">
+          <RunnerIcon status={runner.status} />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side={TOOLBAR_TOOLTIP_SIDE}>{text}</TooltipContent>
+    </Tooltip>
   );
 }
 

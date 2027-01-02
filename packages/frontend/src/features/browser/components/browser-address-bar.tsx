@@ -3,8 +3,16 @@ import {
   type BrowserAddressResult,
   parseBrowserAddress,
 } from "@openducktor/contracts";
-import { type KeyboardEvent, type ReactElement, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { browserShortAddress } from "./browser-format";
 import { useShortcutTitle } from "@/features/shortcuts/shortcut-controls";
 
@@ -33,6 +41,8 @@ export type BrowserAddressBarProps = {
   onSubmit: (url: string) => void;
   /** Moves the keyboard focus into the page on F6, or null when the page takes no keys here. */
   onFocusPage: (() => void) | null;
+  /** A small icon before the address, such as the runner that serves the page. */
+  icon?: ReactNode;
 };
 
 /**
@@ -47,6 +57,7 @@ export function BrowserAddressBar({
   onError,
   onSubmit,
   onFocusPage,
+  icon,
 }: BrowserAddressBarProps): ReactElement {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [draft, setDraft] = useState<AddressDraft | null>(null);
@@ -118,42 +129,45 @@ export function BrowserAddressBar({
   };
 
   return (
-    <Input
-      title={shortcutTitle}
-      ref={inputRef}
-      type="text"
-      inputMode="url"
-      aria-label="Address"
-      aria-invalid={invalid}
-      aria-describedby={errorId ?? undefined}
-      autoComplete="off"
-      autoCapitalize="off"
-      autoCorrect="off"
-      spellCheck={false}
-      placeholder={BROWSER_ADDRESS_PLACEHOLDER}
-      value={value}
-      className={BROWSER_ADDRESS_INPUT_CLASS_NAME}
-      onChange={(event) => {
-        setDraft({ text: event.currentTarget.value, sourceUrl: url, submitted: false });
-      }}
-      onFocus={() => {
-        setIsFocused(true);
-        if (draft !== null && !showsDraft) setDraft(null);
-        // The full address shows after this render. A press selects it on its click instead.
-        if (!selectsOnClick.current) setSelectRequest((request) => request + 1);
-      }}
-      onBlur={() => setIsFocused(false)}
-      onPointerDown={(event) => {
-        selectsOnClick.current = document.activeElement !== event.currentTarget;
-      }}
-      onClick={(event) => {
-        // The first click selects the whole address, as in a browser. A drag keeps its selection.
-        const input = event.currentTarget;
-        if (selectsOnClick.current && input.selectionStart === input.selectionEnd) input.select();
-        selectsOnClick.current = false;
-      }}
-      onKeyDown={handleKeyDown}
-    />
+    <div className="relative flex min-w-0 flex-1">
+      {icon ? <div className="absolute inset-y-0 left-2 flex items-center">{icon}</div> : null}
+      <Input
+        title={shortcutTitle}
+        ref={inputRef}
+        type="text"
+        inputMode="url"
+        aria-label="Address"
+        aria-invalid={invalid}
+        aria-describedby={errorId ?? undefined}
+        autoComplete="off"
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        placeholder={BROWSER_ADDRESS_PLACEHOLDER}
+        value={value}
+        className={cn(BROWSER_ADDRESS_INPUT_CLASS_NAME, icon && "pl-7")}
+        onChange={(event) => {
+          setDraft({ text: event.currentTarget.value, sourceUrl: url, submitted: false });
+        }}
+        onFocus={() => {
+          setIsFocused(true);
+          if (draft !== null && !showsDraft) setDraft(null);
+          // The full address shows after this render. A press selects it on its click instead.
+          if (!selectsOnClick.current) setSelectRequest((request) => request + 1);
+        }}
+        onBlur={() => setIsFocused(false)}
+        onPointerDown={(event) => {
+          selectsOnClick.current = document.activeElement !== event.currentTarget;
+        }}
+        onClick={(event) => {
+          // The first click selects the whole address, as in a browser. A drag keeps its selection.
+          const input = event.currentTarget;
+          if (selectsOnClick.current && input.selectionStart === input.selectionEnd) input.select();
+          selectsOnClick.current = false;
+        }}
+        onKeyDown={handleKeyDown}
+      />
+    </div>
   );
 }
 

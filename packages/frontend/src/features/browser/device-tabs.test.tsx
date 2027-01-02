@@ -3,6 +3,7 @@ import {
   type BrowserNavigation,
   type DevicePage,
   REMOTE_BROWSER_CAPABILITY,
+  type RunnerSummary,
 } from "@openducktor/contracts";
 import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runner-keys";
 import { testRunnersList } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -114,6 +115,12 @@ const renderPanel = async () => {
     surfaces,
     startPage: pageStarts.resolve,
     model: () => model!,
+    setRunnerStatus: (status: RunnerSummary["status"]) => {
+      const next = structuredClone(list);
+      next.revision++;
+      next.runners[0]!.status = status;
+      act(() => void connection.queryClient.setQueryData(runnerQueryKeys.list, next));
+    },
     emit: (page: DevicePage | null) => act(() => emit({ tabId: TAB_ID, page })),
   };
 };
@@ -129,7 +136,8 @@ const page = (change: Partial<DevicePage> = {}): DevicePage => ({
 });
 
 test("a dev link of another runner renders on this computer, in a tab of the panel", async () => {
-  const { view, calls, navigations, surfaces, startPage, model, emit } = await renderPanel();
+  const { view, calls, navigations, surfaces, startPage, model, emit, setRunnerStatus } =
+    await renderPanel();
 
   let opened!: Promise<void>;
   act(() => {
@@ -146,6 +154,12 @@ test("a dev link of another runner renders on this computer, in a tab of the pan
   expect(surfaces.some((surface) => surface.tabId === TAB_ID)).toBe(true);
   expect(view.container.querySelector("canvas")).toBeNull();
 
+  const servedBy = () => view.queryByRole("img", { name: /^Served by|Offline$/ });
+  expect(servedBy()?.getAttribute("aria-label")).toStartWith("Served by");
+  // This computer loads another site itself, so the runner does not show.
+  emit(page({ url: "https://example.com/" }));
+  expect(servedBy()).toBeNull();
+
   emit(page({ canGoBack: true }));
   expect(model().tabs[0]?.title).toBe("Dev app");
   fireEvent.click(view.getByRole("button", { name: "Back" }));
@@ -153,6 +167,9 @@ test("a dev link of another runner renders on this computer, in a tab of the pan
 
   emit(page({ error: { kind: "load_failed", url: DEV_URL, message: "Cannot load this page." } }));
   view.getByText("Cannot load this page.");
+
+  setRunnerStatus("offline");
+  await waitFor(() => expect(servedBy()?.getAttribute("aria-label")).toEndWith("Offline"));
 
   // The runner went away, so the page ended.
   emit(null);
