@@ -2,10 +2,8 @@
 import {
   type AgentModelDefault,
   settingsRepoConfigSchema,
-  type RepoSharedSettingsReview,
   type RunnersListResult,
   type SettingsRepoConfig,
-  type SharedRepoSettingsFile,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import type { HostClient } from "@openducktor/host-client";
@@ -32,39 +30,6 @@ import { RepositorySharingScope } from "./repository-sharing-scope";
 import { type RepositorySharing, useRepositorySharing } from "./use-repository-sharing";
 
 export const scope = { workspaceId: "repo" };
-
-export const settingsReview = (
-  values: SharedRepoSettingsFile,
-  overrides: Partial<RepoSharedSettingsReview> = {},
-): RepoSharedSettingsReview => ({
-  workspaceId: "repo",
-  runnerId: TEST_RUNNER_ID,
-  repoPath: "/repo",
-  settingsPath: "/repo/.openducktor.json",
-  workflowsPath: "/repo/.openducktor/workflows",
-  trust: "trusted",
-  reviewRevision: "review-1",
-  settings: { state: "valid", revision: "file-1", values },
-  commands: { digest: "commands-1", items: [] },
-  workflows: [],
-  overrides: {},
-  local: {},
-  effective: {
-    environment: {},
-    defaultTargetBranch: { remote: "origin", branch: "main" },
-    branchPrefix: "odt",
-    agentDefaults: {},
-    promptOverrides: {},
-    promptAppends: {},
-    actions: { items: [], defaultActionId: null },
-    hooks: { beforeWorktreeRemoval: [] },
-    worktreeCopyPaths: [],
-  },
-  sources: [],
-  blocked: null,
-  inactive: [],
-  ...overrides,
-});
 
 export const localConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
   ...settingsRepoConfigSchema.parse({

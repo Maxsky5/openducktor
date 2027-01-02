@@ -6,6 +6,7 @@ import type {
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { sharedRepoFilesQueryKeys } from "@openducktor/frontend-core/queries/shared-repo-files";
+import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
 import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import {
   TEST_RUNNER_ID,
@@ -14,13 +15,15 @@ import {
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import {
   harnessWorkspace,
   localConfig,
   renderHarness,
-  settingsReview,
 } from "./repository-sharing/repository-sharing-test-harness";
+import { settingsReview } from "@openducktor/frontend-core/test-support/settings-review-fixture";
 import { RepositoryScriptsSection } from "./settings-repository-scripts-section";
 
 const action = (id: string, name: string): RepoAction => ({
@@ -62,6 +65,7 @@ const upgradedReview = (): RepoSharedSettingsReview => {
 };
 
 const renderUpgraded = (runners = testRunnersList()) => {
+  const workspace = localConfig({ actions: { items: [lint], defaultActionId: null } });
   const save = mock<HostClient["workspaceSaveSettingsSnapshot"]>(async () => ({
     type: "saved",
     shared: "saved",
@@ -73,8 +77,12 @@ const renderUpgraded = (runners = testRunnersList()) => {
     {
       workspaceGetSharedRepoSettings: async () => upgradedReview(),
       workspaceSaveSettingsSnapshot: save,
+      workspaceGetRepoConfig: async () =>
+        effectiveRepoConfigFixture({ actions: { items: [lint], defaultActionId: "lint" } }),
+      workspaceGetSettingsSnapshot: async () =>
+        createSettingsSnapshotFixture({ workspaces: { repo: workspace } }),
     },
-    localConfig({ actions: { items: [lint], defaultActionId: null } }),
+    workspace,
     { runners },
   );
   return { state, saved: () => save.mock.calls.at(-1)?.[0].workspaces?.repo };
@@ -101,7 +109,6 @@ test("the actions that the runner keeps save at once, and an unsaved default nev
   await waitFor(() => expect(setDefault.closest("[aria-busy=true]")).toBeNull());
   fireEvent.click(setDefault);
   expect(defaultRowNames()).toEqual(["Setup"]);
-  await waitFor(() => expect(saved()).toEqual({ defaultActionId: "setup" }));
   await waitFor(() => expect(state.current.local.actions.defaultActionId).toBe("setup"));
   expect(state.current.local.actions.items).toEqual([lint]);
 });
@@ -163,6 +170,10 @@ test("an offline runner shows its last values locked and names the cause once", 
   connection.queryClient.setQueryData(
     sharedRepoFilesQueryKeys.review({ workspaceId: "repo", runnerId: TEST_RUNNER_ID }),
     upgradedReview(),
+  );
+  connection.queryClient.setQueryData(
+    workspaceQueryKeys.repoConfig("repo", null),
+    effectiveRepoConfigFixture(),
   );
   const view = render(
     <QueryProvider connection={connection}>

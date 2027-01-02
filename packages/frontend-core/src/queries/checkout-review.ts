@@ -9,6 +9,7 @@ import {
 import { runnerUnavailable } from "../connection/runner-selection";
 import { useHostCapability } from "../connection/use-host-capability";
 import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
+import { useReviewWithWorkspaceActions } from "./checkout-overrides";
 import { useSharedRepoSettingsReview } from "./shared-repo-files";
 
 export const hasRepositoryTrustSettings = (review: RepoSharedSettingsReview) =>
@@ -58,7 +59,8 @@ export function useRunnerFolderSettings(workspace: WorkspaceRecord, runner: Runn
   const unavailable =
     runnerUnavailable(runner) ??
     (binding && !current ? `Check the repository folder on ${runner.displayName}.` : undefined);
-  const read = useFolderReview(scope, !unavailable);
+  const review = useFolderReview(scope, !unavailable);
+  const read = { ...review, data: useReviewWithWorkspaceActions(review.data, workspaceId) };
   return { binding, folder, scope, read, unavailable };
 }
 

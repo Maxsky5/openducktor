@@ -133,15 +133,16 @@ function VariablesLink({
 
 function RepositorySettingsCard({
   settings,
-  workspaceId,
+  workspace,
   runner,
   busy,
 }: {
   settings: ReturnType<typeof useCheckoutSettings>;
-  workspaceId: string;
+  workspace: WorkspaceRecord;
   runner: RunnerSummary;
   busy: boolean;
 }) {
+  const { workspaceId } = workspace;
   const { scope, folder, review, read, unavailable } = settings;
   const runnerName = useRunnerName(runner);
   // An offline runner does not report its folder. The workspace defaults stay open for edits.
@@ -167,6 +168,7 @@ function RepositorySettingsCard({
         >
           {checkout && (
             <RunnerOverrides
+              workspace={workspace}
               runnerName={runnerName}
               unavailable={unavailable}
               scope={checkout.scope}
@@ -213,7 +215,7 @@ function CheckoutOptions({ runner, workspace, busy }: CheckoutProps) {
         {settings.binding ? (
           <RepositorySettingsCard
             settings={settings}
-            workspaceId={workspace.workspaceId}
+            workspace={workspace}
             runner={runner}
             busy={busy}
           />

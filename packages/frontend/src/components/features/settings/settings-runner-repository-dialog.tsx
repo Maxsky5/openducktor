@@ -103,7 +103,7 @@ function RunnerRepository({
       />
       <FolderSettings
         settings={settings}
-        workspaceName={workspace.workspaceName}
+        workspace={workspace}
         runnerName={runnerName}
         disabled={locked}
       />
@@ -113,12 +113,12 @@ function RunnerRepository({
 
 function FolderSettings({
   settings,
-  workspaceName,
+  workspace,
   runnerName,
   disabled,
 }: {
   settings: ReturnType<typeof useRunnerFolderSettings>;
-  workspaceName: string;
+  workspace: WorkspaceRecord;
   runnerName: string | undefined;
   disabled: boolean;
 }) {
@@ -153,12 +153,13 @@ function FolderSettings({
       {!unavailable && hasRepositoryTrustSettings(review) && (
         <RunnerRepositoryTrust
           scope={scope}
-          workspaceName={workspaceName}
+          workspaceName={workspace.workspaceName}
           review={review}
           disabled={disabled || read.isFetching}
         />
       )}
       <SettingsCheckoutOverrides
+        workspace={workspace}
         runnerName={runnerName}
         review={review}
         disabled={disabled || read.isFetching}

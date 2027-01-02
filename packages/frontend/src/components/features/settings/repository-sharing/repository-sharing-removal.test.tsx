@@ -8,7 +8,8 @@ import {
   type SharedSettingTarget,
 } from "@openducktor/contracts";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { localConfig, renderHarness, settingsReview } from "./repository-sharing-test-harness";
+import { localConfig, renderHarness } from "./repository-sharing-test-harness";
+import { settingsReview } from "@openducktor/frontend-core/test-support/settings-review-fixture";
 
 const key = promptOverrideKey({ ownerKind: "role", ownerId: "spec", promptId: "instructions" });
 const model = (modelId: string) => ({

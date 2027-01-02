@@ -1,9 +1,19 @@
 import { expect, mock, test } from "bun:test";
 import type { HostClient } from "@openducktor/host-client";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  testTwoRunnerWorkspace,
+  testWorkspaceRecordCheckouts,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { settingsReview } from "./repository-sharing/repository-sharing-test-harness";
+import {
+  createRepoSettingsConfigFixture,
+  createSettingsSnapshotFixture,
+} from "@/test-utils/shared-test-fixtures";
+
+import { settingsReview } from "@openducktor/frontend-core/test-support/settings-review-fixture";
 import { SettingsCheckoutOverrides } from "./settings-checkout-overrides";
 
 test("edits only one runner variable and keeps empty and inherited values distinct", async () => {
@@ -31,7 +41,12 @@ test("edits only one runner variable and keeps empty and inherited values distin
   });
   const view = render(
     <QueryProvider connection={connection}>
-      <SettingsCheckoutOverrides review={review} runnerName="Lab" disabled={false} />
+      <SettingsCheckoutOverrides
+        review={review}
+        workspace={{ checkouts: testWorkspaceRecordCheckouts() }}
+        runnerName="Lab"
+        disabled={false}
+      />
     </QueryProvider>,
   );
   try {
@@ -100,7 +115,23 @@ const keptAction = (id: string) => ({
   waitBeforeAgentStart: false,
 });
 
-const renderKeptValues = (client: Partial<HostClient> = {}) => {
+const last = keptAction("last");
+/** The host reads of a workspace whose only action is "last". */
+const workspaceReads = () => {
+  const actions = { items: [last], defaultActionId: null };
+  const workspace = { ...createRepoSettingsConfigFixture("repo", "/repo"), actions };
+  return {
+    workspaceGetRepoConfig: async () =>
+      effectiveRepoConfigFixture({ actions: { items: [last], defaultActionId: "last" } }),
+    workspaceGetSettingsSnapshot: async () =>
+      createSettingsSnapshotFixture({ workspaces: { repo: workspace } }),
+  } satisfies Partial<HostClient>;
+};
+
+const renderKeptValues = (
+  client: Partial<HostClient> = {},
+  checkouts = testWorkspaceRecordCheckouts(),
+) => {
   const shared = keptAction("shared");
   const items = ["setup", "test", "lint"].map(keptAction);
   const review = settingsReview(
@@ -108,6 +139,7 @@ const renderKeptValues = (client: Partial<HostClient> = {}) => {
     {
       local: {
         actions: items.map((action, position) => ({ position, action })),
+        defaultActionId: "setup",
         beforeWorktreeRemoval: ["make clean"],
         worktreeCopyPaths: [],
       },
@@ -133,11 +165,16 @@ const renderKeptValues = (client: Partial<HostClient> = {}) => {
     runtimeApplications: [],
   }));
   const connection = createTestClientConnection({
-    client: { workspaceSaveSettingsSnapshot: save, ...client },
+    client: { ...workspaceReads(), workspaceSaveSettingsSnapshot: save, ...client },
   });
   const view = render(
     <QueryProvider connection={connection}>
-      <SettingsCheckoutOverrides review={review} runnerName="Lab" disabled={false} />
+      <SettingsCheckoutOverrides
+        review={review}
+        workspace={{ checkouts }}
+        runnerName="Lab"
+        disabled={false}
+      />
     </QueryProvider>,
   );
   const press = async (name: string) => {
@@ -155,7 +192,7 @@ const renderKeptValues = (client: Partial<HostClient> = {}) => {
   };
 };
 
-test("deletes, moves, and sets the default of the actions that an upgrade kept", async () => {
+test("deletes and moves the values that an upgrade kept", async () => {
   const { save, press, dispose } = renderKeptValues();
   const saved = () => save.mock.calls.at(-1)?.[0].workspaces?.repo;
   try {
@@ -172,16 +209,37 @@ test("deletes, moves, and sets the default of the actions that an upgrade kept",
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(saved()?.checkout?.overrides).toEqual({ local: { actions: ["setup", "lint", "test"] } });
 
-    await press("Set lint as default");
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
-    expect(saved()).toEqual({ defaultActionId: "lint" });
-
     expect(screen.queryByRole("button", { name: "Delete Files to copy to worktrees" })).toBeNull();
     await press("Delete Before worktree removal");
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
     expect(saved()?.checkout?.overrides).toEqual({
       local: { beforeWorktreeRemoval: { type: "clear" } },
     });
+  } finally {
+    await dispose();
+  }
+});
+
+test("gives an action to all runners, and shows why a move failed", async () => {
+  const save = mock<HostClient["workspaceSaveSettingsSnapshot"]>();
+  const { press, dispose } = renderKeptValues(
+    { workspaceSaveSettingsSnapshot: save },
+    testTwoRunnerWorkspace().checkouts,
+  );
+  const saved = () => save.mock.calls.at(-1)?.[0].workspaces?.repo?.actions;
+  try {
+    await screen.findByRole("button", { name: "Use lint on all runners" });
+    // Each runner that trusts the file has its actions.
+    expect(screen.queryByRole("button", { name: "Use shared on all runners" })).toBeNull();
+    save.mockRejectedValueOnce(new Error("The server is busy."));
+    await press("Use lint on all runners");
+    expect((await screen.findByRole("alert")).textContent).toBe("The server is busy.");
+    expect(saved()?.defaultActionId).toBe("setup");
+
+    save.mockRejectedValueOnce(new Error("The server is busy."));
+    await press("Set lint as default");
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(saved()?.defaultActionId).toBe("lint");
   } finally {
     await dispose();
   }

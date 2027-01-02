@@ -35,6 +35,18 @@ export const rebaseSettingsDraft = (
       (rule) => autopilotRuleKey(rule.workflowId, rule.eventId),
     ),
   };
+  result.workspaces = Object.fromEntries(
+    Object.entries(result.workspaces).map(([id, workspace]) => {
+      const before = baseline.workspaces[id]?.actions.items;
+      const edited = draft.workspaces[id]?.actions.items;
+      const saved = fresh.workspaces[id]?.actions.items;
+      const items =
+        before && edited && saved
+          ? rebaseOrderedRecords(before, edited, saved, (action) => action.id)
+          : workspace.actions.items;
+      return [id, { ...workspace, actions: { ...workspace.actions, items } }];
+    }),
+  );
   return result;
 };
 
@@ -71,4 +83,17 @@ const rebaseRecords = <Value extends JsonValue>(
   }
   for (const [id, value] of edited) if (!before.has(id)) result.set(id, value);
   return [...result.values()];
+};
+
+/** `rebaseRecords` for a list that the user orders: the order of the draft, then the new records. */
+const rebaseOrderedRecords = <Value extends JsonValue>(
+  baseline: readonly Value[],
+  draft: readonly Value[],
+  fresh: readonly Value[],
+  key: (value: Value) => string,
+): Value[] => {
+  if (jsonValuesEqual(baseline, draft)) return [...fresh];
+  const order = new Map(draft.map((value, index) => [key(value), index]));
+  const place = (value: Value) => order.get(key(value)) ?? order.size;
+  return rebaseRecords(baseline, draft, fresh, key).toSorted((a, b) => place(a) - place(b));
 };

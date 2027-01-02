@@ -9,7 +9,8 @@ import { testWorkspaceCheckout } from "@openducktor/frontend-core/test-support/r
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { mockDialogExitMotion } from "@/test-utils/dialog-exit-motion";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { settingsReview } from "./repository-sharing-test-harness";
+
+import { settingsReview } from "@openducktor/frontend-core/test-support/settings-review-fixture";
 import { CheckoutTrustPrompt } from "./checkout-trust-prompt";
 
 const scope = testWorkspaceCheckout("/repo", "repo");

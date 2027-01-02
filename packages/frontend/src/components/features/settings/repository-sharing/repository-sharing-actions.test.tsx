@@ -7,12 +7,8 @@ import {
 } from "@openducktor/contracts";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { clickAndSettle } from "@/test-utils/trigger-tooltip";
-import {
-  localConfig,
-  openSharingMenu,
-  renderHarness,
-  settingsReview,
-} from "./repository-sharing-test-harness";
+import { localConfig, openSharingMenu, renderHarness } from "./repository-sharing-test-harness";
+import { settingsReview } from "@openducktor/frontend-core/test-support/settings-review-fixture";
 
 const action = (id: string, name: string, command = `run ${id}`): RepoAction => ({
   id,

@@ -83,10 +83,7 @@ export function RepositoryScriptsSection({
       ...repoConfig,
       actions: updater(repoConfig.actions),
     }));
-  const runnerValues =
-    repositoryRunner && review
-      ? { runner: repositoryRunner.runner, disabled: repositoryRunner.disabled, review }
-      : null;
+  const runnerValues = repositoryRunner && review ? { ...repositoryRunner, review } : null;
   const runnerActions = review ? runnerActionsOf(review) : [];
   const defaultActionId = shownDefaultActionId(actions, runnerActions, review);
 

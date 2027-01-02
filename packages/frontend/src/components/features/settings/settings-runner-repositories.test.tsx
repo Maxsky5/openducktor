@@ -3,6 +3,7 @@ import {
   type BranchAutoUpdateSnapshot,
   type BranchUpdateResult,
   checkoutBinding,
+  type EffectiveRepoConfig,
   type RunnerSummary,
   type RunnerWorkspaceRef,
 } from "@openducktor/contracts";
@@ -14,14 +15,15 @@ import {
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockDialogExitMotion } from "@/test-utils/dialog-exit-motion";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
   createSettingsSnapshotFixture,
   createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
-import { settingsReview } from "./repository-sharing/repository-sharing-test-harness";
+
+import { settingsReview } from "@openducktor/frontend-core/test-support/settings-review-fixture";
 import { SettingsRunnersSection } from "./settings-runners-section";
 import { RunnerRepositories } from "./settings-runner-repositories";
 
@@ -56,12 +58,14 @@ test("browses a computer without switching the workspace runner and only loads s
       { runnerId, trust: "untrusted", settings: { state: "missing", revision: "absent" } },
     ),
   );
+  const config = Promise.withResolvers<EffectiveRepoConfig>();
   const connection = createTestClientConnection({
     client: {
       runnersList: async () => list,
       runnerTokenList: async () => [],
       workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
       workspaceGetSharedRepoSettings: review,
+      workspaceGetRepoConfig: () => config.promise,
     },
   });
   const onConfigureGit = mock();
@@ -81,8 +85,14 @@ test("browses a computer without switching the workspace runner and only loads s
     expect(review).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /Atlas/ }));
     expect(screen.getByRole("dialog", { name: "Atlas" })).toBeDefined();
+    await waitFor(() =>
+      expect(review).toHaveBeenCalledWith({ runnerId, workspaceId: workspace.workspaceId }),
+    );
+    // The workspace actions decide the buttons of each row, so the rows wait for them.
+    await act(async () => {});
+    expect(screen.queryByRole("heading", { name: "Repository actions" })).toBeNull();
+    config.resolve(effectiveRepoConfigFixture({ workspaceId: "repo" }));
     await screen.findByRole("heading", { name: "Repository actions" });
-    expect(review).toHaveBeenCalledWith({ runnerId, workspaceId: workspace.workspaceId });
     expect(connection.runnerSelection.chosen(list, workspace)).toBe(first.runnerId);
     expect(onConfigureGit).not.toHaveBeenCalled();
   } finally {
@@ -148,6 +158,7 @@ test("keeps a variable draft offline and only resumes it for the original folder
   const connection = createTestClientConnection({
     client: {
       workspaceGetSharedRepoSettings: async () => settingsReview({ version: 1 }, { runnerId }),
+      workspaceGetRepoConfig: async () => effectiveRepoConfigFixture({ workspaceId: "repo" }),
     },
   });
   const ui = (machine: RunnerSummary, path: string | null) => {

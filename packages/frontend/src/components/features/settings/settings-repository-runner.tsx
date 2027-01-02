@@ -9,6 +9,7 @@ import {
   type ListOverride,
   runnerActionsOf,
   runnerKeeps,
+  useReviewWithWorkspaceActions,
 } from "@openducktor/frontend-core/queries/checkout-overrides";
 import { useRunnerName } from "@openducktor/frontend-core/queries/runners";
 import { useSharedRepoSettingsReview } from "@openducktor/frontend-core/queries/shared-repo-files";
@@ -55,11 +56,11 @@ export function useRepositoryRunnerReview(repositoryRunner: RepositoryRunner | n
     runnerId: repositoryRunner.runner.runnerId,
   };
   const last = useSharedRepoSettingsReview(scope, false).data;
-  return review ?? last;
+  return useReviewWithWorkspaceActions(review ?? last, scope && scope.workspaceId);
 }
 
 /** The runner of the Scripts settings and the review with the values that it keeps. */
-export type RunnerValues = Omit<RepositoryRunner, "workspace"> & {
+export type RunnerValues = RepositoryRunner & {
   review: RepoSharedSettingsReview;
 };
 
@@ -126,15 +127,15 @@ function RunnerValueCaption({
   );
 }
 
-function useRunnerValueEdits({ runner, disabled, review }: RunnerValues) {
+function useRunnerValueEdits({ runner, disabled, review }: Omit<RunnerValues, "workspace">) {
   const online = runner.status === "online";
   const runnerName = useRunnerName(runner);
-  const { values, saveError, setDefault } = useCheckoutEdits({
+  const { saveError, ...edits } = useCheckoutEdits({
     review,
     runnerName,
     disabled: disabled || !online,
   });
-  return { values, setDefault, caption: { runnerName, online, error: saveError } };
+  return { ...edits, caption: { runnerName, online, error: saveError } };
 }
 
 /** The actions that only the runner has, with the rows of the runner dialog. */
@@ -149,16 +150,15 @@ export function RunnerActions({
   /** Both lists share one default, so the Settings draft takes it too and cannot save an older one. */
   onDefaultChange: (actionId: string) => void;
 }): ReactElement {
-  const { values, caption, setDefault } = useRunnerValueEdits(props);
+  const { values, editSetting, caption } = useRunnerValueEdits(props);
   return (
     <ActionOverrides
       {...values}
+      editSetting={editSetting}
       actions={actions}
       defaultActionId={defaultActionId}
-      setDefault={(id) => {
-        onDefaultChange(id);
-        setDefault(id);
-      }}
+      workspace={props.workspace}
+      onDefaultChange={onDefaultChange}
       caption={<RunnerValueCaption {...caption} />}
     />
   );

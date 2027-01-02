@@ -231,7 +231,7 @@ function EnvironmentFields({ target, disabled: locked, unavailable }: Environmen
                   </code>
                   {"review" in target && (
                     <span className="text-xs text-muted-foreground">
-                      {checkoutSource(target.review, "environment", variable)}
+                      {checkoutSource(target.review, { name: "environment", entry: variable })}
                     </span>
                   )}
                 </div>
