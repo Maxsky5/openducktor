@@ -21,7 +21,7 @@ import { repoConfigQueryOptions, workspaceQueryKeys, writeWorkspaceListToQuery }
 
 const labels = {
   default: "OpenDucktor default",
-  local: "Original folder",
+  local: "Workspace default",
   local_override: "Workspace default",
   shared: "Shared file",
   server: "Workspace default",
@@ -81,7 +81,11 @@ function sourceOf(
 export function checkoutSource(...setting: Parameters<typeof sourceOf>) {
   const [review, name] = setting;
   if (review.blocked?.names.includes(name)) return "Blocked";
-  return labels[sourceOf(...setting) ?? "default"];
+  // A value that an upgrade kept has the source `local`, as a value of the workspace has.
+  const kept =
+    (name === "beforeWorktreeRemoval" || name === "worktreeCopyPaths") &&
+    runnerKeeps(review, { name });
+  return kept ? labels.runner : labels[sourceOf(...setting) ?? "default"];
 }
 
 /** True when the trusted shared file has the action. */

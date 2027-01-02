@@ -19,7 +19,7 @@ type Props = Pick<
 > & {
   title: string;
   description?: string;
-  children: ReactNode;
+  children?: ReactNode;
   error?: string | undefined;
   pending: boolean;
   disabled?: boolean;
@@ -45,6 +45,7 @@ export function SettingsDialogForm({
 }: Props) {
   const Icon = destructiveIcon ?? Save;
   const locked = pending || disabled;
+  const hasBody = !!children || !!error;
   return (
     <DialogContent
       {...content}
@@ -59,22 +60,26 @@ export function SettingsDialogForm({
           if (!locked && canSubmit) onSubmit();
         }}
       >
-        <DialogHeader className="border-b border-border px-4 py-4 sm:px-5">
+        <DialogHeader className={cn("px-4 py-4 sm:px-5", hasBody && "border-b border-border")}>
           <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
           {description && (
             <DialogDescription className="wrap-anywhere">{description}</DialogDescription>
           )}
         </DialogHeader>
-        <DialogBody className="min-h-0 overflow-y-auto p-4 sm:px-5">
-          <fieldset disabled={locked} className="grid min-w-0 gap-4">
-            {children}
-          </fieldset>
-          {error && (
-            <p role="alert" className="mt-3 wrap-anywhere text-sm text-destructive">
-              {error}
-            </p>
-          )}
-        </DialogBody>
+        {hasBody && (
+          <DialogBody className="grid min-h-0 gap-3 overflow-y-auto p-4 sm:px-5">
+            {children && (
+              <fieldset disabled={locked} className="grid min-w-0 gap-4">
+                {children}
+              </fieldset>
+            )}
+            {error && (
+              <p role="alert" className="wrap-anywhere text-sm text-destructive">
+                {error}
+              </p>
+            )}
+          </DialogBody>
+        )}
         <DialogFooter className="mt-0 flex-row flex-wrap border-t border-border p-4 sm:px-5 max-sm:[&_button]:px-2">
           <DialogClose asChild>
             <Button type="button" variant="outline" disabled={pending}>

@@ -200,7 +200,7 @@ export function SettingsSwitchRow({
   disabled = false,
 }: {
   title: string;
-  description: string;
+  description?: string;
   value: boolean;
   onValueChange: (value: boolean) => void;
   /** True while another setting makes this one have no effect, as on desktop. */
@@ -223,9 +223,11 @@ export function SettingsSwitchRow({
       <View style={styles.rowLine}>
         <View style={styles.rowText}>
           <Text weight="medium">{title}</Text>
-          <Text variant="subhead" tone="tertiary">
-            {description}
-          </Text>
+          {description ? (
+            <Text variant="subhead" tone="tertiary">
+              {description}
+            </Text>
+          ) : null}
         </View>
         <Toggle value={value} disabled={disabled} />
       </View>

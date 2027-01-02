@@ -13,6 +13,7 @@ import {
   checkoutSource,
   checkoutValuesMutationKey,
   keptActionEdits,
+  runnerKeeps,
   type ListOverride,
   type SaveOverride,
   useCheckoutListOverride,
@@ -270,7 +271,13 @@ export function ActionOverrides({
                 review={review}
                 action={action}
                 isDefault={action.id === defaultActionId}
-                source={caption ? undefined : checkoutSource(review, "actions", action.id)}
+                source={
+                  !caption &&
+                  runnerName &&
+                  runnerKeeps(review, { name: "actions", entry: action.id })
+                    ? "This runner"
+                    : undefined
+                }
                 disabled={disabled}
                 save={save}
                 share={share}
@@ -294,7 +301,6 @@ export function ActionOverrides({
           key={nextDefault.editor.key}
           open={nextDefault.editor.open}
           action={nextDefault.editor.value}
-          runnerName={runnerName}
           pending={mutation.isPending}
           disabled={disabled}
           error={error}
@@ -337,7 +343,6 @@ export function ActionOverrides({
 function UseOnAllRunnersDialog({
   open,
   action,
-  runnerName,
   pending,
   disabled,
   error,
@@ -346,7 +351,6 @@ function UseOnAllRunnersDialog({
 }: {
   open: boolean;
   action: RepoAction;
-  runnerName: string | undefined;
   pending: boolean;
   disabled: boolean;
   error: string | undefined;
@@ -356,24 +360,14 @@ function UseOnAllRunnersDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !next && !pending && onClose()}>
       <SettingsDialogForm
-        title={`Use ${action.name} on all runners?`}
-        description={`The default action applies to every runner of the workspace. Only ${runnerName ?? "this runner"} has this action.`}
-        className="max-w-lg"
+        title={`Set ${action.name} as default?`}
+        description="All runners will have this action."
         pending={pending}
         disabled={disabled}
         error={error}
-        submitLabel="Use and set as default"
+        submitLabel="Set as default"
         onSubmit={() => onSubmit(action)}
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          <RepoActionSummary action={action} isDefault={false} />
-        </div>
-        {action.runOnWorktreeCreate && (
-          <p className="text-sm text-muted-foreground">
-            It will also run on each runner when a worktree is created.
-          </p>
-        )}
-      </SettingsDialogForm>
+      />
     </Dialog>
   );
 }
@@ -384,14 +378,12 @@ const LIST_TEXT = {
     empty: "No commands",
     inputLabel: "One command per line",
     placeholder: "bun run clean",
-    hint: "Leave empty to run nothing.",
   },
   worktreeCopyPaths: {
     label: "Files to copy to worktrees",
     empty: "No files",
     inputLabel: "One path per line",
     placeholder: "config/dev.json",
-    hint: "Use paths relative to the repository. Leave empty to copy nothing.",
   },
 };
 
@@ -416,7 +408,7 @@ export function ListField({
       setEditing(false);
     }),
   );
-  const { label, empty, inputLabel, placeholder, hint } = LIST_TEXT[name];
+  const { label, empty, inputLabel, placeholder } = LIST_TEXT[name];
   const editLabel = list.overridden || list.remove ? "Edit" : "Customize";
   const toggle = (open: boolean) => {
     if (mutation.isPending) return;
@@ -508,7 +500,6 @@ export function ListField({
                 placeholder={placeholder}
                 onChange={(event) => list.setDraft(event.currentTarget.value)}
               />
-              <p className="text-xs text-muted-foreground">{hint}</p>
             </div>
           </SettingsDialogForm>
         </Dialog>

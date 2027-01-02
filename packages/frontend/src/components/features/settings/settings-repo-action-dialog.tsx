@@ -81,11 +81,7 @@ export function RepoActionDialog({
         onCloseAutoFocus={onCloseAutoFocus}
         className="max-w-lg"
         title={action ? "Edit action" : "Add action"}
-        description={
-          runnerName
-            ? `Applies only to ${runnerName}.`
-            : "Actions are repository commands that you run from the session top bar."
-        }
+        {...(runnerName && { description: `Applies only to ${runnerName}.` })}
         pending={saving}
         disabled={disabled}
         submitLabel="Save action"
@@ -166,8 +162,7 @@ export function RepoActionDialog({
             onChange={(event) => updateFields({ command: event.currentTarget.value })}
           />
           <p className="text-xs text-muted-foreground">
-            Put each command on a separate line. The lines run in one shell, and a line runs only
-            after the previous line succeeds. Lines that start with # are skipped.
+            One command per line. A failed command stops the rest.
           </p>
           <FieldError id={`${commandId}-error`} message={errors.command} />
         </div>
@@ -175,7 +170,6 @@ export function RepoActionDialog({
         <ActionSwitchRow
           id={runOnWorktreeCreateId}
           label="Run automatically on worktree creation"
-          description="OpenDucktor runs this action when it creates a worktree."
           checked={fields.runOnWorktreeCreate}
           onCheckedChange={(checked) =>
             updateFields({
@@ -187,7 +181,6 @@ export function RepoActionDialog({
         <ActionSwitchRow
           id={waitBeforeAgentStartId}
           label="Wait for it to finish before the agent starts"
-          description="The agent starts only after this action finishes. Turn on the worktree creation run first."
           checked={fields.waitBeforeAgentStart}
           disabled={!fields.runOnWorktreeCreate}
           onCheckedChange={(checked) => updateFields({ waitBeforeAgentStart: checked })}
@@ -211,33 +204,20 @@ function FieldError({ id, message }: { id: string; message: string | undefined }
 function ActionSwitchRow({
   id,
   label,
-  description,
   checked,
   disabled,
   onCheckedChange,
 }: {
   id: string;
   label: string;
-  description: string;
   checked: boolean;
   disabled?: boolean;
   onCheckedChange: (checked: boolean) => void;
 }): ReactElement {
   return (
     <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3">
-      <div className="grid gap-1">
-        <Label htmlFor={id}>{label}</Label>
-        <p id={`${id}-description`} className="text-xs text-muted-foreground">
-          {description}
-        </p>
-      </div>
-      <Switch
-        id={id}
-        checked={checked}
-        disabled={disabled}
-        aria-describedby={`${id}-description`}
-        onCheckedChange={onCheckedChange}
-      />
+      <Label htmlFor={id}>{label}</Label>
+      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
 import {
   checkoutSource,
   keptActionEdits,
+  runnerKeeps,
   type ListOverride,
   type SaveOverride,
   useCheckoutListOverride,
@@ -58,7 +59,6 @@ const listLabels = {
     empty: "No commands",
     label: "One command per line",
     placeholder: "bun run clean",
-    hint: "Leave empty to run nothing.",
   },
   worktreeCopyPaths: {
     title: "Files to copy to worktrees",
@@ -66,7 +66,6 @@ const listLabels = {
     empty: "No files",
     label: "One path per line",
     placeholder: "config/dev.json",
-    hint: "Use paths relative to the repository. Leave empty to copy nothing.",
   },
 } as const;
 
@@ -81,7 +80,7 @@ function OverrideList({
   runnerName,
 }: Controls & { name: ListOverride }) {
   const list = useCheckoutListOverride(review, name, save);
-  const { title, icon, empty, label, placeholder, hint } = listLabels[name];
+  const { title, icon, empty, label, placeholder } = listLabels[name];
   return (
     <>
       <SettingsRow
@@ -118,7 +117,6 @@ function OverrideList({
           multiline
           editable={!disabled}
           placeholder={placeholder}
-          hint={hint}
         />
         {list.overridden ? (
           <ClearSetting label="Reset" disabled={disabled} onPress={list.clear} />
@@ -244,7 +242,6 @@ function ActionEditor({
       <DividedCard>
         <SettingsSwitchRow
           title="Run on worktree creation"
-          description="Run this command in each new worktree."
           disabled={disabled}
           value={action.runOnWorktreeCreate}
           onValueChange={(enabled) =>
@@ -258,7 +255,6 @@ function ActionEditor({
         {action.runOnWorktreeCreate ? (
           <SettingsSwitchRow
             title="Wait before agent start"
-            description="Start the agent when the command finishes."
             value={action.waitBeforeAgentStart}
             disabled={disabled}
             onValueChange={(waitBeforeAgentStart) => onChange({ ...action, waitBeforeAgentStart })}
@@ -309,7 +305,11 @@ function Actions(props: ActionControls) {
                 actions.defaultActionId === action.id ? `${action.name} · Default` : action.name
               }
               leading={<SettingsIconTile icon="play" />}
-              description={checkoutSource(review, "actions", action.id)}
+              description={
+                runnerName && runnerKeeps(review, { name: "actions", entry: action.id })
+                  ? "This runner"
+                  : undefined
+              }
               detail={
                 <>
                   <Text variant="monoSmall" numberOfLines={2}>
