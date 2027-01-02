@@ -41,6 +41,7 @@ export function RoutinePromptField({
     <div className="rounded-md border border-field-border bg-card shadow-sm transition-colors focus-within:border-ring has-aria-invalid:border-destructive">
       <ComposerEditor
         draftKey={id}
+        floatsMenus
         field={{
           id,
           "aria-label": "Prompt",

@@ -2,9 +2,10 @@ import { MODEL_UNAVAILABLE_GUIDANCE } from "@openducktor/frontend-core/sessions/
 import { useSessionMentionSource } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { ComposerChips } from "./composer-chip-view";
-import { type ReactElement, useId } from "react";
+import { type ReactElement, useId, useState } from "react";
 import { ModelMentionScopeContext } from "../agent-chat-model-mention-context";
 import type { ComposerEditorProps } from "./composer-editor.types";
+import { ComposerFloatingMenu } from "./composer-floating-menu";
 import { ComposerMenuView } from "./composer-menu-view";
 import { ComposerEditorCell, ComposerPlaceholder } from "./composer-placeholder";
 import { useComposerEditor } from "./use-composer-editor";
@@ -15,6 +16,7 @@ import { useComposerEditor } from "./use-composer-editor";
  */
 export function ComposerEditor(props: ComposerEditorProps): ReactElement {
   const { catalog, disabled, draft, draftKey, placeholder, prediction = null } = props;
+  const [root, setRoot] = useState<HTMLElement | null>(null);
   const mentions = useSessionMentionSource(catalog.sessionMentionScope, draft);
   const listboxId = useId();
   const predictionTextId = useId();
@@ -30,8 +32,18 @@ export function ComposerEditor(props: ComposerEditorProps): ReactElement {
       segment.kind === "model_mention" && mentions.chipDisplays[segment.id]?.unavailable === true,
   );
 
+  const menuView = menu?.status.isVisible ? (
+    <ComposerMenuView
+      menu={menu}
+      listboxId={listboxId}
+      workspaceId={catalog.pullRequestSource?.workspace.workspaceId ?? null}
+      onSelect={pickRow}
+    />
+  ) : null;
+
   return (
     <div
+      ref={setRoot}
       role="presentation"
       className="relative"
       // A dialog around the editor can cancel Escape before the editor gets it.
@@ -46,16 +58,15 @@ export function ComposerEditor(props: ComposerEditorProps): ReactElement {
       }}
       // The menu stays open while the focus moves between it and the editor.
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) menus.close();
+        const next = event.relatedTarget;
+        if (event.currentTarget.contains(next) || next?.closest("[data-composer-menu]")) return;
+        menus.close();
       }}
     >
-      {menu ? (
-        <ComposerMenuView
-          menu={menu}
-          listboxId={listboxId}
-          workspaceId={catalog.pullRequestSource?.workspace.workspaceId ?? null}
-          onSelect={pickRow}
-        />
+      {menuView && props.floatsMenus && root ? (
+        <ComposerFloatingMenu anchor={root}>{menuView}</ComposerFloatingMenu>
+      ) : menuView ? (
+        <div className="absolute bottom-full left-0 z-20 mb-2 w-full max-w-md">{menuView}</div>
       ) : null}
       <ComposerEditorCell
         draftKey={draftKey}

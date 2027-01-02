@@ -79,6 +79,7 @@ export function SessionStartKickoffField({
             <div className={cn(FIELD_CHROME_CLASS_NAME, "focus-within:border-ring")}>
               <ComposerEditor
                 draftKey="kickoff"
+                floatsMenus
                 field={{ ...field, className: "min-h-32", textClassName: "text-sm" }}
                 draft={draft.editor}
                 onDraftChange={draft.setEditor}

@@ -42,9 +42,8 @@ export function ComposerMenuView({
   /** The workspace whose Git settings the `#` menu opens. */
   workspaceId: string | null;
   onSelect: (index: number) => void;
-}): ReactElement | null {
+}): ReactElement {
   const { activeIndex, items, key, kind, status } = menu;
-  if (!status.isVisible) return null;
   return (
     <ComposerMenuList
       listboxId={listboxId}
