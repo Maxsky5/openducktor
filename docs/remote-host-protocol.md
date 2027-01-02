@@ -206,6 +206,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `session.side_chat_titles.v1` | With `session.side_chats.v1`, the host serves `side_chat_update_title`. Send `workspaceId`, `id` and the action `rename` with a title or `regenerate` without one. The host publishes the new title in `side_chat_record_changed`. |
 | `session.snooze.v1` | The host keeps session snoozes. It serves `session_snoozes_list` with `workspaceId`, `session_snooze_set` with `chat` and `wakeAt`, and `session_snooze_wake` with `chat`. A wake time must be after the host clock, and `null` snoozes until the session needs the user. The set and wake commands return no data. Each change publishes `session_snooze_changed` on the session stream with `chat` and `snooze`, which is `null` when the snooze ends. Only the wake time sets `timedWake: true`. The host reads `notifications.snoozeEnded` for the **Snooze ended** notification. A client without the capability hides Snooze. |
 | `session.pull_requests.v1` | The host links pull requests to Workspace Sessions from their branch and sends `pullRequest` and `pullRequestMergeAction` on the session record. It serves `workspace_session_set_pull_request_merge_action` with `workspaceId`, `sessionId`, and `pullRequestMergeAction`, where `null` follows the global setting. It reads `git.sessionPullRequestMergeAction`, `notifications.sessionAutoArchived`, and `notifications.sessionAutoArchiveBlocked`. A client without the capability shows no session pull request choice and no setting rows. |
+| `workspace.no_project.v1` | The host has [No project](#no-project). |
 | `session.mentions.v1` | The host serves `session_directory_list` and runs the session tools. A `sessionIds` read returns `matches`, the entry of each requested ID, so a client reads all chips of a view in one request. A client without it shows no session rows in the `@` menu and keeps pasted session links as text. |
 | `session.directory_context.v1` | With `session.mentions.v1`, the host accepts the optional `context` field on `session_directory_list` to rank `@` session autocomplete for the active task or chat family and exclude the current session. A client without it omits `context` and filters the current session locally. |
 | `agent.assets.v1` | The host serves the agent asset commands: `agent_assets_list`, `agent_assets_mcp_connections`, `agent_asset_save`, `agent_asset_delete`, `agent_asset_set_enabled`, `agent_asset_mcp_sign_in`, and `agent_asset_mcp_sign_in_result`. A client without it hides the Agent assets page. |
@@ -526,6 +527,8 @@ The runner advertises `filesystem.media_stream.v1` for [media streams](#media-st
 
 The runner advertises `session.worktree_leftover.v1` for `sessionWorktree.readLeftover`. Without it, the server cannot archive a session with the removal of a folder that Git dropped. The user can still archive it and keep the folder.
 
+The runner advertises `session.folders.v1` for the session folders of [No project](#no-project). Without it, the server refuses each No project operation on this runner, and the user must update OpenDucktor there. A read over all runners, such as a session search, leaves this runner out for No project.
+
 The runner advertises `git.branch_included.v1` for `git.isBranchIncluded`. Without it, the pull request sync keeps the worktree and branch of each session and task that it closes after a merge.
 
 The runner advertises `git.branch_update.v1` for `git.updateTargetBranch`. Without it, the server gives a `failed` result for that checkout and asks the user to update OpenDucktor on that machine.
@@ -548,6 +551,16 @@ The runner advertises `models.server_choices.v1` when it reads its model choices
 
 The server calls `sessionImport.dispose` when an import ends only if `sessionImport.inspect` returned `canDispose: true`. The runner releases the inspected source if the server did not attach it. An attachment releases its own source.
 
+### No project
+
+[ADR 0016](adr/0016-run-sessions-without-a-repository-in-no-project.md) defines No project. The client finds it with the reserved workspace ID `openducktor-no-project`. The workspace list contains it only after its first use. Before that, `workspace_get_repo_config` returns its default settings, and `workspace_select` creates it.
+
+With `workspace.no_project.v1`, the host accepts the launch location `session_folder` without a target branch. `agent_runtime_load_catalog` can omit `workingDirectory` for this workspace, because a draft has no folder. `workspace_session_archive_preview` can return `archivedWith`, and `workspace_session_archive` accepts `removeSessionFolder` with the path that the user confirmed.
+
+For a client without the capability, the host removes No project from workspace lists, settings, the session directory, process lists, events, and notifications. The host leaves its sessions out of a session search before it makes the page, the total, and the cursor. If No project is selected on the host, the first other workspace is active for this client. A workspace order from this client keeps the position of No project. The host refuses each command of this client whose input names the No project workspace ID, with `function_unavailable`.
+
+The server calls `sessionFolders.create`, `recreate`, `discardEmpty`, and `remove` on the runner. `sessionFolders.findInside` tells which directories are in the session folders, so a repository setup and the list of existing worktrees leave them out. `create` and `recreate` refuse a data folder in a Git repository. Each operation accepts only a direct child of the session folder root. The runner refuses a repository checkout, a worktree folder, or a worktree of a repository session below this root, because the removal of a session folder would delete it.
+
 ### Move a task or chat
 
 The optional capability `runner.transfer.v1` enables `runner_transfer_review`, `runner_transfer_start`, `runner_transfer_control` and `runner_transfers_read`. Subscribe to `openducktor://runner-transfers-updated` before the baseline read. Each snapshot replaces the moves of one workspace. Discard older revisions and get a new baseline after a reconnect.
@@ -563,6 +576,8 @@ The runner checks tracked files marked `assume-unchanged` or `skip-worktree` for
 A file can replace a directory, and a directory can replace a file. If unrelated files from target setup prevent the runner from removing a directory, the move stops. Check the target copy paths and setup actions before you retry.
 
 During a move, `odt_start_subagent` returns a `started` receipt with status `starting`, even in `wait` mode. This lets the parent finish its turn. The server holds the child launch until the move ends. A retry with the same `clientRequestId` and input returns the same run. The server starts the child on the confirmed runner and sends the result to the parent.
+
+A No project session moves with `transfer.captureFolder` and `transfer.prepareFolder`. The `folder` item is one tar stream with all files. The source compares the fingerprint of its files again in `transfer.ready`, so a change during the move stops it. When the review keeps the source folder for another active session, `keepsFolder` is true, and no later cleanup removes the folder. Otherwise the source returns `requiresRemoval` with `folder: true` after the commit. The server answers `remove`, or `keep` if an active session uses the folder since the review. The review describes both folders in `folder`, and its `worktree` is null.
 
 The first question of a held side chat uses the target attachment paths only after the move succeeds. If the move fails, the question keeps its source paths.
 

@@ -15,8 +15,12 @@ The local codebase where OpenDucktor reads tasks and coordinates agent work. A *
 _Avoid_: workspace, project, folder when the user-facing codebase is meant
 
 **Workspace**:
-An OpenDucktor-owned scope attached to one **Repository**. A **Workspace** has its own identity, settings, task data, and **Workspace Sessions**. Use **Repository** for the codebase itself.
+An OpenDucktor-owned scope attached to one **Repository**. **No project** is the only **Workspace** without a **Repository**. A **Workspace** has its own identity, settings, task data, and **Workspace Sessions**. Use **Repository** for the codebase itself.
 _Avoid_: repository, project, folder
+
+**No project**:
+The system **Workspace** for **Workspace Sessions** that belong to no **Repository**. Each server has at most one, and its first use creates it. It has no **Tasks**, **Kanban**, or Git functions. Users cannot rename, close, or remove it.
+_Avoid_: default workspace, global chat, scratch project, empty workspace
 
 **Task Store**:
 The workspace-scoped SQLite source of truth through which OpenDucktor reads and writes **Tasks**, **Task Statuses**, and **Task Metadata**. Use **Task Store** in developer and agent discussions about building OpenDucktor, not as UI wording.
@@ -163,7 +167,7 @@ _Avoid_: QA Review when the state is meant, automated done, completed by agent
 ### Agent Work
 
 **Agent Session**:
-A runtime conversation bound to a **Repository** and run by a **Runtime Instance**. An **Agent Session** may be a **Task-bound Session** or a **Workspace Session**, and it is distinct from the **Runtime Instance** that runs it.
+A runtime conversation bound to a **Workspace** and run by a **Runtime Instance**. An **Agent Session** may be a **Task-bound Session** or a **Workspace Session**, and it is distinct from the **Runtime Instance** that runs it.
 _Avoid_: runtime, chat, thread
 
 **Task-bound Session**:
@@ -183,8 +187,12 @@ A **Workspace Session** that a user manually archives while retaining its durabl
 _Avoid_: deleted session, stopped session, removed runtime session
 
 **Execution Target**:
-The value that tells OpenDucktor where a **Workspace Session** executes. A confirmed move to another runner replaces this value with a new worktree. The first supported targets are the local **Repository** root and an OpenDucktor-created local Git worktree. Runtime adapters still receive the concrete working directory resolved from this value.
+The value that tells OpenDucktor where a **Workspace Session** executes. The targets are the local **Repository** root, a local Git worktree, and, only for **No project**, a **Session Folder**. A confirmed move to another runner replaces this value with a new worktree or a new **Session Folder**. Runtime adapters still receive the concrete working directory resolved from this value.
 _Avoid_: Runtime, Runtime Profile, working directory alone, deployment target
+
+**Session Folder**:
+The folder that OpenDucktor creates in the data folder of a runner for a **No project** session. Each new session gets its own **Session Folder**. Side chats and forks use the folder of their source session. Archiving keeps it unless the user also selects its deletion.
+_Avoid_: worktree, workspace folder, temporary folder, scratch folder
 
 **Transcript**:
 The visible ordered history of an **Agent Session** in OpenDucktor. A **Transcript** is runtime-neutral presentation of session messages, **Tool Calls**, questions, permissions, and status events.

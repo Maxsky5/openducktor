@@ -301,6 +301,24 @@ Cause: a startup step failed. The card shows the step and the reason.
 If the host did not send your message, the message stays in the composer of the session. The phone shows the same card and the same actions.
 
 </Accordion>
+<Accordion id="data-folder-in-repository" title="The data folder of a runner is in a Git repository">
+
+Cause: a [No project](/workspace-sessions/#no-project) session works in the OpenDucktor data folder. That folder is inside a Git repository, so the agent could change the repository.
+
+1. Read the two paths in the message: the data folder and the repository.
+2. Stop OpenDucktor on that computer.
+3. Move the data folder out of the repository. If you set `OPENDUCKTOR_CONFIG_DIR` or `--config-dir`, change it to the new path.
+4. Start OpenDucktor and send the message again.
+
+</Accordion>
+<Accordion id="session-folder-missing" title="The folder of this session no longer exists">
+
+Cause: someone moved or deleted the folder of a [No project](/workspace-sessions/#no-project) session.
+
+1. To keep the files, move the folder back to the path in the message.
+2. If the files are gone, archive the session, then restore it. OpenDucktor creates an empty folder at the same path.
+
+</Accordion>
 </Accordions>
 
 ## Files and diffs [#files-and-diffs]

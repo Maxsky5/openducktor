@@ -1,10 +1,10 @@
 ---
 icon: MessageCircle
 title: Workspace sessions
-description: Work with an agent on your repository without a task, and turn a request into tasks.
+description: Work with an agent without a task, in your repository or without a project, and turn a request into tasks.
 ---
 
-A workspace session is a session that does not belong to a task. It has no workflow steps. It uses the same session page as a [task session](/coding-sessions/#session-page). The agent can read your repository and create tasks.
+A workspace session is a session that does not belong to a task. It has no workflow steps. It uses the same session page as a [task session](/coding-sessions/#session-page). The agent can read your repository and create tasks. For a question or a test that belongs to no repository, [work without a project](#no-project).
 
 <ProductDemo id="chat" />
 
@@ -83,6 +83,47 @@ If the model cannot name the branch:
 
 To change how the model names work, edit the [naming prompts](/agent-prompts/#naming).
 
+## Work without a project [#no-project]
+
+Use **No project** for a question, a research subject, or a small test that belongs to no repository. OpenDucktor gives each new session its own empty folder.
+
+<Steps>
+<Step>Open a new session. Select the workspace name in the heading, then **No project**.</Step>
+<Step>If you have more than one [runner](/remote-control/#runners), choose the computer that runs the agent.</Step>
+<Step>Type your first message and send it. OpenDucktor creates the folder, then the agent starts.</Step>
+</Steps>
+
+After your first session, **No project** shows in the sidebar with your other workspaces. You can use it before you open a repository.
+
+- The session has files, terminals, web pages, subagents, and side chats, like any other session.
+- It has no tasks, branches, diffs, or pull requests, because it has no repository.
+- The **Files** tab shows the `.git` and `node_modules` folders without their content. Use a terminal to read them.
+- A side chat or a fork uses the folder of its source session.
+- To set the model, the naming model, or the environment variables, open **No project** under **Repositories** in Settings.
+
+<Callout type="warn">
+The files exist only in the session folder, and Git cannot restore them. Copy the files that you want to keep before you delete the folder.
+</Callout>
+
+If the session cannot start because of a Git repository, see [The data folder is in a Git repository](/troubleshooting/#data-folder-in-repository).
+
+### Find the folder [#no-project-folder]
+
+The folder is on the runner that you chose, in `session-folders` inside the OpenDucktor data folder. The data folder is `~/.openducktor`, unless you set `OPENDUCKTOR_CONFIG_DIR`.
+
+To get the exact path, open the **Files** tab and select <Action>Copy working directory</Action>.
+
+You can use Git in this folder. But you cannot use a repository or a worktree inside it in another workspace, because OpenDucktor can delete it with the session. Move the repository to another folder first.
+
+### Move the session to another runner [#no-project-move]
+
+Select <Action>Move to another runner</Action> in the session header. On the phone, it is in the session actions menu. Today, only OpenCode sessions can move.
+
+- OpenDucktor copies all files, also hidden files, files that Git ignores, and `node_modules`.
+- After the move, OpenDucktor deletes the source folder. The review shows this before you confirm.
+- If another active session uses the source folder, the folder stays. Each session then has its own copy of the files.
+- An archived session that shares a deleted folder loses its files. When you restore it, it gets an empty folder at the same path.
+
 ## Use a custom role [#custom-roles]
 
 A custom agent role, such as a code reviewer, gives a workspace session its own instructions.
@@ -146,6 +187,8 @@ The list stays current for 10 minutes. If an import fails with a message that en
 </Steps>
 
 To restore a workspace session, select the arrow beside <Action>New task</Action>, then <Action>Archived sessions</Action>, then <Action>Restore</Action> on the session. If its worktree was removed, the restore makes a new worktree from the target branch. To use another branch, select the arrow beside <Action>Restore</Action>.
+
+For a **No project** session, the dialog shows **Delete session folder** in place of the worktree option. It is off, so the archive keeps your files. If you turn it on, OpenDucktor deletes the folder and its files. You cannot delete a folder that another active session uses. The restore of a session with a deleted folder creates an empty folder.
 
 ## Pull requests of a workspace session [#pull-requests]
 
