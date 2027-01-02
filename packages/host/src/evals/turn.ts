@@ -1,11 +1,18 @@
+import type { AgentSessionLiveReplyApprovalInput } from "@openducktor/contracts";
 import { createHostEventBus } from "../events/host-event-bus";
 import { withTimeout } from "../infrastructure/with-timeout";
 import type { SecretRedactor } from "../domain/runtimes/secret-redaction";
 
+export type AgentSessionLiveReplyTarget = Omit<AgentSessionLiveReplyApprovalInput, "outcome">;
 export type TurnOutcome = { answer: string; nativeSubagents: number };
 
 // A sample owns one host and one parent session. Subscribe before startup so fast turns cannot be lost.
-export function observeTurn(profileId: string, redact: SecretRedactor) {
+export function observeTurn(
+  profileId: string,
+  redact: SecretRedactor,
+  /** Answers a request to change a Routine. Without it, each approval request fails the turn. */
+  onRoutineRequest?: (request: AgentSessionLiveReplyTarget) => void,
+) {
   const ready = Promise.withResolvers<Error | null>();
   const done = Promise.withResolvers<Error | TurnOutcome>();
   function fail(message: string) {
@@ -17,12 +24,19 @@ export function observeTurn(profileId: string, redact: SecretRedactor) {
   let answer = "";
   const children = new Set<string>();
   const launches = new Set<string>();
+  const answered = new Set<string>();
   eventBus.subscribe("openducktor://agent-session-live-event", ({ payload }) => {
     if (payload.type === "fault") fail(payload.message);
     if (payload.type === "session_upsert") {
       const { ref, parentExternalSessionId } = payload.session;
       if (parentExternalSessionId) children.add(ref.externalSessionId);
-      const approval = payload.session.pendingApprovals[0];
+      const requests = payload.session.pendingApprovals;
+      for (const { requestId, routineReview } of requests) {
+        if (!onRoutineRequest || !routineReview || answered.has(requestId)) continue;
+        answered.add(requestId);
+        onRoutineRequest({ ...ref, requestId });
+      }
+      const approval = requests.find(({ requestId }) => !answered.has(requestId));
       if (approval)
         fail("The turn needs approval for " + (approval.tool?.name ?? approval.requestType));
       if (payload.session.pendingQuestions.length) fail("The turn needs a user answer.");

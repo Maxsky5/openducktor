@@ -899,6 +899,7 @@ describe("Workspace Session persistence through the shared command module", () =
       requireReady: () => Effect.die(new Error("unexpected runtime readiness check")),
       live: {
         ...h.workspaceLive,
+        hasScheduledAutoResume: () => Effect.succeed(false),
         read: () =>
           (first === "archive" ? pause : Effect.void).pipe(
             Effect.map(() => {

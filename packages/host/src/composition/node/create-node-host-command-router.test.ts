@@ -1,4 +1,8 @@
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import { createSqliteRoutineStore } from "../../adapters/sqlite/sqlite-routine-store";
+import { routineSettings } from "../../application/routines/test-support/routine-harness";
+import { createLocalServer } from "../../infrastructure/local-ipc/local-server";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 import { createSqliteSideChatStore } from "../../adapters/sqlite/sqlite-side-chat-store";
 import { createSqliteSessionMessageQueueStore } from "../../adapters/sqlite/sqlite-session-message-queue-store";
 import { createHostEventBus } from "../../events/host-event-bus";
@@ -564,6 +568,81 @@ describe("createNodeEffectHostCommandRouter", () => {
     } finally {
       unsubscribe();
       await Effect.runPromise(router.dispose());
+    }
+  });
+
+  test("asks another local host about the sessions of a Routine, and answers its questions", async () => {
+    const repoPath = await realpath(await mkdtemp(path.join(tmpdir(), "odt-peer-work-")));
+    routerDirectories.push(repoPath);
+    const configRoot = path.join(repoPath, "config");
+    const workspace = { workspaceId: "workspace" };
+    const session = { ...workspace, sessionId: "chat" };
+    const routine = { ...workspace, routineId: "routine" };
+    const { manager, store } = await openHostStorage(configRoot, [{ ...workspace, repoPath }]);
+    try {
+      await Effect.runPromise(
+        store.create({
+          ...workspace,
+          ownershipScope: workspaceSessionOwnership(workspace),
+          session: workspaceSessionRecord("chat", {
+            runtimeKind: "claude",
+            executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
+          }),
+        }),
+      );
+      await Effect.runPromise(
+        createSqliteRoutineStore(manager.withHostDatabase).create(
+          {
+            id: "routine",
+            ...workspace,
+            settings: routineSettings(),
+            state: "paused",
+            nextRunAt: null,
+          },
+          1,
+        ),
+      );
+    } finally {
+      await Effect.runPromise(manager.dispose());
+    }
+    const router = await createRouter({ configRoot, logger: createLogger().logger });
+    // The other process shares the config root, and only it sees work in the session.
+    const asked: unknown[] = [];
+    const other = createLocalServer(configRoot, crypto.randomUUID(), Effect.die);
+    await Effect.runPromise(
+      other.start({
+        change: () => Effect.void,
+        command: () => Effect.succeed({ type: "done" }),
+        work: {
+          findBlockingSession: (ref) =>
+            Effect.sync(() => {
+              asked.push(ref);
+              return { sessionId: "chat", title: "Nightly audit" };
+            }),
+          isSessionBusy: () => Effect.succeed(false),
+        },
+      }),
+    );
+    try {
+      await Effect.runPromise(router.initialize());
+      await expect(
+        Effect.runPromise(invokeHostCommand(router, "routine_run_now", routine)),
+      ).rejects.toThrow("The session “Nightly audit” of an earlier run");
+      expect(asked).toEqual([routine]);
+
+      const isBusy = () => Effect.runPromise(other.work.isSessionBusy(session));
+      expect(await Effect.runPromise(other.work.findBlockingSession(routine))).toBeNull();
+      expect(await isBusy()).toBe(false);
+      await Effect.runPromise(
+        invokeHostCommand(router, "session_snooze_set", {
+          chat: { ...session, kind: "workspace_session" },
+          wakeAt: null,
+        }),
+      );
+      expect(await isBusy()).toBe(true);
+    } finally {
+      await Effect.runPromise(router.dispose());
+      await Effect.runPromise(other.stop());
     }
   });
 

@@ -2,6 +2,7 @@ import {
   agentToolDataSchema,
   type AgentToolData,
   formatSessionId,
+  isOdtRoutineToolName,
   isOdtSessionToolName,
   isOdtSubagentToolName,
   subagentRunSchema,
@@ -18,6 +19,7 @@ import { getToolLifecyclePhase, hasNonEmptyText } from "./tool-lifecycle";
 import { relativizeDisplayPath, relativizeSearchSummary } from "./tool-path-utils";
 import { stripToolPrefix } from "./tool-text-utils";
 import { readDesignerToolSummary } from "./designer-tool-call";
+import { routineToolSummary } from "./routine-tool-call";
 import { ODT_TOOL_CARDS, readOdtToolName, readOdtWorkflowsToolCallName } from "./odt-tool-call";
 import { questionToolDetails } from "./question-tool-parser";
 import { plural } from "../../lib/plural";
@@ -235,6 +237,9 @@ export const buildToolSummary = (
   if (lifecyclePhase === "preparing") return "";
   if (odtTool !== null && isOdtSubagentToolName(odtTool)) {
     return compactSingleLineText(subagentToolSummary(odtTool, meta), 160);
+  }
+  if (odtTool !== null && isOdtRoutineToolName(odtTool)) {
+    return compactSingleLineText(routineToolSummary(odtTool, meta), 160);
   }
   // A Workflow designer call names the workflow or role that it acts on, and what it changed.
   const designerTool = readOdtWorkflowsToolCallName(lowerTool);

@@ -16,13 +16,19 @@ import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { SessionDirectoryError } from "./session-directory-service";
 
+/** The harness and the working directory that resolve the references of a message. */
+export type MessageReferenceTarget = Pick<
+  AgentMessageTarget,
+  "runnerId" | "workspaceId" | "runtimeKind" | "runtimeProfileId" | "workingDirectory"
+>;
+
 /** A file or folder in a working directory, by its path from that directory. */
 export type WorkingDirectoryEntry = { readonly path: string; readonly directory: boolean };
 
 export type SessionMessagePartsDependencies = {
   /** The commands and skills of the runtime of a session. */
   readonly loadCatalog: (
-    target: AgentMessageTarget,
+    target: MessageReferenceTarget,
   ) => Effect.Effect<AgentRuntimeCatalog, SessionDirectoryError>;
   /**
    * The file or folder that a path names inside a working directory, or null when it does not
@@ -62,7 +68,7 @@ const surfaceList = <Item>(
  */
 export const sessionMessageParts = (
   deps: SessionMessagePartsDependencies,
-  target: AgentMessageTarget,
+  target: MessageReferenceTarget,
   message: string,
 ): Effect.Effect<AgentUserMessagePart[], SessionDirectoryError | HostValidationError> =>
   Effect.gen(function* () {

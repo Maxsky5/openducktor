@@ -77,6 +77,8 @@ Each embedded or standalone runner serves its own loopback bridge. A headless se
 | `odt_search_tasks`, `odt_read_task`, `odt_read_task_assets`, `odt_read_task_artifacts` | Server, through `mcp.toolInvoke` | None |
 | `odt_create_task`, `odt_update_task`, `odt_set_pull_request`, `odt_set_task_artifact`, `odt_delete_task_artifact`, `odt_apply_workflow_event` | Server, through `mcp.toolInvoke` | Required for managed sessions |
 | [Subagent tools](#subagent-tools) | Server, through `mcp.toolInvoke` | One active managed owner on this runner |
+| `odt_list_routines` | Server, through `mcp.toolInvoke` | One active managed owner on this runner |
+| [Routine change tools](#routine-tools) | Server, through `routine.toolPrepare` and `routine.toolCommit`. The runner asks the user between the two requests | One active managed owner on this runner |
 | `odt_list_sessions`, `odt_read_session`, `odt_send_session_message`, `odt_wait_session_reply` | Server, through `mcp.toolInvoke`. The server reads the live state, the history, the catalog, and the files of a session from its runner | Caller chain, rejected caller, or none. A send and a managed list of another workspace use it |
 | Workflow designer tools | Server, through `mcp.toolInvoke` | Required |
 
@@ -152,7 +154,7 @@ The host checks the native caller of each managed mutation. A task session can u
 
 The built-in `Workflow designer` role gets a second server, `openducktor_workflows`, with the workflow authoring tools. Only its sessions get it. [Workflows MCP server](workflows-mcp.md) describes it.
 
-External clients do not get [subagent tools](#subagent-tools), the `odt_browser_*` tools, or `odt_publish_html`. [Browser tools](#browser-tools) describes the browser tools.
+External clients do not get [subagent tools](#subagent-tools), [Routine tools](#routine-tools), the `odt_browser_*` tools, or `odt_publish_html`. [Browser tools](#browser-tools) describes the browser tools.
 
 ## Session tools
 
@@ -242,6 +244,42 @@ This example requests a separate review. Use the actual provider and model IDs o
 - Use `odt_wait_session_reply` for messages to other sessions with a `sendId` from `odt_send_session_message`. A subagent `runId` cannot identify a send.
 - The host never repeats an issued delivery automatically. After an uncertain or failed delivery, the user can check both transcripts and request a resend of one result. A resend can duplicate an accepted result.
 
+## Routine tools
+
+Every main session that OpenDucktor starts gets these four tools, for tasks and for workspaces. The server advertises them in `odt_mcp_ready` only for a runner with the capability `mcp.routine_tools.v1`. Stored roles do not list them. They act only on the workspace of the session.
+
+| Tool | Use | Approval of the user |
+|---|---|---|
+| `odt_list_routines` | List the Routines with their settings, state, and last result. A prompt longer than 300 characters is cut. `routineId` gives one Routine with its full prompt. | None |
+| `odt_create_routine` | Create a Routine from a name, a prompt, and a schedule. The other settings have defaults. | Each call |
+| `odt_update_routine` | Send only the settings that change, or only `state` to pause or resume. | Each call |
+| `odt_delete_routine` | Delete a Routine and its history. | Each call |
+
+- The three change tools accept only a direct call of a main session. Subagents cannot use them.
+- `schedule` is one text: a cron expression with 5 fields, or a time such as `2030-01-31T22:00` for one run. A time zone can follow it, such as `0 9 * * 1 Asia/Tokyo`. There is no field for the time zone, because some models fill an empty field with `UTC`. The host turns a simple expression into the matching choice of the page, so `0 8 * * 1-5` shows as **On weekdays at 08:00**. The replies use the same text.
+- The times in a reply have the offset of the time zone of the Routine.
+- An empty text for `runner`, `role`, or the `routineId` of the list counts as omitted, because some models send one.
+- Codex hides MCP tools until the model searches for them. `deferredToolReminder` names the Routine tools in a turn of a repository session when the message has the word Routine.
+- The default model and runner are those of the calling session. The default time zone is that of its runner.
+- Invalid input fails before the user sees a request.
+- Measure each change of these tools with the [Routine evaluations](testing.md#routine-tool-evaluations).
+- The input cannot name an OpenCode agent. An edit of the model in the same harness profile keeps the saved agent, and the review names it.
+
+The runner asks the user with `RoutineApprovalGate`. OpenDucktor owns this request, so no permission mode of a harness approves it.
+
+1. The runner sends the call to the server with `routine.toolPrepare`. The server checks it, adds the defaults, and returns a proposal and a review.
+2. The gate adds a pending approval with `routineReview` to the live session. The only replies are `approve_once` and `reject`.
+3. After the approval, the runner sends the proposal with `routine.toolCommit`. The server checks it again on current data and saves it.
+
+The approval covers only what the request showed:
+
+- The proposal of an edit has only the settings that change. An edit of another setting in the meantime stays.
+- The transaction compares each setting that the request showed with its saved value. An edit compares the settings that it changes, and a resume compares all settings. When one of them changed, the server saves nothing, and the agent must ask again.
+
+- The MCP bridge is the one check point. It runs a change only with an approval of the same session, tool, and input, and uses the approval once.
+- A rejection, the end of the turn, or a session that is not live changes nothing. The error tells the agent what to do.
+- A change call can wait for 7 days, `ODT_ROUTINE_APPROVAL_TIMEOUT_MS`. Every place that limits the call uses this value. See [Time limits of a Routine change](runtime-integration-guide.md#time-limits-of-a-routine-change).
+
 ## Tool listing
 
 Keep tool descriptions short. Some runtimes send the full set of tool definitions to the model on each turn.
@@ -280,7 +318,7 @@ The `mcpCaller` field of `RUNTIME_HOST_TRAITS_BY_KIND` names the source. The MCP
 - The runner follows the live parent links of a subagent session to its root session.
 - The root session must belong to a task or to an active Workspace Session of the call workspace, with the same runtime kind. Otherwise the call fails with `browser_unmanaged_caller`.
 
-The bridge request body is the tool input plus `workspaceId` and `caller: { runtime, runtimeSessionId }`, or `caller: { runtime, callerBindingId }` for a runtime that names a caller binding. Browser calls wait up to 35 seconds for the host, which ends each call within 30 seconds. Session waits and subagent calls also have a 35-second bridge limit. Other tools wait up to 10 seconds.
+The bridge request body is the tool input plus `workspaceId` and `caller: { runtime, runtimeSessionId }`, or `caller: { runtime, callerBindingId }` for a runtime that names a caller binding. Browser calls wait up to 35 seconds for the host, which ends each call within 30 seconds. Session waits and subagent calls also have a 35-second bridge limit. The [Routine change tools](#routine-tools) wait for the user for up to 7 days. Other tools wait up to 10 seconds.
 
 Browser tools have no MCP `outputSchema` or `structuredContent`. The result has text blocks and, for `odt_browser_screenshot`, an `image` block. A browser failure returns its message to the agent. `details.browserFailure.code` keeps the browser failure code.
 

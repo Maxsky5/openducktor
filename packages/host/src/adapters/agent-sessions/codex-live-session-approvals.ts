@@ -1,4 +1,5 @@
 import type {
+  AgentSessionLiveRef,
   AgentSessionLiveAllowDeniedActionInput,
   AgentSessionLiveReplyApprovalInput,
 } from "@openducktor/contracts";
@@ -11,7 +12,11 @@ type CodexApprovalControlsInput = {
   readonly runtimeId: string;
   readonly controller: Pick<
     CodexSessionController,
-    "replyLiveApproval" | "claimDeniedAction" | "allowDeniedAction" | "releaseDeniedActionClaim"
+    | "replyLiveApproval"
+    | "claimDeniedAction"
+    | "allowDeniedAction"
+    | "releaseDeniedActionClaim"
+    | "holdToolResults"
   >;
   readonly refreshProjection: () => Effect.Effect<unknown, HostError>;
   readonly sessionError: (
@@ -93,5 +98,10 @@ export const createCodexApprovalControls = (input: CodexApprovalControlsInput) =
       }).pipe(Effect.tap(() => refreshProjection()));
     },
     allowDeniedAction: createCodexDeniedActionAllow(input),
+    holdToolResults: (ref: AgentSessionLiveRef, held: boolean): Effect.Effect<void, HostError> =>
+      Effect.tryPromise({
+        try: () => controller.holdToolResults(ref, held),
+        catch: sessionError("codex-live-session.hold-tool-results", ref.externalSessionId),
+      }),
   };
 };

@@ -4,6 +4,7 @@ import type { createWorkflowLibraryCommandHandlers } from "../commands/workflow-
 import type { createWorkspaceSessionLaunchCommandHandlers } from "../commands/workspace-session-launch-command-handlers";
 import type { createNotificationCommandHandlers } from "../commands/notification-command-handlers";
 import type { createAutopilotCommandHandlers } from "../commands/autopilot-command-handlers";
+import type { createRoutineCommandHandlers } from "../commands/routine-command-handlers";
 import type { createKeyboardShortcutCommandHandlers } from "../commands/keyboard-shortcut-command-handlers";
 import type { createBrowserCommandHandlers } from "../commands/browser-command-handlers";
 import type { createWorkspaceSessionImportCommandHandlers } from "../commands/workspace-session-import-command-handlers";
@@ -78,6 +79,7 @@ type AllHostCommandHandlers = {
   ReturnType<typeof createWorkspaceSessionLaunchCommandHandlers> &
   ReturnType<typeof createNotificationCommandHandlers> &
   ReturnType<typeof createAutopilotCommandHandlers> &
+  ReturnType<typeof createRoutineCommandHandlers> &
   ReturnType<typeof createKeyboardShortcutCommandHandlers> &
   ReturnType<typeof createBrowserCommandHandlers> &
   ReturnType<typeof createGeneratedImageCommandHandlers> &

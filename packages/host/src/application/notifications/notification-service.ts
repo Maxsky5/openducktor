@@ -23,6 +23,7 @@ import type { SettingsConfigView, SettingsConfigPort } from "../../ports/setting
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import { liveEnvelopeWorkspaceId } from "../agent-sessions/live-envelope-workspace";
 import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
+import type { RoutineProblem } from "../routines/routine-runner";
 import type { OutageRecovery } from "../runners/outage-recovery";
 import type { SubagentWork } from "../subagents/subagent-work";
 import { openWorkspacesInEffectiveOrder } from "../workspaces/workspace-catalog-model";
@@ -262,6 +263,16 @@ export const createNotificationService = ({
     acceptSnoozeEnded(workspaceId: string, ended: SnoozeEnded) {
       if (stopped) return;
       workspaces.get(workspaceId)?.observer.accept({ type: "snooze_ended", ...ended });
+    },
+    /** Sends **Routine missed or failed**. A closed workspace sends nothing. */
+    acceptRoutineProblem(workspaceId: string, problem: RoutineProblem) {
+      if (stopped) return;
+      workspaces.get(workspaceId)?.observer.accept({ type: "routine_problem", ...problem });
+    },
+    /** A failed launch of this session sends only the notification of its Routine. */
+    ignoreLaunchFailure({ workspaceId, sessionId }: { workspaceId: string; sessionId: string }) {
+      if (stopped) return;
+      workspaces.get(workspaceId)?.observer.accept({ type: "routine_session", sessionId });
     },
     /**
      * Reads a published live change. A baseline change seeds the notifications without an alert.

@@ -77,6 +77,7 @@ export const withMcpBridge = async (
         ),
       listWorkspaces: () => Effect.succeed({ workspaces: [{ workspaceId: "repo", name: "Repo" }] }),
       invokeBrowserTool: unexpectedBrowserTool,
+      invokeRoutineTool: () => Effect.die(new Error("unexpected Routine tool call")),
       invokeSessionTool,
       invoke: unexpectedTaskTool,
     },

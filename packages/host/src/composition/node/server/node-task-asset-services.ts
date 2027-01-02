@@ -5,6 +5,8 @@ import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publishe
 import { createSqliteSideChatStore } from "../../../adapters/sqlite/sqlite-side-chat-store";
 import type { SideChatStorePort } from "../../../ports/side-chat-store-port";
 import { createSqliteSessionSnoozeStore } from "../../../adapters/sqlite/sqlite-session-snooze-store";
+import { createSqliteRoutineStore } from "../../../adapters/sqlite/sqlite-routine-store";
+import type { RoutineStorePort } from "../../../ports/routine-store-port";
 import type { SessionSnoozeStorePort } from "../../../ports/session-snooze-store-port";
 import {
   subagentLinkOf,
@@ -57,6 +59,7 @@ export type NodeTaskAssetServices = {
   transfers: TransferStorePort;
   sideChats: SideChatStorePort;
   sessionSnoozes: SessionSnoozeStorePort;
+  routines: RoutineStorePort;
   runtimeHandoffs: ReturnType<typeof createSqliteRuntimeHandoffStore>;
   workspaceSessionStore: WorkspaceSessionStorePort;
   agentSessionTurnStore: AgentSessionTurnStorePort;
@@ -192,6 +195,7 @@ export const createNodeTaskAssetServices = ({
       contextProvider,
       withHostDatabase: contextManager.withHostDatabase,
     }),
+    routines: createSqliteRoutineStore(contextManager.withHostDatabase),
     workspaceSessionStore: createSqliteWorkspaceSessionStore({
       contextProvider,
       onQueuesCleared,

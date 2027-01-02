@@ -51,7 +51,7 @@ export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
       const snapshot = result.type === "live" ? result.session : null;
       if (snapshot?.statusUnavailableReason)
         return yield* invalid(member.id + ": " + snapshot.statusUnavailableReason);
-      const scheduled = live.autoResume.hasScheduled(identity);
+      const scheduled = yield* live.autoResume.hasScheduled(identity);
       if (!scheduled && (!snapshot || !hasSessionWork(snapshot))) return null;
       return {
         session: identity,

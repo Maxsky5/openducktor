@@ -68,6 +68,14 @@ _Avoid_: task action, button, command, transition
 Host behavior that starts the next **Workflow Action** automatically when a committed **Task** change matches a configured rule. It covers every open workspace while the host runs, with or without a connected browser. A **Workflow Action** may start an **Agent Session**, call an API, run a command, or perform another workflow step. For example, Autopilot can start **Pull Request** generation when a build completion or a QA approval moves a **Task** to `human_review`.
 _Avoid_: scheduler, automation engine
 
+**Routine**:
+A saved prompt with a schedule in one **Workspace**. At each due time, the host starts a new **Workspace Session** with the prompt. A **Routine** keeps its own model, runner, work location, target branch, and time zone. It is active, paused, or complete. It reacts to the time, while **Autopilot** reacts to a **Task** change. A user creates it on the Routines page, or an agent creates it after the user approves the request.
+_Avoid_: scheduled task, automation, cron job, recurring task
+
+**Routine Run**:
+One due time of a **Routine**, or one **Run now**, with its result: Started, Skipped, Missed, or Failed. Every result other than Started has a reason. A started **Routine Run** links to its **Workspace Session**. An error of the agent after the start does not change the result.
+_Avoid_: job, execution, task run
+
 **Agent Role**:
 An OpenDucktor-owned session persona whose behavior is defined by one **System Prompt** used when OpenDucktor creates an **Agent Session**. An **Agent Role** is either a built-in **Workflow Role** or a user-defined **Custom Agent Role**.
 _Avoid_: Runtime Profile, assistant mode, runtime role

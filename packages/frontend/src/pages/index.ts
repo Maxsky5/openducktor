@@ -11,6 +11,12 @@ export const agentAssetsPageLoader = createCachedLoader("Agent assets page", () 
   })),
 );
 
+export const routinesPageLoader = createCachedLoader("Routines page", () =>
+  import("./routines/routines-page").then((module) => ({
+    default: module.RoutinesPage,
+  })),
+);
+
 export const usagePageLoader = createCachedLoader("Usage page", () =>
   import("./usage/usage-page").then((module) => ({
     default: module.UsagePage,

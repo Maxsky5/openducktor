@@ -115,7 +115,7 @@ const harness = (
     onTarget: (_ref, work) => work,
     loadCatalog: (target) =>
       Effect.sync(() => {
-        catalogReads.push(`${target.externalSessionId}@${target.runtimeProfileId ?? "default"}`);
+        catalogReads.push(target.runtimeProfileId ?? "default");
         return input.catalog ?? {};
       }),
     findEntry: (_workingDirectory, path) => Effect.succeed(input.files?.[path] ?? null),
@@ -551,7 +551,7 @@ describe("session tools", () => {
         mode: "default",
       }),
     );
-    expect(catalogReads).toEqual(["spec-2@work"]);
+    expect(catalogReads).toEqual(["work"]);
     expect(submits[0]).toMatchObject({ runtimeProfileId: "work" });
   });
 

@@ -1,3 +1,6 @@
+import { policyNoticeEvent } from "./antigravity-live-change";
+import { requestRoutineApproval } from "./antigravity-routine-approval";
+import type { RoutineApprovals } from "../../ports/routine-approvals-port";
 import { randomUUID } from "node:crypto";
 import {
   methods,
@@ -114,6 +117,7 @@ export class AntigravityLiveSession {
     input: AntigravityLiveSessionInput,
     private readonly connection: AntigravityAgentConnection,
     private readonly publisher: AntigravityLivePublisher,
+    private readonly routineApprovals: RoutineApprovals,
   ) {
     this.ref = input.ref;
     this.callerBindingId = input.callerBindingId;
@@ -342,30 +346,31 @@ export class AntigravityLiveSession {
       approvesRequests: this.approvals.approvesRequests,
       delegation: this.sessionScope.subagent?.binding,
     });
+    if (decision.kind === "allow" && decision.routineCall)
+      return requestRoutineApproval(this, this.routineApprovals, decision.routineCall, signal).then(
+        (refusal) =>
+          refusal === null
+            ? toAntigravityPermissionResponse(params, "approve_once")
+            : this.declinePermission(params, "routine", refusal),
+      );
     if (decision.kind === "allow")
       return Promise.resolve(toAntigravityPermissionResponse(params, "approve_once"));
-    if (decision.kind === "refuse") {
-      const toolCallId = params.toolCall.toolCallId;
-      this.publishInBackground([
-        ...this.transcript.markToolDeclined(toolCallId),
-        this.policyNotice(`${decision.reason}:${toolCallId}`, decision.message),
-      ]);
-      return Promise.resolve(rejectAntigravityPermission(params));
-    }
+    if (decision.kind === "refuse")
+      return Promise.resolve(this.declinePermission(params, decision.reason, decision.message));
     // The row of a file edit shows its change while the user decides.
     const preview = this.transcript.previewFileEdit(params.toolCall);
     if (preview.length > 0) this.publishInBackground(preview);
     return this.pending.waitForApproval(params, signal);
   }
 
-  private policyNotice(key: string, message: string): AgentEvent {
-    return {
-      type: "session_policy_notice",
-      externalSessionId: this.ref.externalSessionId,
-      timestamp: this.connection.now(),
-      messageId: `${this.ref.externalSessionId}:${key}`,
-      message,
-    };
+  /** Refuses a native request and shows why in the transcript. */
+  private declinePermission(params: RequestPermissionRequest, reason: string, message: string) {
+    const { toolCallId } = params.toolCall;
+    this.publishInBackground([
+      ...this.transcript.markToolDeclined(toolCallId),
+      policyNoticeEvent(this.ref, this.connection.now(), `${reason}:${toolCallId}`, message),
+    ]);
+    return rejectAntigravityPermission(params);
   }
 
   /** Shows an `elicitation/create` form as a question request, or declines a form it cannot show. */
@@ -378,7 +383,9 @@ export class AntigravityLiveSession {
     const form = toAntigravityQuestionForm(requestId, params);
     if (!form) {
       this.publishInBackground([
-        this.policyNotice(
+        policyNoticeEvent(
+          this.ref,
+          this.connection.now(),
           `question:${requestId}`,
           "Antigravity asked a question in a form that OpenDucktor cannot show, so OpenDucktor declined it.",
         ),

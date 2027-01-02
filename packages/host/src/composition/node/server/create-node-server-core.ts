@@ -12,29 +12,23 @@ import {
 } from "../../../ports/runner-registry-port";
 import { createNodeRunnerRecovery } from "./node-runner-recovery";
 import { createNodeRunnerRemoval } from "./node-runner-removal";
-import { RUNNER_SUBAGENTS_CAPABILITY } from "@openducktor/contracts/runner-link";
-import {
-  createAutopilotLaunch,
-  createAutopilotRunner,
-} from "../../../application/autopilot/autopilot-runner";
+import { odtToolSupportOf } from "@openducktor/contracts/runner-link";
+import { createNodeAutopilot } from "./node-autopilot";
 import { Effect } from "effect";
 import { createSqliteRuntimeProfileSessions } from "../../../adapters/sqlite/sqlite-runtime-profile-sessions";
 import { createNodeModelSettings } from "./create-node-model-settings";
 import { withServerMessageQueues } from "../../../application/agent-sessions/server-message-queue-live";
-import { sessionRolePolicyOf } from "../../../application/agent-sessions/session-role-policies";
-import type { PrepareRolePolicy } from "../../../application/agent-sessions/task-session-operations";
+import { createRolePolicyPreparer } from "../../../application/agent-sessions/session-role-policies";
 import { resolveSessionMessageParts } from "../../../application/attachments/resolve-session-message-parts";
-import {
-  createAutopilotService,
-  type AutopilotService,
-} from "../../../application/autopilot/autopilot-service";
+import type { AutopilotService } from "../../../application/autopilot/autopilot-service";
 import { createNodeBranchAutoUpdates } from "./node-branch-auto-updates";
 import { createNamingService } from "../../../application/naming/naming-service";
 import { hasQueuedMessages } from "../../../application/agent-sessions/queued-messages";
 import type { SessionSnoozeService } from "../../../application/agent-sessions/session-snooze-service";
 import { openWorkspacesInEffectiveOrder } from "../../../application/workspaces/workspace-catalog-model";
-import { openPullRequestSync } from "../../../application/tasks/sync/pull-request-sync-target";
+import { createPullRequestPassOpener } from "../../../application/tasks/sync/pull-request-sync-target";
 import { createNodeSessionSnoozes } from "./node-session-snoozes";
+import { createNodeRoutines, type NodeRoutines } from "./node-routines";
 import { createHostRuntimeSettingsService } from "../../../application/runtimes/host-runtime-service";
 import { createTaskSessionLifecycleCoordinator } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import { createTaskWorktreeService } from "../../../application/tasks/worktrees/task-worktree-service";
@@ -106,19 +100,16 @@ const buildNodeServerCore = (
     logFailure,
   });
   // The server decides the role policy of each live session; the runner keeps it.
-  const prepareRolePolicy: PrepareRolePolicy = (scope) =>
-    workspaceWorkflows.sessionTaskWorkflow(scope).pipe(
-      Effect.mapError((cause) => toHostOperationError(cause, "session.role-policy")),
-      Effect.flatMap((workflow) => sessionRolePolicyOf(workflow, scope)),
-    );
+  const prepareRolePolicy = createRolePolicyPreparer(workspaceWorkflows);
   const readWorkflowSettings: ReadWorkflowSettingsSource = () =>
     workspaceWorkflows
       .settingsOwners()
       .pipe(Effect.mapError((cause) => toHostOperationError(cause, "settings.workflow-owners")));
-  // Settings hooks reach autopilot, snoozes, and branch updates after task services start.
+  // Settings hooks reach autopilot, snoozes, branch updates, and Routines after task services start.
   let autopilot: AutopilotService | undefined;
   let sessionSnoozes: SessionSnoozeService | undefined;
   let branchAutoUpdates: ReturnType<typeof createNodeBranchAutoUpdates> | undefined;
+  let routines: NodeRoutines | undefined;
   const { settingsConfig, ...notificationComposition } = createNodeNotificationServices(
     withTaskWorkflowSettings(ports.settingsConfig, readWorkflowSettings),
     eventBus,
@@ -127,6 +118,7 @@ const buildNodeServerCore = (
         openWorkspacesInEffectiveOrder(config).map(({ workspaceId }) => workspaceId),
       );
       branchAutoUpdates?.settingsChanged();
+      routines?.workspacesChanged();
       return autopilot ? autopilot.configCommitted(config) : Effect.void;
     },
   );
@@ -221,6 +213,11 @@ const buildNodeServerCore = (
     },
   });
   const taskRunners = createTaskRunnerAccess(ports.runners.registry);
+  const openPullRequestPass = createPullRequestPassOpener({
+    gitProviderResolver: gitProviders.resolver,
+    workspaceSettingsService,
+    syncTargets: taskRunners.syncTargets,
+  });
   const taskSessions = createNodeTaskSessionServices({
     placement: {
       tryGuard: ports.peers.tryGuard,
@@ -261,15 +258,7 @@ const buildNodeServerCore = (
         sessionSnoozes?.acceptTask(event);
       },
       notifyAutoCloseBlocked: notificationComposition.acceptAutoCloseBlocked,
-      openPullRequestPass: (workspaceId) =>
-        openPullRequestSync(
-          { workspaceId },
-          {
-            gitProviderResolver: gitProviders.resolver,
-            workspaceSettingsService,
-            syncTargets: taskRunners.syncTargets,
-          },
-        ),
+      openPullRequestPass,
       syncSessionPullRequests: (pass) => workspaceChats.sessionPullRequests.sync(pass),
       observeStatusChanges: (change) => autopilot?.observe(change),
       lifecycleLogger,
@@ -293,9 +282,7 @@ const buildNodeServerCore = (
     workflowLibraryStore: ports.workflowLibraryStore,
     eventBus,
     workflowLaunch: {
-      supportsSubagents: Effect.map(selectedRunner, (connection) =>
-        connection.capabilities.includes(RUNNER_SUBAGENTS_CAPABILITY),
-      ),
+      toolSupport: Effect.map(selectedRunner, ({ capabilities }) => odtToolSupportOf(capabilities)),
       ...modelReads,
       messageDelivery,
       resolveParts: (parts) => resolveSessionMessageParts(parts, attachments),
@@ -307,7 +294,7 @@ const buildNodeServerCore = (
     messageDelivery.runBackground,
     ports.runners.registry,
   );
-  const { taskService, taskSyncService, agentSessionCommandService } = taskSessions;
+  const { taskService, agentSessionCommandService } = taskSessions;
   // Work triggered by recovery must wait for the runner to come online. It runs only once.
   const afterRecovery: RunOnRunner = (runnerId, work) =>
     ports.runners.awaitRecovery(runnerId).pipe(Effect.andThen(onRunner(runnerId, work)));
@@ -375,20 +362,15 @@ const buildNodeServerCore = (
     eventBus,
     notifications: notificationService,
   });
-  autopilot = createAutopilotService({
-    runnerFor: createAutopilotRunner(ports.runners, taskStore, settingsConfig),
-    publish: (payload) => eventBus.publish({ channel: "openducktor://run-event", payload }),
-    taskWorkflows,
-    notifications: notificationService,
+  autopilot = createNodeAutopilot({
+    ports,
+    taskStore,
     settingsConfig,
+    eventBus,
+    notifications: notificationService,
     onBackgroundFailure,
-    tasks: taskService,
-    mutations: taskSyncService,
-    workflowLaunch: createAutopilotLaunch(
-      ports.runners.registry,
-      taskSessions.workflowLaunchService,
-      (request) => transfers.holdAutomatic(request),
-    ),
+    taskSessions,
+    holdAutomatic: (request) => transfers.holdAutomatic(request),
   });
   const workspaceChats = createNodeWorkspaceSessionServices({
     queries: taskSessions.agentRuntimeQueries,
@@ -424,6 +406,21 @@ const buildNodeServerCore = (
     settingsConfig,
     notifications: notificationService,
   });
+  routines = createNodeRoutines({
+    ports,
+    store: assets.routines,
+    settings: workspaceSettingsService,
+    readModelPreferences: modelReads.readModelPreferences,
+    queries: taskSessions.agentRuntimeQueries,
+    live,
+    subagents,
+    workspaceSessions,
+    workspaceChats,
+    snoozes: sessionSnoozes,
+    notifications: notificationService,
+    eventBus,
+    openPullRequestPass,
+  });
   const launchControls = createNodeSessionLaunchControls(
     agentSessionCommandService,
     [taskSessions.workflowLaunchService, workspaceChats.workspaceSessionLaunchService],
@@ -445,6 +442,7 @@ const buildNodeServerCore = (
     subagents,
     notificationService,
     sessionSnoozes,
+    routines,
     autopilot,
   });
   branchAutoUpdates = createNodeBranchAutoUpdates({ ...shared, workspaceSettingsService });
@@ -473,6 +471,7 @@ const buildNodeServerCore = (
       launchCommands: { ...launchControls.commands, replyQuestion: subagents.replyQuestion },
       notificationService,
       sessionSnoozes,
+      routines,
       autopilot,
       branchAutoUpdates,
       runtimeDefinitionsService,
@@ -491,5 +490,5 @@ const buildNodeServerCore = (
   );
   const recoverRunner: typeof recover = (link, flush) =>
     recover(link, flush).pipe(Effect.andThen(transfers.recover(link.authority.runnerId)));
-  return { server, change, recover: recoverRunner };
+  return { server, change, recover: recoverRunner, work: routines.localWork };
 };

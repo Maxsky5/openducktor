@@ -1,6 +1,7 @@
 import type {
   AgentSessionComposerPrediction,
   AgentSessionLiveEnvelope,
+  AgentSessionLivePendingApprovalRequest,
   AgentSessionLiveRef,
   AgentSessionLiveSnapshot,
   SessionMcpNotice,
@@ -25,6 +26,8 @@ export const createLiveWorkflowObservations = () => {
     string,
     NonNullable<AgentSessionLiveSnapshot["approvalPolicyFailure"]>
   >();
+  /** The requests of OpenDucktor itself, such as a Routine change of an agent. */
+  const hostApprovals = new Map<string, readonly AgentSessionLivePendingApprovalRequest[]>();
   const mcpNotices = new Map<string, SessionMcpNotice[]>();
   const operations = new Map<string, SessionOperationObservation>();
   const acknowledgements = new Map<string, SubmissionAcknowledgement>();
@@ -105,6 +108,18 @@ export const createLiveWorkflowObservations = () => {
       if (launch) result.launchFailure = launch;
       if (approval) result.approvalPolicyFailure = approval;
       if (notices && notices.length > 0) result.mcpNotices = notices;
+      const requests = hostApprovals.get(key);
+      // The tool call of a request keeps the turn active. An idle session ended that call.
+      if (requests && (snapshot.activity !== "idle" || snapshot.foregroundTurnActive === true)) {
+        // A publication projects a session that a read already projected.
+        const added = new Set(requests.map(({ requestId }) => requestId));
+        result.pendingApprovals = [
+          ...snapshot.pendingApprovals.filter(({ requestId }) => !added.has(requestId)),
+          ...requests,
+        ];
+        if (snapshot.activity !== "waiting_for_question")
+          result.activity = "waiting_for_permission";
+      }
       const prediction = predictions.get(key)?.prediction;
       if (prediction) result.composerPrediction = prediction;
       return result;
@@ -124,6 +139,13 @@ export const createLiveWorkflowObservations = () => {
     },
     composerPredictionRefs: (): AgentSessionLiveRef[] =>
       [...predictions.values()].map(({ ref }) => ref),
+    setHostApprovals: (
+      ref: AgentSessionLiveRef,
+      requests: readonly AgentSessionLivePendingApprovalRequest[],
+    ) => {
+      if (requests.length === 0) hostApprovals.delete(agentSessionRefKey(ref));
+      else hostApprovals.set(agentSessionRefKey(ref), requests);
+    },
     setMcpNotices: (
       ref: AgentSessionLiveRef,
       notices: ReadonlyArray<SessionMcpNotice>,

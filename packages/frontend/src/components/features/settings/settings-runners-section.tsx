@@ -8,7 +8,7 @@ import { useBranchUpdates } from "@openducktor/frontend-core/git/use-branch-auto
 import { KeyRound, LoaderCircle, Plus, RefreshCw, Unplug } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useSettingsDialogFocus } from "./use-settings-dialog-focus";
-import { useSettingsEditor } from "./use-settings-editor";
+import { useDialogEditor } from "@/components/ui/use-dialog-editor";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useLocalHost } from "@/components/layout/host-connection";
@@ -242,7 +242,7 @@ export function SettingsRunnersSection({ repositories, next }: Props) {
   const { bridge, state } = useRemoteAccess();
   const [network, setNetwork] = useState<ConnectRequest | null>(null);
   const { change, issued, dismissToken } = manage;
-  const forgetting = useSettingsEditor<DisplayRunner>();
+  const forgetting = useDialogEditor<DisplayRunner>();
   const [runnerId, setRunnerId] = useState<string | null>(null);
   const step = repositories
     ? { label: "Set up repositories", disabled: false, onSelect: setRunnerId }

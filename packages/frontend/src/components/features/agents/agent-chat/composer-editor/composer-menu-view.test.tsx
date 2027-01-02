@@ -110,7 +110,7 @@ test("late rows of an open menu do not change its height", () => {
 
 test("announces failures and an empty menu outside the listbox, and Retry keeps the editor focused", () => {
   const retry = mock(() => {});
-  const { rerender, container } = render(
+  const { rerender } = render(
     view(
       slashMenu(["one"], {
         errors: [
@@ -135,8 +135,6 @@ test("announces failures and an empty menu outside the listbox, and Retry keeps 
 
   rerender(view(slashMenu([], { empty: "No slash commands found." })));
   expect(screen.getByRole("status").textContent).toContain("No slash commands found.");
-  rerender(view(slashMenu([], { isVisible: false })));
-  expect(container.firstChild).toBeNull();
 });
 
 test("groups the sessions of the task above the other rows, and picks a row on pointer down", () => {

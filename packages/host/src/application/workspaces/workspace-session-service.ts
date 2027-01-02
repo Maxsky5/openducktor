@@ -69,7 +69,8 @@ export const createWorkspaceSessionService = (
   const { store, settings, live, git, operationGate, sessionTitleGate } = dependencies;
   const { scopeFor, recordFor } = createWorkspaceSessionRecordReader({ settings, git, store });
   const startSession = createWorkspaceSessionStart(dependencies);
-  const { archive, archiveOnMergedPullRequest } = createWorkspaceSessionArchive(dependencies);
+  const { archive, archiveOnMergedPullRequest, archiveFinished, hasUnfinishedWork } =
+    createWorkspaceSessionArchive(dependencies);
 
   return {
     fork: createWorkspaceSessionFork(dependencies),
@@ -291,6 +292,8 @@ export const createWorkspaceSessionService = (
       }),
     archive,
     archiveOnMergedPullRequest,
+    archiveFinished,
+    hasUnfinishedWork,
     restore: createWorkspaceSessionRestore(dependencies),
   };
 };

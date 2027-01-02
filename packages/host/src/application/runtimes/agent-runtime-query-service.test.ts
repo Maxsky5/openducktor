@@ -322,7 +322,7 @@ test("a fresh workflow session reads its catalog before native session ownership
     },
   });
   const turnPreparation = createSessionTurnPreparation({
-    supportsSubagents: Effect.succeed(true),
+    toolSupport: Effect.succeed({ subagents: true, routines: true }),
     taskWorkflows: builtinTaskWorkflows,
     queries: h.service,
     settingsConfig: { readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()) },

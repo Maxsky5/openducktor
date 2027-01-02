@@ -1,3 +1,4 @@
+import type { WorkspaceWorkflowPort } from "../../ports/task-workflow-port";
 import type { SessionRolePolicyRead } from "@openducktor/contracts/runner-link";
 import type {
   WorkflowRolePolicy,
@@ -5,7 +6,11 @@ import type {
   WorkflowRolePolicyScope,
 } from "@openducktor/core";
 import type { PromptSettings, TaskWorkflow } from "@openducktor/workflows";
-import { type AgentSessionControlSummary, availableOdtTools } from "@openducktor/contracts";
+import {
+  type AgentSessionControlSummary,
+  availableOdtTools,
+  type OdtToolSupport,
+} from "@openducktor/contracts";
 import { Effect, Exit, type Result } from "effect";
 import {
   type HostError,
@@ -64,12 +69,23 @@ export const sessionRolePolicyOf = (
     : Effect.succeed(workflowRolePolicyOf(workflow, scope.role));
 };
 
+/** Reads the role policy of a workflow session from the workflow of its task. */
+export const createRolePolicyPreparer =
+  (workflows: Pick<WorkspaceWorkflowPort, "sessionTaskWorkflow">) =>
+  (
+    scope: Pick<WorkflowRolePolicyScope, "workspaceId" | "taskId" | "role">,
+  ): Effect.Effect<WorkflowRolePolicy, HostError> =>
+    workflows.sessionTaskWorkflow(scope).pipe(
+      Effect.mapError((cause) => toHostOperationError(cause, "session.role-policy")),
+      Effect.flatMap((workflow) => sessionRolePolicyOf(workflow, scope)),
+    );
+
 /** Older runners validate every tool name on both launch and policy restore. */
 export const runnerRolePolicy = (
   { tools, readOnly }: WorkflowRolePolicy,
-  supportsSubagents: boolean,
+  toolSupport: OdtToolSupport,
 ) => ({
-  tools: availableOdtTools(tools, supportsSubagents),
+  tools: availableOdtTools(tools, toolSupport),
   readOnly,
 });
 
@@ -110,7 +126,7 @@ export const readSessionRolePolicies = <E extends { readonly message: string }>(
   }) => Effect.Effect<TaskWorkflow, E>,
   workspaceId: string,
   sessions: ReadonlyArray<Omit<WorkflowRolePolicyScope, "workspaceId">>,
-  supportsSubagents: boolean,
+  toolSupport: OdtToolSupport,
   readOnlyRejectionOf?: ReadOnlyRejectionOf,
 ): Effect.Effect<SessionRolePolicyRead[], HostError> =>
   Effect.gen(function* () {
@@ -139,10 +155,7 @@ export const readSessionRolePolicies = <E extends { readonly message: string }>(
       }
       reads.push({
         status: "bound",
-        policy: runnerRolePolicy(
-          workflowRolePolicyOf(workflow.success, scope.role),
-          supportsSubagents,
-        ),
+        policy: runnerRolePolicy(workflowRolePolicyOf(workflow.success, scope.role), toolSupport),
         readOnlyRejection: readOnlyRejectionOf
           ? yield* readOnlyRejectionOf(workflow.success, scope)
           : null,

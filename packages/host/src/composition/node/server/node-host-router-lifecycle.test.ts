@@ -118,6 +118,10 @@ const createLifecycle = async (
       dispose: () => Effect.sync(() => void order.push("session_snoozes")),
     },
     autopilot,
+    routines: {
+      initialize: () => Effect.void,
+      dispose: () => Effect.sync(() => void order.push("routines")),
+    },
     azureDevOpsConnection: { shutdown: () => Effect.void },
     workspaceProviderSetup: { shutdown: () => Effect.void },
     runner: headless ? null : createRemoteRunnerLifecycle(link.serverEnd.runner),
@@ -138,6 +142,8 @@ const createLifecycle = async (
 const STOP_ORDER = [
   // Autopilot stops before the runner work that its attempts start.
   "autopilot",
+  // The Routines stop before the launches of their runs.
+  "routines",
   // The runner stops the work that gives results to the server in one phase.
   "runner_quiesce",
   // The snoozes stop before the notifications that their timed wakes send.
@@ -206,10 +212,12 @@ describe("host router lifecycle", () => {
         "runner_close: The runner store did not close.",
       ].join("\n"),
     );
-    expect(logs.slice(0, 5)).toEqual([
+    expect(logs.slice(0, 7)).toEqual([
       "Shutting down OpenDucktor host services",
       "Stopping Autopilot...",
       "Stopped Autopilot",
+      "Stopping Routines...",
+      "Stopped Routines",
       "Stopping runner_quiesce...",
       "Failed to stop runner_quiesce: Auto-resume did not stop.",
     ]);

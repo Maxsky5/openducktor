@@ -1,8 +1,13 @@
-import type { CommittedChange } from "../../ports/server-instance-port";
+import type {
+  CommittedChange,
+  PeerWorkReads,
+  ServerInstancePort,
+} from "../../ports/server-instance-port";
 import { createConnection, createServer, type Socket } from "node:net";
 import { Effect } from "effect";
 import { z } from "zod";
 import {
+  HostOperationError,
   isPathNotFoundError,
   toHostOperationError,
   type HostOperationErrorAggregate,
@@ -115,9 +120,10 @@ export const runServerOwnerCommand = (
 type Handler = {
   change(change: CommittedChange): Effect.Effect<void, Error>;
   command(command: ServerOwnerCommand): Effect.Effect<LocalReply, Error>;
+  work: PeerWorkReads<Error>;
 };
 
-/** One local socket per process. It carries no work requests or runner credentials. */
+/** One local socket per process. It carries no runner credentials, and no request to start work. */
 export const createLocalServer = (
   root: string,
   instanceId: string,
@@ -126,6 +132,24 @@ export const createLocalServer = (
   let directory: string;
   const sockets = new Set<Socket>();
   let handler: Handler;
+  const answer = (
+    request: Exclude<LocalRequest, { type: "identify" | "change" }>,
+  ): Effect.Effect<LocalReply, Error> => {
+    switch (request.type) {
+      case "routine-blocking-session":
+        return Effect.map(handler.work.findBlockingSession(request.routine), (blocking) => ({
+          type: request.type,
+          blocking,
+        }));
+      case "session-busy":
+        return Effect.map(handler.work.isSessionBusy(request.session), (busy) => ({
+          type: request.type,
+          busy,
+        }));
+      default:
+        return handler.command(request);
+    }
+  };
   const respond = async (socket: Socket) => {
     const request = localRequestSchema.parse(await readMessage(socket));
     if (request.type === "identify") return { type: "identified", instanceId } as const;
@@ -133,7 +157,7 @@ export const createLocalServer = (
       await Effect.runPromise(handler.change(request.change));
       return { type: "done" } as const;
     }
-    const result = await Effect.runPromise(Effect.result(handler.command(request)));
+    const result = await Effect.runPromise(Effect.result(answer(request)));
     if (result._tag === "Failure")
       return { type: "error", message: result.failure.message } as const;
     return result.success;
@@ -191,13 +215,40 @@ export const createLocalServer = (
           for (const socket of sockets) socket.destroy();
         }),
     );
+  /** Null is the reply of a process that stopped. */
+  const sendToPeers = async (request: LocalRequest) => {
+    const current = await localEndpointDirectory(root);
+    const peers = (await instances(current)).filter((id) => id !== instanceId);
+    return Promise.all(peers.map((id) => send(current, id, request)));
+  };
   const notify = (change: CommittedChange) =>
     Effect.tryPromise({
-      try: async () => {
-        const peers = (await instances(directory)).filter((id) => id !== instanceId);
-        await Promise.all(peers.map((id) => send(directory, id, { type: "change", change })));
-      },
+      try: () => sendToPeers({ type: "change", change }),
       catch: (cause) => toHostOperationError(cause, "server.notify"),
     }).pipe(Effect.catch(report));
-  return { start, stop, notify };
+  /** The answers of the other processes. A process that stopped has no live sessions. */
+  const ask = (request: LocalRequest) =>
+    Effect.tryPromise({
+      try: () => sendToPeers(request),
+      catch: (cause) =>
+        new HostOperationError({
+          operation: "server.peerWork",
+          message:
+            "Another OpenDucktor on this computer did not tell if its sessions work. Update it to this version, or stop it.",
+          cause,
+        }),
+    });
+  const work: ServerInstancePort["work"] = {
+    findBlockingSession: (routine) =>
+      Effect.map(ask({ type: "routine-blocking-session", routine }), (replies) => {
+        for (const reply of replies)
+          if (reply?.type === "routine-blocking-session" && reply.blocking) return reply.blocking;
+        return null;
+      }),
+    isSessionBusy: (session) =>
+      Effect.map(ask({ type: "session-busy", session }), (replies) =>
+        replies.some((reply) => reply?.type === "session-busy" && reply.busy),
+      ),
+  };
+  return { start, stop, notify, work };
 };

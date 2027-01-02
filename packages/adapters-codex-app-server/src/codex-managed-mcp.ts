@@ -3,6 +3,7 @@ import {
   type CodexAppServerMcpServerStatus,
   type CodexAppServerThreadStartParams,
   isManagedOdtMcpServerName,
+  ODT_ROUTINE_APPROVAL_TIMEOUT_MS,
   ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES,
   ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
 } from "@openducktor/contracts";
@@ -27,6 +28,8 @@ type ManagedServer = {
   required: true;
   default_tools_approval_mode: "approve";
   enabled_tools: string[];
+  /** The limit of one tool call in seconds. Codex has one limit for each server. */
+  tool_timeout_sec?: number;
 };
 
 const resolveServer = async (
@@ -61,7 +64,13 @@ export const resolveCodexThreadConfig = async (
     url,
     http_headers: headers,
   });
+  const shared = {
+    enabled: true,
+    required: true,
+    default_tools_approval_mode: "approve",
+  } as const;
   const openducktor: ManagedServer = {
+    ...shared,
     ...endpoint(
       toManagedMcpHttpServer(
         mode === "delegated"
@@ -69,15 +78,15 @@ export const resolveCodexThreadConfig = async (
           : environment,
       ),
     ),
-    enabled: true,
-    required: true,
-    default_tools_approval_mode: "approve",
     enabled_tools: [...enabledTools],
+    // A Routine change waits for the user. The MCP bridge ends the other tools after at most 35
+    // seconds.
+    tool_timeout_sec: ODT_ROUTINE_APPROVAL_TIMEOUT_MS / 1000,
   };
   const workflows: ManagedServer | undefined =
     mode === "designer"
       ? {
-          ...openducktor,
+          ...shared,
           ...endpoint(toManagedMcpHttpServer(toWorkflowsMcpEnvironment(environment))),
           enabled_tools: [...ODT_WORKFLOW_DESIGNER_TOOL_NAMES],
         }

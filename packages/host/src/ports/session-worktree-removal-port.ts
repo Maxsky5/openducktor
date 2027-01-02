@@ -15,6 +15,8 @@ export type SessionWorktreeRemovalPort = {
   readLeftover(
     request: SessionWorktreeLeftoverRequest,
   ): Effect.Effect<SessionWorktreeLeftover | null, HostError>;
+  /** Tells if the runner checks `provedHeadOid`. An older runner removes without the check. */
+  checksProvedHead(): Effect.Effect<boolean, HostError>;
   /**
    * Checks that the branch is not protected and is checked out in the worktree, removes the
    * registered worktree or the managed folder that an incomplete removal left, and a link to it,

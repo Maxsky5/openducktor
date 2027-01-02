@@ -131,7 +131,7 @@ const setup = (
     pauseForStop: () => Effect.void,
     readSessionRootRefs: () => Effect.succeed([recipient]),
     turnPreparation: createSessionTurnPreparation({
-      supportsSubagents: Effect.succeed(true),
+      toolSupport: Effect.succeed({ subagents: true, routines: true }),
       taskWorkflows: builtinTaskWorkflows,
       taskReader,
       queries,

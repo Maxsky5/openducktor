@@ -1,3 +1,9 @@
+import { REMOTE_ROUTINES_CAPABILITY } from "@openducktor/contracts";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { describe, expect, spyOn, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { lazy, type MouseEvent, type ReactElement, Suspense } from "react";
@@ -102,10 +108,12 @@ describe("SidebarNavigation", () => {
     expect(screen.getByRole("link", { name: "Kanban" }).textContent).toBe(text);
   });
 
-  test("shows Usage, Workflows, then Agent assets, as footer icon links", () => {
+  test("shows Usage, Workflows, Agent assets, then Routines, as footer icon links", () => {
     render(
       <MemoryRouter initialEntries={["/kanban"]}>
-        <SidebarFooterLinks />
+        <QueryProvider>
+          <SidebarFooterLinks />
+        </QueryProvider>
       </MemoryRouter>,
     );
 
@@ -114,8 +122,26 @@ describe("SidebarNavigation", () => {
       "Usage",
       "Workflows",
       "Agent assets",
+      "Routines",
     ]);
-    expect(links.map((link) => link.textContent)).toEqual(["", "", ""]);
+    expect(links.map((link) => link.textContent)).toEqual(["", "", "", ""]);
+  });
+
+  test("hides Routines on a host that has none", () => {
+    const connection = createTestClientConnection({
+      host: createTestHostConnection({
+        hasCapability: (capability) => capability !== REMOTE_ROUTINES_CAPABILITY,
+      }),
+    });
+    render(
+      <MemoryRouter>
+        <QueryProvider connection={connection}>
+          <SidebarFooterLinks />
+        </QueryProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("link", { name: "Routines" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Agent assets" })).toBeDefined();
   });
 
   test("loads the code of a page when the pointer or the focus reaches its link", () => {
@@ -124,7 +150,9 @@ describe("SidebarNavigation", () => {
     try {
       render(
         <MemoryRouter initialEntries={["/kanban"]}>
-          <SidebarFooterLinks />
+          <QueryProvider>
+            <SidebarFooterLinks />
+          </QueryProvider>
         </MemoryRouter>,
       );
       expect(usage).not.toHaveBeenCalled();
@@ -145,7 +173,9 @@ describe("SidebarNavigation", () => {
     render(
       <MemoryRouter initialEntries={["/workflows/review-flow/versions/2"]}>
         <SidebarNavigation />
-        <SidebarFooterLinks />
+        <QueryProvider>
+          <SidebarFooterLinks />
+        </QueryProvider>
       </MemoryRouter>,
     );
 
@@ -161,7 +191,9 @@ describe("SidebarNavigation", () => {
     render(
       <MemoryRouter initialEntries={["/kanban"]}>
         <SidebarNavigation />
-        <SidebarFooterLinks />
+        <QueryProvider>
+          <SidebarFooterLinks />
+        </QueryProvider>
         <CurrentRouteProbe />
       </MemoryRouter>,
     );

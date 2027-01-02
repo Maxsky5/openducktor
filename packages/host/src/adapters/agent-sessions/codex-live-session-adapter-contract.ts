@@ -58,6 +58,7 @@ export type CodexSessionController = Pick<
   | "claimDeniedAction"
   | "releaseDeniedActionClaim"
   | "allowDeniedAction"
+  | "holdToolResults"
   | "resolvePendingApproval"
   | "replyLiveQuestion"
   | "replyQuestion"

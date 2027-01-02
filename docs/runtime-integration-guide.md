@@ -97,6 +97,21 @@ Each adapter must:
 | OpenCode | `mcp.add` for the session directory. Mandatory permission rules deny the tools in every other session of the directory. Needs OpenCode 2.0.30 or later. | `ask` rules. A saved grant or a plugin can settle `ask` without a prompt, so the host records each Approve once reply, and the bridge runs a call only with a matching approval. |
 | Antigravity | A second HTTP server in `session/new` and `session/load`, with the caller binding of `openducktor`. The start waits for `odt_workflows_mcp_connected`. | The adapter never approves them, also in `bypass-permissions`. A native `always-proceed` or `mcp(...)` allow rule skips the prompt. |
 
+### Time limits of a Routine change
+
+A [Routine change tool](external-mcp.md#routine-tools) waits until the user answers. Each harness limits the call at a different place, so set its limit to `ODT_ROUTINE_APPROVAL_TIMEOUT_MS`.
+
+| Runtime | Where the call waits | Limit |
+|---|---|---|
+| Claude | A `PreToolUse` hook of the change tools. Claude moves an MCP call of more than two minutes to the background, and hooks also run in `bypassPermissions`. | The `timeout` of the hook matcher, in seconds. |
+| Codex | The MCP call. | `tool_timeout_sec` of the `openducktor` server. |
+| OpenCode | The MCP call. | `timeout.execution` in `mcp.add`. |
+| Antigravity | The native permission request. The adapter answers it after the user replied in OpenDucktor. | None |
+
+- Codex runs MCP calls in a script and gives a running script back to the model after about 30 seconds. The model can then end its turn before the user answers. The adapter sends `thread/increment_elicitation` while a request is open, and `thread/decrement_elicitation` after it. Codex holds the result of the script between them. Another adapter with this behavior implements `holdToolResults`.
+- The limits of Codex and OpenCode apply to the whole server. The bridge ends the other tools after at most 35 seconds.
+- When a harness sends the call without this step, the MCP bridge asks the user. Antigravity skips its permission request in `always-proceed` and can then end the call before the user answers. Nothing changes in that case.
+
 ## Model availability
 
 The server keeps the [model choices](host-database.md#model-settings) for all runners, with exceptions per runner. Apply the choices of the runner to each profile of the runtime at the preview and live catalog boundaries. Keep the native catalog intact. Return enabled models in `models`. Use `disabledEntries` to edit the list and show the current model in a saved conversation. The `position` of each entry keeps its place in the native list, so a model that is on again returns to that place. Return excluded IDs that have no catalog entry in `unlistedDisabledModels`. Require an explicit replacement for a disabled selection, even if a different model lists that ID as an alias. A changed choice updates the cached catalogs of the clients.

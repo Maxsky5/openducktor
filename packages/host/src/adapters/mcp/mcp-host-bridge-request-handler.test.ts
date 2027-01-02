@@ -111,6 +111,7 @@ describe("openducktor_workflows bridge routes", () => {
         ready: () => Effect.die(new Error("unexpected ready call")),
         listWorkspaces: () => Effect.die(new Error("unexpected workspaces call")),
         invokeBrowserTool: unexpectedBrowserTool,
+        invokeRoutineTool: () => Effect.die(new Error("unexpected Routine tool call")),
         invokeSessionTool: unexpectedSessionTool,
         invoke: unexpectedTaskTool,
       },

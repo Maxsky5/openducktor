@@ -214,6 +214,24 @@ export const createSqliteWorkspaceSessionStore = ({
       withDatabase(input, "workspaceSessionStore.get", (session) =>
         getRecord(session, input.workspaceId, input.sessionId),
       ),
+    readWorktreeOrigin: (ref) =>
+      withDatabase(ref, "workspaceSessionStore.readWorktreeOrigin", (session) =>
+        session
+          .execute(
+            (database) =>
+              database
+                .select({ origin: workspaceSessions.worktreeOrigin })
+                .from(workspaceSessions)
+                .where(
+                  and(
+                    workspaceSessionScope(ref.workspaceId),
+                    eq(workspaceSessions.id, ref.sessionId),
+                  ),
+                ),
+            "workspaceSessionStore.readWorktreeOrigin",
+          )
+          .pipe(Effect.map(([row]) => row?.origin ?? null)),
+      ),
     listSideChatIds: (ref) =>
       withDatabase(ref, "workspaceSessionStore.children", (session) =>
         session.readTransaction("workspaceSessionStore.children", (tx) =>

@@ -51,6 +51,8 @@ export type ModelPickerProps = {
   triggerRef?: Ref<HTMLButtonElement>;
   shortcutId?: ShortcutActionId;
   placeholder?: string;
+  /** The form trigger shows a skeleton until the names of the model and its options are ready. */
+  isLoading?: boolean;
   onOpenChange?: (open: boolean) => void;
   popoverSide?: "top" | "bottom";
   popoverAvoidCollisions?: boolean;

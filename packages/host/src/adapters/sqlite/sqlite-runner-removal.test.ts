@@ -3,6 +3,8 @@ import { expect, onTestFinished, test } from "bun:test";
 import type { AgentChatRef, WorkspaceSession } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
+import { routineSettings } from "../../application/routines/test-support/routine-harness";
+import { createSqliteRoutineStore } from "./sqlite-routine-store";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSqliteAgentSessionTurnStore } from "./sqlite-agent-session-turn-store";
 import { createSqliteRunnerRegistrations } from "./sqlite-runner-registrations";
@@ -307,4 +309,50 @@ test("a forgotten machine registers as new after its last fact, and a recovery k
   await run(registrations.redeem(general.token, { ...machine, journalCursor: 12 }));
   expect(await run(journal.applied(runnerId))).toBe(12);
   await run(journal.commit(runnerId, 13, Effect.void));
+});
+
+test("pauses the Routines of a forgotten runner and skips their waiting run", async () => {
+  const h = await setup();
+  const lost = await h.register("Lost");
+  const routines = createSqliteRoutineStore(h.withHostDatabase);
+  const hour = 60 * 60 * 1000;
+  const now = Date.now();
+  const due = Math.floor(now / hour) * hour;
+  const create = (id: string, runnerId: string, nextRunAt: number) =>
+    run(
+      routines.create(
+        {
+          id,
+          ...h.scope,
+          settings: {
+            ...routineSettings({ schedule: { kind: "hourly", minute: 0, timeZone: "UTC" } }),
+            runnerId,
+          },
+          state: "active",
+          nextRunAt,
+        },
+        now,
+      ),
+    );
+  await create("waits", lost.runnerId, due);
+  await create("later", lost.runnerId, due + hour);
+  await create("other", TEST_RUNNER_ID, due + hour);
+  await run(h.registrations.revoke(lost.runnerId));
+  await run(h.registrations.forget(lost.runnerId));
+
+  const states = (await run(routines.listAll())).map(({ id, state, nextRunAt, settings }) => [
+    id,
+    state,
+    nextRunAt,
+    settings.runnerId,
+  ]);
+  expect(states.sort()).toEqual([
+    ["later", "paused", null, null],
+    ["other", "active", due + hour, TEST_RUNNER_ID],
+    ["waits", "paused", null, null],
+  ]);
+  expect(await run(routines.listRuns({ ...h.scope, routineId: "waits" }))).toMatchObject([
+    { dueAt: due, result: "skipped", reason: { code: "routine_paused" } },
+  ]);
+  expect(await run(routines.listRuns({ ...h.scope, routineId: "later" }))).toEqual([]);
 });

@@ -117,7 +117,7 @@ export const createNodeTaskSessionServices = ({
   naming: NamingService;
   workflowLaunch: Pick<
     Parameters<typeof createWorkflowLaunchService>[0],
-    "resolveParts" | "readModelPreferences" | "supportsSubagents"
+    "resolveParts" | "readModelPreferences" | "toolSupport"
   > & {
     /** The message queues of the server. Queued messages also block a runtime handoff. */
     messageDelivery: Pick<
@@ -278,7 +278,7 @@ export const createNodeTaskSessionServices = ({
       Effect.mapError((cause) => toHostOperationError(cause, "session.readMessage")),
     );
   const turnPreparation = createSessionTurnPreparation({
-    supportsSubagents: workflowLaunch.supportsSubagents,
+    toolSupport: workflowLaunch.toolSupport,
     settings: taskServiceInput.workspaceSettingsService,
     settingsConfig: taskServiceInput.settingsConfig,
     queries: agentRuntimeQueries,
@@ -426,7 +426,7 @@ export const createNodeTaskSessionServices = ({
     stop: live.stopSession,
   });
   const workflowLaunchService = createWorkflowLaunchService({
-    supportsSubagents: workflowLaunch.supportsSubagents,
+    toolSupport: workflowLaunch.toolSupport,
     messageDelivery: workflowLaunch.messageDelivery,
     readModelPreferences: workflowLaunch.readModelPreferences,
     resolveParts: workflowLaunch.resolveParts,

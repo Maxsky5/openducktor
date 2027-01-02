@@ -6,21 +6,17 @@ import type { WorkspaceRunnerRef } from "../workspaces/workspace-runner";
 import type { SessionSubject } from "./session-work-folder";
 
 /**
- * The runner of a session, or the runner that a draft starts on. A removed runner cannot start a
- * draft, so the default checkout replaces it.
+ * The runner that the user chose for new work in a workspace. A removed runner cannot start it, so
+ * the default checkout replaces it.
  */
-export function useSessionSubjectRunner(
+export function useChosenRunner(
   workspace: Pick<WorkspaceRecord, "workspaceId" | "checkouts">,
-  subject: SessionSubject | null,
+  chosen: string | null | undefined,
+  session: Extract<SessionSubject, { kind: "session" }>["record"] | null = null,
 ) {
   const { data: list } = useRunners();
-  const saved = subject?.kind === "draft" ? subject.draft.options.runnerId : null;
-  const removed = !!saved && !!list && !list.runners.some((row) => row.runnerId === saved);
-  const choice = useRunnerSelection(
-    workspace,
-    subject?.kind === "session" ? subject.record : null,
-    removed ? null : saved,
-  );
+  const removed = !!chosen && !!list && !list.runners.some((row) => row.runnerId === chosen);
+  const choice = useRunnerSelection(workspace, session, removed ? null : chosen);
   const checkout = useSelectedCheckout(workspace, choice);
   const { runnerId } = choice;
   const { workspaceId } = workspace;
@@ -36,3 +32,14 @@ export function useSessionSubjectRunner(
     removed,
   };
 }
+
+/** The runner of a session, or the runner that a draft starts on. */
+export const useSessionSubjectRunner = (
+  workspace: Pick<WorkspaceRecord, "workspaceId" | "checkouts">,
+  subject: SessionSubject | null,
+) =>
+  useChosenRunner(
+    workspace,
+    subject?.kind === "draft" ? subject.draft.options.runnerId : null,
+    subject?.kind === "session" ? subject.record : null,
+  );

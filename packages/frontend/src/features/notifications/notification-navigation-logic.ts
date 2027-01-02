@@ -17,6 +17,7 @@ import {
   matchesAgentSessionIdentity,
   toAgentSessionIdentity,
 } from "@openducktor/frontend-core/lib/agent-session-identity";
+import { routinePath } from "@/features/routines/routine-routes";
 import { buildKanbanTaskHref } from "@/pages/kanban/kanban-task-link";
 
 export const ATTENTION_KIND_QUERY_KEY = "attention";
@@ -45,7 +46,7 @@ export type NotificationNavigationDependencies<Workspace extends { workspaceId: 
   selectWorkspace: (workspaceId: string) => Promise<void>;
   loadTasks: (workspace: WorkspaceRef) => Promise<TaskCard[]>;
   loadTaskSessions: (workspace: WorkspaceRef, taskId: string) => Promise<AgentSessionRecord[]>;
-  loadWorkspaceSessions: (workspaceId: string) => Promise<WorkspaceSession[]>;
+  loadWorkspaceSessions: (workspaceId: string, archived?: boolean) => Promise<WorkspaceSession[]>;
   navigate: (href: string, options?: { state?: unknown }) => void;
   /** Opens Archived sessions of the selected workspace on one session. */
   openArchivedSession: (workspace: Workspace, sessionId: string) => void;
@@ -96,6 +97,30 @@ export const navigateToNotificationTarget = async <Workspace extends { workspace
 
   if (target.type === "archived_workspace_session") {
     if (await open()) dependencies.openArchivedSession(workspace, target.sessionId);
+    return;
+  }
+
+  if (target.type === "routine") {
+    const { sessionId, routineId } = target;
+    const { workspaceId } = workspace;
+    if (sessionId !== undefined) {
+      const [active, archived] = await Promise.all([
+        dependencies.loadWorkspaceSessions(workspaceId),
+        dependencies.loadWorkspaceSessions(workspaceId, true),
+        workspaceSelection,
+      ]);
+      if (active.some(({ id }) => id === sessionId)) {
+        await open(
+          buildSessionNavigationHref({ kind: "workspace_session", workspaceId, sessionId }),
+        );
+        return;
+      }
+      if (archived.some(({ id }) => id === sessionId)) {
+        if (await open()) dependencies.openArchivedSession(workspace, sessionId);
+        return;
+      }
+    }
+    await open(routinePath({ workspaceId, routineId }));
     return;
   }
 
@@ -171,6 +196,7 @@ const notificationTargetContentKind = (
   >,
 ): SessionsPageKind | null => {
   if (target.type === "kanban_task") return null;
+  if (target.type === "routine") return target.sessionId === undefined ? null : "workspace";
   if (target.type === "agent_studio_task") return "task";
   return target.taskId === undefined ? "workspace" : "task";
 };

@@ -583,6 +583,7 @@ export function ModelPicker({
   onValueChange,
   getModelDisabledReason,
   placeholder = "Select a model",
+  isLoading = false,
   triggerVariant = "form",
   triggerClassName,
   triggerRef,
@@ -637,6 +638,7 @@ export function ModelPicker({
                 disabledReason={ctrl.closedDisabledReason}
                 disabledReasonId={disabledReasonId}
                 isDisabled={ctrl.triggerBlocked}
+                isLoading={isLoading}
               />
             </PopoverTrigger>
           </TooltipTrigger>

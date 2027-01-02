@@ -79,8 +79,8 @@ export function NotificationNavigationRegistrar(): null {
         },
         loadTaskSessions: (workspace, taskId) =>
           loadAgentSessionListFromQuery(queryClient, workspace, taskId, { forceFresh: true }),
-        loadWorkspaceSessions: (workspaceId) =>
-          queryClient.fetchQuery(workspaceSessionListQueryOptions(workspaceId)),
+        loadWorkspaceSessions: (workspaceId, archived) =>
+          queryClient.fetchQuery(workspaceSessionListQueryOptions(workspaceId, archived)),
         navigate,
         openArchivedSession: (workspace, sessionId) =>
           openWorkspaceDialog({ kind: "archived_chats", workspace, sessionId }, null),

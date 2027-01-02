@@ -5,6 +5,7 @@ import type {
   WorkspaceSessionStoreRef,
 } from "../../ports/workspace-session-store-port";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
+import { chatSessionRef } from "../agent-sessions/live-session-ref";
 import { hasSessionWork } from "../agent-sessions/session-foreground-readiness";
 import type { SubagentCoordinator } from "../subagents/subagent-coordinator";
 import { backgroundStep } from "../operation-progress/background-operation-progress";
@@ -26,14 +27,8 @@ export const readWorkspaceSessionAgents = (
     const liveSessions: { ref: AgentSessionLiveRef; running: boolean }[] = [];
     for (const member of family) {
       const owner = member.sessionId === session.id ? session : yield* store.get(member);
-      if (!owner.externalSessionId) continue;
-      const runtimeRef = {
-        workspaceId: member.workspaceId,
-        runnerId: owner.runnerId,
-        runtimeKind: owner.runtimeKind,
-        externalSessionId: owner.externalSessionId,
-        workingDirectory: owner.executionTarget.workingDirectory,
-      };
+      const runtimeRef = chatSessionRef(member.workspaceId, owner);
+      if (!runtimeRef) continue;
       refs.push(runtimeRef);
       const observed = yield* live.read(runtimeRef);
       if (observed.type === "live")

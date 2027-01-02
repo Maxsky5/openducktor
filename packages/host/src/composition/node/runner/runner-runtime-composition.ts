@@ -124,6 +124,7 @@ export const createRunnerRuntimeComposition = ({
           ),
         ),
     resolveWorkflowRolePolicy,
+    routineApprovals: mcpBridge.routineApprovals,
     composerPredictionsEnabled: liveState.composerPredictions.enabled,
   });
   const codexStarterInput: Parameters<typeof createCodexRuntimeStarter>[0] = {
@@ -181,6 +182,7 @@ export const createRunnerRuntimeComposition = ({
   });
   const antigravityRuntime = createAntigravityRuntimeComposition({
     workflowsReadiness,
+    routineApprovals: mcpBridge.routineApprovals,
     attachmentStageDirectory: machine.localAttachments.stageDirectory(),
     clientVersion,
     composerPredictionsEnabled: liveState.composerPredictions.enabled,

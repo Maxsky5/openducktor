@@ -1,3 +1,4 @@
+import type { RoutineApprovals } from "../../ports/routine-approvals-port";
 import type { ClaudeLaunchPolicyPort } from "../../application/runtimes/claude-launch-policy";
 import type { ClaudeGoalTracking } from "./claude-agent-sdk-goals";
 import type { AgentSessionBackgroundTaskStopInput } from "@openducktor/contracts";
@@ -65,6 +66,8 @@ export type CreateClaudeAgentSdkServiceInput = {
    * change applies to the queries that start after it.
    */
   composerPredictionsEnabled: () => boolean;
+  /** Asks the user before an agent changes a Routine. */
+  routineApprovals: RoutineApprovals;
   readRuntimeVersion?: () => string | null;
   sessionStore: ClaudeSessionStore;
   toolDiscovery: ToolDiscoveryPort;

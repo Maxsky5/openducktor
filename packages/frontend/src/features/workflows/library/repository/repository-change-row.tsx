@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { WORKSPACE_TILE_ON_CARD } from "../workflow-list-grid";
+import { WORKSPACE_TILE_ON_CARD } from "@/components/layout/workspace-tile-styles";
 import type { RepositoryChangeKind, RepositoryWriteResult } from "./repository-changes";
 import {
   isChangedInRepository,

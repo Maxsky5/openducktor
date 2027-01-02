@@ -12,6 +12,7 @@ export const createNodeRunnerRemoval = ({
   subagents,
   notificationService,
   sessionSnoozes,
+  routines,
   autopilot,
   modelSettings,
   removeUnusedConnections,
@@ -25,6 +26,7 @@ export const createNodeRunnerRemoval = ({
   | "subagents"
   | "notificationService"
   | "sessionSnoozes"
+  | "routines"
   | "autopilot"
   | "modelSettings"
 > & {
@@ -44,6 +46,7 @@ export const createNodeRunnerRemoval = ({
       forgetRunnerOperations(runnerId);
       autopilot.forgetRunner(runnerId);
       sessionSnoozes.acceptRunnerRemoval();
+      routines.acceptRunnerRemoval();
     },
     resyncTasks: () => {
       taskSessions.taskEventStream.reset();

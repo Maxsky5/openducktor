@@ -1,13 +1,10 @@
+import { WORKSPACE_TILE_ON_CARD } from "@/components/layout/workspace-tile-styles";
 import { FileCode2, FileUp, ShieldQuestionMark, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 import { WorkspaceTile } from "@/components/layout/workspace-tile";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { cn } from "@/lib/utils";
-import {
-  WORKFLOW_LIST_GRID,
-  WORKFLOW_LIST_ROW,
-  WORKSPACE_TILE_ON_CARD,
-} from "../workflow-list-grid";
+import { WORKFLOW_LIST_GRID, WORKFLOW_LIST_ROW } from "../workflow-list-grid";
 import { useWorkflowRepositories } from "./workflow-repository-context";
 import {
   type RepositoryOnlyWorkflow,

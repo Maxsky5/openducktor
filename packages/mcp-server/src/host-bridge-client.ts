@@ -6,7 +6,11 @@ import {
   ODT_TOOL_SCHEMAS,
   ODT_SUBAGENT_TOOL_NAMES,
   isOdtBrowserToolName,
+  isOdtRoutineChangeToolName,
+  isOdtRoutineToolName,
   isOdtSubagentToolName,
+  ODT_ROUTINE_APPROVAL_TIMEOUT_MS,
+  ODT_ROUTINE_TOOL_NAMES,
   ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
   ODT_WORKFLOWS_MCP_CONNECTED_COMMAND,
   ODT_WORKFLOWS_MCP_READY_COMMAND,
@@ -77,13 +81,16 @@ const DEFAULT_TIMEOUT_MS = 10_000;
  * wait does, and a send can reattach its target first. A short limit would end a send that the host
  * still delivers.
  */
-const toolTimeoutMs = (toolName: OdtToolName): number =>
-  isOdtBrowserToolName(toolName) ||
-  isOdtSubagentToolName(toolName) ||
-  toolName === ODT_WAIT_SESSION_REPLY_TOOL_NAME ||
-  toolName === ODT_SEND_SESSION_MESSAGE_TOOL_NAME
+const toolTimeoutMs = (toolName: OdtToolName): number => {
+  // The user answers in their own time.
+  if (isOdtRoutineChangeToolName(toolName)) return ODT_ROUTINE_APPROVAL_TIMEOUT_MS;
+  return isOdtBrowserToolName(toolName) ||
+    isOdtSubagentToolName(toolName) ||
+    toolName === ODT_WAIT_SESSION_REPLY_TOOL_NAME ||
+    toolName === ODT_SEND_SESSION_MESSAGE_TOOL_NAME
     ? ODT_BROWSER_BRIDGE_TIMEOUT_MS
     : DEFAULT_TIMEOUT_MS;
+};
 const READY_TOOL_NAME = "odt_mcp_ready";
 const parseHostResponse = <Output>(
   schema: z.ZodType<Output>,
@@ -198,12 +205,17 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
       "is incompatible",
     );
     assertToolCoverage(
-      Object.keys(ODT_TOOL_SCHEMAS).filter((name) => !isOdtSubagentToolName(name)),
+      Object.keys(ODT_TOOL_SCHEMAS).filter(
+        (name) => !isOdtSubagentToolName(name) && !isOdtRoutineToolName(name),
+      ),
       ready,
       "MCP",
     );
     if (ready.toolNames.some(isOdtSubagentToolName)) {
       assertToolCoverage(ODT_SUBAGENT_TOOL_NAMES, ready, "subagent");
+    }
+    if (ready.toolNames.some(isOdtRoutineToolName)) {
+      assertToolCoverage(ODT_ROUTINE_TOOL_NAMES, ready, "Routine");
     }
     return ready;
   }

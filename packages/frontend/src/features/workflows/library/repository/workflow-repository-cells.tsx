@@ -9,7 +9,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/compon
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TooltipButton } from "../../tooltip-button";
-import { WORKSPACE_TILE_ON_CARD } from "../workflow-list-grid";
+import { WORKSPACE_TILE_ON_CARD } from "@/components/layout/workspace-tile-styles";
 import { SaveInRepositories } from "./save-in-repositories";
 import { useWorkflowRepositories } from "./workflow-repository-context";
 import {

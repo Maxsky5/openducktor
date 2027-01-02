@@ -98,11 +98,13 @@ export function ComposerPlaceholder({
   prediction,
   predictionTextId,
   placeholder,
+  textClassName,
   onAcceptPrediction,
 }: {
   prediction: ComposerPredictionModel | null;
   predictionTextId: string;
   placeholder: string | null;
+  textClassName: string | undefined;
   onAcceptPrediction: () => void;
 }): ReactElement | null {
   if (prediction)
@@ -116,7 +118,13 @@ export function ComposerPlaceholder({
   if (placeholder === null) return null;
   // An empty draft keeps a one-line editor, so the placeholder stays on one line.
   return (
-    <div className="pointer-events-none col-start-1 row-start-1 min-w-0 truncate px-3 py-2.5 text-[15px] leading-6 text-muted-foreground">
+    <div
+      className={cn(
+        "pointer-events-none col-start-1 row-start-1 min-w-0 truncate px-3 py-2.5 text-[15px] text-muted-foreground",
+        textClassName,
+        "leading-6",
+      )}
+    >
       <span className={EDITOR_TEXT_ALIGNMENT}>{placeholder}</span>
     </div>
   );

@@ -8,7 +8,8 @@ import { scenarios } from "./subagents/scenarios";
 import { createEvalSession } from "./adapters/session";
 import { evaluateWorkspace } from "./adapters/workspace";
 import { resolveEvaluationRuntime } from "@openducktor/host/evaluation";
-import { type Evaluate, type Sample, report, baselineSchema } from "./report";
+import { type Evaluate, report } from "./report";
+import { finish, readBaseline, runCli, runSamples } from "./samples";
 
 async function main() {
   const { values } = parseArgs({
@@ -81,31 +82,11 @@ Use --dry-run to inspect the Chat Completions input or set ODT_EVAL_URL and pass
       run = (scenario) =>
         evaluate(scenario, { model, endpoint, key: process.env.ODT_EVAL_API_KEY });
     }
-    const baseline = values.baseline
-      ? baselineSchema.parse(await Bun.file(values.baseline).json())
-      : null;
-    if (baseline && (baseline.model !== model || baseline.mode !== mode))
-      throw new Error("Use the same mode and model as the baseline.");
-    const results: Sample[] = [];
-    for (const scenario of selected) {
-      for (let i = 0; i < samples; i++) {
-        console.error(model, scenario.id, i + 1, "/", samples);
-        const result = await run(scenario);
-        console.error(result.passed ? "PASS" : "FAIL " + result.errors.join(" "));
-        results.push(result);
-      }
-    }
-    const summary = report(mode, model, selected, results, baseline);
-    console.log(JSON.stringify(summary, null, 2));
-    if (summary.passed < results.length) process.exitCode = 1;
+    const baseline = await readBaseline(values.baseline, mode, model);
+    const results = await runSamples(selected, samples, model, run);
+    finish(report(mode, model, selected, results, baseline));
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
 }
-if (import.meta.main)
-  try {
-    await main();
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 2;
-  }
+if (import.meta.main) await runCli(main);

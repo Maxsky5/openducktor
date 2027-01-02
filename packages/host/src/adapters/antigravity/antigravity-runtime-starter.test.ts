@@ -1,3 +1,4 @@
+import { unexpectedRoutineApprovals } from "../../application/routines/test-support/routine-approvals-stub";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -150,6 +151,7 @@ const createStarter = (
         }),
       resolveWorkflowRolePolicy: () => ({ tools: [], readOnly: false }),
       workflowsReadiness: createWorkflowsMcpReadiness(),
+      routineApprovals: unexpectedRoutineApprovals,
       directoriesMatch: (left, right) => Effect.succeed(left === right),
       attachmentStageDirectory: fixtureDirectory,
       createFileSearch: () => ({

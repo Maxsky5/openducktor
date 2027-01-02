@@ -1,4 +1,4 @@
-import { Ellipsis, Loader2, type LucideIcon } from "lucide-react";
+import { EllipsisVertical, Loader2, type LucideIcon } from "lucide-react";
 import { type ReactElement, type RefObject, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -88,7 +88,7 @@ export function ActionMenu({
           title={label}
           ref={trigger}
         >
-          <Ellipsis className="size-4" />
+          <EllipsisVertical className="size-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56 p-1.5">

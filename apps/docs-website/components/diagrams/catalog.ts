@@ -18,6 +18,7 @@ export const DIAGRAMS = {
   promptSources: async () => (await import("./specs/prompts")).promptSources,
   pullRequest: async () => (await import("./specs/git")).pullRequest,
   remoteAccess: async () => (await import("./specs/host")).remoteAccess,
+  routineRun: async () => (await import("./specs/sessions")).routineRun,
   specPlanBuildAutopilot: async () => (await import("./specs/workflow")).specPlanBuildAutopilot,
   systemPrompt: async () => (await import("./specs/prompts")).systemPrompt,
   taskFlow: async () => (await import("./specs/workflow")).taskFlow,

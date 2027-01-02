@@ -486,6 +486,50 @@ test("a timed snooze wake notifies with the session to open and its owner", asyn
   expect(h.failures).toEqual([]);
 });
 
+test("a Routine problem notifies once, in place of the session error of its launch", async () => {
+  const h = harness();
+  await Effect.runPromise(h.service.initialize());
+  await flush();
+  const session = association();
+  h.service.ignoreLaunchFailure({ workspaceId: "alpha", sessionId: session.id });
+  h.service.acceptLive({
+    type: "session_upsert",
+    session: {
+      ...snapshot(),
+      launchFailure: {
+        messageId: "launch-failure:1",
+        message: "The model is disabled.",
+        timestamp: "2027-01-01T00:00:00.000Z",
+      },
+    },
+  });
+  h.service.acceptRoutineProblem("alpha", {
+    routineId: "routine-1",
+    routineName: "Morning review",
+    runId: "run-1",
+    reason: { code: "launch_failed", message: "The model is disabled." },
+    sessionId: session.id,
+  });
+  await flush();
+  expect(occurrences(h.frames).map((frame) => frame.selected.occurrence)).toEqual([
+    {
+      occurrenceId: "routine.run_problem:alpha:run-1",
+      kind: "routine.run_problem",
+      workspaceId: "alpha",
+      repositoryLabel: "Alpha",
+      sessionLabel: "Morning review",
+      status: "The model is disabled.",
+      navigationTarget: {
+        type: "routine",
+        workspaceId: "alpha",
+        routineId: "routine-1",
+        sessionId: session.id,
+      },
+    },
+  ]);
+  expect(h.failures).toEqual([]);
+});
+
 test.each(["close", "shutdown"])(
   "%s stops a workspace opened through a config write",
   async (stop) => {

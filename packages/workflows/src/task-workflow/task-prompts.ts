@@ -1,5 +1,6 @@
 import {
   isOdtBrowserToolName,
+  isOdtRoutineToolName,
   isOdtSubagentToolName,
   availableOdtTools,
   promptOverrideKey,
@@ -15,6 +16,7 @@ import {
   PLACEHOLDER_PATTERN,
   type WorkflowLaunchActionDefinition,
   type GitTargetBranch,
+  type OdtToolSupport,
 } from "@openducktor/contracts";
 import {
   composePromptLayers,
@@ -85,14 +87,14 @@ export type AgentPromptGitContext = {
 type BuiltAgentPrompt = { prompt: string };
 
 type SystemPromptInput = {
-  supportsSubagents?: boolean | undefined;
+  toolSupport?: OdtToolSupport | undefined;
   role: string;
   task: PromptTaskContext;
   settings: PromptSettings;
 };
 
 type KickoffPromptInput = {
-  supportsSubagents?: boolean | undefined;
+  toolSupport?: OdtToolSupport | undefined;
   launchActionId: string;
   /** The role of the session. The core pull request launch needs it. */
   role?: string | undefined;
@@ -402,12 +404,20 @@ export const createTaskPrompts = (
       throw new Error(`Task workflow "${definition.id}" has no role "${roleId}".`);
     return roleKey(roleId);
   };
-  const toolList = (roleId: string, supportsSubagents = true): string => {
+  const toolList = (
+    roleId: string,
+    toolSupport: OdtToolSupport = { subagents: true, routines: true },
+  ): string => {
     const role = rolesById.get(roleId);
     if (!role) throw new Error(`Task workflow "${definition.id}" has no role "${roleId}".`);
-    const tools = availableOdtTools(role.tools, supportsSubagents);
+    const tools = availableOdtTools(role.tools, toolSupport);
     const lines = tools
-      .filter((tool) => !isOdtBrowserToolName(tool) && !isOdtSubagentToolName(tool))
+      .filter(
+        (tool) =>
+          !isOdtBrowserToolName(tool) &&
+          !isOdtSubagentToolName(tool) &&
+          !isOdtRoutineToolName(tool),
+      )
       .map((tool) => `- ${formatOdtToolArgs(definition, tool)}`);
     if (tools.includes("odt_set_task_artifact"))
       lines.push(
@@ -427,13 +437,15 @@ export const createTaskPrompts = (
         `- ${SUBAGENT_QUESTION_GUIDANCE}`,
       );
     }
+    const routineTools = tools.filter(isOdtRoutineToolName);
+    if (routineTools.length > 0) lines.push(`- Routine tools: ${routineTools.join(", ")}`);
     const browserTools = tools.filter(isOdtBrowserToolName);
     if (browserTools.length > 0) lines.push(`- Browser tools: ${browserTools.join(", ")}`);
     return lines.join("\n");
   };
 
   const placeholderValues = (input: {
-    supportsSubagents?: boolean | undefined;
+    toolSupport?: OdtToolSupport | undefined;
     role: string;
     task: PromptTaskContext;
     humanFeedback?: string | undefined;
@@ -447,7 +459,7 @@ export const createTaskPrompts = (
     }
     const values = new Map<AgentPromptPlaceholder, string>([
       ["role", role],
-      ["role.allowedTools", toolList(role, input.supportsSubagents)],
+      ["role.allowedTools", toolList(role, input.toolSupport)],
       ["task.id", task.taskId],
       ["task.title", compact(task.title)],
       ["task.issueType", compact(task.issueType)],

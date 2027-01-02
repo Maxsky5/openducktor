@@ -1,3 +1,4 @@
+import type { RoutineApprovals } from "../../ports/routine-approvals-port";
 import { homedir } from "node:os";
 import type { ClientConnection } from "@agentclientprotocol/sdk/unstable";
 import {
@@ -90,6 +91,8 @@ export type CreateAntigravityLiveSessionAdapterPreparerInput = {
   readonly runtimeSessions: AntigravityRuntimeSessions;
   /** The ready calls of `openducktor_workflows` servers, which designer sessions wait for. */
   readonly workflowsReadiness: Pick<WorkflowsMcpReadiness, "watch">;
+  /** Asks the user before an agent changes a Routine. */
+  readonly routineApprovals: RoutineApprovals;
 };
 
 const unsupported = (message: string) =>
@@ -112,6 +115,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
     readEnv,
     runtimeSessions,
     workflowsReadiness,
+    routineApprovals,
   }: CreateAntigravityLiveSessionAdapterPreparerInput): AntigravityLiveSessionAdapterPreparer =>
   (runtime, executablePath, { env, redact }) => {
     if (!runtime.runtimeProfileId) {
@@ -143,6 +147,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
         resolveWorkflowRolePolicy,
         publish: projection.publish,
         workflowsReadiness,
+        routineApprovals,
       });
       runtimeSessions.add(runtimeId, { controller, sessions });
 

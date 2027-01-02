@@ -11,7 +11,7 @@ import {
 import { ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { useSettingsDialogFocus } from "./use-settings-dialog-focus";
-import { useSettingsEditor } from "./use-settings-editor";
+import { useDialogEditor } from "@/components/ui/use-dialog-editor";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -191,7 +191,7 @@ function EnvironmentFields({ target, disabled: locked, unavailable }: Environmen
     }
   };
   const { trigger, onCloseAutoFocus } = useSettingsDialogFocus();
-  const { editor, show, close } = useSettingsEditor<string | null>();
+  const { editor, show, close } = useDialogEditor<string | null>();
   const entries = Object.entries(values);
   const open = (button: HTMLButtonElement, key: string | null) => {
     trigger.current = button;

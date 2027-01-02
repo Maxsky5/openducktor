@@ -13,6 +13,7 @@ import type {
 import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import { observeOnlineRunner } from "../runners/observe-online-runner";
 import type { OutageRecovery } from "../runners/outage-recovery";
+import { LAUNCH_FAILURE_ID_PREFIX } from "../agent-sessions/launch-failure-id";
 import { createSessionOccurrenceProjector } from "./session-occurrence-projector";
 import { type ReadReply, withMissedReply } from "./missed-turn-reply";
 import type { SessionNotificationOccurrence } from "./session-notification-builder";
@@ -24,9 +25,12 @@ import type { AgentSessionLiveStateService } from "../agent-sessions/agent-sessi
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { SessionAutoArchiveFailure } from "../workspaces/workspace-session-pull-request-sync";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
-import { handoffChatKey } from "../../domain/handoff-chat-key";
 import type { SubagentWork } from "../subagents/subagent-work";
 import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
+import type { RoutineProblem } from "../routines/routine-runner";
+import { routineProblemOccurrence } from "./routine-occurrences";
+import { snoozeEndedOccurrence } from "./snooze-ended-occurrence";
+import { autoCloseBlockedOccurrence } from "./task-auto-close-occurrence";
 import {
   sessionAutoArchiveBlockedOccurrence,
   sessionAutoArchivedOccurrence,
@@ -42,7 +46,13 @@ export type WorkspaceNotificationInput =
   | { type: "auto_close_blocked"; failure: TaskAutoCloseFailure }
   | ({ type: "snooze_ended" } & SnoozeEnded)
   | { type: "session_auto_archived"; session: WorkspaceSession }
-  | ({ type: "session_auto_archive_blocked" } & SessionAutoArchiveFailure);
+  | ({ type: "session_auto_archive_blocked" } & SessionAutoArchiveFailure)
+  | ({ type: "routine_problem" } & RoutineProblem)
+  /** A Routine reports the failed launch of this Workspace Session itself. */
+  | { type: "routine_session"; sessionId: string };
+
+/** A launch failure follows the start of its session, so the newest sessions are enough. */
+const ROUTINE_SESSION_LIMIT = 256;
 
 /** The workspace of a notification observer: its ID and the name that notifications show. */
 export type NotificationWorkspace = Pick<ServerCatalogRepo, "workspaceId" | "workspaceName">;
@@ -60,6 +70,8 @@ type WorkspaceState = {
   tasks: Map<string, TaskEventTaskSnapshot>;
   taskOwners: Map<string, { taskId: string; scope: AgentSessionScope }>;
   workspaceOwners: Map<string, WorkspaceSession>;
+  /** The Workspace Sessions of Routines, whose launch failure notifies as a Routine problem. */
+  routineSessions: Set<string>;
   taskProjector: ReturnType<typeof createTaskOccurrenceProjector>;
   projector: ReturnType<typeof createSessionOccurrenceProjector>;
 };
@@ -103,6 +115,7 @@ export const createWorkspaceNotificationObserver = ({
       tasks: new Map(),
       taskOwners: new Map(),
       workspaceOwners: new Map(),
+      routineSessions: new Set(),
       taskProjector: createTaskOccurrenceProjector({
         repositoryLabel: record.workspaceName,
         taskWorkflows,
@@ -162,6 +175,7 @@ export const createWorkspaceNotificationObserver = ({
         case "kanban_task":
         case "archived_workspace_session":
         case "processes":
+        case "routine":
           return occurrence;
       }
 
@@ -177,11 +191,20 @@ export const createWorkspaceNotificationObserver = ({
         sessionLabel: displayTitle(workspaceSession),
       };
     };
+    /** The Routine of this session notifies its failed launch. */
+    const isRoutineLaunchFailure = ({ navigationTarget: target }: NotificationOccurrence) => {
+      if (target.type !== "session_error" || !target.errorId.startsWith(LAUNCH_FAILURE_ID_PREFIX))
+        return false;
+      const owner = state.workspaceOwners.get(
+        agentSessionRefKey({ workspaceId: state.record.workspaceId, ...target.session }),
+      );
+      return owner !== undefined && state.routineSessions.has(owner.id);
+    };
     const publishOccurrence = (
       occurrence: NotificationOccurrence,
     ): Effect.Effect<void, HostOperationError> =>
       Effect.suspend(() => {
-        if (!state.active) return Effect.void;
+        if (!state.active || isRoutineLaunchFailure(occurrence)) return Effect.void;
         return select(addWorkspaceSessionTitle(occurrence));
       });
     const publish = (occurrences: NotificationOccurrence[]) =>
@@ -245,47 +268,6 @@ export const createWorkspaceNotificationObserver = ({
           if (!retained.has(key)) state.projector.invalidateOwnership(key);
         yield* refreshOwners();
       });
-    const autoCloseBlockedOccurrence = ({
-      taskId,
-      failedAt,
-    }: TaskAutoCloseFailure): NotificationOccurrence => {
-      const { workspaceId, workspaceName } = state.record;
-      const title = state.tasks.get(taskId)?.title;
-      return {
-        occurrenceId: `task.auto_close_blocked:${workspaceId}:${taskId}:${failedAt}`,
-        kind: "task.auto_close_blocked",
-        workspaceId,
-        repositoryLabel: workspaceName,
-        task: title ? { id: taskId, title } : { id: taskId },
-        // The task shows the full reason, which can be longer than a notification.
-        status: "Its pull request merged, but the task could not close. Open the task to see why.",
-        navigationTarget: { type: "kanban_task", workspaceId, taskId },
-      };
-    };
-    /** **Snooze ended** names the task, or the chat title as the session label. */
-    const snoozeEndedOccurrence = ({ chat, wakeAt, session }: SnoozeEnded) => {
-      const { workspaceId, workspaceName } = state.record;
-      const occurrence: NotificationOccurrence = {
-        occurrenceId: `session.snooze_ended:${workspaceId}:${handoffChatKey(chat)}:${wakeAt}`,
-        kind: "session.snooze_ended",
-        workspaceId,
-        repositoryLabel: workspaceName,
-        status: `Back in the session list of ${workspaceName}.`,
-        navigationTarget:
-          chat.kind === "task_session"
-            ? { type: "agent_session", workspaceId, taskId: chat.taskId, session }
-            : { type: "agent_session", workspaceId, session },
-      };
-      if (chat.kind === "task_session") {
-        const title = state.tasks.get(chat.taskId)?.title;
-        occurrence.task = title ? { id: chat.taskId, title } : { id: chat.taskId };
-        occurrence.role = chat.role;
-        return occurrence;
-      }
-      const record = [...state.workspaceOwners.values()].find(({ id }) => id === chat.sessionId);
-      if (record) occurrence.sessionLabel = displayTitle(record);
-      return occurrence;
-    };
     const process = (input: WorkspaceNotificationInput) =>
       Effect.gen(function* () {
         if (!state.active) return;
@@ -298,13 +280,43 @@ export const createWorkspaceNotificationObserver = ({
           if (occurrence) yield* select(occurrence);
           return;
         }
+        if (input.type === "routine_problem") {
+          yield* select(routineProblemOccurrence(state.record, input));
+          return;
+        }
+        if (input.type === "routine_session") {
+          state.routineSessions.add(input.sessionId);
+          // A Set keeps insertion order, so the first value is the oldest session.
+          if (state.routineSessions.size > ROUTINE_SESSION_LIMIT)
+            state.routineSessions.delete(state.routineSessions.values().next().value ?? "");
+          return;
+        }
         if (input.type === "auto_close_blocked") {
-          yield* publish([autoCloseBlockedOccurrence(input.failure)]);
+          yield* publish([
+            autoCloseBlockedOccurrence(
+              state.record,
+              input.failure,
+              state.tasks.get(input.failure.taskId)?.title,
+            ),
+          ]);
           return;
         }
         if (input.type === "snooze_ended") {
           // The occurrence has its own copy, so it skips the role title of a task session.
-          yield* select(snoozeEndedOccurrence(input));
+          const { chat } = input;
+          yield* select(
+            snoozeEndedOccurrence(
+              state.record,
+              input,
+              chat.kind === "task_session"
+                ? { taskTitle: state.tasks.get(chat.taskId)?.title }
+                : {
+                    record: [...state.workspaceOwners.values()].find(
+                      ({ id }) => id === chat.sessionId,
+                    ),
+                  },
+            ),
+          );
           return;
         }
         if (input.type === "association") {

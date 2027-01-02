@@ -19,6 +19,7 @@ import {
   SessionViewVisibilityBusContext,
 } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { SESSIONS_PATH } from "@/features/session-navigation/sessions-route";
+import { ROUTINES_PATH } from "@/features/routines/routine-routes";
 import { AGENT_ASSETS_PATH, USAGE_PATH } from "@/pages";
 import { useWorkspaceScopeBindings } from "@/state/workspace-scope-bindings";
 import { TopLevelPageActiveProvider } from "./top-level-page-visibility";
@@ -41,6 +42,7 @@ const KEPT_PAGE_PATHS: ReadonlySet<string> = new Set([
   "/workflows",
   AGENT_ASSETS_PATH,
   USAGE_PATH,
+  ROUTINES_PATH,
 ]);
 
 function sameOutletChildren(left: ReactNode, right: ReactNode): boolean {

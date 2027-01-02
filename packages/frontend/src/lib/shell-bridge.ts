@@ -170,6 +170,7 @@ export const createUnavailableShellBridge = (): ShellBridge => ({
   subscribeBranchAutoUpdates: failUnavailable,
   subscribeUsageProgress: failUnavailable,
   subscribeWorkflowLibraryChanges: failUnavailable,
+  subscribeRoutineChanges: failUnavailable,
   subscribeBrowserTabEvents: failUnavailable,
   subscribeRunEvents: failUnavailable,
   subscribeAzureDevOpsConnectionUpdates: failUnavailable,

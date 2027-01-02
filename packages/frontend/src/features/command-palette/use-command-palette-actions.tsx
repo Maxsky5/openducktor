@@ -1,6 +1,7 @@
 import { commandDefinition } from "../shortcuts/catalogue";
 import { shortcutActionIdSchema, type ShortcutActionId } from "@openducktor/contracts";
 import {
+  REMOTE_ROUTINES_CAPABILITY,
   type KanbanTaskCardView,
   THEME_PREFERENCE_VALUES,
   type ThemePreference,
@@ -10,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Archive,
   Blocks,
+  CalendarClock,
   ChartSpline,
   Columns3,
   Compass,
@@ -32,6 +34,7 @@ import {
   Sun,
   Workflow,
 } from "lucide-react";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { useMemo, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useDiagnosticsPanel } from "@/components/features/diagnostics";
@@ -54,6 +57,7 @@ import {
 } from "@openducktor/frontend-core/tasks/issue-import/issue-import-provider";
 import { taskCreationBlockedReason } from "@openducktor/frontend-core/tasks/board/task-creation-availability";
 import { WORKFLOWS_ROUTE } from "@/features/workflows/workflow-routes";
+import { ROUTINES_PATH } from "@/features/routines/routine-routes";
 import { AGENT_ASSETS_PATH, USAGE_PATH } from "@/pages";
 import { KANBAN_PATH } from "@/pages/kanban/kanban-task-link";
 import { useWorkspaceState } from "@/state/app-state-provider";
@@ -161,6 +165,7 @@ export function useCommandPaletteActions({
   const { openWorkspaceDialog } = useWorkspaceDialogs();
   const navigate = useNavigate();
   const { run: guardTransition } = useWorkspacePreviewTransitionGuard();
+  const supportsRoutines = useHostCapability(REMOTE_ROUTINES_CAPABILITY);
   const openNewWorkspaceSession = useOpenNewWorkspaceSession();
   const targetWorkspaceId = target?.workspaceId ?? null;
   const taskStoreCheck = useQuery({
@@ -179,6 +184,7 @@ export function useCommandPaletteActions({
       key:
         | ShortcutActionId
         | "new-task-from-query"
+        | "routines"
         | `switch:${string}`
         | `page:${ShortcutActionId}`,
       actionIcon: ReactNode,
@@ -415,6 +421,17 @@ export function useCommandPaletteActions({
         ["skills", "subagents", "MCP servers", "agent tools"],
         () => guardTransition(() => void navigate(AGENT_ASSETS_PATH)),
       ),
+      ...(supportsRoutines
+        ? [
+            appAction(
+              "routines",
+              icon(CalendarClock),
+              ["schedule", "scheduled prompt", "cron", "recurring session", "automation"],
+              () => guardTransition(() => void navigate(ROUTINES_PATH)),
+              { label: "Routines" },
+            ),
+          ]
+        : []),
       appAction("diagnostics", icon(ShieldCheck), ["health", "checks"], openDiagnostics),
       ...(processes
         ? [
@@ -488,6 +505,7 @@ export function useCommandPaletteActions({
     navigate,
     guardTransition,
     openNewWorkspaceSession,
+    supportsRoutines,
     targetWorkspaceId,
     taskStoreCheck.data,
     taskStoreCheck.error,

@@ -27,6 +27,20 @@ export type AntigravityLiveChange = {
   readonly admittedRoot?: AgentSessionAuthorizedRoot;
 };
 
+/** The transcript notice of a request that OpenDucktor refused by itself. */
+export const policyNoticeEvent = (
+  { externalSessionId }: AgentSessionLiveRef,
+  timestamp: string,
+  key: string,
+  message: string,
+): AgentEvent => ({
+  type: "session_policy_notice",
+  externalSessionId,
+  timestamp,
+  messageId: `${externalSessionId}:${key}`,
+  message,
+});
+
 /** Applies a change in order. The promise settles when the host applied it. */
 export type AntigravityLivePublisher = (change: AntigravityLiveChange) => Promise<void>;
 

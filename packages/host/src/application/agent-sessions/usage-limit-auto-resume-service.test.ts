@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type AgentSessionLiveEnvelope, type AgentSessionLiveRef } from "@openducktor/contracts";
 import type { UsageLimitStop } from "@openducktor/core";
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { runtimeQueryError } from "../../ports/runtime-query-error";
 import { SessionOperationError } from "../../ports/session-operation-error";
@@ -124,9 +124,9 @@ describe("usage-limit auto-resume", () => {
     await h.run(
       Effect.gen(function* () {
         yield* h.stop();
-        expect(h.service.hasScheduled(claudeRef)).toBe(true);
+        expect(yield* h.service.hasScheduled(claudeRef)).toBe(true);
         h.service.observe(change);
-        expect(h.service.hasScheduled(claudeRef)).toBe(false);
+        expect(yield* h.service.hasScheduled(claudeRef)).toBe(false);
         yield* h.advanceTo(DUE);
         expect(h.published.at(-1)).toBeNull();
         expect(h.resumes).toEqual([]);
@@ -452,6 +452,29 @@ describe("usage-limit auto-resume", () => {
         ]);
         yield* h.advanceTo(DUE);
         expect(h.resumes).toHaveLength(1);
+      }),
+    );
+  });
+
+  test("answers about a planned resume only after the history read of a host start", async () => {
+    const h = createHarness();
+    const read = Deferred.makeUnsafe<UsageLimitStop | null>();
+    const answers: boolean[] = [];
+    await h.run(
+      Effect.gen(function* () {
+        h.service.runtimeRegistered(historyAdapter(() => Deferred.await(read)));
+        const answer = yield* Effect.forkChild(
+          Effect.map(h.service.hasScheduled(claudeRef), (planned) => answers.push(planned)),
+        );
+        yield* flush;
+        expect(answers).toEqual([]);
+        yield* Deferred.succeed(read, {
+          stopId: "limit-1",
+          occurredAtEpochMs: BASE - 60_000,
+          resetsAtEpochMs: RESET,
+        });
+        yield* Fiber.join(answer);
+        expect(answers).toEqual([true]);
       }),
     );
   });

@@ -148,6 +148,7 @@ export const createNodeRunnerCore = (
     runnerId,
     // The live sessions come later: `createLive` needs `mcpBridge.runtimeParts`.
     liveSessions: { list: () => liveSessions.get().adapterRegistry.list() },
+    live: () => liveSessions.get().live,
     browser: browser.browserService,
     previews: browser.previews,
   });

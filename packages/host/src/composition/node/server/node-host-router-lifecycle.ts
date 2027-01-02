@@ -47,6 +47,7 @@ export const createNodeHostRouterLifecycle = ({
   notifications,
   sessionSnoozes,
   autopilot,
+  routines,
   azureDevOpsConnection,
   workspaceProviderSetup,
   runner,
@@ -75,6 +76,7 @@ export const createNodeHostRouterLifecycle = ({
     dispose(): Effect.Effect<void>;
   };
   autopilot: Pick<AutopilotService, "initialize" | "dispose">;
+  routines: { initialize(): Effect.Effect<void>; dispose(): Effect.Effect<void> };
   assets: { taskStoreConnectionShutdownStep: HostShutdownStep };
   azureDevOpsConnection: Pick<AzureDevOpsConnectionPort, "shutdown">;
   workspaceProviderSetup: {
@@ -114,6 +116,8 @@ export const createNodeHostRouterLifecycle = ({
         if (runner) yield* runner.start();
         yield* notifications.initialize();
         yield* sessionSnoozes.initialize();
+        // A due run uses the notifications and the snoozes.
+        yield* routines.initialize();
         taskSyncLoop = yield* taskSyncService.startTaskSyncLoop();
         yield* runnerGitRefresh.start();
         yield* branchAutoUpdates.start();
@@ -133,6 +137,9 @@ export const createNodeHostRouterLifecycle = ({
             [
               // Autopilot stops before the launches and notifications that its attempts use.
               { label: "Autopilot", run: autopilot.dispose },
+              // The Routines stop before the launches. A run that still starts stays saved as
+              // starting, and the next host start settles it.
+              { label: "Routines", run: routines.dispose },
               // The runner stops the work that gives results to the server, such as the
               // auto-resume. The session commands and runtimes that the auto-resume uses still
               // run.

@@ -175,6 +175,14 @@ import usagePageLight from "./screens/usage-page-light.webp";
 import usagePageDark from "./screens/usage-page-dark.webp";
 import shareReviewLight from "./screens/share-review-light.webp";
 import shareReviewDark from "./screens/share-review-dark.webp";
+import routineFormLight from "./screens/routine-form-light.webp";
+import routineFormDark from "./screens/routine-form-dark.webp";
+import routineDetailsLight from "./screens/routine-details-light.webp";
+import routineDetailsDark from "./screens/routine-details-dark.webp";
+import routineHistoryLight from "./screens/routine-history-light.webp";
+import routineHistoryDark from "./screens/routine-history-dark.webp";
+import routineApprovalLight from "./screens/routine-approval-light.webp";
+import routineApprovalDark from "./screens/routine-approval-dark.webp";
 import snoozeMenuLight from "./screens/snooze-menu-light.webp";
 import snoozeMenuDark from "./screens/snooze-menu-dark.webp";
 import subagentsTabLight from "./screens/subagents-tab-light.webp";
@@ -533,6 +541,10 @@ export const SCREENS = {
   "agent-assets-form": { light: agentAssetsFormLight, dark: agentAssetsFormDark },
   "usage-page": { light: usagePageLight, dark: usagePageDark },
   "share-review": { light: shareReviewLight, dark: shareReviewDark },
+  "routine-form": { light: routineFormLight, dark: routineFormDark },
+  "routine-details": { light: routineDetailsLight, dark: routineDetailsDark },
+  "routine-history": { light: routineHistoryLight, dark: routineHistoryDark },
+  "routine-approval": { light: routineApprovalLight, dark: routineApprovalDark },
   "snooze-menu": { light: snoozeMenuLight, dark: snoozeMenuDark },
   "subagents-tab": { light: subagentsTabLight, dark: subagentsTabDark },
 } satisfies Record<string, Screen>;

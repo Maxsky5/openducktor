@@ -1,6 +1,7 @@
 import {
   AGENT_NOTIFICATION_KIND_VALUES,
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
+  REMOTE_ROUTINES_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
   OWN_FIELD_NOTIFICATION_RULES,
   type OwnFieldNotificationKind,
@@ -312,6 +313,8 @@ const PULL_REQUEST_NOTIFICATION_KINDS_WITH_SESSIONS = [
   ownFieldEntry("session.auto_archive_blocked"),
 ];
 
+const ROUTINE_NOTIFICATION_KINDS = [ownFieldEntry("routine.run_problem")];
+
 /**
  * The rule lists that the host can save. An older host rejects an unknown settings field on save,
  * so a rule with its own field shows only with its capability and its field.
@@ -319,6 +322,7 @@ const PULL_REQUEST_NOTIFICATION_KINDS_WITH_SESSIONS = [
 function useHostNotificationKinds(notifications: NotificationSettings) {
   const supportsSnooze = useHostCapability(REMOTE_SESSION_SNOOZE_CAPABILITY);
   const supportsSessionPullRequests = useHostCapability(REMOTE_SESSION_PULL_REQUESTS_CAPABILITY);
+  const supportsRoutines = useHostCapability(REMOTE_ROUTINES_CAPABILITY);
   const showsSessionPullRequests =
     supportsSessionPullRequests &&
     notifications.sessionAutoArchived !== undefined &&
@@ -334,6 +338,8 @@ function useHostNotificationKinds(notifications: NotificationSettings) {
     pullRequestKinds: showsSessionPullRequests
       ? PULL_REQUEST_NOTIFICATION_KINDS_WITH_SESSIONS
       : TASK_NOTIFICATION_KINDS,
+    routineKinds:
+      supportsRoutines && notifications.routineProblem ? ROUTINE_NOTIFICATION_KINDS : [],
   };
 }
 
@@ -351,7 +357,8 @@ export function SettingsNotificationsSection({
       ) ?? [],
     [workflowNotifications],
   );
-  const { agentKinds, pullRequestKinds, runnerKinds } = useHostNotificationKinds(notifications);
+  const { agentKinds, pullRequestKinds, routineKinds, runnerKinds } =
+    useHostNotificationKinds(notifications);
   const notificationRuntime = useNotificationContext();
   const {
     capability,
@@ -535,6 +542,16 @@ export function SettingsNotificationsSection({
         onUpdate={onUpdateNotifications}
         onPreview={previewCue}
       />
+      {routineKinds.length > 0 ? (
+        <NotificationKindGroup
+          title="Routines"
+          kinds={routineKinds}
+          settings={notifications}
+          disabled={disabled}
+          onUpdate={onUpdateNotifications}
+          onPreview={previewCue}
+        />
+      ) : null}
       {runnerKinds.length > 0 ? (
         <NotificationKindGroup
           title="Runners"

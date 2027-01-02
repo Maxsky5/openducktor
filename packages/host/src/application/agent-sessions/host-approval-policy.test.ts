@@ -55,6 +55,7 @@ const createPolicy = (
     Effect.succeed(EMPTY_PROMPT_SETTINGS),
 ) =>
   createHostApprovalPolicy({
+    replyHostRequest: () => null,
     resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
     live,
     readRoots: () => Effect.succeed([root]),
@@ -206,6 +207,43 @@ describe("host workflow approval policy", () => {
         message: expect.any(String),
       });
       expect(failures).toEqual([]);
+    } finally {
+      await Effect.runPromise(policy.shutdown());
+    }
+  });
+
+  test("leaves a request of OpenDucktor to the user in a read-only session", async () => {
+    const routine: AgentSessionLivePendingApprovalRequest = {
+      ...request,
+      requestId: "routine-approval:1",
+      requestType: "runtime_tool",
+      routineReview: { action: "delete", name: "Morning review" },
+    };
+    const rejected: string[] = [];
+    const isRejected = Deferred.makeUnsafe<void>();
+    const policy = createPolicy({
+      resolvePendingApproval: ({ requestId }) =>
+        Effect.succeed({
+          owner: child,
+          request: requestId === routine.requestId ? routine : request,
+          runtimeId: "generation-1",
+        }),
+      list: () => Effect.succeed([snapshot(), snapshot(root, undefined)]),
+      replyApproval: ({ requestId }) =>
+        Effect.gen(function* () {
+          rejected.push(requestId);
+          if (requestId === request.requestId) yield* Deferred.succeed(isRejected, undefined);
+        }),
+      reportApprovalPolicyFailure: () => Effect.void,
+    });
+    try {
+      // The policy handles the requests in order, so the second one ends the wait.
+      policy.observe({
+        type: "session_upsert",
+        session: { ...snapshot(), pendingApprovals: [routine, request] },
+      });
+      await Effect.runPromise(Deferred.await(isRejected));
+      expect(rejected).toEqual([request.requestId]);
     } finally {
       await Effect.runPromise(policy.shutdown());
     }

@@ -32,7 +32,7 @@ export const createSessionRolePolicies = () => {
                 ),
           scope.workspaceId,
           [scope],
-          true,
+          { subagents: true, routines: true },
         ),
       );
       if (read) store.prime(scope, read);

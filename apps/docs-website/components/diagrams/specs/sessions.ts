@@ -1,5 +1,8 @@
 import {
+  Bot,
+  CalendarClock,
   CircleAlert,
+  Computer,
   FolderGit2,
   Layers,
   MousePointerClick,
@@ -64,4 +67,41 @@ export const permissionOrder = chainDiagram({
   ],
   heights: { wide: 104, narrow: 76 },
   edge: { still: true },
+});
+
+/** What OpenDucktor checks at each due time of a Routine, and the result when a check fails. */
+export const routineRun = chainDiagram({
+  name: "routine-run",
+  label:
+    "What happens at each due time of a Routine. First, the host and the runner must be available within 12 hours and before the next due time. Otherwise the run is Missed. Then no earlier session of the Routine may work or wait. Otherwise the run is Skipped. Last, the session starts and gets the prompt. The result is then Started, and otherwise Failed.",
+  steps: [
+    {
+      id: "due",
+      title: "Due time",
+      text: "The schedule starts a check.",
+      Icon: CalendarClock,
+    },
+    {
+      id: "available",
+      title: "Host and runner",
+      text: "Not available in time: Missed.",
+      Icon: Computer,
+      tone: "system",
+    },
+    {
+      id: "earlier",
+      title: "Earlier session",
+      text: "Still works or waits: Skipped.",
+      Icon: CircleAlert,
+      tone: "system",
+    },
+    {
+      id: "start",
+      title: "New session",
+      text: "The agent gets the prompt: Started. Otherwise: Failed.",
+      Icon: Bot,
+      tone: "result",
+    },
+  ],
+  heights: { wide: 108, narrow: 76 },
 });

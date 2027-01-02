@@ -40,6 +40,9 @@ const formatToolArgType = (schema: JsonSchemaNode, context: string): string => {
   if (union) {
     return union.map((member) => formatToolArgType(member, context)).join("|");
   }
+  if (Array.isArray(schema.type)) {
+    return schema.type.map((type) => formatToolArgType({ ...schema, type }, context)).join("|");
+  }
   if (schema.type === "array") {
     return `${formatToolArgType(schema.items ?? {}, `${context}[]`)}[]`;
   }
@@ -61,7 +64,7 @@ const formatToolArgType = (schema: JsonSchemaNode, context: string): string => {
 };
 
 type JsonSchemaNode = {
-  type?: string;
+  type?: string | string[];
   properties?: Record<string, JsonSchemaNode>;
   required?: string[];
   enum?: unknown[];

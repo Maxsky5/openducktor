@@ -2152,6 +2152,7 @@ describe("OpenCode V2 live observation", () => {
               "x-odt-workspace-id": root.sessionScope.workspaceId,
             },
             oauth: false,
+            timeout: { execution: 604_800_000 },
             codemode: false,
           },
         })),
@@ -2515,6 +2516,7 @@ describe("OpenCode V2 live observation", () => {
           url: "http://127.0.0.1:4100/mcp",
           headers: { "x-openducktor-app-token": "token-1", "x-odt-workspace-id": "workspace-1" },
           oauth: false,
+          timeout: { execution: 604_800_000 },
           codemode: false,
         },
       });

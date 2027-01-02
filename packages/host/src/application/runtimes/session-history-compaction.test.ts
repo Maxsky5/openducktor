@@ -637,4 +637,20 @@ describe("compactHistoryMessage", () => {
       },
     ]);
   });
+
+  test("keeps the whole output of a Routine tool, because its row and card parse it", () => {
+    const part: AgentToolPart = {
+      kind: "tool",
+      messageId: "m-1",
+      partId: "p-routine",
+      callId: "p-routine",
+      tool: "mcp__openducktor__odt_create_routine",
+      toolType: "workflow",
+      status: "completed",
+      output: JSON.stringify({
+        routine: { name: "Morning review", prompt: "Review. ".repeat(200) },
+      }),
+    };
+    expect(compactAll([assistantWithParts([part], "")])[0]?.parts).toEqual([part]);
+  });
 });

@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useSettingsDialogFocus } from "./use-settings-dialog-focus";
-import { useSettingsEditor } from "./use-settings-editor";
+import { useDialogEditor } from "@/components/ui/use-dialog-editor";
 import { RepositoryControl } from "@/components/features/repository/repository-control";
 import {
   newSharedDraft,
@@ -207,7 +207,7 @@ export function ActionOverrides({
   setDefault: (id: string) => void;
 }) {
   const { trigger, onCloseAutoFocus } = useSettingsDialogFocus();
-  const { editor, show, close } = useSettingsEditor<RepoAction | null>();
+  const { editor, show, close } = useDialogEditor<RepoAction | null>();
   const open = (button: HTMLButtonElement, action: RepoAction | null) => {
     trigger.current = button;
     mutation.reset();

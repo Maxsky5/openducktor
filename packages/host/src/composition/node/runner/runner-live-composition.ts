@@ -55,6 +55,7 @@ export const createNodeRunnerLive =
       definitions,
       lifecycleLogger: runner.lifecycleLogger,
       onBackgroundFailure: reportFailure,
+      replyHostRequest: mcpBridge.routineApprovals.reply,
     });
     const runtimes = createRunnerRuntimeComposition({
       runner,

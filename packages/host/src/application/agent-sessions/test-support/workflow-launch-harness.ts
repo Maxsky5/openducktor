@@ -646,7 +646,7 @@ export const createLaunchHarness = async (
   });
   const service = serviceOnTestRunner(
     createWorkflowLaunchService({
-      supportsSubagents: Effect.succeed(true),
+      toolSupport: Effect.succeed({ subagents: true, routines: true }),
       taskWorkflows,
       messageDelivery,
       resolveParts: (parts) => Effect.succeed(parts),

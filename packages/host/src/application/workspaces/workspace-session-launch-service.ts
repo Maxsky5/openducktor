@@ -14,7 +14,7 @@ import {
   visibleMessageText,
 } from "@openducktor/contracts";
 import { type AgentSessionMcpLaunchPlan, goalCommandBlockedReason } from "@openducktor/core";
-import { chatNamingWorkText, resolveBuiltinWorkspaceSessionRole } from "@openducktor/workflows";
+import { chatNamingWorkText } from "@openducktor/workflows";
 import { Clock, Effect } from "effect";
 import { checkoutBranch } from "../../domain/task/task-branch-policy";
 import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
@@ -23,6 +23,7 @@ import type { RuntimeRegistryPort } from "../../ports/runtime-registry-port";
 import type { SessionLaunchRuntimePort } from "../../ports/session-launch-runtime-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { createSessionLaunchService } from "../agent-sessions/session-launch-service";
+import { findWorkspaceSessionRole } from "./find-workspace-session-role";
 import {
   newSessionMessageProblem,
   sessionGoalCommandOf,
@@ -83,13 +84,19 @@ const SESSION_TAIL_STEPS = [
   { id: "instruction", label: "Send first message", state: "pending" as const },
 ] as const;
 
+/** Only host callers can give the title. The public request refuses it. */
+export type HostWorkspaceSessionLaunch = WorkspaceSessionLaunchRequest & {
+  /** Saved as the title that the user can change. */
+  readonly title?: string;
+};
+
 /** Creates a deferred workspace session, starts its runtime, and delivers its first message. */
 export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunchDependencies) => {
   const { recordFor } = createWorkspaceSessionRecordReader(deps);
   const bindSession = createWorkspaceSessionBind(deps);
   const savedSessionIdByDraftKey = new Map<string, string>();
   const launches = createSessionLaunchService<
-    WorkspaceSessionLaunchRequest,
+    HostWorkspaceSessionLaunch,
     WorkspaceSessionLaunchResult
   >({
     runtime: deps.live,
@@ -138,13 +145,10 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           settings,
           yield* requireShared(settings, workspaceSessionDestinationSettings(request)),
         );
-        const builtinRole = resolveBuiltinWorkspaceSessionRole(request.customAgentRoleId);
-        const roles =
-          request.customAgentRoleId === null || builtinRole
-            ? []
-            : yield* deps.settings.listCustomAgentRoles();
         const role =
-          builtinRole ?? roles.find((candidate) => candidate.id === request.customAgentRoleId);
+          request.customAgentRoleId === null
+            ? null
+            : yield* findWorkspaceSessionRole(deps.settings, request.customAgentRoleId);
         if (request.customAgentRoleId !== null && !role) {
           return yield* new HostResourceError({
             resource: request.customAgentRoleId,
@@ -248,7 +252,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
                 ? { ...request.selectedModel, runtimeProfileId }
                 : null,
               generatedTitle,
-              manualTitle: null,
+              manualTitle: request.title ?? null,
               targetBranch: request.targetBranch,
               createdAt: now,
               updatedAt: now,
@@ -316,7 +320,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
               attempt.keepInstruction(request.parts);
               attempt.setResultFields({ sessionId: created.id, record: created });
               if (created.selectedModel) attempt.setResultFields({ model: created.selectedModel });
-              if (!needsAutoBranch) {
+              if (!needsAutoBranch && request.title === undefined) {
                 deps.chatNaming.registerCreated({
                   workspaceId: request.workspaceId,
                   sessionId: created.id,
@@ -388,7 +392,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
   return {
     ...launches,
     admit,
-    launch: (request: WorkspaceSessionLaunchRequest) =>
+    launch: (request: HostWorkspaceSessionLaunch) =>
       admit(request).pipe(Effect.flatMap((handle) => handle.settled)),
     firstMessageComments: reserved.firstMessageComments,
     releaseDraft: reserved.releaseDraft,

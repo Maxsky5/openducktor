@@ -1,3 +1,4 @@
+import { unexpectedRoutineApprovals } from "../../application/routines/test-support/routine-approvals-stub";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { describe, expect, spyOn, test } from "bun:test";
@@ -90,6 +91,7 @@ const createServiceInput = (): CreateClaudeAgentSdkServiceInput => ({
   claudeExecutablePath: process.execPath,
   resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
   composerPredictionsEnabled: () => false,
+  routineApprovals: unexpectedRoutineApprovals,
   launchPolicy: {
     resolve: () => Effect.succeed({}),
   },
@@ -346,7 +348,11 @@ test.each(["repository", "workflow"] as const)(
     expect(options).not.toHaveProperty("title");
     expect(options).not.toHaveProperty("forkSession");
     expect(options.env?.[CLAUDE_CODE_RESUME_INTERRUPTED_TURN_ENV]).toBeUndefined();
-    expect(options.hooks?.PreToolUse).toHaveLength(1);
+    expect(options.hooks?.PreToolUse).toMatchObject([
+      { hooks: [expect.any(Function)] },
+      // A Routine change waits for the user, so its hook has its own limit.
+      { matcher: expect.stringContaining("odt_create_routine"), timeout: 7 * 24 * 60 * 60 },
+    ]);
     session.abortController.abort();
   },
 );

@@ -1,34 +1,19 @@
-import { z } from "zod";
 import type { Scenario } from "./subagents/scenarios";
+import { type Baseline, findRegressions } from "./samples";
 import type { createScenarioRecorder } from "./subagents/grading";
 
 export type Sample = ReturnType<ReturnType<typeof createScenarioRecorder>["grade"]> & {
   tokens: number | null;
 };
 export type Evaluate = (scenario: Scenario) => Promise<Sample>;
-export const baselineSchema = z.object({
-  mode: z.enum(["workspace", "chat-completions"]),
-  model: z.string(),
-  results: z.array(z.object({ id: z.string(), passed: z.boolean() })),
-});
-
 export function report(
   mode: "workspace" | "chat-completions",
   model: string,
   selected: Scenario[],
   results: Sample[],
-  baseline: z.infer<typeof baselineSchema> | null,
+  baseline: Baseline | null,
 ) {
-  const regressions = selected
-    .filter((s) => {
-      const before = baseline?.results.filter((r) => r.id === s.id);
-      return (
-        before?.length &&
-        before.every((r) => r.passed) &&
-        results.some((r) => r.id === s.id && !r.passed)
-      );
-    })
-    .map((s) => s.id);
+  const regressions = findRegressions(selected, results, baseline);
   const passed = results.filter((r) => r.passed).length;
   const launches = results.filter((result) => result.firstTry !== null);
   const metrics = {

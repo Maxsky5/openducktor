@@ -1,3 +1,4 @@
+import { unexpectedRoutineApprovals } from "../../../application/routines/test-support/routine-approvals-stub";
 import { builtinWorkflowRolePolicy } from "../../../test-support/workflow-role-policy";
 import { AgentSessionLiveRegistration } from "../../../ports/agent-session-live-adapter-port";
 import { createGitPortTestDouble } from "../../../test-support/service-test-doubles";
@@ -69,6 +70,7 @@ const createComposition = (options: {
   const input: Parameters<typeof createClaudeRuntimeComposition>[0] = {
     resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
     composerPredictionsEnabled: () => false,
+    routineApprovals: unexpectedRoutineApprovals,
     liveSessionLifecycle: createLiveSessionLifecycle(options.calls),
     onBackgroundFailure: () => Effect.void,
     readRuntimeVersion: () => null,

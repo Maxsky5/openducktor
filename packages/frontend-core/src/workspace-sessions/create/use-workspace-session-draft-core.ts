@@ -365,7 +365,7 @@ function useDraftStartupState(draftId: string | null): WorkspaceSessionDraftStar
  * The repository settings of the checkout. An offline runner cannot read them, so its last known
  * settings show, or else the settings that the server has.
  */
-function useDraftRepoConfig(workspaceId: string, target: WorkspaceRunnerRef | null) {
+export function useDraftRepoConfig(workspaceId: string, target: WorkspaceRunnerRef | null) {
   const queryClient = useQueryClient();
   const runnerId = target?.runnerId ?? null;
   const isOffline = target !== null && readableCheckout(target) === null;

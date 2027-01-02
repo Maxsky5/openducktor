@@ -32,6 +32,52 @@ const renderCard = (
   );
 
 describe("AgentSessionApprovalCard", () => {
+  test("shows each value of a Routine change in place of the tool input", () => {
+    const request = { ...approvalRequest, tool: { name: "odt_create_routine", input: {} } };
+    const created = renderCard({
+      ...request,
+      title: "Create Routine “Morning review”",
+      routineReview: {
+        action: "create",
+        name: "Morning review",
+        details: {
+          prompt: "Review the changes of yesterday.",
+          scheduleText: "Every day at 08:00",
+          nextRunAt: "2027-01-05T07:00:00.000Z",
+          timeZone: "Europe/Paris",
+          model: "Claude · haiku",
+          runner: "Desk Mac",
+          workLocation: "New worktree",
+          targetBranch: "origin/main",
+          role: null,
+          sessionsToKeep: "5",
+        },
+      },
+    });
+    for (const text of [
+      "Create Routine “Morning review”",
+      "Review the changes of yesterday.",
+      "Every day at 08:00",
+      "Tue, Jan 5 at 08:00 · Europe/Paris",
+      "Desk Mac",
+      "origin/main",
+      "No role",
+    ])
+      expect(created).toContain(text);
+    expect(created).not.toContain("odt_create_routine");
+
+    const updated = renderCard({
+      ...request,
+      routineReview: {
+        action: "update",
+        name: "Morning review",
+        changes: [{ setting: "Model", before: "Claude · haiku", after: "Codex · luna" }],
+      },
+    });
+    expect(updated).toContain("Claude · haiku");
+    expect(updated).toContain("Codex · luna");
+  });
+
   test("shows lasting project scope and saved rules before sending always", async () => {
     const onReply = mock(async () => {});
     const view = render(

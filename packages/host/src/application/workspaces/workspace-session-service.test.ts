@@ -576,6 +576,7 @@ describe("host-owned Workspace Session lifecycle", () => {
           }),
       },
       live: {
+        hasScheduledAutoResume: () => Effect.succeed(false),
         forkSession: (request) =>
           Effect.suspend(() => {
             calls.push("fork");
@@ -2819,6 +2820,15 @@ describe("host-owned Workspace Session lifecycle", () => {
     const ref = { workspaceId: "fairnest", sessionId: session.id };
     await Effect.runPromise(h.service.start(ref));
     h.dependencies.git.isBranchIncluded = () => Effect.succeed(true);
+    h.dependencies.git.listRefTips = () =>
+      Effect.succeed([
+        {
+          ref: "refs/heads/odt/named-chat",
+          oid: "b".repeat(40),
+          treeOid: "c".repeat(40),
+          worktreePath: null,
+        },
+      ]);
     const archive = (action: "archive" | "archive_and_remove_worktree") => {
       h.dependencies.settingsConfig = mergeActionSettingsConfig(action);
       return Effect.runPromise(

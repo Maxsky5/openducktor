@@ -57,6 +57,8 @@ export type AgentChatToolCallPresentation =
   | { kind: "workflow"; displayName: string; odtTool: OdtToolName | null }
   | { kind: "artifact"; displayName: string; operation: "set" | "delete" }
   | { kind: "task"; displayName: string; taskTool: AgentChatTaskToolName }
+  /** A call that creates or changes a Routine. Its result shows a card. */
+  | { kind: "routine"; displayName: string }
   /** An `odt_browser_*` call. `action` is the browser action, such as `click`. */
   | { kind: "browser"; displayName: string; action: string };
 

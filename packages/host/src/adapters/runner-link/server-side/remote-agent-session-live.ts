@@ -1,7 +1,7 @@
 import type { AgentSessionLiveRef, RunnerWorkspaceRef } from "@openducktor/contracts";
 import {
   RUNNER_MODEL_SELECTION_CAPABILITY,
-  RUNNER_SUBAGENTS_CAPABILITY,
+  odtToolSupportOf,
   type RunnerOperationEvent,
   type RunnerOperationInput,
   type RunnerOperationName,
@@ -106,7 +106,7 @@ export const createRemoteAgentSessionLive = (
       sideChat: input.sideChat,
       workStart: { guardId: link.guard(guardOf(input)) },
       rolePolicy: input.rolePolicy
-        ? runnerRolePolicy(input.rolePolicy, features.has(RUNNER_SUBAGENTS_CAPABILITY))
+        ? runnerRolePolicy(input.rolePolicy, odtToolSupportOf([...features]))
         : null,
       events: link.events,
     });

@@ -24,7 +24,7 @@ This guide covers the desktop app, the browser runner, and the mobile app. Read 
 | Remote host | `packages/remote-host/src/*` | Remote access, connection lifetime, the host channel, and shared HTTP and WebSocket transport | Workflow policy and runtime lifecycle |
 | Shells | `apps/electron/src/*`, `packages/openducktor-web/src/*` | The host channel listener, shell IPC, preload, HTTP, renderer start, URLs, and previews | Workflow policy and task-store rules |
 | Mobile client | `apps/mobile/src/*`, `apps/mobile/modules/*` | Native UI, saved hosts, native transport, device storage, app lifecycle | Host work, workflow policy, and shared client behavior |
-| Evaluations | `packages/evals/src/*` | [Subagent scenarios](testing.md#subagent-tool-evaluations), tool simulations, execution adapters, scoring, and reports | Runtime launch, caller validation, and production prompt assembly |
+| Evaluations | `packages/evals/src/*` | [Subagent](testing.md#subagent-tool-evaluations) and [Routine](testing.md#routine-tool-evaluations) scenarios, tool simulations, execution adapters, scoring, and reports | Runtime launch, caller validation, and production prompt assembly |
 | MCP | `packages/mcp-server/src/*`, `packages/openducktor-mcp/src/*` | Schema checks, bridge readiness, and `odt_*` calls, and the stdio process of external clients | UI state and direct SQLite access |
 
 The host supplies one `RuntimeDriver` per runtime kind to the shared orchestrator, which runs at most one instance per enabled runtime profile. [ADR 0010](adr/0010-own-runtime-orchestration-in-a-platform-independent-package.md) defines this boundary. Both shells use the remote host package. Read [the remote host protocol](remote-host-protocol.md) before you change that transport.
@@ -192,6 +192,42 @@ Rules:
 - A save that changes the rules sends an `autopilot_settings_saved` run event, and each client then reads the saved rules again. A reconnect after missed events has the same effect. An open settings view shows the saved rules unless the user edited Autopilot there. A failed read shows in the section. [The TanStack Query cache strategy](tanstack-query-cache-strategy.md#workflow-data) gives the cache rules for the saved rules.
 - A settings save sends Autopilot rules only when the user edited them. The host keeps the saved rules when the save omits them, so a client with old rules cannot replace a newer save.
 - A failed outcome carries the id of its host error notification. The client that shows the failure marks it handled, so the notification does not show a second in-app toast.
+
+## Routines
+
+A Routine is a saved prompt with a schedule. The server runs the Routines of every open workspace while the host runs, without a window. The rules for due times, run results, and settings are pure code in `packages/host/src/domain/routines`. The use cases that run them are in `packages/host/src/application/routines`.
+
+This diagram shows how a due time gets its result.
+
+```mermaid
+flowchart TD
+  T["Scheduler check"] --> R{"Runner and harness ready?"}
+  R -- No --> L{"Limit passed?"}
+  L -- No --> T
+  L -- Yes --> M["Missed"]
+  R -- Yes --> O{"Earlier run works or waits?"}
+  O -- Yes --> S["Skipped"]
+  O -- No --> C["Claim the due time"]
+  C --> P{"Agent accepted the prompt?"}
+  P -- Yes --> A["Started"]
+  P -- No --> F["Failed"]
+```
+
+1. The scheduler waits for the earliest due time, and for at most 30 seconds. Each check reads every saved Routine from the database, so it also follows a closed or reopened workspace. A runner change, a harness change, or a Routine change wakes it early.
+2. Only the latest passed due time can start. It can start until 12 hours later or until the next due time, whichever comes first.
+3. A process guard for each Routine covers the overlap check, the claim, and the launch. The claim checks the limit again, because the checks before it can take time.
+4. One transaction claims the due time, reserves the session ID, and moves the next due time. Only the host that commits the claim launches, so a due time never starts twice.
+5. `WorkspaceSessionLaunchService` starts a normal Workspace Session on the saved runner. Only an accepted message proves the result Started.
+6. After a started run, the cleanup archives the older sessions above the number to keep. It keeps a worktree with uncommitted changes, or with commits that are not pushed or merged. A removed worktree also loses the files that Git ignores. See [Worktree removal](workspace-session-pull-requests.md#worktree-removal) for the checks.
+
+Rules:
+
+- When the guard is free, a run that is still starting belongs to a stopped host. The next check settles it as Failed and does not start it again.
+- Only the host that runs a session sees its live state. So the overlap check, **Run now**, and the cleanup also ask each other server process on the same config root, through its local socket. A process that stopped has no live sessions. The cleanup asks again just before it archives. When a running process gives no answer, nothing starts and no session is archived.
+- When the check of a due time fails, each pass tries again until the limit. The health alert stays until that check succeeds or is no longer needed. A due time that is still not checked at its limit is Missed with the reason `check_failed` and the cause.
+- The host alone calculates due times and schedule texts. Clients never parse a cron expression. When the clock skips a planned time, the run starts at the first valid time after the gap. When a planned time occurs twice, only the first one runs.
+- A run that is Missed or Failed notifies once for each problem. The run records give this answer, so a restart does not repeat a notification.
+- Agents change Routines through the [Routine tools](external-mcp.md#routine-tools), and the user approves each change.
 
 ## Change task workflow state
 

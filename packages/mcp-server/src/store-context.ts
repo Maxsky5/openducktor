@@ -1,4 +1,6 @@
 import {
+  isOdtRoutineToolName,
+  type OdtToolSupport,
   isOdtSubagentToolName,
   mcpBridgeDiscoveryFileSchema,
   ODT_MCP_BRIDGE_VERSION,
@@ -28,7 +30,8 @@ export type OdtStoreOptions = {
   forbidWorkspaceIdInput?: boolean;
   /** Set only when an OpenDucktor runtime started this process. */
   resolveCaller?: RuntimeCallerResolver;
-  supportsSubagents?: true;
+  /** The optional tool groups of the host. Only a managed runtime gets them. */
+  toolSupport?: OdtToolSupport;
 };
 
 export type OdtStoreContext = {
@@ -283,8 +286,12 @@ export const resolveStoreContext = async (
     ...(workspaceId && { workspaceId }),
     ...(resolvedHostToken && { hostToken: resolvedHostToken }),
     ...(forbidWorkspaceIdInput !== undefined && { forbidWorkspaceIdInput }),
-    ...(resolveCaller && { resolveCaller }),
-    ...(resolveCaller &&
-      ready.toolNames.some(isOdtSubagentToolName) && { supportsSubagents: true }),
+    ...(resolveCaller && {
+      resolveCaller,
+      toolSupport: {
+        subagents: ready.toolNames.some(isOdtSubagentToolName),
+        routines: ready.toolNames.some(isOdtRoutineToolName),
+      },
+    }),
   };
 };

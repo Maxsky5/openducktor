@@ -21,6 +21,7 @@ import {
   buildPermissionReplyOptions,
   type PermissionReplyOption,
 } from "./permission-reply-options";
+import { RoutineApprovalDetails } from "./routine-approval-details";
 import { RequestCard } from "./request-card";
 import { RequestFailureBox, RequestFeedbackBox, RequestStatusLine } from "./request-feedback";
 
@@ -85,7 +86,11 @@ export const PermissionPromptCard = memo(function PermissionPromptCard({
       feedback={feedback}
       cardRef={cardRef}
     >
-      <ApprovalDetails request={request} rejectScope={rejectScope} />
+      {request.routineReview ? (
+        <RoutineApprovalDetails title={request.title} review={request.routineReview} />
+      ) : (
+        <ApprovalDetails request={request} rejectScope={rejectScope} />
+      )}
       {options.length > 0 ? (
         <View style={inRow ? styles.repliesRow : styles.repliesColumn}>
           {options.map((option) => (

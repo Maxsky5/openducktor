@@ -6,6 +6,7 @@ import {
 import { subagentLinkSchema } from "./managed-subagent-schemas";
 import { sideChatSchema, sideChatStartResultSchema } from "./side-chat-schemas";
 import { sessionSnoozeSchema } from "./session-snooze-schemas";
+import { routineRunSchema, routineSchedulePreviewSchema, routineSchema } from "./routine-schemas";
 import { z } from "zod";
 import { modelSettingsSchema, modelSettingsUpdateResultSchema } from "./model-settings-schemas";
 import {
@@ -363,6 +364,15 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   pull_request_review_context_get: pullRequestReviewContextSchema,
   repo_pull_request_sync: repoPullRequestSyncResponseSchema,
   repo_pull_requests_search: pullRequestsSearchResultSchema,
+  routine_create: routineSchema,
+  routine_delete: voidResultSchema,
+  routine_history_list: z.array(routineRunSchema),
+  routine_run_now: routineRunSchema,
+  routine_runs_list: z.array(routineRunSchema),
+  routine_schedule_preview: routineSchedulePreviewSchema,
+  routine_set_paused: routineSchema,
+  routine_update: routineSchema,
+  routines_list: z.array(routineSchema),
   runner_forget: voidResultSchema,
   runner_forget_preview: runnerForgetPreviewSchema,
   runner_rename: runnerSummarySchema,

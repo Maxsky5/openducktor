@@ -368,6 +368,15 @@ export const createAgentSessionLiveStateService = ({
       publishEnvelope,
       readSession,
     }),
+    holdToolResults: (ref, held) =>
+      resolveAdapter(ref).pipe(
+        Effect.flatMap((adapter) => adapter.holdToolResults?.(ref, held) ?? Effect.void),
+      ),
+    findRuntimeSession: ({ workspaceId, runtimeKind, externalSessionId }) =>
+      readAdapterSnapshots(
+        adapterRegistry.list().filter(({ binding }) => binding.runtimeKind === runtimeKind),
+        ({ ref }) => ref.workspaceId === workspaceId && ref.externalSessionId === externalSessionId,
+      ).pipe(Effect.map(([found]) => found?.ref ?? null)),
     holdWorkflowLaunch: (ref, held) =>
       coordinator.run(
         Effect.gen(function* () {

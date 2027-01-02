@@ -3,7 +3,14 @@ import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { act, type PropsWithChildren, useEffect, useSyncExternalStore, useState } from "react";
+import {
+  act,
+  type PropsWithChildren,
+  type ReactNode,
+  useEffect,
+  useSyncExternalStore,
+  useState,
+} from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   useWorkspacePreviewTransitionGuard,
@@ -166,7 +173,7 @@ describe("RepositoryBranchSwitcher", () => {
       }: {
         value: string;
         disabled?: boolean;
-        placeholder?: string;
+        placeholder?: ReactNode;
         onValueChange?: (value: string) => void;
       }) => {
         latestOnValueChange = onValueChange;
@@ -174,7 +181,7 @@ describe("RepositoryBranchSwitcher", () => {
           <div
             data-branch-value={value}
             data-disabled={disabled ? "true" : "false"}
-            data-placeholder={placeholder}
+            data-placeholder={String(placeholder)}
           />
         );
       },

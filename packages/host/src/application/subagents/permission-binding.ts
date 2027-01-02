@@ -6,6 +6,7 @@ import {
   ODT_HTML_PREVIEW_TOOL_NAME,
   ODT_MCP_TOOL_NAMES,
   isOdtBrowserToolName,
+  isOdtRoutineChangeToolName,
   resolveAntigravitySessionMode,
   resolveClaudePolicy,
   resolveCodexEffectivePolicy,
@@ -90,6 +91,7 @@ export function inheritedPolicy(
   const tools = (role?.tools ?? ODT_MCP_TOOL_NAMES).filter(
     (tool) =>
       !reserved.has(tool) &&
+      !isOdtRoutineChangeToolName(tool) &&
       !(restrictBrowser && (isOdtBrowserToolName(tool) || tool === ODT_HTML_PREVIEW_TOOL_NAME)) &&
       bindings.every(
         (binding) => binding.rolePolicy.tools.includes(tool) && binding.mcpTools.includes(tool),

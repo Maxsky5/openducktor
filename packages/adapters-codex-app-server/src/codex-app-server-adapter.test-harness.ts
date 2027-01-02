@@ -804,6 +804,7 @@ export const expectedThreadConfig = (workspaceId: string, enabledTools: readonly
   },
   "mcp_servers.openducktor.enabled": true,
   "mcp_servers.openducktor.required": true,
+  "mcp_servers.openducktor.tool_timeout_sec": 604800,
   "mcp_servers.openducktor.default_tools_approval_mode": "approve",
   "mcp_servers.openducktor.enabled_tools": [...enabledTools],
 });

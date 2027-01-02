@@ -18,13 +18,14 @@ export const AGENT_NOTIFICATION_KIND_VALUES = [
 export const TASK_NOTIFICATION_KIND_VALUES = ["task.auto_close_blocked"] as const;
 
 /**
- * Notifications of a session that no agent sent. They have their own settings field, not a key of
+ * Notifications of a session or a Routine that no agent sent. They have their own settings field, not a key of
  * `kinds`, because an older client rejects an unknown key of `kinds`.
  */
 export const SESSION_NOTIFICATION_KIND_VALUES = [
   "session.snooze_ended",
   "session.auto_archived",
   "session.auto_archive_blocked",
+  "routine.run_problem",
 ] as const;
 
 /** Notifications of the machine of a runner. They have their own settings field too. */
@@ -136,6 +137,10 @@ export const OWN_FIELD_NOTIFICATION_RULES = {
     field: "runnerResourcesLow",
     default: { enabled: true, target: "in_app", sound: "inherit" },
   },
+  "routine.run_problem": {
+    field: "routineProblem",
+    default: { enabled: true, target: "both", sound: "inherit" },
+  },
 } as const satisfies Record<
   OwnFieldNotificationKind,
   { field: string; default: NotificationKindSetting }
@@ -169,6 +174,8 @@ export const notificationSettingsSchema = z
     sessionAutoArchiveBlocked: notificationKindSettingSchema.optional(),
     /** The **Runner low on memory or disk** setting. A host without runner resources has no field. */
     runnerResourcesLow: notificationKindSettingSchema.optional(),
+    /** The **Routine missed or failed** setting. A host without Routines has no field. */
+    routineProblem: notificationKindSettingSchema.optional(),
   })
   .default(() => createDefaultNotificationSettings());
 export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
@@ -272,6 +279,13 @@ export const notificationNavigationTargetSchema = z.discriminatedUnion("type", [
   }),
   /** Opens the Processes view, which shows the resources of each machine. */
   z.strictObject({ type: z.literal("processes") }),
+  /** Opens the session of a Routine Run while it exists, and the Routine otherwise. */
+  z.strictObject({
+    type: z.literal("routine"),
+    ...notificationRepoTargetFields,
+    routineId: withMaxUtf16Length(z.string().trim().min(1), 128),
+    sessionId: withMaxUtf16Length(z.string().trim().min(1), 128).optional(),
+  }),
 ]);
 export type NotificationNavigationTarget = z.infer<typeof notificationNavigationTargetSchema>;
 

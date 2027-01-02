@@ -1,6 +1,7 @@
 import type {
   AgentSessionLiveRef,
   SessionPullRequestMergeAction,
+  WorkspaceSession,
   WorkspaceSessionArchiveInput,
   WorkspaceSessionRefInput,
 } from "@openducktor/contracts";
@@ -10,7 +11,7 @@ import type {
   WorkspaceSessionStorePort,
   WorkspaceSessionStoreRef,
 } from "../../ports/workspace-session-store-port";
-import { HostOperationError, HostValidationError } from "../../effect/host-errors";
+import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
 import {
   backgroundStep,
   planBackgroundSteps,
@@ -21,10 +22,13 @@ import {
 } from "../browser/browser-owner-cleanup";
 import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import type { TerminalService } from "../terminals/terminal-service";
+import type { AgentSessionLiveControlPort } from "../agent-sessions/agent-session-live-state-service.types";
 import { requireShared } from "./shared-repo-settings-reads";
 import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
 import {
+  type MergedWorktreePlan,
   type MergedWorktreePlanDependencies,
+  planFinishedWorktreeRemoval,
   planMergedWorktreeRemoval,
 } from "./workspace-session-merged-worktree";
 import {
@@ -42,6 +46,7 @@ import {
   readWorkspaceSessionArchivePreview,
   removeWorkspaceSessionWorktree,
 } from "./workspace-session-worktree-lifecycle";
+import { isWorktreeChanged, worktreeChanged } from "./workspace-session-worktree-changed";
 import { requireNoWorktreeOwners } from "./workspace-session-worktree-owners";
 
 export type WorkspaceSessionArchiveDependencies = WorkspaceSessionRecordReaderDependencies &
@@ -49,9 +54,13 @@ export type WorkspaceSessionArchiveDependencies = WorkspaceSessionRecordReaderDe
   ArchiveAgentDependencies & {
     lifecycle: Pick<TaskSessionLifecycleCoordinator, "acquireWorktreeLifecycle">;
     operationGate: Pick<ReturnType<typeof createWorkspaceSessionOperationGate>, "run">;
-    store: Pick<WorkspaceSessionStorePort, "archive" | "listSideChatIds" | "setExecutionTarget">;
+    store: Pick<
+      WorkspaceSessionStorePort,
+      "archive" | "listSideChatIds" | "readWorktreeOrigin" | "setExecutionTarget"
+    >;
     /** The global merge action, for a session without its own choice. */
     settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
+    live: Pick<AgentSessionLiveControlPort, "hasScheduledAutoResume">;
     hasUnresolvedHandoff: (ref: WorkspaceSessionStoreRef) => boolean;
     /** Tells if messages of a native session wait in its queue. */
     hasQueuedMessages: (ref: AgentSessionLiveRef) => boolean;
@@ -66,7 +75,24 @@ type MergedPullRequestArchiveInput = WorkspaceSessionRefInput & {
   mergedHeadOid: string | null;
 };
 
-/** The manual archive of a Workspace Session and the archive after its pull request merged. */
+/** What only an archive without a user checks. */
+type UnattendedArchive = {
+  /** The last commit of the branch that was proved safe to delete with its worktree. */
+  provedHeadOid?: string;
+  /** Tells if another process sees work in the session. */
+  hasOtherWork?: Effect.Effect<boolean, HostError> | undefined;
+};
+
+type FinishedSessionArchiveInput = WorkspaceSessionRefInput & {
+  hasOtherWork: NonNullable<UnattendedArchive["hasOtherWork"]>;
+  /** Reads the last commit of the merged pull request of the session, or null. */
+  readMergedHead: (session: WorkspaceSession) => Effect.Effect<string | null, HostError>;
+};
+
+/**
+ * The manual archive of a Workspace Session, and the two archives that no user confirms: after its
+ * pull request merged, and in the cleanup of a Routine.
+ */
 export const createWorkspaceSessionArchive = (
   dependencies: WorkspaceSessionArchiveDependencies,
 ) => {
@@ -80,7 +106,10 @@ export const createWorkspaceSessionArchive = (
       .pipe(Effect.map((ids) => [ref, ...ids.map((sessionId) => ({ ...ref, sessionId }))]));
 
   /** Archives a session. The caller holds its operation gate. */
-  const archiveInGate = (input: WorkspaceSessionArchiveInput) =>
+  const archiveInGate = (
+    input: WorkspaceSessionArchiveInput,
+    { provedHeadOid, hasOtherWork = Effect.succeed(false) }: UnattendedArchive = {},
+  ) =>
     Effect.scoped(
       Effect.gen(function* () {
         const { ref, session } = yield* recordFor(input);
@@ -133,6 +162,13 @@ export const createWorkspaceSessionArchive = (
               removalConfig,
               target,
             );
+            // Only a user can confirm the loss of changes that came after the first check.
+            if (
+              provedHeadOid !== undefined &&
+              (preview.hasUncommittedChanges ||
+                preview.branchName !== input.worktreeConfirmation?.branchName)
+            )
+              return yield* worktreeChanged();
             if (
               !input.worktreeConfirmation ||
               input.worktreeConfirmation.workingDirectory !== target.workingDirectory ||
@@ -146,6 +182,9 @@ export const createWorkspaceSessionArchive = (
             }
             target = { ...target, branchName: preview.branchName };
           }
+          // The checks above can take time, so this is the last check before anything stops.
+          if (yield* hasOtherWork)
+            return { kind: "busy" as const, hasSideChats: family.length > 1 };
           const agents = yield* releaseWorkspaceSessionAgents(
             dependencies,
             family,
@@ -197,6 +236,7 @@ export const createWorkspaceSessionArchive = (
                       removalConfig,
                       target,
                       worktreePath,
+                      provedHeadOid,
                     )
                   : target;
               const archivedAt = yield* Clock.currentTimeMillis;
@@ -243,6 +283,43 @@ export const createWorkspaceSessionArchive = (
       ),
     );
 
+  /** Reads a session that no user archives. Null: it works, or it has queued messages. */
+  const readIdleAgents = (ref: WorkspaceSessionStoreRef, session: WorkspaceSession) =>
+    Effect.gen(function* () {
+      const family = yield* readFamily(ref);
+      const agents = yield* readWorkspaceSessionAgents(dependencies, family, session);
+      // An archive deletes the queued messages, and no user confirms this one.
+      return agents.running || agents.refs.some(dependencies.hasQueuedMessages)
+        ? null
+        : agents.refs;
+    });
+
+  /**
+   * Archives a session that no user confirms. The caller holds its operation gate. `changed` means
+   * that the worktree or its branch changed after the plan, so the session stays for a later pass.
+   */
+  const archiveUnattended = (
+    { workspaceId, sessionId }: WorkspaceSessionRefInput,
+    plan: Exclude<MergedWorktreePlan, { kind: "wait" }>,
+    hasOtherWork?: UnattendedArchive["hasOtherWork"],
+  ) => {
+    const input: WorkspaceSessionArchiveInput = {
+      workspaceId,
+      sessionId,
+      confirmStop: false,
+      removeWorktree: plan.kind === "remove",
+    };
+    if (plan.kind === "keep") return archiveInGate(input, { hasOtherWork });
+    input.worktreeConfirmation = plan.worktreeConfirmation;
+    return archiveInGate(input, { provedHeadOid: plan.provedHeadOid, hasOtherWork }).pipe(
+      Effect.catchTag("HostValidationError", (error) =>
+        isWorktreeChanged(error)
+          ? Effect.succeed({ kind: "changed" as const })
+          : Effect.fail(error),
+      ),
+    );
+  };
+
   /**
    * Applies an archive merge action. It never stops an agent: a session with work or queued
    * messages, or with uncommitted changes before a worktree removal, waits for a later pass. When
@@ -260,10 +337,7 @@ export const createWorkspaceSessionArchive = (
         if (session.archivedAt !== null || action !== input.action)
           return { outcome: "skipped" } as const;
         // A busy session waits for many passes, so this check runs before the worktree checks.
-        const family = yield* readFamily(ref);
-        const agents = yield* readWorkspaceSessionAgents(dependencies, family, session);
-        // An archive deletes the queued messages, and no user confirms this one.
-        if (agents.running || agents.refs.some(dependencies.hasQueuedMessages))
+        if ((yield* readIdleAgents(ref, session)) === null)
           return { outcome: "waiting", reason: "busy" } as const;
         const plan =
           action === "archive_and_remove_worktree"
@@ -271,18 +345,53 @@ export const createWorkspaceSessionArchive = (
             : ({ kind: "keep" } as const);
         if (plan.kind === "wait")
           return { outcome: "waiting", reason: "uncommitted_changes" } as const;
-        const archiveInput: WorkspaceSessionArchiveInput = {
-          workspaceId: input.workspaceId,
-          sessionId: input.sessionId,
-          confirmStop: false,
-          removeWorktree: plan.kind === "remove",
-        };
-        if (plan.kind === "remove") archiveInput.worktreeConfirmation = plan.worktreeConfirmation;
-        const result = yield* archiveInGate(archiveInput);
+        const result = yield* archiveUnattended(input, plan);
         if (result.kind === "busy") return { outcome: "waiting", reason: "busy" } as const;
+        if (result.kind === "changed")
+          return { outcome: "waiting", reason: "worktree_changed" } as const;
         return { outcome: "archived", session: result.session } as const;
       }),
     );
 
-  return { archive, archiveOnMergedPullRequest };
+  /** Tells if a session or one of its side chats works, or has queued messages or planned work. */
+  const hasWork = (ref: WorkspaceSessionStoreRef, session: WorkspaceSession) =>
+    Effect.gen(function* () {
+      const refs = yield* readIdleAgents(ref, session);
+      if (refs === null) return true;
+      const planned = yield* Effect.forEach(refs, dependencies.live.hasScheduledAutoResume);
+      return planned.includes(true);
+    });
+  const hasUnfinishedWork = (input: WorkspaceSessionRefInput) =>
+    Effect.flatMap(recordFor(input), ({ ref, session }) => hasWork(ref, session));
+
+  /**
+   * Archives a session in the cleanup of its Routine. It never stops an agent: a session with work,
+   * planned work, or queued messages stays. Returns the archived session, or null. The worktree and
+   * its branch go only when OpenDucktor created them for the session and no work can be lost.
+   */
+  const archiveFinished = (input: FinishedSessionArchiveInput) =>
+    operationGate.run(
+      input,
+      Effect.gen(function* () {
+        const { ref, session } = yield* recordFor(input);
+        if (session.archivedAt !== null || (yield* hasWork(ref, session))) return null;
+        const created = (yield* store.readWorktreeOrigin(ref)) === "created_for_session";
+        const plan = created
+          ? yield* planFinishedWorktreeRemoval(
+              dependencies,
+              ref,
+              session,
+              input.readMergedHead(session),
+            )
+          : ({ kind: "keep" } as const);
+        const result = yield* archiveUnattended(
+          input,
+          plan.kind === "wait" ? { kind: "keep" } : plan,
+          input.hasOtherWork,
+        );
+        return result.kind === "archived" ? result.session : null;
+      }),
+    );
+
+  return { archive, archiveOnMergedPullRequest, archiveFinished, hasUnfinishedWork };
 };

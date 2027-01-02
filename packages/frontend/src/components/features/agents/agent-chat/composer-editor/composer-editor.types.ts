@@ -41,6 +41,8 @@ export type ComposerEditorProps = {
   promptRecall?: AgentChatComposerPromptRecall | undefined;
   /** The predicted next prompt that shows in place of the placeholder. Only session composers have it. */
   prediction?: ComposerPredictionModel | null | undefined;
+  /** Shows the menus over the page, for a field in a scroll area, which would cut them. */
+  floatsMenus?: boolean;
   /** How the editor shows as a field of the page around it. */
   field?: ComposerEditorField | undefined;
 };
@@ -48,4 +50,7 @@ export type ComposerEditorProps = {
 type ComposerEditorField = Pick<
   HTMLAttributes<HTMLElement>,
   "id" | "title" | "className" | "aria-label" | "aria-invalid" | "aria-describedby"
->;
+> & {
+  /** The font size of the text and of the placeholder. */
+  textClassName?: string;
+};

@@ -1,3 +1,4 @@
+import { LAUNCH_FAILURE_ID_PREFIX } from "./launch-failure-id";
 import type {
   AgentSessionControlSummary,
   AgentSessionLiveEnvelope,
@@ -40,6 +41,7 @@ export const createLiveObservationPublications = ({
   | "reportPersistenceFault"
   | "reportApprovalPolicyFailure"
   | "reportLaunchFailure"
+  | "publishHostApprovals"
 > => ({
   // A fault changes no live state and carries no live sequence, so it needs no coordinator.
   reportPersistenceFault: (ref, message) =>
@@ -64,6 +66,19 @@ export const createLiveObservationPublications = ({
           yield* publishChanges([{ type: "session_upsert", snapshot: observed.session }]);
       }),
     ),
+  publishHostApprovals: (ref, requests) =>
+    coordinator.run(
+      Effect.gen(function* () {
+        observations.setHostApprovals(ref, requests);
+        const observed = yield* readSession(ref);
+        if (observed.type !== "live") {
+          observations.setHostApprovals(ref, []);
+          return false;
+        }
+        yield* publishChanges([{ type: "session_upsert", snapshot: observed.session }]);
+        return true;
+      }),
+    ),
   reportLaunchFailure: (ref, message) =>
     coordinator.run(
       Effect.gen(function* () {
@@ -71,7 +86,7 @@ export const createLiveObservationPublications = ({
         const observed = yield* readSession(ref);
         if (observed.type !== "live") return null;
         const failure = {
-          messageId: `launch-failure:${crypto.randomUUID()}`,
+          messageId: `${LAUNCH_FAILURE_ID_PREFIX}${crypto.randomUUID()}`,
           message,
           timestamp: new Date(yield* Clock.currentTimeMillis).toISOString(),
         };

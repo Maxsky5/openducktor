@@ -1,3 +1,5 @@
+import type { RoutineApprovals } from "../../ports/routine-approvals-port";
+import { unexpectedRoutineApprovals } from "../../application/routines/test-support/routine-approvals-stub";
 import {
   type AgentContext,
   agent,
@@ -258,7 +260,9 @@ const managedMcpServer = (workspaceId: string): AntigravityMcpServerConfig => ({
  * The sessions of one runtime connected to an initialized fake agent, with the calls of the live
  * adapter. It records every published change.
  */
-export const createConnectedController = async () => {
+export const createConnectedController = async ({
+  routineApprovals = unexpectedRoutineApprovals,
+}: { routineApprovals?: RoutineApprovals } = {}) => {
   const readiness = createWorkflowsMcpReadiness();
   const fake = createFakeAntigravityAgent(readiness);
   const changes: AntigravityLiveChange[] = [];
@@ -276,6 +280,7 @@ export const createConnectedController = async () => {
       changes.push(change);
     },
     workflowsReadiness: readiness,
+    routineApprovals,
   });
   const connection: ClientConnection = createAntigravityClientApp(sessions.handlers).connect(
     fake.app,

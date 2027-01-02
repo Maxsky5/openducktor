@@ -26,25 +26,30 @@ const id = z.string().trim().min(1);
 const workspaceId = odtToolWorkspaceIdSchema;
 // The MCP SDK reports schema issues before dispatch. Do not echo arbitrary unknown keys.
 const launchFields = agentModelSelectionSchema.omit({ profileId: true, variant: true });
-const model = z
+/** The fields of a model with its effort, for a tool that describes them itself. */
+export const subagentModelFields = {
+  ...launchFields.shape,
+  providerId: id,
+  modelId: id,
+  effort: id.nullable(),
+};
+/** One model with its effort, as an agent copies it from a mention or a search result. */
+export const subagentModelInputSchema = z
   .strictObject(
     {
-      ...launchFields.shape,
+      ...subagentModelFields,
       runtimeProfileId: launchFields.shape.runtimeProfileId.describe(
         "Copy exactly. Never infer from providerId.",
       ),
-      providerId: id,
-      modelId: id,
-      effort: id
-        .nullable()
-        .describe(
-          "Choose one value from efforts, null for []. If the requested value is absent, report it as unavailable.",
-        ),
+      effort: subagentModelFields.effort.describe(
+        "Choose one value from efforts, null for []. If the requested value is absent, report it as unavailable.",
+      ),
       speed: launchFields.shape.speed.describe("Only if requested."),
     },
     "Pass the model identifiers and one effort. Omit display names, efforts and native presets.",
   )
   .describe("Copy IDs from the mention or search result. Replace efforts with effort here only.");
+export type SubagentModelInput = z.infer<typeof subagentModelInputSchema>;
 const toolRunSchema = subagentRunSchema.extend({
   model: subagentRunSchema.shape.model.omit({ variant: true }).extend({ effort: id.nullable() }),
 });
@@ -94,7 +99,7 @@ const startSchema = z
         .describe(
           "Task, context, constraints and output. For source-only answers include the source and restrict to it.",
         ),
-      model,
+      model: subagentModelInputSchema,
       mode: z
         .enum(["async", "wait"])
         .optional()

@@ -304,6 +304,8 @@ export function createSubagentCoordinator(deps: Dependencies) {
   const rebind = (chat: AgentChatRef, target: AgentSessionLiveRef) =>
     runs.rebind(conversation(chat, target.runnerId, target));
   return {
+    /** Reads the live calling session of a tool, and its model. */
+    identifyCaller: parents.identify,
     prepareSubagent: (ref: AgentSessionLiveRef) => history.forRef(ref).pipe(Effect.asVoid),
     prepareHandoff: (
       chat: AgentChatRef,

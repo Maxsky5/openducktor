@@ -151,14 +151,14 @@ export const prepareWorkflowLaunch = (
         catch: (cause) => toHostOperationError(cause, "workflow-launch.pull-request-target"),
       });
     }
-    const supportsSubagents = yield* deps.supportsSubagents;
+    const toolSupport = yield* deps.toolSupport;
     const kickoffText = (task: TaskRecord) =>
       Effect.try({
         try: () =>
           request.instruction.kind === "kickoff" && request.instruction.text !== undefined
             ? request.instruction.text
             : workflow.prompts.kickoffPrompt({
-                supportsSubagents,
+                toolSupport,
                 launchActionId: action.id,
                 role: action.role,
                 task: toPromptTask(task),
@@ -376,7 +376,7 @@ export const prepareWorkflowLaunch = (
       });
     yield* validateLaunchAvailable(workflow, task, action, request.workspaceId);
     const systemPrompt = workflow.prompts.systemPrompt({
-      supportsSubagents,
+      toolSupport,
       role: action.role,
       task: toPromptTask(task),
       settings: promptSettings,

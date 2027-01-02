@@ -68,11 +68,32 @@ const subagentTools: ReadonlySet<string> = new Set(ODT_SUBAGENT_TOOL_NAMES);
 export const isOdtSubagentToolName = (name: string): name is OdtSubagentToolName =>
   subagentTools.has(name);
 
+/** The Routine tools that change a Routine. The user approves each call in OpenDucktor. */
+export const ODT_ROUTINE_CHANGE_TOOL_NAMES = [
+  "odt_create_routine",
+  "odt_update_routine",
+  "odt_delete_routine",
+] as const;
+export type OdtRoutineChangeToolName = (typeof ODT_ROUTINE_CHANGE_TOOL_NAMES)[number];
+const routineChangeTools: ReadonlySet<string> = new Set(ODT_ROUTINE_CHANGE_TOOL_NAMES);
+export const isOdtRoutineChangeToolName = (name: string): name is OdtRoutineChangeToolName =>
+  routineChangeTools.has(name);
+
+export const ODT_ROUTINE_TOOL_NAMES = [
+  "odt_list_routines",
+  ...ODT_ROUTINE_CHANGE_TOOL_NAMES,
+] as const;
+export type OdtRoutineToolName = (typeof ODT_ROUTINE_TOOL_NAMES)[number];
+const routineTools: ReadonlySet<string> = new Set(ODT_ROUTINE_TOOL_NAMES);
+export const isOdtRoutineToolName = (name: string): name is OdtRoutineToolName =>
+  routineTools.has(name);
+
 /** The tools that every session gets, whatever its role: the workspaces and their sessions. */
 export const ODT_EVERY_SESSION_TOOL_NAMES = [
   ODT_WORKSPACE_DISCOVERY_TOOL_NAME,
   ...ODT_SESSION_TOOL_NAMES,
   ...ODT_SUBAGENT_TOOL_NAMES,
+  ...ODT_ROUTINE_TOOL_NAMES,
 ] as const;
 
 export const ODT_WORKFLOW_AGENT_TOOL_NAMES = [
@@ -102,20 +123,32 @@ export const ODT_READ_ONLY_TOOL_NAMES = [
   ...ODT_SESSION_READ_TOOL_NAMES,
   "odt_list_subagent_models",
   "odt_get_subagent",
+  "odt_list_routines",
 ] as const;
 
 export const ODT_MCP_TOOL_NAMES = ODT_WORKFLOW_AGENT_TOOL_NAMES;
 export const ODT_TOOL_NAMES = ODT_MCP_TOOL_NAMES;
 
+/** The optional tool groups that a runner supports. An older runner lacks a group. */
+export type OdtToolSupport = { readonly subagents: boolean; readonly routines: boolean };
+
 /** Prompts, role policies and MCP registration must agree on the runner's tools. */
 export const availableOdtTools = <T extends (typeof ODT_MCP_TOOL_NAMES)[number]>(
   tools: readonly T[],
-  supportsSubagents: boolean,
-): T[] => (supportsSubagents ? [...tools] : tools.filter((name) => !isOdtSubagentToolName(name)));
+  support: OdtToolSupport,
+): T[] =>
+  tools.filter(
+    (name) =>
+      (support.subagents || !isOdtSubagentToolName(name)) &&
+      (support.routines || !isOdtRoutineToolName(name)),
+  );
 
 /** Tools that need the session of a managed runtime. Other MCP clients never get them. */
 export const isOdtManagedOnlyToolName = (name: string): boolean =>
-  isOdtBrowserToolName(name) || isOdtSubagentToolName(name) || name === ODT_HTML_PREVIEW_TOOL_NAME;
+  isOdtBrowserToolName(name) ||
+  isOdtSubagentToolName(name) ||
+  isOdtRoutineToolName(name) ||
+  name === ODT_HTML_PREVIEW_TOOL_NAME;
 
 /** Tools that an MCP client without `ODT_ALLOWED_TOOLS` gets. */
 export const ODT_EXTERNAL_MCP_TOOL_NAMES = ODT_MCP_TOOL_NAMES.filter(

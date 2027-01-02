@@ -1,3 +1,4 @@
+import type { RoutineApprovals } from "../../../ports/routine-approvals-port";
 import type { WorkflowsMcpReadiness } from "../../../application/mcp/workflows/workflows-mcp-readiness";
 import {
   type AntigravityRuntimeConfig,
@@ -41,6 +42,7 @@ export const createAntigravityRuntimeComposition = ({
   runtimeProfileService,
   toolDiscovery,
   workflowsReadiness,
+  routineApprovals,
 }: {
   attachmentStageDirectory: string;
   clientVersion: string;
@@ -59,6 +61,7 @@ export const createAntigravityRuntimeComposition = ({
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   /** The `openducktor_workflows` ready calls that a Workflow designer session waits for. */
   workflowsReadiness: WorkflowsMcpReadiness;
+  routineApprovals: RoutineApprovals;
   runtimeProfileService: Pick<RuntimeProfileService, "resolveLaunchSettings">;
   toolDiscovery: ToolDiscoveryPort;
 }): AntigravityRuntimeComposition => {
@@ -86,6 +89,7 @@ export const createAntigravityRuntimeComposition = ({
       resolveWorkflowRolePolicy,
       runtimeSessions,
       workflowsReadiness,
+      routineApprovals,
     }),
     readEnv,
     composerPredictionsEnabled,

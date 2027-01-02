@@ -2,6 +2,7 @@ import { readRunnerFailure } from "../../application/runners/runner-failure";
 import {
   gitlabAccountRefusedDetailsSchema,
   hostInvokeFailureSchema,
+  routineSettingRefusedDetailsSchema,
   workflowDraftStaleDetailsSchema,
   workflowNotFoundDetailsSchema,
   type AgentSessionResumeFailure,
@@ -44,6 +45,7 @@ const clientErrorDetailsSchema = z.discriminatedUnion("reason", [
   workflowDraftStaleDetailsSchema,
   workflowNotFoundDetailsSchema,
   gitlabAccountRefusedDetailsSchema,
+  routineSettingRefusedDetailsSchema,
 ]);
 
 /**

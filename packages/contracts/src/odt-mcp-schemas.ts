@@ -12,6 +12,10 @@ import {
   ODT_SUBAGENT_TOOL_SCHEMAS,
   ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS,
 } from "./odt-subagent-tool-schemas";
+import {
+  ODT_ROUTINE_TOOL_RESPONSE_SCHEMAS,
+  ODT_ROUTINE_TOOL_SCHEMAS,
+} from "./odt-routine-tool-schemas";
 import { gitTargetBranchSchema, pullRequestSchema } from "./git-schemas";
 import { odtToolWorkspaceIdSchema } from "./odt-tool-workspace-id-schema";
 import {
@@ -245,6 +249,7 @@ export const ODT_TOOL_SCHEMAS = {
   ...ODT_BROWSER_TOOL_SCHEMAS,
   ...ODT_SESSION_TOOL_SCHEMAS,
   ...ODT_SUBAGENT_TOOL_SCHEMAS,
+  ...ODT_ROUTINE_TOOL_SCHEMAS,
 } as const satisfies Record<OdtToolName, z.ZodTypeAny>;
 
 export const searchTasksResultSchema = z
@@ -357,4 +362,5 @@ export const ODT_HOST_BRIDGE_RESPONSE_SCHEMAS = {
   ...ODT_BROWSER_TOOL_RESPONSE_SCHEMAS,
   ...ODT_SESSION_TOOL_RESPONSE_SCHEMAS,
   ...ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS,
+  ...ODT_ROUTINE_TOOL_RESPONSE_SCHEMAS,
 } as const;

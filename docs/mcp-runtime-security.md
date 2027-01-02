@@ -102,6 +102,14 @@ Registration and reconnection use different bearer proofs. Pairing grants client
 - Only the direct parent can inspect a run through the tools, answer an ordinary question, send a follow-up to the child, or stop it. A question reply must match the current run and request occurrence. A private question or approval needs the user.
 - The server checks the saved owner on each task, artifact, workflow, and pull request mutation. It denies these operations to delegated sessions and their native descendants. The runner enforces the [OpenDucktor role, read-only and tool limits](runtime-integration-guide.md#delegated-sessions) independently. The selected application controls its own native approvals.
 
+## Routine tool callers
+
+- The runner and server must identify one live managed main session for the [Routine tools](external-mcp.md#routine-tools). A subagent and its descendants cannot change Routines. External MCP clients cannot use these tools.
+- Each change needs an approval of the user in OpenDucktor. No permission setting approves it, including a mode that bypasses permissions.
+- The MCP bridge of the runner checks the approval, also when a harness skips its own permission step.
+- The server trusts the approval that the runner reports, as it does for the Workflow designer tools. A runner can act only for its own sessions.
+- A Routine stores no permission setting. A run uses the default permissions of its harness at the time of its start. The approval request and the form show them.
+
 ## Session tool callers
 
 The [session tools](external-mcp.md#session-tools) can use a session link to read or message a session in another workspace. Only the direct parent can send a message to its OpenDucktor subagent. Other session messages have no task lock.

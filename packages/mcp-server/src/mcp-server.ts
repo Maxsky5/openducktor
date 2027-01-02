@@ -10,6 +10,8 @@ import {
   ODT_BROWSER_WAIT_DEFAULT_TIMEOUT_MS,
   ODT_EXTERNAL_MCP_TOOL_NAMES,
   ODT_READ_ONLY_TOOL_NAMES,
+  ODT_ROUTINE_TOOL_NAMES,
+  type OdtRoutineToolName,
   ODT_HOST_BRIDGE_RESPONSE_SCHEMAS,
   ODT_MCP_TOOL_NAMES,
   ODT_TOOL_SCHEMAS,
@@ -113,7 +115,10 @@ export const createMcpServer = async (
 
   registerTools(server, store, {
     forbidWorkspaceIdInput,
-    allowedToolNames: availableOdtTools(allowedToolNames, resolved.supportsSubagents === true),
+    allowedToolNames: availableOdtTools(
+      allowedToolNames,
+      resolved.toolSupport ?? { subagents: false, routines: false },
+    ),
     activeStatuses: resolved.activeStatuses,
     openCode: serverProcess.env.ODT_RUNTIME_KIND === "opencode",
   });
@@ -385,6 +390,24 @@ const defineSessionTool = (name: OdtSessionToolName): OdtToolDefinition<OdtSessi
     description: SESSION_TOOL_DESCRIPTIONS[name],
   });
 
+const ROUTINE_TOOL_DESCRIPTIONS = {
+  odt_list_routines:
+    "List the Routines of this workspace. Long prompts are cut. Pass routineId for one full Routine.",
+  odt_create_routine:
+    "Create an OpenDucktor Routine: a prompt that starts a new session on a schedule. Only on user request. Never use the scheduler of the harness for a Routine. The call asks the user to approve, so do not ask first. Send an optional field only if the user names its value. Defaults: local time, this model and runner, a new worktree for each run, the last 5 sessions.",
+  odt_update_routine:
+    "Change, pause or resume a Routine. Only on user request. The call asks the user to approve. Send only what changes, in one call.",
+  odt_delete_routine:
+    "Delete a Routine and its history. Only on user request. The call asks the user to approve.",
+} satisfies Record<OdtRoutineToolName, string>;
+
+const defineRoutineTool = (name: OdtRoutineToolName): OdtToolDefinition<OdtRoutineToolName> =>
+  defineCallerTool(name, {
+    description: ROUTINE_TOOL_DESCRIPTIONS[name],
+    // The listed output schema of a Routine is long and guides no call. The bridge validates it.
+    nativeResult: (payload) => toToolResult(mcpToolPayloadSchema.parse(payload)),
+  });
+
 const ODT_TOOL_DEFINITIONS = [
   defineCallerTool("odt_create_task", {
     description: "Create a task, feature, or bug, and return its summary.",
@@ -465,6 +488,7 @@ const ODT_TOOL_DEFINITIONS = [
   defineCallerTool("odt_stop_subagent", {
     description: "Cancel child and descendants. Keeps results and edits.",
   }),
+  ...ODT_ROUTINE_TOOL_NAMES.map(defineRoutineTool),
 ] satisfies readonly OdtToolDefinition[];
 
 const registerTools = (

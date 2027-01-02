@@ -1,0 +1,109 @@
+---
+icon: CalendarClock
+title: Routines
+description: Start an agent at a set time or on a schedule, and find its work in a normal session later.
+---
+
+A Routine is a saved prompt with a schedule. At each due time, it starts a new [workspace session](/workspace-sessions/) with that prompt. You can leave, and read the result later.
+
+For example, a Routine can review the changes of the day before, update the dependencies on Monday, or run a long audit tonight.
+
+<Callout type="warn" title="OpenDucktor must run at the due time">The OpenDucktor host must run and its computer must be awake. Closing the last window of the desktop app stops the host, and its Routines with it. See [Keep Routines running](#keep-running).</Callout>
+
+## Create a Routine [#create]
+
+<Steps>
+<Step>At the bottom of the sidebar, select <Action>Routines</Action>, then <Action>New Routine</Action>.</Step>
+<Step>Check the **Workspace** and the **Runner**, then enter a **Name** and a **Prompt**. In the prompt, type `@` for a file, `/` for a command, or `$` for a skill. The agent knows only this prompt, so write everything that it needs.</Step>
+<Step>Under **Schedule**, choose when it runs. The line under the fields shows the next run.</Step>
+<Step>Check the model and the work location. Then select <Action>Create Routine</Action>.</Step>
+</Steps>
+
+<Screenshot id="routine-form" alt="The New Routine form: the name Morning review, a prompt, the schedule On weekdays at 08:00 with its next run, the model, and the work location." />
+
+To try a Routine before its first due time, open it and select <Action>Run now</Action>. This does not change its schedule.
+
+### Choose a schedule [#schedule]
+
+| Schedule | When it runs |
+|---|---|
+| **Once** | At one date and time. The Routine is then complete. Give it a new date to use it again. |
+| **Every hour** | At the minute that you enter. |
+| **Every day** | At one time. |
+| **Days of the week** | At one time, on the days that you select. |
+| **Custom** | At the times of a cron expression with 5 fields. For example, `0 9 1 * *` runs at 09:00 on the first day of each month. The list shows the expression as you wrote it. |
+
+Each Routine keeps its own **Time zone**. It does not change when you travel. The next run and the history show the time on your device. When the clock changes for summer or winter, a daily Routine still runs once on that day.
+
+### Permissions of a run [#permissions]
+
+A run uses the default [permissions of its harness](/harnesses/#permissions). OpenDucktor approves nothing for you. When the agent needs an approval or an answer, the session waits and you get a [notification](/notifications/).
+
+### Limit the old sessions [#sessions-to-keep]
+
+**Sessions to keep** sets how many sessions of the Routine stay in the session list. After each run, OpenDucktor archives the older ones. It does not archive a session that works, waits for you, or is snoozed.
+
+It also removes the worktree of an archived session. It keeps a worktree with changes that are not committed, or commits that are not pushed or merged. Files that Git ignores, such as build output, are deleted with the worktree. When a run must keep a report, tell the agent to commit it or to write it outside the worktree. Select **All** to turn off this cleanup.
+
+## Read the results [#results]
+
+On the Routines page, select <Action>History</Action> to see the runs of all Routines, day by day. Each due time has one result.
+
+<Screenshot id="routine-history" alt="The history of all Routines: yesterday with three started runs, and December 31 with a missed run and a skipped run, each with its reason." />
+
+Select a Routine to see its settings and only its own runs.
+
+<Screenshot id="routine-details" alt="The details of the Routine Morning review: its schedule, next run, model, prompt, and a history with two started runs, each with Open session, and one skipped run with its reason." />
+
+<Diagram name="routineRun" />
+
+| Result | Meaning |
+|---|---|
+| **Started** | The agent got the prompt. Select <Action>Open session</Action> to read its work. An error of the agent after the start does not change this result. |
+| **Skipped** | An earlier session of the Routine still worked or waited for you, or you paused or changed the Routine before the run started. Select <Action>Open earlier session</Action> to see the session that stopped the run. |
+| **Missed** | OpenDucktor did not run, the runner was offline, or a check before the start failed, and the time limit for a late start passed. |
+| **Failed** | The session could not start, or OpenDucktor could not confirm that the agent got the prompt. The reason says what to do. |
+
+OpenDucktor does not start a failed run again. The next due time tries again.
+
+### Late runs [#late-runs]
+
+When the host was off or asleep at the due time, the run starts after the host returns. This can be up to 12 hours late, and only before the next due time. When several due times passed, only the latest one can start. The others are **Missed**.
+
+When the [runner](/remote-control/) of the Routine is offline, the run waits for it within the same limit. OpenDucktor never uses another runner.
+
+## Keep Routines running [#keep-running]
+
+Routines need no window, but they need the host.
+
+- **Desktop app**: keep OpenDucktor open. Closing its last window stops the host.
+- **Browser runner**: keep its terminal open. You can close the browser page.
+- **Server**: run [`openducktor server`](/remote-control/) on a machine that is always on, with a runner that has your repository. Routines then run while your own computer is off.
+
+## Let an agent create a Routine [#agents]
+
+Ask an agent in any session. It can list, create, change, pause, and delete the Routines of its workspace.
+
+<AgentMessage>{`Create a Routine that runs on weekdays at 08:00. It reviews the changes merged the day before and creates a task for each regression.`}</AgentMessage>
+
+Each change needs your approval, in every permission mode. The request for a new Routine shows the full prompt, the schedule, and the model. The request for an edit shows the old and the new value of each setting that changes.
+
+<Screenshot id="routine-approval" alt="A permission request in a session: Create Routine Dependency updates, with its full prompt, schedule, next run, model, runner, and work location, and the Approve once and Reject buttons." />
+
+After you approve, the chat shows a card of the Routine. Select <Action>Open</Action> on the card to see it on the Routines page.
+
+You can also answer the request [on your phone](/mobile/sessions/). The mobile app shows the card, but it has no Routines page.
+
+## Pause or delete a Routine [#pause]
+
+Turn off **Active** in the list, or select <Action>Pause</Action> in the details. The later runs stop. Turn it on again, or select <Action>Resume</Action>, to continue from the next due time. Runs during the pause do not start later.
+
+<Action>Delete</Action>, in the menu of the Routine, removes the Routine and its history. Its sessions and their worktrees stay.
+
+## Next [#next]
+
+<Cards>
+  <Card title="Workspace sessions" href="/workspace-sessions/">Work with the sessions that your Routines start.</Card>
+  <Card title="Notifications" href="/notifications/#events">Get a message when a run is missed or fails.</Card>
+  <Card title="Autopilot" href="/autopilot/">Start the next agent when a task moves.</Card>
+</Cards>

@@ -6,6 +6,7 @@ import {
   type AgentSessionLiveRef,
   type AgentSessionResumeIntent,
   type AgentSessionUsageLimitAutoResumeCancelInput,
+  type RuntimeKind,
   type RuntimeProfileId,
   type WorkflowFailure,
   type RunnerWorkspaceRef,
@@ -140,6 +141,8 @@ export const createUsageLimitAutoResumeService = (
     );
   };
   const stops = createUsageLimitStops(changed);
+  /** The history reads that still run, by runtime kind. Each one can plan more stops. */
+  const rebuilding = new Map<RuntimeKind, Set<Deferred.Deferred<void>>>();
 
   const findRoot = (ref: AgentSessionLiveRef) => {
     const key = agentSessionRefKey(ref);
@@ -257,10 +260,19 @@ export const createUsageLimitAutoResumeService = (
     });
 
   return {
-    hasScheduled: (ref: AgentSessionLiveRef) => {
-      const current = stops.entry(ref);
-      return current !== null && current.state !== "failed";
-    },
+    /**
+     * Tells if a resume of the session is planned. After a runtime start, it answers when the
+     * history reads of that runtime kind ended, because they find the stops from before the start.
+     */
+    hasScheduled: (ref: AgentSessionLiveRef): Effect.Effect<boolean> =>
+      Effect.forEach([...(rebuilding.get(ref.runtimeKind) ?? [])], (read) => Deferred.await(read), {
+        discard: true,
+      }).pipe(
+        Effect.map(() => {
+          const current = stops.entry(ref);
+          return current !== null && current.state !== "failed";
+        }),
+      ),
     /** Reads the setting and starts the scheduler. */
     initialize: (): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -285,8 +297,22 @@ export const createUsageLimitAutoResumeService = (
     },
     /** Rebuilds the pending resumes of a runtime from its history, in the background. */
     runtimeRegistered: (adapter: RegisteredAdapter): void => {
-      if (supportsUsageLimitAutoResume(adapter.binding.runtimeKind))
-        runBackground("rebuild", rebuild(adapter));
+      const { runtimeKind } = adapter.binding;
+      if (phase === "stopped" || !supportsUsageLimitAutoResume(runtimeKind)) return;
+      const ended = Deferred.makeUnsafe<void>();
+      const reads = rebuilding.get(runtimeKind) ?? new Set();
+      rebuilding.set(runtimeKind, reads.add(ended));
+      runBackground(
+        "rebuild",
+        rebuild(adapter).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              reads.delete(ended);
+              Deferred.doneUnsafe(ended, Exit.void);
+            }),
+          ),
+        ),
+      );
     },
     cancel: (input: AgentSessionUsageLimitAutoResumeCancelInput): Effect.Effect<void, HostError> =>
       Effect.gen(function* () {
@@ -303,6 +329,9 @@ export const createUsageLimitAutoResumeService = (
       Effect.suspend(() => {
         phase = "stopped";
         stops.clear();
+        // A read that never started does not run its cleanup.
+        for (const reads of rebuilding.values())
+          for (const ended of reads) Deferred.doneUnsafe(ended, Exit.void);
         return Scope.close(scope, Exit.void);
       }),
   };

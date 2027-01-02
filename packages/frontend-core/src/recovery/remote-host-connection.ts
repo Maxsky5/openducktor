@@ -37,6 +37,7 @@ import {
   REMOTE_SIDE_CHATS_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
+  REMOTE_ROUTINES_CAPABILITY,
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
   REMOTE_BRANCH_AUTO_UPDATE_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
@@ -138,6 +139,7 @@ const remoteClientHello = (version: string, clientKind: RemoteClientKind) => ({
     REMOTE_SIDE_CHATS_CAPABILITY,
     REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
     REMOTE_SESSION_SNOOZE_CAPABILITY,
+    REMOTE_ROUTINES_CAPABILITY,
     REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
     REMOTE_BRANCH_AUTO_UPDATE_CAPABILITY,
     MEDIA_PREVIEW_CAPABILITY,
@@ -434,6 +436,11 @@ export const createRemoteHostConnection = ({
     subscribeWorkflowLibraryChanges: (listener) =>
       subscribe((event) => {
         if (event.channel === "openducktor://workflow-library-changed")
+          logListenerFailure(listener(event.payload));
+      }, listener),
+    subscribeRoutineChanges: (listener) =>
+      subscribe((event) => {
+        if (event.channel === "openducktor://routines-changed")
           logListenerFailure(listener(event.payload));
       }, listener),
     subscribeBrowserTabEvents: (listener) =>

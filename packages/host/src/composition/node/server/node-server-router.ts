@@ -66,6 +66,7 @@ export function createNodeServerRouter(
     eventBus,
     autopilot,
     branchAutoUpdates,
+    routines,
   } = services;
   const { taskWorkflows, hostInstanceId, runner: runnerPorts } = ports;
   const { taskEventStream, agentSessionCommandService, taskSyncService } = taskSessions;
@@ -121,6 +122,7 @@ export function createNodeServerRouter(
     notifications: notificationService,
     sessionSnoozes: createNodeSessionSnoozeEvents(sessionSnoozes, eventBus),
     autopilot,
+    routines,
     assets,
     azureDevOpsConnection,
     workspaceProviderSetup,

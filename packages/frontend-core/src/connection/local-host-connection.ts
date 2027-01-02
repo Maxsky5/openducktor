@@ -40,6 +40,7 @@ const RUNTIME_CHANGED_EVENT_CHANNEL = "openducktor://runtime-changed";
 const TASK_MERGE_STATUS_EVENT_CHANNEL = "openducktor://task-merge-status-updated";
 const BRANCH_AUTO_UPDATE_EVENT_CHANNEL = "openducktor://branch-auto-update-updated";
 const WORKFLOW_LIBRARY_EVENT_CHANNEL = "openducktor://workflow-library-changed";
+const ROUTINES_EVENT_CHANNEL = "openducktor://routines-changed";
 const BROWSER_EVENT_CHANNEL = "openducktor://browser-event";
 const RUNNER_CHANGE_CHANNELS = [
   "openducktor://runners-changed",
@@ -250,6 +251,11 @@ export const createLocalHostConnection = ({
       subscribeReady(WORKFLOW_LIBRARY_EVENT_CHANNEL, (event) => {
         if (isConnectionControlEvent(event)) return listener(event);
         if (event.channel === WORKFLOW_LIBRARY_EVENT_CHANNEL) return listener(event.payload);
+      }),
+    subscribeRoutineChanges: (listener) =>
+      subscribeReady(ROUTINES_EVENT_CHANNEL, (event) => {
+        if (isConnectionControlEvent(event)) return listener(event);
+        if (event.channel === ROUTINES_EVENT_CHANNEL) return listener(event.payload);
       }),
     connectRunnerStream: async (signal, onFrame, onClose) => {
       const { url, token } = await prepare(signal);

@@ -43,7 +43,7 @@ type ComboboxProps = {
   onValueChange: (value: string) => void;
   options: ComboboxOption[];
   groups?: ComboboxGroup[];
-  placeholder?: string;
+  placeholder?: ReactNode;
   searchPlaceholder?: string;
   emptyText?: string;
   disabled?: boolean;

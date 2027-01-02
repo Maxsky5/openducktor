@@ -1,3 +1,4 @@
+import type { RoutineApprovals } from "../../ports/routine-approvals-port";
 import { isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
@@ -65,6 +66,7 @@ export type AntigravitySessionControllerOptions = {
   readonly publish: AntigravityLivePublisher;
   /** ACP reports no MCP server status, so a designer session waits for the connected call. */
   readonly workflowsReadiness: Pick<WorkflowsMcpReadiness, "watch">;
+  readonly routineApprovals: RoutineApprovals;
 };
 
 export type AntigravityStartInput = {
@@ -151,6 +153,7 @@ export class AntigravitySessionController {
       },
       this.connection,
       this.options.publish,
+      this.options.routineApprovals,
     );
     this.sessions.add(session);
     return session;

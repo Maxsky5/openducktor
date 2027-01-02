@@ -82,7 +82,7 @@ export function ComposerMenuList({
   }, [activeIndex, items]);
 
   return (
-    <div className="absolute bottom-full left-0 z-20 mb-2 w-full max-w-md overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg">
+    <div className="overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg">
       <div className="flex items-center justify-between border-b border-border px-3 py-2 text-xs text-muted-foreground">
         <span className="flex min-w-0 items-center gap-2">
           <span className="font-medium">{label}</span>
@@ -106,7 +106,7 @@ export function ComposerMenuList({
         role="listbox"
         aria-label={label}
         aria-busy={loading !== null || undefined}
-        className="hide-scrollbar flex max-h-[min(16rem,40vh)] flex-col overflow-y-auto overscroll-contain scroll-auto"
+        className="hide-scrollbar flex max-h-[min(16rem,40vh,var(--composer-menu-room,100vh))] flex-col overflow-y-auto overscroll-contain scroll-auto"
       >
         {children}
       </div>
