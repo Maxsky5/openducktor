@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import {
   BROWSER_TAB_LIMIT,
   type BrowserNavigation,
@@ -44,6 +44,15 @@ import { BrowserRuntimeProvider } from "./browser-runtime";
 import { useBrowserPanelModel } from "./use-browser-panel-model";
 
 const TAB_ID = browserTabIdFixture(1);
+
+/** The test DOM has no layout, so each panel slot gets a size. */
+let layout: { mockRestore(): void };
+beforeEach(() => {
+  layout = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(800, 100, 400, 600),
+  );
+});
+afterEach(() => layout.mockRestore());
 const DEV_URL = "http://localhost:3000/home";
 
 /** One panel of a desktop window that shows the work of another runner. */
@@ -107,6 +116,9 @@ const renderPanel = async (
           setSurface: async ({ tabId, visible }) => {
             surfaces.push({ tabId, visible });
           },
+          focusPage: async (tabId) => {
+            calls.push(`focus ${tabId}`);
+          },
         }),
       },
     },
@@ -114,9 +126,9 @@ const renderPanel = async (
   let model: ReturnType<typeof useBrowserPanelModel> = null;
   function Panel() {
     model = useBrowserPanelModel(owner, runner.runnerId);
-    const tab = model?.tabs[0];
-    if (!model || !tab) return null;
-    const { tabId } = tab;
+    const tab = model?.tabs[0] ?? null;
+    const tabId = tab?.tabId ?? [...(model?.openingTabIds ?? [])][0];
+    if (!model || !tabId) return null;
     return model.tabView({
       tab: { id: tabId, kind: "browser", entry: { id: tabId, kind: "browser", tabId }, tab },
       isShown: true,
@@ -202,7 +214,9 @@ test("a dev link of another runner renders on this computer, in a tab of the pan
   expect(calls).toEqual([`device ${TAB_ID} ${DEV_URL}`]);
   expect(model().tabs.map((tab) => tab.tabId)).toEqual([TAB_ID]);
   // The layer places a native view for the tab. No live picture of the runner shows.
-  expect(surfaces.some((surface) => surface.tabId === TAB_ID)).toBe(true);
+  await waitFor(() => expect(surfaces).toContainEqual({ tabId: TAB_ID, visible: true }));
+  // A link leaves the keyboard where the user has it.
+  expect(calls).toHaveLength(1);
   expect(view.container.querySelector("canvas")).toBeNull();
 
   const servedBy = () => view.queryByRole("img", { name: /^Served by|Offline$/ });
@@ -336,4 +350,18 @@ test("the system browser opens a page that failed through the runner, not on thi
   emit(page({ error: { kind: "load_failed", url: DEV_URL, message: "Cannot load this page." } }));
   await runCommand("browser-external");
   expect(calls.slice(1)).toEqual([`forward ${DEV_URL}`, "system http://forward.localhost/home"]);
+});
+
+test("an address of a new tab opens one page, also after a double Enter, and the page takes the keyboard", async () => {
+  const { view, calls, startPage, surfaces, model } = await renderPanel();
+  await act(() => model().openTab(TAB_ID, null));
+  const address = view.getByPlaceholderText("Type a web address");
+  fireEvent.change(address, { target: { value: DEV_URL } });
+  fireEvent.keyDown(address, { key: "Enter" });
+  fireEvent.keyDown(address, { key: "Enter" });
+  startPage();
+  await waitFor(() => expect(calls).toContain(`focus ${TAB_ID}`));
+  expect(surfaces).toContainEqual({ tabId: TAB_ID, visible: true });
+  expect(calls).toEqual([`device ${TAB_ID} ${DEV_URL}`, `focus ${TAB_ID}`]);
+  expect(model().tabs.map((tab) => tab.tabId)).toEqual([TAB_ID]);
 });

@@ -14,6 +14,7 @@ export type PageFocusOptions = {
 export const createBrowserFocusRegistry = () => {
   const pages = new Map<string, (options: PageFocusOptions) => void>();
   const addressBars = new Map<string, () => void>();
+  const focusWhenPlaced = new Set<string>();
 
   const register = <Focus>(targets: Map<string, Focus>, tabId: string, focus: Focus) => {
     targets.set(tabId, focus);
@@ -29,6 +30,14 @@ export const createBrowserFocusRegistry = () => {
       register(addressBars, tabId, focus),
     /** Moves the keyboard focus into the page. Does nothing while no page surface shows. */
     focusPage: (tabId: string, options: PageFocusOptions): void => pages.get(tabId)?.(options),
+    /** Moves the keyboard focus into a page that opens now, when its surface first has its place. */
+    focusPageWhenPlaced: (tabId: string): void => {
+      focusWhenPlaced.add(tabId);
+    },
+    /** The page surface of a tab has its place, so a focus that waits for it can move. */
+    pagePlaced: (tabId: string): void => {
+      if (focusWhenPlaced.delete(tabId)) pages.get(tabId)?.({ fromKeyboard: false });
+    },
     focusAddressBar: (tabId: string): void => addressBars.get(tabId)?.(),
   };
 };

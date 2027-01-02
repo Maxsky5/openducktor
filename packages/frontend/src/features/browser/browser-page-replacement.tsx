@@ -1,25 +1,20 @@
 import { answerBrowserPrompt } from "@openducktor/frontend-core/browser/browser-prompts";
-import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
-import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
-import { useRef } from "react";
 import {
   type BrowserEngineState,
   type BrowserTabSummary,
   browserEngineNotReadyMessage,
 } from "@openducktor/contracts";
 import { AppWindow, MonitorX } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
-import { toast } from "sonner";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import type { ReactNode } from "react";
 import type { HostClient } from "@openducktor/host-client";
 import type { BrowserFrameBridge } from "@/lib/shell-bridge";
-import { useShellPlatform } from "@/lib/shell-platform";
 import { BROWSER_TABS_NEED_LOCAL_APP } from "./browser-frame-display";
 import { BrowserCertificateView } from "./components/browser-certificate-view";
 import type { BrowserPromptOf } from "./components/browser-component-types";
-import { BrowserLoadErrorView } from "./components/browser-load-error-view";
 import { BrowserPopupWindowPlaceholder } from "./components/browser-popup-window-placeholder";
 import { BrowserStateView } from "./components/browser-state-view";
+import { reportBrowserFailure } from "./report-browser-failure";
+import { LoadErrorView } from "./load-error-view";
 
 /** The view that replaces the iframe of a web runner tab, or null when the page shows. */
 export const frameReplacement = (
@@ -92,42 +87,4 @@ export const pageReplacement = (
     );
   }
   return tab.error ? <LoadErrorView error={tab.error} reload={reload} /> : null;
-};
-
-export function LoadErrorView({
-  error,
-  reload,
-  openExternal,
-}: {
-  error: NonNullable<BrowserTabSummary["error"]>;
-  reload: () => Promise<void>;
-  /** Opens the page in the system browser, when its URL alone does not find it. */
-  openExternal?: () => Promise<void>;
-}): ReactElement {
-  const root = useRef<HTMLDivElement>(null);
-  const { openExternalUrl } = useShellPlatform();
-  const openSite = () => {
-    void (openExternal?.() ?? openExternalUrl(error.url)).catch(
-      reportBrowserFailure("Could not open the page in the browser"),
-    );
-  };
-  const shortcutOwner = useLocalShortcuts(root, [
-    { id: "browser-external" as const, run: openSite },
-  ]);
-  return (
-    <ShortcutScope owners={[shortcutOwner]}>
-      <div ref={root} className="flex h-full flex-col">
-        <BrowserLoadErrorView
-          error={error}
-          onReload={() => void reload().catch(reportBrowserFailure("Could not reload the page"))}
-          onOpenSite={openSite}
-        />
-      </div>
-    </ShortcutScope>
-  );
-}
-
-/** Shows a failed browser action as an error toast. */
-export const reportBrowserFailure = (title: string) => (cause: unknown) => {
-  toast.error(title, { description: errorMessage(cause) });
 };

@@ -1,7 +1,7 @@
 import { BrowserToolbar } from "./components/browser-toolbar";
 import { isBrowserNavigableUrl } from "@openducktor/contracts";
 import { type ReactElement, useState, useMemo, useSyncExternalStore } from "react";
-import { reportBrowserFailure } from "./browser-page-replacement";
+import { reportBrowserFailure } from "./report-browser-failure";
 import { useBrowserRecentPages } from "./browser-recent-pages";
 import { useBrowserRuntime, useBrowserTabs } from "./browser-runtime";
 import {

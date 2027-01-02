@@ -2,7 +2,11 @@ import { afterEach, expect, test } from "bun:test";
 import { EventEmitter, once } from "node:events";
 import { connect, type Socket } from "node:net";
 import { PassThrough } from "node:stream";
-import type { DevicePageEvent, PortForwardInput } from "@openducktor/contracts";
+import {
+  type DevicePageEvent,
+  devicePageEventSchema,
+  type PortForwardInput,
+} from "@openducktor/contracts";
 import type { DevicePreviewCommand } from "../../shared/electron-bridge-contract";
 import { createDevicePreviews, type PreviewWindow } from "./device-preview";
 import {
@@ -188,4 +192,17 @@ test("a page reports each change of its state once", async () => {
   page.emit("did-start-navigation", { isMainFrame: false, isSameDocument: false });
   page.emit("page-title-updated");
   expect(window.sent.map((event) => event.page?.title)).toEqual(["Dev app"]);
+});
+
+test("a page with a very long URL or title keeps a tab state that the window accepts", async () => {
+  const { open, pages, window } = createHarness();
+  await open();
+  const page = pages()[0]!;
+  page.title = "x".repeat(2_000);
+  page.url = `${INPUT.url}#${"x".repeat(9_000)}`;
+  page.emit("did-navigate-in-page");
+  page.emit("did-fail-load", {}, -105, "ERR_NAME_NOT_RESOLVED", page.url, true);
+  expect(window.sent.map((event) => event.page?.error?.url)).toEqual([undefined, INPUT.url]);
+  for (const event of window.sent)
+    expect(devicePageEventSchema.safeParse(event).success).toBe(true);
 });

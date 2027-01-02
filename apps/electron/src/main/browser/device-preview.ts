@@ -2,12 +2,14 @@ import { z } from "zod";
 import { once } from "node:events";
 import { createServer, type Socket } from "node:net";
 import electron from "electron";
-import type {
-  BrowserNavigation,
-  BrowserTabError,
-  DevicePage,
-  DevicePageEvent,
-  PortForwardInput,
+import {
+  BROWSER_TITLE_MAX_LENGTH,
+  type BrowserNavigation,
+  type BrowserTabError,
+  type DevicePage,
+  type DevicePageEvent,
+  limitBrowserUrl,
+  type PortForwardInput,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { loopbackLink } from "@openducktor/frontend-core/browser/browser-links";
@@ -73,18 +75,21 @@ type Tunnel = {
 /** The page is null while its tunnel starts. */
 type DevicePreview = { readonly tunnel: Tunnel; readonly page: ElectronBrowserGuest | null };
 
-/** The state of a page for the tab that shows it. The page URL is empty until the first load. */
+/**
+ * The state of a page for the tab that shows it. The page URL is empty until the first load. A page
+ * can have a URL and a title of any length, and tab state keeps copies that fit the contract.
+ */
 const readPage = (
   page: ElectronBrowserGuest,
   url: string,
   error: BrowserTabError | null,
 ): DevicePage => ({
-  url: error?.url ?? (page.getURL() || url),
-  title: page.getTitle() || null,
+  url: limitBrowserUrl(error?.url ?? (page.getURL() || url)),
+  title: page.getTitle().slice(0, BROWSER_TITLE_MAX_LENGTH) || null,
   loading: page.isLoading(),
   canGoBack: page.navigationHistory.canGoBack(),
   canGoForward: page.navigationHistory.canGoForward(),
-  error,
+  error: error && { ...error, url: limitBrowserUrl(error.url) },
 });
 
 /** Reports each change of a page to its window, until the page ends. */

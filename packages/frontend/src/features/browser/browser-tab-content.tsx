@@ -12,11 +12,8 @@ import { AnnotationListContent } from "./browser-tab-annotations";
 import { useNewTabPage } from "./use-new-tab-page";
 import { BrowserPageRegion } from "./browser-page-region";
 import { BrowserPickerLayer } from "./browser-picker-layer";
-import {
-  frameReplacement,
-  pageReplacement,
-  reportBrowserFailure,
-} from "./browser-page-replacement";
+import { frameReplacement, pageReplacement } from "./browser-page-replacement";
+import { reportBrowserFailure } from "./report-browser-failure";
 import {
   type ElectronBrowserRuntime,
   type FrameBrowserRuntime,

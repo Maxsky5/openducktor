@@ -10,7 +10,7 @@ import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
 import type { ShellBridge } from "@/lib/shell-bridge";
-import { reportBrowserFailure } from "./browser-page-replacement";
+import { reportBrowserFailure } from "./report-browser-failure";
 import { createBrowserPagePans } from "./browser-page-pans";
 
 type DeviceTabListener = {
@@ -126,6 +126,8 @@ export const createDeviceTabs = (
      * show. A failure removes the tab.
      */
     async open(tabId: string, owner: BrowserTabOwner, runner: RunnerSummary, url: string) {
+      // A double click on a page of the launcher opens the same tab twice.
+      if (tabs.has(tabId)) return;
       const { runnerId, displayName } = runner;
       const { workspaceId } = owner;
       change((next) => next.set(tabId, newTab({ tabId, runnerId, owner }, { url })));

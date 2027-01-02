@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { systemLink } from "@/lib/link-open";
 import { useShellPlatform } from "@/lib/shell-platform";
 import { useBrowserLinkSource } from "@/lib/use-browser-link-source";
-import { LoadErrorView } from "./browser-page-replacement";
+import { LoadErrorView } from "./load-error-view";
 import type { ListedTabContentProps } from "./browser-tab-content";
 import { BrowserToolbar } from "./components/browser-toolbar";
 import type { DeviceTabs } from "./device-tabs";

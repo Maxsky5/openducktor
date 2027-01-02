@@ -5,7 +5,7 @@ import {
 } from "@openducktor/contracts";
 import type { ReactElement } from "react";
 import { BrowserNewTab } from "./browser-new-tab";
-import { reportBrowserFailure } from "./browser-page-replacement";
+import { reportBrowserFailure } from "./report-browser-failure";
 import { useBrowserRuntime } from "./browser-runtime";
 
 /** True for a tab with no address, which shows the new tab page in place of a blank page. */

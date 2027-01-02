@@ -188,7 +188,7 @@ The Processes view reads each online runner with a checkout in an open workspace
 - Any other listener gets an HTTP suggestion. The button shows the address and the port that it opens, because a wildcard bind opens a loopback URL. Its title says when HTTP is a guess.
 - A port that browsers block, from the Fetch standard list, has no link.
 
-A local port opens directly. For another runner, a port opens a local preview in the desktop and mobile apps, or a live tab in the web client. For a loopback address, you can also use the system browser through a [forward](mcp-runtime-security.md#port-forwards). A forward serves one port. Use a local preview or a live tab for pages that call a second loopback port.
+A local port opens directly. For another runner, a loopback port opens a local preview in the desktop and mobile apps, or a live tab in the web client. In the desktop app, a port bound to a specific network address opens a live tab. For a loopback address, you can also use the system browser through a [forward](mcp-runtime-security.md#port-forwards). A forward serves one port. Use a local preview or a live tab for pages that call a second loopback port.
 
 ## Machine resources
 

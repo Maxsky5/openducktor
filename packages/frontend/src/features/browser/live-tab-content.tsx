@@ -37,7 +37,8 @@ import {
   useBrowserEngineState,
   useBrowserRuntime,
 } from "./browser-runtime";
-import { pageReplacement, reportBrowserFailure } from "./browser-page-replacement";
+import { pageReplacement } from "./browser-page-replacement";
+import { reportBrowserFailure } from "./report-browser-failure";
 import { useBrowserPicker } from "./use-browser-picker";
 import { PagePicker } from "./browser-picker-layer";
 import { useBrowserAnchors } from "./use-browser-anchors";

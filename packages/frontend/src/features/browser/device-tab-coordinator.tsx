@@ -3,7 +3,7 @@ import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/que
 import { useQueries } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useSessionPanelLayoutStore } from "@/features/session-panels";
-import { reportBrowserFailure } from "./browser-page-replacement";
+import { reportBrowserFailure } from "./report-browser-failure";
 import { useBrowserRecentPages } from "./browser-recent-pages";
 import { useBrowserRunners } from "./browser-runtime";
 import {

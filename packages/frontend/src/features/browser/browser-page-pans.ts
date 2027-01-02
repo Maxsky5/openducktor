@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { ElectronBrowserBridge, ElectronPagePan } from "@/lib/shell-bridge";
-import { reportBrowserFailure } from "./browser-page-replacement";
+import { reportBrowserFailure } from "./report-browser-failure";
 
 /** The page point at the top-left corner of the page area. */
 export type BrowserPagePan = { readonly x: number; readonly y: number };

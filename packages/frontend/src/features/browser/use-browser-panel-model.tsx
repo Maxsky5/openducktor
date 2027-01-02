@@ -101,6 +101,8 @@ export const useBrowserPanelModel = (
       if (!local) return openOnRunner(tabId, address);
       // This computer renders the page, so it needs no browser and no video on the runner.
       await deviceTabs.open(tabId, owner, runner, local);
+      // The user typed or chose the address in this tab, so the page takes the keyboard.
+      if (openingTabs.choosing(tabId)) runtime.focus.focusPageWhenPlaced(tabId);
       openingTabs.remove(ownerKey, tabId);
     };
     const closeTab = async (tabId: string) => {
