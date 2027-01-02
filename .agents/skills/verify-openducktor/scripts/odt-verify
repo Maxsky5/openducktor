@@ -6,7 +6,8 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 REPO_ROOT=$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)
 WEB_DIR=$(cd "$REPO_ROOT/packages/openducktor-web" && pwd -P)
-VERIFY_ROOT=$REPO_ROOT/build/verify-openducktor
+# A No project session needs a data folder outside each Git repository, so its runs set this folder.
+VERIFY_ROOT=${ODT_VERIFY_ROOT:-$REPO_ROOT/build/verify-openducktor}
 # agent-browser sessions are global, so the session name holds an ID of this checkout too.
 CHECKOUT_ID=$(printf '%s' "$REPO_ROOT" | shasum | cut -c1-6)
 READY_TIMEOUT_S=${ODT_VERIFY_READY_TIMEOUT_S:-600}
