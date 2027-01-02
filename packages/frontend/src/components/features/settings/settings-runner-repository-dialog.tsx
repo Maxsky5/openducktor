@@ -1,5 +1,3 @@
-import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
-import { useQuery } from "@tanstack/react-query";
 import {
   hasRepositoryTrustSettings,
   useRunnerFolderSettings,
@@ -92,8 +90,6 @@ function RunnerRepository({
 }) {
   const runnerName = useRunnerName(runner);
   const settings = useRunnerFolderSettings(workspace, runner);
-  // The workspace actions decide the buttons of each action row, so both reads start together.
-  const workspaceConfig = useQuery(repoConfigQueryOptions(workspace.workspaceId, null));
   const { folder, unavailable } = settings;
   if (!folder) return null;
   const locked = disabled || !!unavailable;
@@ -107,7 +103,6 @@ function RunnerRepository({
       />
       <FolderSettings
         settings={settings}
-        readingWorkspace={workspaceConfig.isPending}
         workspace={workspace}
         runnerName={runnerName}
         disabled={locked}
@@ -118,13 +113,11 @@ function RunnerRepository({
 
 function FolderSettings({
   settings,
-  readingWorkspace,
   workspace,
   runnerName,
   disabled,
 }: {
   settings: ReturnType<typeof useRunnerFolderSettings>;
-  readingWorkspace: boolean;
   workspace: WorkspaceRecord;
   runnerName: string | undefined;
   disabled: boolean;
@@ -148,7 +141,7 @@ function FolderSettings({
     );
   }
   const review = read.data;
-  if (!review || readingWorkspace) {
+  if (!review) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
         {unavailable ?? "Reading repository settings…"}

@@ -17,7 +17,12 @@ import { useSingleFlightMutation } from "../lib/use-single-flight";
 import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 import { checkoutMutationKey, checkoutSetupError } from "../workspaces/checkout-setup";
 import { sharedRepoFilesQueryKeys } from "./shared-repo-files";
-import { repoConfigQueryOptions, workspaceQueryKeys, writeWorkspaceListToQuery } from "./workspace";
+import {
+  repoConfigQueryOptions,
+  repoConfigQueryOptionsOrSkip,
+  workspaceQueryKeys,
+  writeWorkspaceListToQuery,
+} from "./workspace";
 
 const labels = {
   default: "OpenDucktor default",
@@ -149,6 +154,18 @@ export const runnerActionsOf = (review: RepoSharedSettingsReview): RepoAction[] 
   );
 
 /**
+ * The review of a runner, or undefined until the actions of its workspace are read too. The review
+ * and those actions together decide the edits of each action, so a view shows both at once.
+ */
+export function useReviewWithWorkspaceActions(
+  review: RepoSharedSettingsReview | undefined,
+  workspaceId: string | null,
+) {
+  const workspace = useQuery(repoConfigQueryOptionsOrSkip(workspaceId, null));
+  return workspaceId !== null && workspace.isPending ? undefined : review;
+}
+
+/**
  * The edits of an action that change more than its runner. The default action belongs to the
  * workspace, so an action that only this runner has moves there when it becomes the default. It then
  * also works on a runner that the user links later.
@@ -171,9 +188,9 @@ export function useWorkspaceActionEdits(
   };
   return {
     error: workspace.error?.message,
-    /** Null until the actions of the workspace are known. */
+    /** Null without the actions of the workspace, such as after a failed read. */
     setDefault: items ? setDefault : null,
-    /** True when another runner does not have the action. */
+    /** True when another runner does not have the action. Only then call `giveToAllRunners`. */
     canGiveToAllRunners: (action: RepoAction) => checkouts.length > 1 && isRunnerOnly(action),
     giveToAllRunners: (action: RepoAction, done?: () => void) => move(action, false, done),
   };

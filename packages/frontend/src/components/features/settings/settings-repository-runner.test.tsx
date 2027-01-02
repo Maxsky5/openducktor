@@ -22,8 +22,8 @@ import {
   harnessWorkspace,
   localConfig,
   renderHarness,
-  settingsReview,
 } from "./repository-sharing/repository-sharing-test-harness";
+import { settingsReview } from "@openducktor/frontend-core/test-support/settings-review-fixture";
 import { RepositoryScriptsSection } from "./settings-repository-scripts-section";
 
 const action = (id: string, name: string): RepoAction => ({

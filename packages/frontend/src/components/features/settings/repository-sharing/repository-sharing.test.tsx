@@ -13,8 +13,8 @@ import {
   openSharingMenu,
   renderHarness,
   scope,
-  settingsReview,
 } from "./repository-sharing-test-harness";
+import { settingsReview } from "@openducktor/frontend-core/test-support/settings-review-fixture";
 
 const claudeCatalog: AgentModelCatalog = {
   runtime: CLAUDE_RUNTIME_DESCRIPTOR,

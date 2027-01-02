@@ -60,7 +60,6 @@ type Props = {
   /** True while a save runs. An edit waits for the end of the save. */
   saving: boolean;
   error: string | undefined;
-  editSetting: EditWorkspaceSetting;
   save: SaveOverride;
   /** Saves a value that the upgrade kept on this runner. Null when the file cannot take it. */
   share: ((target: SharedSettingTarget, value: SharedSettingValue) => void) | null;
@@ -110,7 +109,7 @@ function ActionRow({
   action: RepoAction;
   isDefault: boolean;
   source: string | undefined;
-  /** Null until the actions of the workspace are known. */
+  /** Null without the actions of the workspace, such as after a failed read. */
   onSetDefault: (() => void) | null;
   /** Null when no other runner needs the action, or each one has it. */
   onGiveToAllRunners: (() => void) | null;
@@ -227,6 +226,7 @@ export function ActionOverrides({
   actions: readonly RepoAction[];
   defaultActionId: string | null;
   workspace: Pick<WorkspaceRecord, "checkouts">;
+  editSetting: EditWorkspaceSetting;
   /** Called with the new default before its save. */
   onDefaultChange?: (actionId: string) => void;
 }) {
@@ -498,11 +498,11 @@ export function useCheckoutEdits({
     editSetting({ scope: { runnerId, workspaceId, repoPath }, overrides }, done);
   return {
     saveError,
+    editSetting,
     values: {
       review,
       disabled,
       saving,
-      editSetting,
       save,
       share: sharing.share,
       runnerName,
@@ -517,7 +517,7 @@ export function SettingsCheckoutOverrides({
   ...props
 }: Parameters<typeof useCheckoutEdits>[0] & { workspace: Pick<WorkspaceRecord, "checkouts"> }) {
   const { review, runnerName, unavailable } = props;
-  const { saveError, values } = useCheckoutEdits(props);
+  const { saveError, editSetting, values } = useCheckoutEdits(props);
   const { actions } = review.effective;
   return (
     <section className="grid min-w-0 gap-1 border-t border-border pt-3">
@@ -532,6 +532,7 @@ export function SettingsCheckoutOverrides({
           actions={actions.items}
           defaultActionId={actions.defaultActionId}
           workspace={workspace}
+          editSetting={editSetting}
         />
         <ListField {...values} name="beforeWorktreeRemoval" />
         <ListField {...values} name="worktreeCopyPaths" />

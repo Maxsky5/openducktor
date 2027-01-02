@@ -143,7 +143,7 @@ function RepositorySettingsCard({
   busy: boolean;
 }) {
   const { workspaceId } = workspace;
-  const { scope, folder, review, read, unavailable, config } = settings;
+  const { scope, folder, review, read, unavailable } = settings;
   const runnerName = useRunnerName(runner);
   // An offline runner does not report its folder. The workspace defaults stay open for edits.
   const online = runner.status === "online";
@@ -164,8 +164,7 @@ function RepositorySettingsCard({
           title="Actions and worktrees"
           icon="sliders"
           busy={busy}
-          // The workspace actions decide the choices of each action.
-          disabled={!active || config.isPending}
+          disabled={!active}
         >
           {checkout && (
             <RunnerOverrides

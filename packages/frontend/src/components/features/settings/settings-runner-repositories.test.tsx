@@ -22,7 +22,8 @@ import {
   createSettingsSnapshotFixture,
   createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
-import { settingsReview } from "./repository-sharing/repository-sharing-test-harness";
+
+import { settingsReview } from "@openducktor/frontend-core/test-support/settings-review-fixture";
 import { SettingsRunnersSection } from "./settings-runners-section";
 import { RunnerRepositories } from "./settings-runner-repositories";
 
