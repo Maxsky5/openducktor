@@ -48,4 +48,7 @@ export type ComposerEditorProps = {
 type ComposerEditorField = Pick<
   HTMLAttributes<HTMLElement>,
   "id" | "title" | "className" | "aria-label" | "aria-invalid" | "aria-describedby"
->;
+> & {
+  /** The font size of the text and of the placeholder. */
+  textClassName?: string;
+};

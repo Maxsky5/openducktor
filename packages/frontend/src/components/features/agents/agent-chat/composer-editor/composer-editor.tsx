@@ -67,6 +67,7 @@ export function ComposerEditor(props: ComposerEditorProps): ReactElement {
           prediction={prediction}
           predictionTextId={predictionTextId}
           placeholder={draftHasMeaningfulContent(draft) ? null : placeholder}
+          textClassName={props.field?.textClassName}
           onAcceptPrediction={acceptPrediction}
         />
         <div ref={hostRef} className="relative z-10 col-start-1 row-start-1 min-w-0 self-start" />

@@ -113,7 +113,10 @@ export const useComposerEditor = ({
     tabindex: disabled ? "-1" : "0",
     ...Object.fromEntries(
       Object.entries(field)
-        .filter(([name, value]) => name !== "className" && value !== undefined)
+        .filter(
+          ([name, value]) =>
+            name !== "className" && name !== "textClassName" && value !== undefined,
+        )
         .map(([name, value]) => [name, String(value)]),
     ),
     "aria-expanded": String(shownMenu !== null),
@@ -129,6 +132,7 @@ export const useComposerEditor = ({
       isEmpty && "selection:bg-transparent [&_*::selection]:bg-transparent",
       disabled ? "cursor-not-allowed opacity-60" : "cursor-text",
       field.className,
+      field.textClassName,
       // After the field, because a font size such as `text-sm` takes the line height before it.
       "leading-6",
     ),

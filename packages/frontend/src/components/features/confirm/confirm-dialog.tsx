@@ -95,7 +95,7 @@ export function ConfirmDialog({
         <ConfirmHeader icon={Icon} title={title} description={description}>
           {subject}
         </ConfirmHeader>
-        <DialogBody className="flex min-h-0 flex-col gap-4 overflow-y-auto px-6 pb-6">
+        <DialogBody bleed className="mx-0 flex flex-col gap-4 pb-6">
           {children}
           {impact ? (
             <ConfirmImpact
