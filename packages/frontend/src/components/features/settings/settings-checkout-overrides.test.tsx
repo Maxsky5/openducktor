@@ -249,15 +249,11 @@ test("moves an action of one runner to the workspace before it becomes the defau
     ]);
 
     await press("Set lint as default");
-    expect(save).toHaveBeenCalledTimes(2);
-    const dialog = within(screen.getByRole("dialog"));
-    fireEvent.click(dialog.getByRole("button", { name: "Set as default" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(4));
     expect(saved()[2]?.actions).toEqual({
       items: [last, keptAction("lint")],
       defaultActionId: "lint",
     });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   } finally {
     await dispose();
   }

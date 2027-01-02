@@ -228,12 +228,11 @@ export function ActionOverrides({
   defaultActionId: string | null;
   setDefault: (id: string) => void;
   /** Moves an action that only this runner has to the workspace. */
-  giveToAllRunners: (action: RepoAction, asDefault: boolean, done?: () => void) => void;
+  giveToAllRunners: (action: RepoAction, asDefault: boolean) => void;
   runnerOnly: ReturnType<typeof useRunnerOnlyActions>;
 }) {
   const { trigger, onCloseAutoFocus } = useSettingsDialogFocus();
   const { editor, show, close } = useSettingsEditor<RepoAction | null>();
-  const nextDefault = useSettingsEditor<RepoAction>();
   const open = (button: HTMLButtonElement, action: RepoAction | null) => {
     trigger.current = button;
     mutation.reset();
@@ -282,11 +281,12 @@ export function ActionOverrides({
                 save={save}
                 share={share}
                 defaultUnknown={runnerOnly.unknown}
-                onSetDefault={() => {
-                  if (!runnerOnly.isRunnerOnly(action.id)) return setDefault(action.id);
-                  mutation.reset();
-                  nextDefault.show(action);
-                }}
+                // The default applies to every runner, so each one needs the action.
+                onSetDefault={() =>
+                  runnerOnly.isRunnerOnly(action.id)
+                    ? giveToAllRunners(action, true)
+                    : setDefault(action.id)
+                }
                 onGiveToAllRunners={
                   runnerOnly.isRunnerOnly(action.id) ? () => giveToAllRunners(action, false) : null
                 }
@@ -295,21 +295,6 @@ export function ActionOverrides({
             ))}
           </ul>
         </TooltipProvider>
-      )}
-      {nextDefault.editor && (
-        <UseOnAllRunnersDialog
-          key={nextDefault.editor.key}
-          open={nextDefault.editor.open}
-          action={nextDefault.editor.value}
-          pending={mutation.isPending}
-          disabled={disabled}
-          error={error}
-          onClose={() => {
-            mutation.reset();
-            nextDefault.close();
-          }}
-          onSubmit={(action) => giveToAllRunners(action, true, nextDefault.close)}
-        />
       )}
       {editor && (
         <RepoActionDialog
@@ -336,39 +321,6 @@ export function ActionOverrides({
         />
       )}
     </section>
-  );
-}
-
-/** Asks to give an action to each runner before it becomes the default of the workspace. */
-function UseOnAllRunnersDialog({
-  open,
-  action,
-  pending,
-  disabled,
-  error,
-  onClose,
-  onSubmit,
-}: {
-  open: boolean;
-  action: RepoAction;
-  pending: boolean;
-  disabled: boolean;
-  error: string | undefined;
-  onClose: () => void;
-  onSubmit: (action: RepoAction) => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && !pending && onClose()}>
-      <SettingsDialogForm
-        title={`Set ${action.name} as default?`}
-        description="All runners will have this action."
-        pending={pending}
-        disabled={disabled}
-        error={error}
-        submitLabel="Set as default"
-        onSubmit={() => onSubmit(action)}
-      />
-    </Dialog>
   );
 }
 
@@ -547,12 +499,12 @@ export function useCheckoutEdits({
   return {
     saveError,
     setDefault: (defaultActionId: string) => edit.mutate({ workspaceId, defaultActionId }),
-    giveToAllRunners: (action: RepoAction, asDefault: boolean, onSuccess?: () => void) => {
+    giveToAllRunners: (action: RepoAction, asDefault: boolean) => {
       sharing.reset();
-      edit.mutate(
-        { scope: { runnerId, workspaceId, repoPath }, move: { review, action, asDefault } },
-        onSuccess ? { onSuccess } : undefined,
-      );
+      edit.mutate({
+        scope: { runnerId, workspaceId, repoPath },
+        move: { review, action, asDefault },
+      });
     },
     runnerOnly,
     values: {

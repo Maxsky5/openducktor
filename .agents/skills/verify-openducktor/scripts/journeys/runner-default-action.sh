@@ -36,21 +36,17 @@ add_runner_action "One $id"
 add_runner_action "Two $id"
 expect_equal "workspace actions before the move" "" "$(workspace_actions)"
 press "Set Two $id as default"
-wait_for "the dialog asks to use the action on all runners" --text "Set Two $id as default?"
-wait_for "the page is still" --fn "$JS_ALL_STILL"
-ab screenshot "$E/01-use-on-all-runners.png" >/dev/null
-press "Set as default"
 wait_for "'Two' is the default" --fn "!!document.querySelector($(js_string "[aria-label=\"Two $id is the default action\"]"))"
 press "Use One $id on all runners"
 wait_for "no action is only on this runner" --fn "!document.querySelector('[aria-label^=\"Use \"][aria-label\$=\" on all runners\"]')"
-ab screenshot "$E/02-local-runner.png" >/dev/null
+ab screenshot "$E/01-local-runner.png" >/dev/null
 expect_equal "workspace actions after the move" "Two $id, One $id" "$(workspace_actions)"
 expect_equal "default action of the first runner" "Two $id" "$(shown_default)"
 close_runner_repository
 
 open_runner_repository "$RUNNER_NAME"
 wait_for "the second runner has the actions" --fn "!!document.querySelector($(js_string "[aria-label=\"Customize One $id\"]"))"
-ab screenshot "$E/03-second-runner.png" >/dev/null
+ab screenshot "$E/02-second-runner.png" >/dev/null
 expect_equal "default action of the second runner" "Two $id" "$(shown_default)"
 close_runner_repository
 

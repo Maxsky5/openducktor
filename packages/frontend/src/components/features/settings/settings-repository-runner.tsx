@@ -160,9 +160,9 @@ export function RunnerActions({
         onDefaultChange(id);
         setDefault(id);
       }}
-      giveToAllRunners={(action, asDefault, done) => {
+      giveToAllRunners={(action, asDefault) => {
         if (asDefault) onDefaultChange(action.id);
-        giveToAllRunners(action, asDefault, done);
+        giveToAllRunners(action, asDefault);
       }}
       runnerOnly={runnerOnly}
       caption={<RunnerValueCaption {...caption} />}

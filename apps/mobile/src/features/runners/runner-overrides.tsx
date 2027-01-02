@@ -157,7 +157,7 @@ function ActionPlace({
       : isRunnerOnly
         ? [
             {
-              title: "Use on all runners and set as default",
+              title: "Set as default",
               icon: "star" as const,
               run: () => giveToAllRunners(action, true, done),
             },
