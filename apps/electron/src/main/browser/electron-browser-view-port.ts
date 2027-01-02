@@ -109,10 +109,15 @@ export const keeperWindowOptions = (
   focusable: false,
 });
 
-/** A page view and the container that clips it. */
-type Frame = {
-  readonly native: electron.WebContentsView;
+/** A page view inside the container that clips it. */
+type ElectronPageViews = {
+  readonly native: ElectronBrowserView & Pick<electron.WebContentsView, "setBounds">;
   readonly container: electron.View;
+};
+
+type Frame = ElectronPageViews & {
+  /** The page. Electron drops `native.webContents` before the page reports `destroyed`. */
+  readonly guest: ElectronBrowserGuest;
   nativeBounds: ElectronViewBox;
   containerBounds: ElectronViewBox;
 };
@@ -153,12 +158,29 @@ const hiddenPixel = (owner: ElectronViewOwner): ElectronViewBox => {
   return { x: width - 1, y: height - 1, width: 1, height: 1 };
 };
 
+const createNativeViews = (partition: string): ElectronPageViews => {
+  const native = new electron.WebContentsView({
+    webPreferences: {
+      ...HARDENED_GUEST_PREFERENCES,
+      partition,
+      // A navigation or a CDP input command must never move the focus of the host window.
+      focusOnNavigation: false,
+    },
+  });
+  native.setBackgroundColor("#ffffff");
+  native.setBounds(DEFAULT_VIEW_BOX);
+  const container = new electron.View();
+  container.addChildView(native);
+  return { native, container };
+};
+
 /**
  * The Electron view port. The keeper window is invisible, takes no focus, and ignores the
  * pointer. Chromium still counts it as visible, so the pages in it keep drawing at full speed.
  */
 export const createElectronBrowserViewPort = (
   clipper: ElectronPageClipper<ElectronBrowserView>,
+  createViews = createNativeViews,
 ): ElectronBrowserViewPort => {
   const windows = new Map<number, ElectronViewOwner>();
   /** The window that holds each placed page view. */
@@ -225,23 +247,13 @@ export const createElectronBrowserViewPort = (
       windows.delete(windowId);
     },
     create(partition) {
-      const native = new electron.WebContentsView({
-        webPreferences: {
-          ...HARDENED_GUEST_PREFERENCES,
-          partition,
-          // A navigation or a CDP input command must never move the focus of the host window.
-          focusOnNavigation: false,
-        },
-      });
-      native.setBackgroundColor("#ffffff");
-      native.setBounds(DEFAULT_VIEW_BOX);
-      const container = new electron.View();
+      const views = createViews(partition);
+      const { native, container } = views;
       clipper.prepareContainer(container);
-      container.addChildView(native);
       container.setBounds(DEFAULT_VIEW_BOX);
       frames.set(native, {
-        native,
-        container,
+        ...views,
+        guest: native.webContents,
         nativeBounds: DEFAULT_VIEW_BOX,
         containerBounds: DEFAULT_VIEW_BOX,
       });
@@ -271,12 +283,11 @@ export const createElectronBrowserViewPort = (
       setNativeBounds(frameOf(view), unpannedBounds(page));
     },
     close(view) {
+      const { guest } = frameOf(view);
       unplace(view);
       frames.delete(view);
-      if (!view.webContents.isDestroyed()) {
-        // `close()` without `waitForBeforeUnload` ends the page without `beforeunload`.
-        view.webContents.close();
-      }
+      // `close()` without `waitForBeforeUnload` ends the page without `beforeunload`.
+      if (!guest.isDestroyed()) guest.close();
     },
     closeKeeper() {
       const current = keeper;

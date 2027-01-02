@@ -70,7 +70,8 @@ type Tunnel = {
   readonly lifetime: AbortController;
 };
 
-type DevicePreview = { readonly tunnel: Tunnel; page: ElectronBrowserGuest | null };
+/** The page is null while its tunnel starts. */
+type DevicePreview = { readonly tunnel: Tunnel; readonly page: ElectronBrowserGuest | null };
 
 /** The state of a page for the tab that shows it. The page URL is empty until the first load. */
 const readPage = (
@@ -204,19 +205,14 @@ export const createDevicePreviews = (
     if (![...previews.values()].some((other) => other.tunnel === tunnel)) tunnel.lifetime.abort();
   };
 
-  const addTab = (tunnel: Tunnel, tabId: string): DevicePreview => {
-    const preview: DevicePreview = { tunnel, page: null };
-    previews.set(tabId, preview);
-    return preview;
-  };
-
-  const loadPage = (preview: DevicePreview, tabId: string, url: string, opener?: string): void => {
-    const { input, owner, partition } = preview.tunnel;
+  const loadPage = (tunnel: Tunnel, tabId: string, url: string, opener?: string): void => {
+    const { input, owner, partition } = tunnel;
     const page = engine.addPreview({ tabId, workspaceId: input.workspaceId, partition });
-    preview.page = page;
+    previews.set(tabId, { tunnel, page });
     page.once("destroyed", () => close(tabId));
-    page.setWindowOpenHandler((details) => {
-      if (!refusedBrowserPageScheme(details.url)) openPopup(preview.tunnel, tabId, details.url);
+    page.setWindowOpenHandler(({ url: popup }) => {
+      if (!refusedBrowserPageScheme(popup))
+        loadPage(tunnel, crypto.randomUUID(), loopbackLink(popup) ?? popup, tabId);
       return { action: "deny" };
     });
     page.on("will-navigate", (event, to) => {
@@ -227,16 +223,6 @@ export const createDevicePreviews = (
     followPage(page, url, input.runnerName, (state) => send(owner, { tabId, page: state }));
     // The tab shows a load error, which `did-fail-load` reports.
     page.loadURL(url).catch(() => undefined);
-  };
-
-  const openPopup = (tunnel: Tunnel, opener: string, url: string): void => {
-    const tabId = crypto.randomUUID();
-    try {
-      loadPage(addTab(tunnel, tabId), tabId, loopbackLink(url) ?? url, opener);
-    } catch (cause) {
-      close(tabId);
-      throw cause;
-    }
   };
 
   const open = async (
@@ -252,7 +238,7 @@ export const createDevicePreviews = (
     const connect = forwards.preview(input, lifetime);
     const partition = "preview-" + crypto.randomUUID();
     const tunnel: Tunnel = { owner, input, partition, lifetime };
-    const preview = addTab(tunnel, tabId);
+    previews.set(tabId, { tunnel, page: null });
     const end = () => lifetime.abort();
     owner.once("destroyed", end);
     owner.once("did-navigate", end);
@@ -270,7 +256,7 @@ export const createDevicePreviews = (
     try {
       await prepareSession(partition, await startPreviewProxy(connect, lifetime));
       lifetime.signal.throwIfAborted();
-      loadPage(preview, tabId, url);
+      loadPage(tunnel, tabId, url);
     } catch (cause) {
       end();
       throw new Error(

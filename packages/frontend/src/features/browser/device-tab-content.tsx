@@ -1,6 +1,9 @@
 import { loopbackLink } from "@openducktor/frontend-core/browser/browser-links";
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import type { ReactElement } from "react";
+import { systemLink } from "@/lib/link-open";
+import { useShellPlatform } from "@/lib/shell-platform";
+import { useBrowserLinkSource } from "@/lib/use-browser-link-source";
 import { LoadErrorView } from "./browser-page-replacement";
 import type { ListedTabContentProps } from "./browser-tab-content";
 import { BrowserToolbar } from "./components/browser-toolbar";
@@ -16,9 +19,13 @@ export function DeviceTabContent({
 }: ListedTabContentProps & { deviceTabs: DeviceTabs }): ReactElement {
   const { tabId } = tab;
   const runner = useRunners().data?.runners.find(({ runnerId }) => runnerId === tab.runnerId);
-  const replacement = tab.error ? (
+  const source = useBrowserLinkSource(tab.runnerId, tab.owner.workspaceId);
+  const { openExternalUrl } = useShellPlatform();
+  const { error } = tab;
+  const replacement = error ? (
     <LoadErrorView
-      error={tab.error}
+      error={error}
+      openExternal={() => systemLink(error.url, source).open(openExternalUrl)}
       reload={() => deviceTabs.navigate(tabId, { kind: "reload" })}
     />
   ) : null;

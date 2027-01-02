@@ -8,6 +8,7 @@ import {
   type DevicePageEvent,
   REMOTE_BROWSER_CAPABILITY,
   type RunnerSummary,
+  type ShortcutActionId,
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runner-keys";
@@ -35,6 +36,9 @@ import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/
 import { DeviceTabCoordinator } from "./device-tab-coordinator";
 import { createDeviceTabs, useDeviceTabs } from "./device-tabs";
 import { browserTabPanelOwner } from "./browser-tab-placement";
+import { CommandPaletteRegistryProvider } from "@/features/command-palette/command-palette-registry";
+import { CommandPaletteRegistryContext } from "@/features/command-palette/command-palette-registry-context";
+import { type ContextType, use } from "react";
 import { BrowserLayer } from "./browser-layer";
 import { BrowserRuntimeProvider } from "./browser-runtime";
 import { useBrowserPanelModel } from "./use-browser-panel-model";
@@ -73,9 +77,13 @@ const renderPanel = async (
   const shell = createShellBridgeFixture({
     bridge: {
       browser: { surface: "frame", frames: null },
+      openExternalUrl: async (url) => {
+        calls.push(`system ${url}`);
+      },
       portForwards: {
-        open: async () => {
-          throw new Error("Unexpected system browser");
+        open: async ({ url }) => {
+          calls.push(`forward ${url}`);
+          return { url: "http://forward.localhost/home", nameResolves: true };
         },
         setServerAccess: async () => {},
         forgetRunner: async () => {},
@@ -116,7 +124,9 @@ const renderPanel = async (
     });
   }
   let layouts: SessionPanelLayoutStore | null = null;
+  let registry: ContextType<typeof CommandPaletteRegistryContext> = null;
   function Coordinator() {
+    registry = use(CommandPaletteRegistryContext);
     layouts = useSessionPanelLayoutStore();
     const deviceTabs = useDeviceTabs();
     return deviceTabs && <DeviceTabCoordinator deviceTabs={deviceTabs} />;
@@ -124,11 +134,13 @@ const renderPanel = async (
   const view = render(
     withShellPlatform(
       <QueryProvider connection={connection}>
-        <BrowserRuntimeProvider>
-          <Coordinator />
-          <Panel />
-          <BrowserLayer />
-        </BrowserRuntimeProvider>
+        <CommandPaletteRegistryProvider>
+          <BrowserRuntimeProvider>
+            <Coordinator />
+            <Panel />
+            <BrowserLayer />
+          </BrowserRuntimeProvider>
+        </CommandPaletteRegistryProvider>
       </QueryProvider>,
       shell,
     ),
@@ -148,6 +160,8 @@ const renderPanel = async (
       act(() => void connection.queryClient.setQueryData(runnerQueryKeys.list, next));
     },
     layouts: () => layouts!,
+    runCommand: (id: ShortcutActionId) =>
+      act(async () => registry?.pageCommands.find((command) => command.id === id)?.run()),
     emit: (page: DevicePage | null) => act(() => emit({ tabId: TAB_ID, page })),
     /** The page of `TAB_ID` opens another page. */
     emitPopup: (tabId: string, url: string) =>
@@ -313,4 +327,13 @@ test("a page change of one owner leaves the tab list of another owner as it is",
   const after = lists();
   expect(after[0]?.[0]?.title).toBe("Changed");
   expect(after[1]).toBe(before[1]!);
+});
+
+test("the system browser opens a page that failed through the runner, not on this computer", async () => {
+  const { calls, startPage, model, emit, runCommand } = await renderPanel();
+  startPage();
+  await act(() => model().openTab(TAB_ID, DEV_URL));
+  emit(page({ error: { kind: "load_failed", url: DEV_URL, message: "Cannot load this page." } }));
+  await runCommand("browser-external");
+  expect(calls.slice(1)).toEqual([`forward ${DEV_URL}`, "system http://forward.localhost/home"]);
 });

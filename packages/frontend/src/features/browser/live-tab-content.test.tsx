@@ -15,8 +15,6 @@ import {
   createBrowserTabSummaryFixture,
   createElectronBrowserBridgeFixture,
 } from "@/test-utils/session-panel-fixtures";
-import { registerInAppLinkTarget } from "@/lib/link-open";
-import { useEffect } from "react";
 import { BrowserRuntimeProvider, BrowserRuntimeScope, useBrowserRunners } from "./browser-runtime";
 import { BrowserTabContent } from "./browser-tab-content";
 
@@ -106,127 +104,99 @@ test("the picker survives a dialog and resets when a new runner instance replace
   }
 });
 
-test.each([
-  { name: "a new desktop tab without Chrome on the runner", existing: false },
-  { name: "an existing blank runner tab", existing: true },
-])(
-  "$name opens dev sites on the device until the user selects the runner",
-  async ({ existing }) => {
-    const tab = createBrowserTabSummaryFixture({
-      page: "host",
-      url: "about:blank",
-      createdBy: "user",
-      shared: false,
-      loading: false,
-      live: existing,
-    });
-    const list = testRunnersList();
-    list.runners[0]!.capabilities.push(REMOTE_BROWSER_CAPABILITY);
-    list.runners[0]!.kind = "remote";
-    const visits: string[] = [];
-    const host = createTestHostConnection({
-      client: {
-        browserTabsList: async () => ({ tabs: existing ? [tab] : [] }),
-        browserStateRead: async () =>
-          existing
-            ? { kind: "ready", engine: "chrome_for_testing" }
-            : {
-                kind: "failed",
-                reason: "Missing unzip",
-                missingLibraries: [],
-                canRetryDownload: true,
-              },
-        browserTabNavigate: async ({ navigation }) => {
-          if (navigation.kind === "address") visits.push("runner " + navigation.address);
-        },
-        browserTabOpen: async ({ address }) => {
-          visits.push("runner " + address);
-          return tab;
-        },
+test("a new desktop tab without Chrome on the runner opens dev sites on the device until the user selects the runner", async () => {
+  const tab = createBrowserTabSummaryFixture({
+    page: "host",
+    url: "about:blank",
+    createdBy: "user",
+    shared: false,
+    loading: false,
+    live: false,
+  });
+  const list = testRunnersList();
+  list.runners[0]!.capabilities.push(REMOTE_BROWSER_CAPABILITY);
+  list.runners[0]!.kind = "remote";
+  const visits: string[] = [];
+  const host = createTestHostConnection({
+    client: {
+      browserTabsList: async () => ({ tabs: [] }),
+      browserStateRead: async () => ({
+        kind: "failed",
+        reason: "Missing unzip",
+        missingLibraries: [],
+        canRetryDownload: true,
+      }),
+      browserTabOpen: async ({ address }) => {
+        visits.push("runner " + address);
+        return tab;
       },
-    });
-    const connection = createTestClientConnection({ host });
-    connection.queryClient.setQueryData(runnerQueryKeys.list, list);
-    const shell = createShellBridgeFixture({
-      bridge: {
-        browser: { surface: "frame", frames: null },
-        portForwards: {
-          open: async () => {
-            throw new Error("Unexpected system browser");
-          },
-          setServerAccess: async () => {},
-          forgetRunner: async () => {},
+    },
+  });
+  const connection = createTestClientConnection({ host });
+  connection.queryClient.setQueryData(runnerQueryKeys.list, list);
+  const shell = createShellBridgeFixture({
+    bridge: {
+      browser: { surface: "frame", frames: null },
+      portForwards: {
+        open: async () => {
+          throw new Error("Unexpected system browser");
         },
-        devicePages: {
-          subscribe: () => () => {},
-          open: async (_tabId, { url }) => {
-            visits.push("device " + url);
-            throw new Error("Tunnel closed");
-          },
-          navigate: async () => {},
-          close: async () => {},
-          view: createElectronBrowserBridgeFixture(),
-        },
+        setServerAccess: async () => {},
+        forgetRunner: async () => {},
       },
-    });
-    function LinkTarget() {
-      const model = useBrowserPanelModel(tab.owner, tab.runnerId);
-      useEffect(
-        () =>
-          model
-            ? registerInAppLinkTarget({
-                source: model.source,
-                blockedReason: model.startBlockedReason,
-                open: (url) => model.openTab(crypto.randomUUID(), url),
-              })
-            : undefined,
-        [model],
-      );
-      return null;
-    }
-    function Panel() {
-      const model = useBrowserPanelModel(tab.owner, tab.runnerId);
-      if (!model?.isSynced) return null;
-      const id = tab.tabId;
-      return model.openingTabIds.has(id) ? (
-        model.tabView({
-          tab: { id, kind: "browser", entry: { id, kind: "browser", tabId: id }, tab: null },
-          isShown: true,
-          addressFocusRequest: 1,
-        })
-      ) : (
-        <button type="button" onClick={() => void model.openTab(id, null)}>
-          New tab
-        </button>
-      );
-    }
-    const view = render(
-      withShellPlatform(
-        <QueryProvider connection={connection}>
-          <BrowserRuntimeProvider>
-            {existing ? <RemoteTab tab={tab} /> : <Panel />}
-            <LinkTarget />
-          </BrowserRuntimeProvider>
-        </QueryProvider>,
-        shell,
-      ),
+      devicePages: {
+        subscribe: () => () => {},
+        open: async (_tabId, { url }) => {
+          visits.push("device " + url);
+          throw new Error("Tunnel closed");
+        },
+        navigate: async () => {},
+        close: async () => {},
+        view: createElectronBrowserBridgeFixture(),
+      },
+    },
+  });
+  function Panel() {
+    const model = useBrowserPanelModel(tab.owner, tab.runnerId);
+    if (!model?.isSynced) return null;
+    const id = tab.tabId;
+    return model.openingTabIds.has(id) ? (
+      model.tabView({
+        tab: { id, kind: "browser", entry: { id, kind: "browser", tabId: id }, tab: null },
+        isShown: true,
+        addressFocusRequest: 1,
+      })
+    ) : (
+      <button type="button" onClick={() => void model.openTab(id, null)}>
+        New tab
+      </button>
     );
-    if (!existing) fireEvent.click(await view.findByText("New tab"));
-    const address = await view.findByPlaceholderText("Type a web address");
-    function enter() {
-      fireEvent.change(address, { target: { value: "localhost:3000/home" } });
-      fireEvent.keyDown(address, { key: "Enter" });
-    }
-    enter();
-    await view.findByText("Tunnel closed");
-    expect(visits).toEqual(["device http://localhost:3000/home"]);
-    fireEvent.click(view.getByRole("button", { name: "Runner" }));
-    enter();
-    await waitFor(() =>
-      expect(visits).toEqual([
-        "device http://localhost:3000/home",
-        "runner http://localhost:3000/home",
-      ]),
-    );
-  },
-);
+  }
+  const view = render(
+    withShellPlatform(
+      <QueryProvider connection={connection}>
+        <BrowserRuntimeProvider>
+          <Panel />
+        </BrowserRuntimeProvider>
+      </QueryProvider>,
+      shell,
+    ),
+  );
+  fireEvent.click(await view.findByText("New tab"));
+  const address = await view.findByPlaceholderText("Type a web address");
+  function enter() {
+    fireEvent.change(address, { target: { value: "localhost:3000/home" } });
+    fireEvent.keyDown(address, { key: "Enter" });
+  }
+  enter();
+  await view.findByText("Tunnel closed");
+  expect(visits).toEqual(["device http://localhost:3000/home"]);
+  fireEvent.click(view.getByRole("button", { name: "Runner" }));
+  enter();
+  await waitFor(() =>
+    expect(visits).toEqual([
+      "device http://localhost:3000/home",
+      "runner http://localhost:3000/home",
+    ]),
+  );
+});

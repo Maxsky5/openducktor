@@ -97,14 +97,17 @@ export const pageReplacement = (
 export function LoadErrorView({
   error,
   reload,
+  openExternal,
 }: {
   error: NonNullable<BrowserTabSummary["error"]>;
   reload: () => Promise<void>;
+  /** Opens the page in the system browser, when its URL alone does not find it. */
+  openExternal?: () => Promise<void>;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const { openExternalUrl } = useShellPlatform();
   const openSite = () => {
-    void openExternalUrl(error.url).catch(
+    void (openExternal?.() ?? openExternalUrl(error.url)).catch(
       reportBrowserFailure("Could not open the page in the browser"),
     );
   };

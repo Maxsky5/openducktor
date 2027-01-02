@@ -3,12 +3,11 @@ import { EventEmitter, once } from "node:events";
 import { connect, type Socket } from "node:net";
 import { PassThrough } from "node:stream";
 import type { DevicePageEvent, PortForwardInput } from "@openducktor/contracts";
-import { Effect } from "effect";
 import type { DevicePreviewCommand } from "../../shared/electron-bridge-contract";
 import { createDevicePreviews, type PreviewWindow } from "./device-preview";
 import {
   createEngineHarness,
-  FakeGuest,
+  type FakeGuest,
   TAB_ID,
   WORKSPACE_ID,
 } from "./electron-browser-engine.test-support";
@@ -42,21 +41,15 @@ afterEach(() => {
 });
 
 const createHarness = (prepare: () => Promise<void> = async () => {}) => {
-  const pages = new Map<string, { page: FakeGuest; partition: string }>();
+  // The real engine, so a page ends with the events of Electron and in the same order.
+  const { engine, viewPort } = createEngineHarness();
+  const pages = () => viewPort.views.map(({ page }) => page);
   const window = new FakeWindow();
   const proxyPorts: number[] = [];
   const connections: { port: number; stream: PassThrough }[] = [];
-  const session = createEngineHarness().workspaceSession;
   let access: AbortController | null = null;
   const previews = createDevicePreviews(
-    {
-      addPreview: ({ tabId, partition }) => {
-        const page = new FakeGuest(pages.size, session);
-        pages.set(tabId, { page, partition });
-        return page;
-      },
-      closeTab: (tabId) => Effect.sync(() => pages.get(tabId)?.page.destroy()),
-    },
+    engine,
     {
       preview: (_input, lifetime) => {
         access = lifetime;
@@ -83,7 +76,7 @@ const createHarness = (prepare: () => Promise<void> = async () => {}) => {
     run,
     open: () => run({ type: "open", tabId: TAB_ID, input: INPUT }),
     revokeRunner: () => access?.abort(),
-    livePages: () => [...pages.values()].filter(({ page }) => !page.destroyed).length,
+    livePages: () => pages().filter((page) => !page.destroyed).length,
   };
 };
 
@@ -113,7 +106,7 @@ const proxyRefuses = async (proxyPort: number): Promise<boolean> => {
 test("a page reaches the port of its runner, and the close of its tab ends the tunnel", async () => {
   const { open, run, proxyPorts, connections, pages, window } = createHarness();
   await open();
-  expect(pages.get(TAB_ID)?.page.loaded).toEqual([INPUT.url]);
+  expect(pages()[0]?.loaded).toEqual([INPUT.url]);
   const socket = await connectThroughProxy(proxyPorts[0]!);
   socket.write("hello");
   expect(String((await once(socket, "data"))[0])).toBe("hello");
@@ -121,12 +114,12 @@ test("a page reaches the port of its runner, and the close of its tab ends the t
 
   // Another window cannot end the page.
   await run({ type: "close", tabId: TAB_ID }, new FakeWindow());
-  expect(pages.get(TAB_ID)?.page.destroyed).toBe(false);
+  expect(pages()[0]?.destroyed).toBe(false);
 
   const closed = once(socket, "close");
   await run({ type: "close", tabId: TAB_ID });
   await closed;
-  expect(pages.get(TAB_ID)?.page.destroyed).toBe(true);
+  expect(pages()[0]?.destroyed).toBe(true);
   expect(connections[0]?.stream.destroyed).toBe(true);
   expect(window.sent.at(-1)).toEqual({ tabId: TAB_ID, page: null });
   expect(await proxyRefuses(proxyPorts[0]!)).toBe(true);
@@ -135,20 +128,21 @@ test("a page reaches the port of its runner, and the close of its tab ends the t
 test("a page that another page opens shares its session, and the last page ends the tunnel", async () => {
   const { open, run, proxyPorts, pages, window, livePages } = createHarness();
   await open();
-  const opener = pages.get(TAB_ID)!;
-  expect(openWindow(opener.page, "http://0.0.0.0:3000/next")).toEqual({ action: "deny" });
-  openWindow(opener.page, "file:///etc/passwd");
-  expect(pages.size).toBe(2);
-  const [popupId, popup] = [...pages].at(-1)!;
-  expect(popup.partition).toBe(opener.partition);
-  expect(popup.page.loaded).toEqual(["http://127.0.0.1:3000/next"]);
-  expect(window.sent.find(({ tabId }) => tabId === popupId)?.openerTabId).toBe(TAB_ID);
+  const opener = pages()[0]!;
+  expect(openWindow(opener, "http://0.0.0.0:3000/next")).toEqual({ action: "deny" });
+  openWindow(opener, "file:///etc/passwd");
+  expect(pages()).toHaveLength(2);
+  const popup = pages()[1]!;
+  expect(popup.session).toBe(opener.session);
+  expect(popup.loaded).toEqual(["http://127.0.0.1:3000/next"]);
+  const popupId = window.sent.find(({ openerTabId }) => openerTabId === TAB_ID)?.tabId;
 
   await run({ type: "close", tabId: TAB_ID });
   expect(livePages()).toBe(1);
   expect(await proxyRefuses(proxyPorts[0]!)).toBe(false);
   // The page closes itself, such as after a sign-in.
-  popup.page.destroy();
+  popup.destroy();
+  expect(window.sent.at(-1)).toEqual({ tabId: popupId!, page: null });
   expect(await proxyRefuses(proxyPorts[0]!)).toBe(true);
 });
 
@@ -159,7 +153,7 @@ test.each([
 ])("all pages and the tunnel end when $name", async ({ end }) => {
   const { open, proxyPorts, pages, window, livePages, revokeRunner } = createHarness();
   await open();
-  openWindow(pages.get(TAB_ID)!.page, "http://localhost:3000/next");
+  openWindow(pages()[0]!, "http://localhost:3000/next");
   expect(livePages()).toBe(2);
   if (end === "revoke") revokeRunner();
   else window.emit(end);
@@ -181,14 +175,14 @@ test("a tab that closes while its tunnel starts never gets a page", async () => 
   await run({ type: "close", tabId: TAB_ID });
   ready.resolve();
   await expect(opened).rejects.toThrow("vps");
-  expect(pages.size).toBe(0);
+  expect(pages()).toEqual([]);
   expect(await proxyRefuses(proxyPorts[0]!)).toBe(true);
 });
 
 test("a page reports each change of its state once", async () => {
   const { open, pages, window } = createHarness();
   await open();
-  const { page } = pages.get(TAB_ID)!;
+  const page = pages()[0]!;
   page.title = "Dev app";
   page.emit("did-start-loading");
   page.emit("did-start-navigation", { isMainFrame: false, isSameDocument: false });
