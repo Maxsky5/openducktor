@@ -52,7 +52,10 @@ export function SessionLoaders(): ReactElement | null {
     reloadSessionReadModel,
     getSessionFault,
   } = useAgentSessionReadModelStateContext(target.identity.runnerId);
-  const load = { session, runtimeReadinessState: interaction.runtimeReadiness.state };
+  const load = {
+    session: interaction.awaitsReopen ? null : session,
+    runtimeReadinessState: interaction.runtimeReadiness.state,
+  };
   useSelectedSessionHistoryLoad(load);
   const contextError = useSelectedSessionContextLoad(
     target.readOnly || target.worktreeUnavailable ? { ...load, session: null } : load,

@@ -272,7 +272,7 @@ export const createClaudeAgentSdkSession = async ({
     }
     session.summary.status = isContinuation ? "running" : "idle";
     // Restoring an idle session must not move its activity time in the session list.
-    if (!isNewLaunch && !isContinuation) return session.summary;
+    if ((!isNewLaunch || sessionInput.reopens) && !isContinuation) return session.summary;
     const timestamp = now();
     if (isContinuation) {
       emit(session, {

@@ -1,4 +1,4 @@
-import { TASK_CLOSED_STATE, type WorkspaceRef } from "@openducktor/contracts";
+import { SIDE_CHAT_TITLE, TASK_CLOSED_STATE, type WorkspaceRef } from "@openducktor/contracts";
 import { and, eq, inArray, isNotNull, isNull, sql, max, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { hasSameAgentSessionIdentity as same } from "../../domain/agent-session-identity";
@@ -167,7 +167,7 @@ const insertOwner = (tx: HostDatabaseSession, input: Parameters<SideChatStorePor
     return {
       taskId: parent.taskId,
       taskRole: parent.role,
-      taskTitle: input.subagent?.title ?? "Side chat",
+      taskTitle: input.subagent?.title ?? SIDE_CHAT_TITLE,
     };
   });
 

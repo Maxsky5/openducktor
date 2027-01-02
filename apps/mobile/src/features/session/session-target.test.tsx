@@ -39,6 +39,7 @@ test("a feedback sheet can read an image on the session runner without a checkou
             canInteract: false,
             blockedReason: "Read-only session",
             settling: false,
+            awaitsReopen: false,
             reasonShown: false,
             runtimeReadiness: {
               state: "ready",

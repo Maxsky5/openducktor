@@ -585,6 +585,8 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
   definitions.availableRuntimeDefinitions = [CLAUDE_RUNTIME_DESCRIPTOR];
   const model = { providerId: "claude", modelId: "claude-haiku-5-5", variant: "low" };
   entry.selectedModel = { ...model, runtimeKind: "claude" };
+  // A chat that took a message. The test below covers a chat without one.
+  entry.updatedAt = entry.createdAt + 1;
   const coldSession = {
     ...session,
     historyLoadState: "not_requested" as const,
@@ -684,6 +686,52 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
     await act(async () => preparation.resolve());
     view.unmount();
     context.mockRestore();
+  }
+});
+
+test("a chat without a message reads its history, context, and todos only after its start", async () => {
+  const { Harness, connection, workspace, entry, session, store, definitions, operations } =
+    createPresentationScenario("claude");
+  definitions.runtimeDefinitions = [CLAUDE_RUNTIME_DESCRIPTOR];
+  definitions.availableRuntimeDefinitions = [CLAUDE_RUNTIME_DESCRIPTOR];
+  const coldSession = {
+    ...session,
+    historyLoadState: "not_requested" as const,
+    contextUsage: null,
+    livePresence: "unobserved" as const,
+  };
+  store.replaceSession(coldSession);
+  const started = Promise.withResolvers<void>();
+  const start = mock(async () => {
+    await started.promise;
+    return preparedChatClient(entry, coldSession).workspaceSessionStart();
+  });
+  connection.host.client.workspaceSessionStart = start;
+  const loadAgentSessionHistory = mock(async () => null);
+  const reads = [
+    loadAgentSessionHistory,
+    spyOn(operations, "loadAgentSessionContext"),
+    spyOn(operations, "readSessionTodos"),
+  ];
+  const view = render(
+    <Harness>
+      <AgentSessionHistoryLoadContext value={{ loadAgentSessionHistory }}>
+        <SessionViewContext value={{ id: entry.id, isActive: true }}>
+          <TestChat isActive workspace={workspace} record={entry} />
+        </SessionViewContext>
+      </AgentSessionHistoryLoadContext>
+    </Harness>,
+  );
+  try {
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    for (const read of reads) expect(read).not.toHaveBeenCalled();
+    await act(async () => started.resolve());
+    await waitFor(() => {
+      for (const read of reads) expect(read).toHaveBeenCalled();
+    });
+  } finally {
+    await act(async () => started.resolve());
+    view.unmount();
   }
 });
 

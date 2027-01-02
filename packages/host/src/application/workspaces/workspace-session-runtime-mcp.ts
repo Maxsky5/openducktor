@@ -1,4 +1,8 @@
-import type { AgentSessionControlSummary, WorkspaceSession } from "@openducktor/contracts";
+import {
+  type AgentSessionControlSummary,
+  isUnusedWorkspaceSession,
+  type WorkspaceSession,
+} from "@openducktor/contracts";
 import { isSameSelection } from "@openducktor/core";
 import { Effect } from "effect";
 import type {
@@ -69,6 +73,7 @@ export const buildPreparedWorkspaceResume = <
         ...prepared,
         mcpPlan: resolvedMcp?.plan,
         preLaunchMcpNotices: resolvedMcp?.notices,
+        ...(known && isUnusedWorkspaceSession(known.session) && { hasNoMessages: true as const }),
       },
       save: (summary: AgentSessionControlSummary) =>
         Effect.gen(function* () {

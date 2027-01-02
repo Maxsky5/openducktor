@@ -173,7 +173,7 @@ function useWorkspaceSessionChatSurface({
     canPrepare,
     isActive,
   );
-  const { isStarting, isStartupPending, pendingFirstMessage } = actions;
+  const { isStarting, awaitsReopen, isStartupPending, pendingFirstMessage } = actions;
   const recordsError = readModel.workspaceSessionRecordsError;
   const fault = readModel.getSessionFault(identity);
   const chatState = useMemo(
@@ -200,7 +200,7 @@ function useWorkspaceSessionChatSurface({
   const runtimeData = useSessionRuntimeData({
     workspaceId: workspace.workspaceId,
     selectedSession:
-      identity && !isStarting
+      identity && !isStarting && !awaitsReopen
         ? {
             identity,
             runtimeProfileId: record.runtimeProfileId,
@@ -233,11 +233,11 @@ function useWorkspaceSessionChatSurface({
   });
   const { catalog: modelCatalog, error: catalogError } = modelTarget;
   useSelectedSessionHistoryLoad({
-    session: activeSession,
+    session: awaitsReopen ? null : activeSession,
     runtimeReadinessState: runtimeReadiness.state,
   });
   const contextError = useSelectedSessionContextLoad({
-    session: isStarting ? null : activeSession,
+    session: isStarting || awaitsReopen ? null : activeSession,
     runtimeReadinessState: runtimeReadiness.state,
   });
   const picker = useWorkspaceSessionModelPicker(workspace.workspaceId, modelTarget);

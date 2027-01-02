@@ -6,7 +6,11 @@ import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/s
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { SelectedSessionRuntimeData } from "@openducktor/frontend-core/types/selected-session-runtime-data";
 import { useMemo } from "react";
-import { useSessionRuntimeReadiness, useSessionTarget } from "./session-target";
+import {
+  useSessionAwaitsReopen,
+  useSessionRuntimeReadiness,
+  useSessionTarget,
+} from "./session-target";
 import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 
 type RuntimeDataInput = {
@@ -32,6 +36,7 @@ const selectRuntimeDataInput = (session: AgentSessionState | null): RuntimeDataI
 export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
   const target = useSessionTarget();
   const runtimeReadiness = useSessionRuntimeReadiness();
+  const awaitsReopen = useSessionAwaitsReopen();
   const { allRuntimeDefinitions: runtimeDefinitions, loadRepoRuntimeCatalog } =
     useRuntimeAvailabilityContext(target.identity.runnerId);
   const { readSessionTodos } = useAgentOperationsContext();
@@ -52,7 +57,7 @@ export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
     target.sessionAssociation,
   ]);
   return useSessionRuntimeData({
-    enabled: !target.worktreeUnavailable,
+    enabled: !target.worktreeUnavailable && !awaitsReopen,
     workspaceId: target.workspace.workspaceId,
     selectedSession,
     sessionState: input.awaitingKickoff,

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   customAgentRoleInputSchema,
+  isUnusedWorkspaceSession,
+  SIDE_CHAT_TITLE,
+  type WorkspaceSession,
   workspaceSessionExecutionTargetSchema,
   workspaceSessionReadDirectory,
   workspaceSessionSchema,
@@ -179,5 +182,16 @@ describe("Workspace Session contracts", () => {
     expect(
       customAgentRoleInputSchema.safeParse({ name: " ", systemPrompt: "prompt" }).success,
     ).toBe(false);
+  });
+
+  test("a started session is unused until it takes a message", () => {
+    const isUnused = (change: Partial<WorkspaceSession>) =>
+      isUnusedWorkspaceSession(workspaceSessionSchema.parse({ ...session(), ...change }));
+    expect(isUnused({})).toBe(true);
+    expect(isUnused({ updatedAt: 2 })).toBe(false);
+    expect(isUnused({ externalSessionId: null })).toBe(false);
+    // These sessions can hold the messages of another conversation.
+    expect(isUnused({ manualTitle: "Notes (fork)" })).toBe(false);
+    expect(isUnused({ generatedTitle: SIDE_CHAT_TITLE })).toBe(false);
   });
 });

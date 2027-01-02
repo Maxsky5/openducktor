@@ -184,7 +184,10 @@ export type StartAgentSessionInput = RuntimeWorkingDirectoryRef &
     mcpPlan?: AgentSessionMcpLaunchPlan | undefined;
   };
 
-export type ResumeAgentSessionInput = PolicyBoundSessionControlRef;
+export type ResumeAgentSessionInput = PolicyBoundSessionControlRef & {
+  /** The session took no message, so a runtime that saved nothing starts it again with its ID. */
+  hasNoMessages?: true | undefined;
+};
 
 export type ContinueInterruptedAgentTurnInput = PolicyBoundSessionControlRef;
 

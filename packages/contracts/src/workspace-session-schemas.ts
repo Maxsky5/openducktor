@@ -187,6 +187,21 @@ export const workspaceSessionReadDirectory = ({
     ? null
     : executionTarget.workingDirectory;
 
+/** The title of a side chat until its first message names it. */
+export const SIDE_CHAT_TITLE = "Side chat";
+
+/**
+ * Whether a started session took no message and has no messages of another conversation. Each
+ * accepted message moves `updatedAt`. A fork, a subagent, and an import have a manual title, and a
+ * side chat has its own first title. A session that the user renamed counts as used.
+ */
+export const isUnusedWorkspaceSession = (session: WorkspaceSession): boolean =>
+  session.externalSessionId !== null &&
+  session.updatedAt === session.createdAt &&
+  session.handoff === undefined &&
+  session.manualTitle === null &&
+  session.generatedTitle !== SIDE_CHAT_TITLE;
+
 /** The branch of a session that works in a worktree. Null in the repository root or detached. */
 export const workspaceSessionWorktreeBranch = ({
   executionTarget,

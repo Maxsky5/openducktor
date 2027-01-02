@@ -49,6 +49,7 @@ import type {
   AgentSessionControlAdapterPort,
   AgentSessionControlContinueInterruptedTurnInput,
   AgentSessionMcpStartOptions,
+  AgentSessionResumeOptions,
   AgentSessionSendOptions,
   AgentSessionTitleUpdateOutcome,
   ApprovalReplyOptions,
@@ -235,6 +236,7 @@ export type AgentSessionLiveStateService = {
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly resumeSession: (
     input: WithRuntimeSessionScope<AgentSessionControlResumeInput> &
+      AgentSessionResumeOptions &
       AgentWorkStartOptions &
       AgentSessionLiveMcpLaunchOptions,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;

@@ -12,6 +12,7 @@ import type {
 import type { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
 import type { AcceptedUserInput } from "../../domain/workspace-sessions/workspace-session-title";
+import type { AgentSessionResumeOptions } from "../../ports/agent-session-live-adapter-port";
 import type { AgentSessionLiveMcpLaunchOptions } from "./agent-session-live-state-service.types";
 
 export type ScopedAgentSessionRef = AgentSessionLiveRef & {
@@ -22,7 +23,9 @@ export type ScopedAgentSessionRef = AgentSessionLiveRef & {
 export type AgentSessionSendContent = Omit<AgentSessionControlSendInput, "delivery">;
 
 type PreparedSessionResume = {
-  input: AgentSessionControlResumeInput & AgentSessionLiveMcpLaunchOptions;
+  input: AgentSessionControlResumeInput &
+    AgentSessionResumeOptions &
+    AgentSessionLiveMcpLaunchOptions;
   save(summary: AgentSessionControlSummary): Effect.Effect<void, HostError>;
   saveContinued?: () => Effect.Effect<void, HostError>;
 };

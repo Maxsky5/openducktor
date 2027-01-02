@@ -144,9 +144,15 @@ const resumeInputSchema = z.object({
   ...agentSessionControlResumeInputSchema.shape,
   delegation: subagentActivationSchema.optional(),
   sessionScope: runtimeSessionScopeSchema,
+  /** The session took no message, so a runtime that saved nothing starts it again with its ID. */
+  hasNoMessages: z.literal(true).optional(),
   ...mcpLaunchFields,
 });
-const { resumeMode: _resumeMode, ...continueInputFields } = resumeInputSchema.shape;
+const {
+  resumeMode: _resumeMode,
+  hasNoMessages: _hasNoMessages,
+  ...continueInputFields
+} = resumeInputSchema.shape;
 const sendInputSchema = z.object({
   ...agentSessionControlSendInputSchema.shape,
   notice: z.literal(true).optional(),
