@@ -35,6 +35,20 @@ export const rebaseSettingsDraft = (
       (rule) => autopilotRuleKey(rule.workflowId, rule.eventId),
     ),
   };
+  result.workspaces = Object.fromEntries(
+    Object.entries(result.workspaces).map(([id, workspace]) => {
+      const before = baseline.workspaces[id]?.actions.items;
+      const edited = draft.workspaces[id]?.actions.items;
+      if (!before || !edited || jsonValuesEqual(before, edited)) return [id, workspace];
+      // The draft keeps its list and order. It also takes the actions that were added since it opened,
+      // such as an action that a runner gave to the workspace, so its save does not delete them.
+      const known = new Set([...before, ...edited].map((action) => action.id));
+      const added = fresh.workspaces[id]?.actions.items.filter((action) => !known.has(action.id));
+      if (!added?.length) return [id, workspace];
+      const { actions } = workspace;
+      return [id, { ...workspace, actions: { ...actions, items: [...edited, ...added] } }];
+    }),
+  );
   return result;
 };
 

@@ -1,8 +1,18 @@
 import { expect, mock, test } from "bun:test";
+import { effectiveRepoConfigSchema } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  TEST_RUNNER_ID,
+  testTwoRunnerWorkspace,
+  testWorkspaceRecordCheckouts,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
+import {
+  createRepoSettingsConfigFixture,
+  createSettingsSnapshotFixture,
+} from "@/test-utils/shared-test-fixtures";
 import { settingsReview } from "./repository-sharing/repository-sharing-test-harness";
 import { SettingsCheckoutOverrides } from "./settings-checkout-overrides";
 
@@ -31,7 +41,12 @@ test("edits only one runner variable and keeps empty and inherited values distin
   });
   const view = render(
     <QueryProvider connection={connection}>
-      <SettingsCheckoutOverrides review={review} runnerName="Lab" disabled={false} />
+      <SettingsCheckoutOverrides
+        review={review}
+        workspace={{ checkouts: testWorkspaceRecordCheckouts() }}
+        runnerName="Lab"
+        disabled={false}
+      />
     </QueryProvider>,
   );
   try {
@@ -100,7 +115,10 @@ const keptAction = (id: string) => ({
   waitBeforeAgentStart: false,
 });
 
-const renderKeptValues = (client: Partial<HostClient> = {}) => {
+const renderKeptValues = (
+  client: Partial<HostClient> = {},
+  checkouts = testWorkspaceRecordCheckouts(),
+) => {
   const shared = keptAction("shared");
   const items = ["setup", "test", "lint"].map(keptAction);
   const review = settingsReview(
@@ -108,6 +126,7 @@ const renderKeptValues = (client: Partial<HostClient> = {}) => {
     {
       local: {
         actions: items.map((action, position) => ({ position, action })),
+        defaultActionId: "setup",
         beforeWorktreeRemoval: ["make clean"],
         worktreeCopyPaths: [],
       },
@@ -137,7 +156,12 @@ const renderKeptValues = (client: Partial<HostClient> = {}) => {
   });
   const view = render(
     <QueryProvider connection={connection}>
-      <SettingsCheckoutOverrides review={review} runnerName="Lab" disabled={false} />
+      <SettingsCheckoutOverrides
+        review={review}
+        workspace={{ checkouts }}
+        runnerName="Lab"
+        disabled={false}
+      />
     </QueryProvider>,
   );
   const press = async (name: string) => {
@@ -182,6 +206,58 @@ test("deletes, moves, and sets the default of the actions that an upgrade kept",
     expect(saved()?.checkout?.overrides).toEqual({
       local: { beforeWorktreeRemoval: { type: "clear" } },
     });
+  } finally {
+    await dispose();
+  }
+});
+
+test("moves an action of one runner to the workspace before it becomes the default", async () => {
+  const last = keptAction("last");
+  const actions = { items: [last], defaultActionId: null };
+  const workspace = { ...createRepoSettingsConfigFixture("repo", "/repo"), actions };
+  const { save, press, dispose } = renderKeptValues(
+    {
+      workspaceGetRepoConfig: async () =>
+        effectiveRepoConfigSchema.parse({
+          ...workspace,
+          actions: { items: [last], defaultActionId: "last" },
+          blockedSharedSettings: null,
+        }),
+      workspaceGetSettingsSnapshot: async () =>
+        createSettingsSnapshotFixture({ workspaces: { repo: workspace } }),
+    },
+    testTwoRunnerWorkspace().checkouts,
+  );
+  const saved = () => save.mock.calls.map(([snapshot]) => snapshot.workspaces?.repo);
+  try {
+    await screen.findByRole("button", { name: "Use lint on all runners" });
+    // Each runner that trusts the file has its actions.
+    expect(screen.queryByRole("button", { name: "Use shared on all runners" })).toBeNull();
+
+    await press("Use setup on all runners");
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(saved()).toEqual([
+      // "setup" was the default of this runner, so it stays the default.
+      { actions: { items: [last, keptAction("setup")], defaultActionId: "setup" } },
+      {
+        checkout: {
+          runnerId: TEST_RUNNER_ID,
+          expectedRepoPath: "/repo",
+          overrides: { local: { actions: ["test", "lint"] } },
+        },
+      },
+    ]);
+
+    await press("Set lint as default");
+    expect(save).toHaveBeenCalledTimes(2);
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Use and set as default" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(4));
+    expect(saved()[2]?.actions).toEqual({
+      items: [last, keptAction("lint")],
+      defaultActionId: "lint",
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   } finally {
     await dispose();
   }

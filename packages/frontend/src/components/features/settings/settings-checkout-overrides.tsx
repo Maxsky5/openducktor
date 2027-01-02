@@ -3,6 +3,7 @@ import {
   type RepoSharedSettingsReview,
   type SharedSettingTarget,
   type SharedSettingValue,
+  type WorkspaceRecord,
   withSharedSettingFileValue,
 } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -15,6 +16,7 @@ import {
   type ListOverride,
   type SaveOverride,
   useCheckoutListOverride,
+  useRunnerOnlyActions,
   useSaveWorkspaceSetting,
 } from "@openducktor/frontend-core/queries/checkout-overrides";
 import { checkoutSetupError } from "@openducktor/frontend-core/workspaces/checkout-setup";
@@ -22,6 +24,7 @@ import {
   ChevronDown,
   ChevronUp,
   LoaderCircle,
+  Network,
   Pencil,
   Plus,
   RotateCcw,
@@ -97,13 +100,19 @@ function ActionRow({
   disabled,
   save,
   share,
+  defaultUnknown,
   onSetDefault,
+  onGiveToAllRunners,
   onEdit,
 }: Pick<Props, "review" | "disabled" | "save" | "share"> & {
   action: RepoAction;
+  /** True while it is unknown if the other runners have the action. */
+  defaultUnknown: boolean;
   isDefault: boolean;
   source: string | undefined;
   onSetDefault: () => void;
+  /** Null when no other runner needs the action, or each one has it. */
+  onGiveToAllRunners: (() => void) | null;
   onEdit: (button: HTMLButtonElement) => void;
 }) {
   const { id, name } = action;
@@ -140,9 +149,19 @@ function ActionRow({
         <DefaultActionButton
           name={name}
           isDefault={isDefault}
-          disabled={disabled}
+          disabled={disabled || defaultUnknown}
           onSelect={onSetDefault}
         />
+        {onGiveToAllRunners && (
+          <RowButton
+            label={`Use ${name} on all runners`}
+            tooltip="Use on all runners"
+            disabled={disabled}
+            onClick={onGiveToAllRunners}
+          >
+            <Network />
+          </RowButton>
+        )}
         {kept && !overridden && (
           <RepositoryControl
             status="local"
@@ -192,6 +211,8 @@ export function ActionOverrides({
   actions,
   defaultActionId,
   setDefault,
+  giveToAllRunners,
+  runnerOnly,
   caption,
   review,
   save,
@@ -205,9 +226,13 @@ export function ActionOverrides({
   actions: readonly RepoAction[];
   defaultActionId: string | null;
   setDefault: (id: string) => void;
+  /** Moves an action that only this runner has to the workspace. */
+  giveToAllRunners: (action: RepoAction, asDefault: boolean, done?: () => void) => void;
+  runnerOnly: ReturnType<typeof useRunnerOnlyActions>;
 }) {
   const { trigger, onCloseAutoFocus } = useSettingsDialogFocus();
   const { editor, show, close } = useSettingsEditor<RepoAction | null>();
+  const nextDefault = useSettingsEditor<RepoAction>();
   const open = (button: HTMLButtonElement, action: RepoAction | null) => {
     trigger.current = button;
     mutation.reset();
@@ -249,12 +274,36 @@ export function ActionOverrides({
                 disabled={disabled}
                 save={save}
                 share={share}
-                onSetDefault={() => setDefault(action.id)}
+                defaultUnknown={runnerOnly.unknown}
+                onSetDefault={() => {
+                  if (!runnerOnly.isRunnerOnly(action.id)) return setDefault(action.id);
+                  mutation.reset();
+                  nextDefault.show(action);
+                }}
+                onGiveToAllRunners={
+                  runnerOnly.isRunnerOnly(action.id) ? () => giveToAllRunners(action, false) : null
+                }
                 onEdit={(button) => open(button, action)}
               />
             ))}
           </ul>
         </TooltipProvider>
+      )}
+      {nextDefault.editor && (
+        <UseOnAllRunnersDialog
+          key={nextDefault.editor.key}
+          open={nextDefault.editor.open}
+          action={nextDefault.editor.value}
+          runnerName={runnerName}
+          pending={mutation.isPending}
+          disabled={disabled}
+          error={error}
+          onClose={() => {
+            mutation.reset();
+            nextDefault.close();
+          }}
+          onSubmit={(action) => giveToAllRunners(action, true, nextDefault.close)}
+        />
       )}
       {editor && (
         <RepoActionDialog
@@ -281,6 +330,51 @@ export function ActionOverrides({
         />
       )}
     </section>
+  );
+}
+
+/** Asks to give an action to each runner before it becomes the default of the workspace. */
+function UseOnAllRunnersDialog({
+  open,
+  action,
+  runnerName,
+  pending,
+  disabled,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  open: boolean;
+  action: RepoAction;
+  runnerName: string | undefined;
+  pending: boolean;
+  disabled: boolean;
+  error: string | undefined;
+  onClose: () => void;
+  onSubmit: (action: RepoAction) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && !pending && onClose()}>
+      <SettingsDialogForm
+        title={`Use ${action.name} on all runners?`}
+        description={`The default action applies to every runner of the workspace. Only ${runnerName ?? "this runner"} has this action.`}
+        className="max-w-lg"
+        pending={pending}
+        disabled={disabled}
+        error={error}
+        submitLabel="Use and set as default"
+        onSubmit={() => onSubmit(action)}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <RepoActionSummary action={action} isDefault={false} />
+        </div>
+        {action.runOnWorktreeCreate && (
+          <p className="text-sm text-muted-foreground">
+            It will also run on each runner when a worktree is created.
+          </p>
+        )}
+      </SettingsDialogForm>
+    </Dialog>
   );
 }
 
@@ -431,15 +525,18 @@ export function ListField({
 /** The edits of the values that a runner keeps. Each edit saves at once, outside the Settings draft. */
 export function useCheckoutEdits({
   review,
+  workspace,
   runnerName,
   disabled,
   unavailable,
 }: {
   review: RepoSharedSettingsReview;
+  workspace: Pick<WorkspaceRecord, "checkouts">;
   runnerName: string | undefined;
   disabled: boolean;
   unavailable?: string | undefined;
 }) {
+  const runnerOnly = useRunnerOnlyActions(review, workspace);
   const edit = useSaveWorkspaceSetting(checkoutValuesMutationKey);
   const sharing = useShareKeptValue(review);
   const { runnerId, workspaceId, repoPath } = review;
@@ -448,7 +545,7 @@ export function useCheckoutEdits({
     ? checkoutSetupError(edit.error)
     : sharing.error
       ? errorMessage(sharing.error)
-      : undefined;
+      : (runnerOnly.error?.message ?? undefined);
   const save: SaveOverride = (overrides, onSuccess) => {
     sharing.reset();
     edit.mutate(
@@ -459,6 +556,14 @@ export function useCheckoutEdits({
   return {
     saveError,
     setDefault: (defaultActionId: string) => edit.mutate({ workspaceId, defaultActionId }),
+    giveToAllRunners: (action: RepoAction, asDefault: boolean, onSuccess?: () => void) => {
+      sharing.reset();
+      edit.mutate(
+        { scope: { runnerId, workspaceId, repoPath }, move: { review, action, asDefault } },
+        onSuccess ? { onSuccess } : undefined,
+      );
+    },
+    runnerOnly,
     values: {
       review,
       disabled,
@@ -474,7 +579,7 @@ export function useCheckoutEdits({
 
 export function SettingsCheckoutOverrides(props: Parameters<typeof useCheckoutEdits>[0]) {
   const { review, runnerName, unavailable } = props;
-  const { saveError, setDefault, values } = useCheckoutEdits(props);
+  const { saveError, setDefault, giveToAllRunners, runnerOnly, values } = useCheckoutEdits(props);
   const { actions } = review.effective;
   return (
     <section className="grid min-w-0 gap-1 border-t border-border pt-3">
@@ -489,6 +594,8 @@ export function SettingsCheckoutOverrides(props: Parameters<typeof useCheckoutEd
           actions={actions.items}
           defaultActionId={actions.defaultActionId}
           setDefault={setDefault}
+          giveToAllRunners={giveToAllRunners}
+          runnerOnly={runnerOnly}
         />
         <ListField {...values} name="beforeWorktreeRemoval" />
         <ListField {...values} name="worktreeCopyPaths" />

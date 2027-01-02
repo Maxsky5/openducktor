@@ -45,6 +45,35 @@ test("refreshes model choices without saving over another profile or losing loca
   });
 });
 
+test("an unsaved action edit keeps an action that a runner gave to the workspace", () => {
+  const action = (id: string, name = id) => ({
+    id,
+    name,
+    icon: "play" as const,
+    command: `run ${id}`,
+    runOnWorktreeCreate: false,
+    waitBeforeAgentStart: false,
+  });
+  const withActions = (...items: ReturnType<typeof action>[]) =>
+    createSettingsSnapshotFixture({
+      workspaces: {
+        repo: {
+          ...createRepoSettingsConfigFixture("repo", "/repo"),
+          actions: { items, defaultActionId: null },
+        },
+      },
+    });
+  const rebased = rebaseSettingsDraft(
+    withActions(action("dev"), action("old")),
+    withActions(action("dev", "Renamed")),
+    withActions(action("dev"), action("old"), action("moved")),
+  );
+  expect(rebased.workspaces.repo?.actions.items).toEqual([
+    action("dev", "Renamed"),
+    action("moved"),
+  ]);
+});
+
 test("keeps edits of a removed workspace by ID while refreshing saved fields", () => {
   const baseline = createSettingsSnapshotFixture({
     workspaces: {

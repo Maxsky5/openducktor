@@ -2,6 +2,7 @@ import {
   type MachineEdits,
   type RepoAction,
   type RepoSharedSettingsReview,
+  type WorkspaceRecord,
   repoActionSchema,
 } from "@openducktor/contracts";
 import {
@@ -10,6 +11,7 @@ import {
   type ListOverride,
   type SaveOverride,
   useCheckoutListOverride,
+  useRunnerOnlyActions,
   useSaveWorkspaceSetting,
 } from "@openducktor/frontend-core/queries/checkout-overrides";
 import { checkoutSetupError } from "@openducktor/frontend-core/workspaces/checkout-setup";
@@ -44,6 +46,9 @@ type Controls = {
 type ActionControls = Controls & {
   /** The default action of the workspace, as in the Scripts settings. */
   setDefault: (id: string, done: () => void) => void;
+  /** Moves an action that only this runner has to the workspace. */
+  giveToAllRunners: (action: RepoAction, asDefault: boolean, done: () => void) => void;
+  runnerOnly: ReturnType<typeof useRunnerOnlyActions>;
 };
 
 const listLabels = {
@@ -125,24 +130,50 @@ function OverrideList({
   );
 }
 
+type PlaceControls = Pick<
+  ActionControls,
+  "save" | "setDefault" | "giveToAllRunners" | "runnerOnly" | "disabled" | "review"
+>;
+
 /** The place of an action that the upgrade kept on this runner, and the default choice. */
 function ActionPlace({
-  id,
+  action,
   review,
   disabled,
   save,
   setDefault,
+  giveToAllRunners,
+  runnerOnly,
   done,
-}: Pick<ActionControls, "save" | "setDefault" | "disabled" | "review"> & {
-  id: string;
+}: PlaceControls & {
+  action: RepoAction;
   done: () => void;
 }) {
+  const { id } = action;
   const kept = keptActionEdits(review, id);
   const isDefault = review.effective.actions.defaultActionId === id;
+  const isRunnerOnly = runnerOnly.isRunnerOnly(id);
   const rows = [
-    ...(isDefault
+    ...(isDefault || runnerOnly.unknown
       ? []
-      : [{ title: "Set as default", icon: "star" as const, run: () => setDefault(id, done) }]),
+      : isRunnerOnly
+        ? [
+            {
+              title: "Use on all runners and set as default",
+              icon: "star" as const,
+              run: () => giveToAllRunners(action, true, done),
+            },
+          ]
+        : [{ title: "Set as default", icon: "star" as const, run: () => setDefault(id, done) }]),
+    ...(isRunnerOnly
+      ? [
+          {
+            title: "Use on all runners",
+            icon: "share" as const,
+            run: () => giveToAllRunners(action, false, done),
+          },
+        ]
+      : []),
     ...(kept?.up
       ? [{ title: "Move up", icon: "arrow-up" as const, run: () => save(kept.up!, done) }]
       : []),
@@ -180,15 +211,13 @@ function ActionEditor({
   draft: { initial, action },
   onChange,
   close,
-  disabled,
-  save,
-  review,
-  setDefault,
-}: Pick<ActionControls, "disabled" | "save" | "review" | "setDefault"> & {
+  ...place
+}: PlaceControls & {
   draft: ActionDraft;
   onChange: (action: RepoAction) => void;
   close: () => void;
 }) {
+  const { disabled, save, review } = place;
   const overridden = initial && review.overrides.actions?.some((entry) => entry.id === initial.id);
   const kept = initial && !overridden ? keptActionEdits(review, initial.id) : null;
   const clear: MachineEdits | undefined = overridden
@@ -236,16 +265,7 @@ function ActionEditor({
           />
         ) : null}
       </DividedCard>
-      {initial && (
-        <ActionPlace
-          id={initial.id}
-          review={review}
-          disabled={disabled}
-          save={save}
-          setDefault={setDefault}
-          done={close}
-        />
-      )}
+      {initial && <ActionPlace {...place} action={initial} done={close} />}
       {clear && (
         <ClearSetting
           label={kept ? "Delete" : "Reset"}
@@ -258,7 +278,7 @@ function ActionEditor({
 }
 
 function Actions(props: ActionControls) {
-  const { disabled, review, runnerName, saving, error, save, setDefault, resetError } = props;
+  const { disabled, review, runnerName, saving, error, save, resetError } = props;
   const [draft, setDraft] = useState<ActionDraft | null>(null);
   const checked = repoActionSchema.safeParse(draft?.action);
   const close = () => {
@@ -335,7 +355,9 @@ function Actions(props: ActionControls) {
             disabled={disabled}
             save={save}
             review={review}
-            setDefault={setDefault}
+            setDefault={props.setDefault}
+            giveToAllRunners={props.giveToAllRunners}
+            runnerOnly={props.runnerOnly}
           />
         )}
       </EditorSheet>
@@ -349,7 +371,9 @@ export function RunnerOverrides({
   refreshing,
   runnerName,
   unavailable,
+  workspace,
 }: {
+  workspace: Pick<WorkspaceRecord, "checkouts">;
   runnerName: string | undefined;
   unavailable: string | undefined;
   scope: WorkspaceCheckoutRef;
@@ -357,13 +381,14 @@ export function RunnerOverrides({
   refreshing: boolean;
 }) {
   const edit = useSaveWorkspaceSetting();
+  const runnerOnly = useRunnerOnlyActions(review, workspace);
   const props: Controls = {
     runnerName,
     resetError: edit.reset,
     review,
     disabled: !!unavailable || refreshing || edit.isPending,
     saving: edit.isPending,
-    error: edit.error && checkoutSetupError(edit.error),
+    error: edit.error ? checkoutSetupError(edit.error) : (runnerOnly.error?.message ?? null),
     save: (overrides, onSuccess) => {
       edit.mutate({ scope, overrides }, onSuccess ? { onSuccess } : undefined);
     },
@@ -376,6 +401,10 @@ export function RunnerOverrides({
         setDefault={(defaultActionId, onSuccess) =>
           edit.mutate({ workspaceId: scope.workspaceId, defaultActionId }, { onSuccess })
         }
+        giveToAllRunners={(action, asDefault, onSuccess) =>
+          edit.mutate({ scope, move: { review, action, asDefault } }, { onSuccess })
+        }
+        runnerOnly={runnerOnly}
       />
       <SettingsSection title="Worktrees">
         <DividedCard>

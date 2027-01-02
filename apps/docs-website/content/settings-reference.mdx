@@ -236,7 +236,8 @@ A runner is a computer that runs your agents. This section shows the status of e
 - Use **Repository actions**, **Before worktree removal** and **Files to copy to worktrees** to set commands and copied files on this computer.
 - Use **Environment variables** to change a [workspace variable](#repository-environment) on this computer. For example, use `BUILD_JOBS=2` on a laptop with fewer processors.
 - Select **Customize** to set a different value. Select **Reset** to use the workspace default or the trusted repository file again. A blank variable value sets an empty string.
-- Select **Set as default** to make an action the default action of the workspace.
+- Select **Set as default** to make an action the default action of the workspace. The default applies on every computer. When other computers of the workspace do not have the action, OpenDucktor asks to use it on all runners first.
+- Select **Use on all runners** to move an action of this computer to the workspace. Every computer then has it, and you change it in the [Scripts](#repository-scripts) of the repository. This button shows when the workspace has more than one computer. An action that runs on worktree creation then runs on each computer.
 - An action from an earlier version can be on this computer only. It shows here and in the [Scripts](#repository-scripts) of the repository. Use **Move up** and **Move down** to change its order, or **Delete** to remove it. Select **Save in repository** to add it to the shared file.
 - **Before worktree removal** and **Files to copy to worktrees** also have **Edit**, **Delete** and **Save in repository** when an earlier version left their values on this computer only.
 
@@ -608,7 +609,7 @@ Sets the repository actions and the worktree scripts. For the steps, see [Action
 
 - Sets the commands that you run from the session top bar. Each run opens a new terminal in the task worktree, or in the directory of the workspace session.
 - The actions apply on every computer that has the workspace. An action can also belong to one computer. See [Settings for one computer](#runner-repository-settings).
-- When you update from a version without **Runners**, your actions stay on the computer that had them. They show below the actions of the workspace, under **Changes save immediately**. You can move, edit and delete them there. **Save settings** and **Cancel** do not change them.
+- When you update from a version without **Runners**, your actions stay on the computer that had them. They show below the actions of the workspace, under **Changes save immediately**. You can move, edit and delete them there. To give one to your other computers, select **Use on all runners**. **Save settings** and **Cancel** do not change them.
 - The default is no actions.
 - The list order is the menu order and the run order at worktree creation. For the 5-minute limit of an action that the agent waits for, see [Run setup commands](/customize-openducktor/#run-setup-commands).
 - The first action is the [default action](/customize-openducktor/#add-repository-actions) until you select another one. When you delete the default action, the first action becomes the default again. A new action does not change the default.

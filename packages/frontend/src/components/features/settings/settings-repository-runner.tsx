@@ -59,7 +59,7 @@ export function useRepositoryRunnerReview(repositoryRunner: RepositoryRunner | n
 }
 
 /** The runner of the Scripts settings and the review with the values that it keeps. */
-export type RunnerValues = Omit<RepositoryRunner, "workspace"> & {
+export type RunnerValues = RepositoryRunner & {
   review: RepoSharedSettingsReview;
 };
 
@@ -126,15 +126,16 @@ function RunnerValueCaption({
   );
 }
 
-function useRunnerValueEdits({ runner, disabled, review }: RunnerValues) {
+function useRunnerValueEdits({ runner, workspace, disabled, review }: RunnerValues) {
   const online = runner.status === "online";
   const runnerName = useRunnerName(runner);
-  const { values, saveError, setDefault } = useCheckoutEdits({
+  const { saveError, ...edits } = useCheckoutEdits({
     review,
+    workspace,
     runnerName,
     disabled: disabled || !online,
   });
-  return { values, setDefault, caption: { runnerName, online, error: saveError } };
+  return { ...edits, caption: { runnerName, online, error: saveError } };
 }
 
 /** The actions that only the runner has, with the rows of the runner dialog. */
@@ -149,7 +150,7 @@ export function RunnerActions({
   /** Both lists share one default, so the Settings draft takes it too and cannot save an older one. */
   onDefaultChange: (actionId: string) => void;
 }): ReactElement {
-  const { values, caption, setDefault } = useRunnerValueEdits(props);
+  const { values, caption, setDefault, giveToAllRunners, runnerOnly } = useRunnerValueEdits(props);
   return (
     <ActionOverrides
       {...values}
@@ -159,6 +160,11 @@ export function RunnerActions({
         onDefaultChange(id);
         setDefault(id);
       }}
+      giveToAllRunners={(action, asDefault, done) => {
+        if (asDefault) onDefaultChange(action.id);
+        giveToAllRunners(action, asDefault, done);
+      }}
+      runnerOnly={runnerOnly}
       caption={<RunnerValueCaption {...caption} />}
     />
   );
