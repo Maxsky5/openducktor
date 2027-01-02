@@ -29,7 +29,12 @@ import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-o
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import type { NativeStackNavigationProp } from "expo-router/native-stack";
-import { useFocusEffect, useNavigation, useRoute } from "expo-router/react-navigation";
+import {
+  StackActions,
+  useFocusEffect,
+  useNavigation,
+  useRoute,
+} from "expo-router/react-navigation";
 import {
   createContext,
   type PropsWithChildren,
@@ -44,7 +49,7 @@ import { Platform } from "react-native";
 import { runAfterTransition } from "@/navigation/after-transition";
 import { ScreenSettledProvider } from "@/navigation/screen-settled";
 import { InlineStackHeader } from "@/navigation/inline-stack-header";
-import { routes, switchedSessionParams } from "@/navigation/routes";
+import { switchedSessionParams } from "@/navigation/routes";
 import {
   projectAcceptedWorkspaceChat,
   subscribeHandoffCommit,
@@ -278,7 +283,7 @@ const useResolvedWorkOwner = (
 };
 
 function useChatClosing(workspaceId: string, chat: WorkspaceSession | null): boolean {
-  const router = useRouter();
+  const navigation = useNavigation();
   const chatId = chat?.id ?? null;
   const archivedAt = chat?.archivedAt ?? null;
   const lastActiveChat = useRef<{ workspaceId: string; chatId: string } | null>(null);
@@ -292,9 +297,9 @@ function useChatClosing(workspaceId: string, chat: WorkspaceSession | null): boo
         lastActiveChat.current.chatId === chatId
       ) {
         lastActiveChat.current = null;
-        router.replace(routes.sessions());
+        navigation.dispatchSync(StackActions.popTo("(tabs)", { screen: "(sessions)" }));
       }
-    }, [archivedAt, chatId, router, workspaceId]),
+    }, [archivedAt, chatId, navigation, workspaceId]),
   );
   return useWorkspaceSessionClosing(workspaceId, archivedAt === null ? chatId : null);
 }
