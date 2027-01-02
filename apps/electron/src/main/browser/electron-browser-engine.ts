@@ -30,6 +30,8 @@ import {
   type BrowserGuestBinding,
   type ElectronBrowserGuest,
   type ElectronPopupWindow,
+  attachGuestDebugger,
+  forwardGuestShortcuts,
   openGuestCdpSession,
   prepareBrowserGuest,
 } from "./electron-browser-guest";
@@ -96,6 +98,16 @@ export type ElectronBrowserEngine = BrowserEnginePort & {
   /** A PNG data URL of the page as it shows, for a snapshot under a host overlay. */
   capturePage(tabId: string): Effect.Effect<string, BrowserEngineError>;
   hasLiveTab(tabId: string): boolean;
+  /**
+   * Adds a panel page that the main process drives itself, such as a local preview. The engine
+   * places it like any other panel page. The host gets no event of it and cannot open a session.
+   * `closeTab` ends it, as does the end of its page.
+   */
+  addPreview(spec: {
+    readonly tabId: string;
+    readonly workspaceId: string;
+    readonly partition: string;
+  }): ElectronBrowserGuest;
   /** Handles the app `certificate-error` event. Returns true when the page belongs to a tab. */
   handleCertificateError(input: ElectronCertificateError): boolean;
 };
@@ -317,6 +329,13 @@ export const createElectronBrowserEngine = (
     }
   };
 
+  /** Lets the shortcut router find the window that shows the page of a tab. */
+  const bindShortcuts = (tab: EngineTab, guest: ElectronBrowserGuest) =>
+    bindShortcutGuest(guest.id, () => ({
+      windowId: tab.surface === "panel" ? (tab.placement.layout()?.windowId ?? null) : null,
+      tabId: tab.tabId,
+    }));
+
   /** Takes control of a page and reports the tab as attached. */
   const attachGuest = (
     tab: EngineTab,
@@ -381,10 +400,7 @@ export const createElectronBrowserEngine = (
         return false;
       }
       releaseBinding(tab);
-      const releaseShortcut = bindShortcutGuest(guest.id, () => ({
-        windowId: tab.surface === "panel" ? (tab.placement.layout()?.windowId ?? null) : null,
-        tabId: tab.tabId,
-      }));
+      const releaseShortcut = bindShortcuts(tab, guest);
       tab.binding = {
         ...binding,
         release: () => {
@@ -743,10 +759,11 @@ export const createElectronBrowserEngine = (
     openSession: (tabId) =>
       Effect.gen(function* () {
         const operation = "electron.browser.open_session";
-        const binding = yield* pageBinding(tabId, operation);
+        const { connection, targetId } = yield* pageBinding(tabId, operation);
+        if (targetId === null) return yield* tabNotFound(operation, tabId);
         return yield* Effect.acquireRelease(
           Effect.tryPromise({
-            try: () => openGuestCdpSession(binding),
+            try: () => openGuestCdpSession(connection, targetId),
             catch: (cause) =>
               new BrowserEngineError({
                 code: "operation_failed",
@@ -829,7 +846,31 @@ export const createElectronBrowserEngine = (
       detachWindowViews(webContentsId);
     },
     isMainWindow: windows.has,
-    hasLiveTab: (tabId) => (tabs.get(tabId)?.binding ?? null) !== null,
+    hasLiveTab: (tabId) => (tabs.get(tabId)?.binding?.targetId ?? null) !== null,
+    addPreview: ({ tabId, workspaceId, partition }) => {
+      if (tabs.has(tabId)) throw new Error("A browser tab with this ID already exists.");
+      const view = input.viewPort.create(partition);
+      const guest = view.webContents;
+      const tab = addPanelTab(tabId, workspaceId, BROWSER_BLANK_URL, null);
+      tab.view = view;
+      const connection = attachGuestDebugger(guest);
+      const releaseShortcut = bindShortcuts(tab, guest);
+      tab.binding = {
+        guest,
+        connection,
+        targetId: null,
+        release: () => {
+          releaseShortcut();
+          connection.close("released");
+        },
+      };
+      forwardGuestShortcuts(guest, input.platform, () => tab.binding !== null);
+      guest.once("destroyed", () => {
+        if (tabs.get(tabId) === tab) removeTab(tab);
+      });
+      applyView(tab);
+      return guest;
+    },
     handleCertificateError({ webContentsId, url, error, isMainFrame, callback }) {
       const tabId = tabByGuest.get(webContentsId);
       const tab = tabId === undefined ? undefined : tabs.get(tabId);

@@ -18,11 +18,13 @@ import {
   sessionPanelOwnerKey,
 } from "@/features/session-panels";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { loopbackLink } from "@openducktor/frontend-core/browser/browser-links";
 import { BrowserLauncher } from "./browser-new-tab";
 
 import { BrowserRuntimeScope, useBrowserRunners, type BrowserRuntime } from "./browser-runtime";
 import { BrowserTabContent } from "./browser-tab-content";
 import { browserTabPanelOwner } from "./browser-tab-placement";
+import { useDeviceTabs, useOwnedDeviceTabs } from "./device-tabs";
 import type { BrowserTabsSnapshot } from "@openducktor/frontend-core/browser/browser-tabs-store";
 
 /** The browser tabs of one task or Workspace Session, for its session panels. */
@@ -48,7 +50,9 @@ export const useBrowserPanelModel = (
     runtime?.store.subscribe ?? subscribeNone,
     runtime?.store.getSnapshot ?? noSnapshot,
   );
+  const deviceTabs = useDeviceTabs();
   const ownerKey = owner === null ? null : browserTabOwnerKey(owner);
+  const ownedDeviceTabs = useOwnedDeviceTabs(deviceTabs, runner?.runnerId, ownerKey);
   const closingTabIds = useSyncExternalStore(
     runtime?.closingTabs.subscribe ?? subscribeNone,
     runtime?.closingTabs.ids ?? noIds,
@@ -67,19 +71,20 @@ export const useBrowserPanelModel = (
     () =>
       !snapshot || ownerKey === null
         ? []
-        : Array.from(snapshot.tabs.values()).filter(
-            (tab) => browserTabOwnerKey(tab.owner) === ownerKey,
-          ),
-    [snapshot, ownerKey],
+        : [
+            ...Array.from(snapshot.tabs.values()).filter(
+              (tab) => browserTabOwnerKey(tab.owner) === ownerKey,
+            ),
+            ...ownedDeviceTabs,
+          ],
+    [ownedDeviceTabs, snapshot, ownerKey],
   );
 
   return useMemo(() => {
-    if (!owner || !runtime || !snapshot || !ownerKey) return null;
+    if (!owner || !runner || !runtime || !snapshot || !ownerKey) return null;
     const { openingTabs, closingTabs, requests, store } = runtime;
-    const openTab = async (tabId: string, address: string | null) => {
-      const choose = address === null && !!source?.preview;
-      openingTabs.add(ownerKey, tabId, choose);
-      if (choose) return;
+    const openOnRunner = async (tabId: string, address: string | null) => {
+      openingTabs.add(ownerKey, tabId);
       try {
         await requests.open({ owner, tabId, address });
         await store.untilListed(tabId);
@@ -89,7 +94,23 @@ export const useBrowserPanelModel = (
         throw cause;
       }
     };
+    const openTab = async (tabId: string, address: string | null) => {
+      if (!deviceTabs || runtime.surface !== "live") return openOnRunner(tabId, address);
+      if (address === null) return openingTabs.add(ownerKey, tabId, true);
+      const local = loopbackLink(address);
+      if (!local) return openOnRunner(tabId, address);
+      // This computer renders the page, so it needs no browser and no video on the runner.
+      await deviceTabs.open(tabId, owner, runner, local);
+      // The user typed or chose the address in this tab, so the page takes the keyboard.
+      if (openingTabs.choosing(tabId)) runtime.focus.focusPageWhenPlaced(tabId);
+      openingTabs.remove(ownerKey, tabId);
+    };
     const closeTab = async (tabId: string) => {
+      if (deviceTabs?.tabs().has(tabId)) {
+        // The launcher of a tab stays until its page opened.
+        openingTabs.remove(ownerKey, tabId);
+        return deviceTabs.close(tabId);
+      }
       if (openingTabs.choosing(tabId)) {
         openingTabs.remove(ownerKey, tabId);
         return;
@@ -114,9 +135,9 @@ export const useBrowserPanelModel = (
               tabId={props.tab.entry.tabId}
               workspaceId={owner.workspaceId}
               addressFocusRequest={props.addressFocusRequest}
-              preview={source?.preview}
               blocked={blocked}
-              open={(url) => openTab(props.tab.entry.tabId, url)}
+              openOnDevice={(url) => openTab(props.tab.entry.tabId, url)}
+              openOnRunner={(url) => openOnRunner(props.tab.entry.tabId, url)}
             />
           ) : (
             renderBrowserPanelTab(props)
@@ -124,7 +145,7 @@ export const useBrowserPanelModel = (
         </BrowserRuntimeScope>
       ),
       tabs,
-      isSynced: !!runner && snapshot.status === "ready" && engine !== null,
+      isSynced: snapshot.status === "ready" && engine !== null,
       startBlockedReason:
         blocked ?? browserStartBlockedReason(snapshot, tabs.length, runtime.surface),
       openingTabIds,
@@ -141,6 +162,7 @@ export const useBrowserPanelModel = (
     } satisfies SessionPanelBrowserModel;
   }, [
     source,
+    deviceTabs,
     ownerKey,
     runner,
     blocked,

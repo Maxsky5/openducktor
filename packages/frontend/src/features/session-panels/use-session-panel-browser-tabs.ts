@@ -48,7 +48,7 @@ export type SessionPanelBrowserModel = {
   scopeKey: string;
   /** Renders the content of a browser tab. */
   tabView: BrowserTabView;
-  /** The browser tabs of the owner, from the host. */
+  /** The browser tabs of the owner: from the host, and the pages that only this window shows. */
   tabs: readonly BrowserTabSummary[];
   /**
    * True when `tabs` is the latest host list of the owner. Before that, the panels keep their
@@ -64,7 +64,9 @@ export type SessionPanelBrowserModel = {
   /**
    * Opens a new tab with this ID, at an address or blank. The panel placed its entry before the
    * call. While the engine is not ready, the browser feature keeps the request until the engine is
-   * ready. Resolves when the host list has the tab. It reports a failure, then rejects.
+   * ready. Resolves when the host list has the tab, or when the page of a tab of this window
+   * exists. A failed tab rejects. The browser feature reports only a failure of a host tab, so a
+   * caller that gives an address reports the rejection.
    */
   openTab: (tabId: string, address: string | null) => Promise<void>;
   /**
@@ -73,8 +75,8 @@ export type SessionPanelBrowserModel = {
    */
   startTab: (tabId: string) => void;
   /**
-   * Closes a tab. The tab hides at once and leaves when the host list no longer has it. Resolves
-   * when the host has no such tab. A rejection shows the tab again and reports the error.
+   * Closes a tab. A host tab hides at once and leaves when the host list no longer has it. A tab of
+   * this window leaves at once. Resolves when the page is closed. A rejection shows the tab again and reports the error.
    */
   closeTab: (tabId: string) => Promise<void>;
 };

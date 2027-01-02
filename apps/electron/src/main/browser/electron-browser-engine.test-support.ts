@@ -137,6 +137,13 @@ export class FakeGuest extends EventEmitter implements ElectronBrowserGuest {
   zoomFactor = 1;
   backgroundThrottling = true;
   windowOpenHandler: ((details: GuestWindowOpenDetails) => GuestWindowOpenResponse) | null = null;
+  title = "";
+  readonly navigationHistory = {
+    canGoBack: () => false,
+    canGoForward: () => false,
+    goBack: () => {},
+    goForward: () => {},
+  };
 
   constructor(
     readonly id: number,
@@ -151,6 +158,16 @@ export class FakeGuest extends EventEmitter implements ElectronBrowserGuest {
   getURL(): string {
     return this.url;
   }
+
+  getTitle(): string {
+    return this.title;
+  }
+
+  isLoading(): boolean {
+    return false;
+  }
+
+  stop(): void {}
 
   isDestroyed(): boolean {
     return this.destroyed;
@@ -231,8 +248,15 @@ export class FakePopupWindow implements ElectronPopupWindow {
 }
 
 /** One page view that the engine created through the port. */
-class FakeView implements ElectronBrowserView {
-  constructor(readonly webContents: FakeGuest) {}
+export class FakeView implements ElectronBrowserView {
+  constructor(readonly page: FakeGuest) {}
+
+  get webContents(): FakeGuest {
+    // SAFETY: Electron types `webContents` as always present, but drops it when the page ends.
+    return (this.page.destroyed ? undefined : this.page) as FakeGuest;
+  }
+
+  setBounds(): void {}
 }
 
 /** The view port of a test: it records each placement instead of showing a window. */
@@ -304,7 +328,7 @@ class FakeViewPort implements ElectronBrowserViewPort {
     // SAFETY: the engine closes only views that this port created, which are FakeView values.
     const own = view as FakeView;
     this.closed.push(own);
-    own.webContents.close();
+    if (!own.page.destroyed) own.page.close();
   }
 
   closeKeeper(): void {
@@ -387,7 +411,7 @@ export const createEngineHarness = (): EngineHarness => {
     if (found === undefined) throw new Error("The engine created no page view yet.");
     return found;
   };
-  const page = (): FakeGuest => view().webContents;
+  const page = (): FakeGuest => view().page;
 
   const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 

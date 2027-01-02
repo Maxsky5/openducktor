@@ -3,7 +3,7 @@ import { type ReactElement, useCallback, useEffect, useReducer } from "react";
 import type { ElectronBrowserBridge } from "@/lib/shell-bridge";
 import type { WindowSize } from "./browser-page-geometry";
 import { type BrowserPagePans, useBrowserPagePan } from "./browser-page-pans";
-import { reportBrowserFailure } from "./browser-page-replacement";
+import { reportBrowserFailure } from "./report-browser-failure";
 
 /** A snapshot image and the size in CSS px of this window of the page that it shows. */
 type PageSnapshotImage = { url: string; width: number; height: number };

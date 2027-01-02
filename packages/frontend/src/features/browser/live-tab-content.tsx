@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import { loopbackLink } from "@openducktor/frontend-core/browser/browser-links";
-import { systemLink } from "@/lib/link-open";
+import { openLink, systemLink } from "@/lib/link-open";
 import { useBrowserLinkSource } from "@/lib/use-browser-link-source";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -29,14 +29,16 @@ import { BrowserToolbar } from "./components/browser-toolbar";
 import { BrowserDownloadsMenu } from "./components/browser-downloads-menu";
 import { BrowserTabPromptBars, BrowserTabPromptOverlays } from "./browser-tab-prompts";
 import { AnnotationListContent } from "./browser-tab-annotations";
-import { showsBrowserNewTab, useNewTabPage } from "./use-new-tab-page";
+import { useDeviceTabs } from "./device-tabs";
+import { useNewTabPage } from "./use-new-tab-page";
 import type { BrowserTabContentProps } from "./browser-tab-content";
 import {
   useBrowserChannelStatus,
   useBrowserEngineState,
   useBrowserRuntime,
 } from "./browser-runtime";
-import { pageReplacement, reportBrowserFailure } from "./browser-page-replacement";
+import { pageReplacement } from "./browser-page-replacement";
+import { reportBrowserFailure } from "./report-browser-failure";
 import { useBrowserPicker } from "./use-browser-picker";
 import { PagePicker } from "./browser-picker-layer";
 import { useBrowserAnchors } from "./use-browser-anchors";
@@ -76,14 +78,12 @@ export function LiveTabContent({
 }: BrowserTabContentProps & { tab: BrowserTabSummary }) {
   const host = useHostConnection();
   const source = useBrowserLinkSource(tab.runnerId, tab.owner.workspaceId);
-  const local = loopbackLink(tab.url);
-  const preview = source?.preview;
+  const { openExternalUrl, resolveMediaSource } = useShellPlatform();
+  const local = useDeviceTabs() && loopbackLink(tab.url);
   const openExternal = useOpenExternalPage(tab, source);
-  const { resolveMediaSource } = useShellPlatform();
   const { blocked, showing, navigate, replacement, status, restart, view } = useLivePage(
     tab,
     isShown,
-    preview,
   );
   const { annotations, ownerKey } = useBrowserAnnotations(tab.owner);
   const { runnerId, tabId } = tab;
@@ -108,14 +108,14 @@ export function LiveTabContent({
           tools={{
             supportsDevTools: false,
             openExternal,
-            preview:
-              local && preview
-                ? () => {
-                    void preview(local).catch(
-                      reportBrowserFailure("Could not open the local preview"),
-                    );
-                  }
-                : undefined,
+            // A new tab shows the page, which this computer renders.
+            preview: local
+              ? () => {
+                  void openLink(local, "app", openExternalUrl, source).catch(
+                    reportBrowserFailure("Could not open the local preview"),
+                  );
+                }
+              : undefined,
             devToolsOpen: false,
             onToggleDevTools: () => {},
             siteMenuContent: null,
@@ -197,11 +197,7 @@ export function LiveTabContent({
   );
 }
 
-function useLivePage(
-  tab: BrowserTabSummary,
-  isShown: boolean,
-  preview: ((url: string) => Promise<void>) | undefined,
-) {
+function useLivePage(tab: BrowserTabSummary, isShown: boolean) {
   const host = useHostConnection();
   const runtime = useBrowserRuntime();
   const engine = useBrowserEngineState();
@@ -210,19 +206,9 @@ function useLivePage(
   const runner = useRunners().data?.runners.find((r) => r.runnerId === runnerId);
 
   const unavailable = runner ? browserUnavailable(host, runner) : "Select the runner again.";
-  const [onDevice, setOnDevice] = useState(true);
-  const choice =
-    preview && showsBrowserNewTab(tab) && tab.createdBy === "user" && !tab.shared
-      ? { onDevice, setOnDevice }
-      : undefined;
-  const navigate = (navigation: BrowserNavigation) => {
-    if (navigation.kind === "address" && choice?.onDevice && preview) {
-      const local = loopbackLink(navigation.address);
-      if (local) return preview(local);
-    }
-    return host.client.browserTabNavigate({ runnerId, tabId, navigation });
-  };
-  const newPage = useNewTabPage(tab, navigate, choice);
+  const navigate = (navigation: BrowserNavigation) =>
+    host.client.browserTabNavigate({ runnerId, tabId, navigation });
+  const newPage = useNewTabPage(tab, navigate);
   const blocked = connection !== "connected" ? "Reconnecting to server…" : unavailable;
   const reload = () => (tab.live ? navigate({ kind: "reload" }) : runtime.requests.start(tabId));
   const replacement = tab.prompts.some((p) => p.kind === "certificate")

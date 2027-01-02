@@ -119,7 +119,12 @@ const createElectronApi = () => {
     platform: "darwin" as const,
     selectHost: mock(async () => {}),
     setNativeTheme: mock(async (_theme: ThemePreference) => {}),
-    previewPort: async () => {},
+    devicePages: {
+      subscribe: () => () => {},
+      open: async () => {},
+      navigate: async () => {},
+      close: async () => {},
+    },
     forwardPort: async () => null,
     hostChannelEndpoint: mock(async () => ({ url: CHANNEL_URL, token: CHANNEL_TOKEN })),
     remoteAccess: {

@@ -171,29 +171,26 @@ describe("link open", () => {
   });
 });
 
-test("a local preview keeps the content runner and never opens a live tab after tunnel failure", async () => {
-  const panel = target("Tab limit reached");
-  const calls: string[] = [];
+test("a loopback link of another runner opens in a browser tab, or says why it cannot", async () => {
+  const address = "http://localhost:3000/";
   const source = {
     runnerId: "A",
     workspaceId: "repo",
     forward: true,
     systemReason: null,
     openSystem: openExternalUrl,
-    preview: async (url: string) => {
-      calls.push(url);
-      throw new Error("Runner unavailable");
-    },
   };
-  cleanups.push(registerInAppLinkTarget({ ...panel.value, source }));
-  const address = "http://localhost:3000/";
-  await expect(
-    openLink(address, "app", openExternalUrl, { ...source, runnerId: "B" }),
-  ).rejects.toThrow("same workspace");
+  const panel = target();
+  const unregister = registerInAppLinkTarget({ ...panel.value, source });
+  await openLink(address, "app", openExternalUrl, source);
+  expect(panel.opened).toEqual([address]);
+
+  unregister();
+  const full = target("Tab limit reached");
+  cleanups.push(registerInAppLinkTarget({ ...full.value, source }));
   await expect(openLink(address, "app", openExternalUrl, source)).rejects.toThrow(
-    "Runner unavailable",
+    "Tab limit reached",
   );
-  expect(calls).toEqual([address]);
-  expect(panel.opened).toEqual([]);
+  expect(full.opened).toEqual([]);
   expect(systemOpened).toEqual([]);
 });

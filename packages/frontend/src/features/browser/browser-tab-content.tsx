@@ -12,11 +12,8 @@ import { AnnotationListContent } from "./browser-tab-annotations";
 import { useNewTabPage } from "./use-new-tab-page";
 import { BrowserPageRegion } from "./browser-page-region";
 import { BrowserPickerLayer } from "./browser-picker-layer";
-import {
-  frameReplacement,
-  pageReplacement,
-  reportBrowserFailure,
-} from "./browser-page-replacement";
+import { frameReplacement, pageReplacement } from "./browser-page-replacement";
+import { reportBrowserFailure } from "./report-browser-failure";
 import {
   type ElectronBrowserRuntime,
   type FrameBrowserRuntime,
@@ -25,6 +22,8 @@ import {
   useBrowserOverlayHost,
   useBrowserRuntime,
 } from "./browser-runtime";
+import { DeviceTabContent } from "./device-tab-content";
+import { useDeviceTabs } from "./device-tabs";
 import { BrowserSiteMenuContainer } from "./browser-site-menu-container";
 import { browserSurfaceKey } from "./browser-surface-registry";
 import { BrowserTabPromptBars, BrowserTabPromptOverlays } from "./browser-tab-prompts";
@@ -46,10 +45,13 @@ export type BrowserTabContentProps = {
  */
 export function BrowserTabContent(props: BrowserTabContentProps): ReactElement {
   const runtime = useBrowserRuntime();
+  const deviceTabs = useDeviceTabs();
   const { tab } = props;
   // A new tab has no host summary for a moment. The placeholder keeps the toolbar in its place and
   // the page hidden, so the tab does not flash before its first page.
   if (tab === null) return <BrowserTabPlaceholder />;
+  if (deviceTabs?.tabs().has(tab.tabId))
+    return <DeviceTabContent {...props} tab={tab} deviceTabs={deviceTabs} />;
   if (tab.page === "host" && runtime.surface !== "electron")
     return <LiveTabContent {...props} tab={tab} />;
   return runtime.surface === "electron" ? (
@@ -60,7 +62,9 @@ export function BrowserTabContent(props: BrowserTabContentProps): ReactElement {
 }
 
 /** The props of a tab view whose tab the host lists. */
-type ListedTabContentProps = Omit<BrowserTabContentProps, "tab"> & { tab: BrowserTabSummary };
+export type ListedTabContentProps = Omit<BrowserTabContentProps, "tab"> & {
+  tab: BrowserTabSummary;
+};
 
 /** A tab before its host summary: a toolbar with no actions and an empty page. */
 function BrowserTabPlaceholder(): ReactElement {

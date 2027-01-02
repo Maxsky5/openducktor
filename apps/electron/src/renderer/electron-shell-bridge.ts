@@ -65,6 +65,7 @@ export const withElectronDesktopShell = (bridge: ShellBridge): ShellBridge => ({
   client: withElectronNativeTheme(bridge.client, (theme) => getElectronApi().setNativeTheme(theme)),
   shortcuts: getElectronApi().shortcuts,
   systemWake: getElectronApi().systemWake,
+  devicePages: { ...getElectronApi().devicePages, view: getElectronApi().browser },
   getArtifactPreviewEnvironment: () => getElectronApi().getArtifactPreviewEnvironment(),
 });
 
@@ -110,10 +111,8 @@ export const createElectronShellBridge = (): ShellBridge => {
 
   return {
     ...hostConnection,
-    portForwards: {
-      ...portForwardBridge(electronApi.forwardPort),
-      preview: electronApi.previewPort,
-    },
+    portForwards: portForwardBridge(electronApi.forwardPort),
+    devicePages: { ...electronApi.devicePages, view: electronApi.browser },
     remoteAccess: { ...electronApi.remoteAccess, subscribeState: observeRemoteAccess },
     getArtifactPreviewEnvironment: () => electronApi.getArtifactPreviewEnvironment(),
     capabilities: {

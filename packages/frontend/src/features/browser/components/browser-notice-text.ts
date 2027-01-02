@@ -1,7 +1,8 @@
 import type { BrowserNotice } from "@openducktor/contracts";
+import { toast } from "sonner";
 import { browserSiteLabel } from "./browser-format";
 
-export type BrowserNoticeText = {
+type BrowserNoticeText = {
   /** `warning` for a refused action, `info` for a page notification. */
   tone: "warning" | "info";
   title: string;
@@ -9,7 +10,7 @@ export type BrowserNoticeText = {
 };
 
 /** Plain text for a browser notice, for an in-app toast. */
-export const browserNoticeText = (notice: BrowserNotice): BrowserNoticeText => {
+const browserNoticeText = (notice: BrowserNotice): BrowserNoticeText => {
   switch (notice.kind) {
     case "scheme_refused":
       return {
@@ -33,4 +34,9 @@ export const browserNoticeText = (notice: BrowserNotice): BrowserNoticeText => {
       };
     }
   }
+};
+
+export const showBrowserNotice = (notice: BrowserNotice): void => {
+  const { tone, title, description } = browserNoticeText(notice);
+  toast[tone](title, { description });
 };

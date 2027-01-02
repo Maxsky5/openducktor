@@ -1,18 +1,21 @@
 import type { RunnerId } from "@openducktor/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import type { ElectronPageViewBridge } from "@/lib/shell-bridge";
 import { cn } from "@/lib/utils";
 import { browserDevToolsUrlQueryOptions } from "@/state/queries/browser";
 import { useBrowserDevToolsStore } from "./browser-devtools-store";
 import {
   type ElectronBrowserRuntime,
   type FrameBrowserRuntime,
+  useBrowserRunners,
   useOptionalBrowserRuntime,
   useBrowserTabs,
 } from "./browser-runtime";
 import type { BrowserSlot, BrowserSurfaceRegistry } from "./browser-surface-registry";
 import { browserSurfaceKey, devToolsSurfaceKey } from "./browser-surface-registry";
 import { visiblePageBox } from "./browser-page-geometry";
+import { type DeviceTabs, useDeviceTabList, useDeviceTabs } from "./device-tabs";
 import { ElectronPageSurface } from "./electron-page-surface";
 import { FrameBrowserSurface } from "./frame-surface";
 import { useBrowserSurfacePlacement } from "./use-browser-surface-placement";
@@ -27,16 +30,41 @@ import { DevToolsWebviewSurface } from "./devtools-webview-surface";
  */
 export function BrowserLayer() {
   const runtime = useOptionalBrowserRuntime();
-  if (!runtime || runtime.surface === "live") return null;
+  const deviceTabs = useDeviceTabs();
+  const local = runtime?.surface === "live" ? null : runtime;
+  if (!local && !deviceTabs) return null;
   return (
     <div className="pointer-events-none fixed inset-0 z-10" data-testid="browser-layer">
-      {runtime.surface === "electron" ? (
-        <ElectronSurfaces runtime={runtime} />
-      ) : (
-        <FrameSurfaces runtime={runtime} />
-      )}
+      {local?.surface === "electron" ? <ElectronSurfaces runtime={local} /> : null}
+      {local?.surface === "frame" ? <FrameSurfaces runtime={local} /> : null}
+      {deviceTabs ? <DeviceSurfaces deviceTabs={deviceTabs} /> : null}
     </div>
   );
+}
+
+/** The native page view of each dev page of another runner that this computer renders. */
+function DeviceSurfaces({ deviceTabs }: { deviceTabs: DeviceTabs }) {
+  const tabs = useDeviceTabList(deviceTabs);
+  const runtimes = useBrowserRunners();
+  return Array.from(tabs.values(), (tab) => {
+    const runtime = runtimes.get(tab.runnerId);
+    if (!runtime || !tab.live) return null;
+    const key = browserSurfaceKey(tab.tabId);
+    return (
+      <SurfaceFrame key={key} slots={runtime.slots} overlaps={null} surfaceKey={key}>
+        {(placement) => (
+          <ElectronOccludedPageSurface
+            bridge={deviceTabs.view}
+            focus={runtime.focus}
+            placement={placement}
+            pans={deviceTabs.pans}
+            tabId={tab.tabId}
+            viewport={null}
+          />
+        )}
+      </SurfaceFrame>
+    );
+  });
 }
 
 /** The native page view of each started panel tab, and the docked DevTools that show. */
@@ -94,7 +122,7 @@ function ElectronOccludedPageSurface({
   tabId,
   viewport,
 }: {
-  bridge: ElectronBrowserRuntime["bridge"];
+  bridge: ElectronPageViewBridge;
   focus: ElectronBrowserRuntime["focus"];
   placement: ReturnType<typeof useBrowserSurfacePlacement>;
   pans: ElectronBrowserRuntime["pans"];

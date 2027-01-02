@@ -1,17 +1,17 @@
 import { type BrowserViewport, sameBrowserPageSize } from "@openducktor/contracts";
 import { type ReactElement, useEffect, useState } from "react";
-import type { ElectronBrowserBridge } from "@/lib/shell-bridge";
+import type { ElectronPageViewBridge } from "@/lib/shell-bridge";
 import type { BrowserFocusRegistry } from "./browser-focus-registry";
 import type { BrowserPagePans } from "./browser-page-pans";
-import { reportBrowserFailure } from "./browser-page-replacement";
+import { reportBrowserFailure } from "./report-browser-failure";
 import type { WindowSize } from "./browser-page-geometry";
 import { useCoveredPageSnapshot } from "./use-covered-page-snapshot";
 import type { BrowserSurfacePlacement } from "./use-browser-surface-placement";
 import { holdPageOccluders } from "./use-page-occluders";
 
 type ElectronPageSurfaceProps = {
-  bridge: ElectronBrowserBridge;
-  focus: Pick<BrowserFocusRegistry, "registerPage">;
+  bridge: ElectronPageViewBridge;
+  focus: Pick<BrowserFocusRegistry, "registerPage" | "pagePlaced">;
   occluded: boolean;
   placement: BrowserSurfacePlacement;
   pans: BrowserPagePans;
@@ -105,6 +105,7 @@ export function ElectronPageSurface({
           );
           // The live page shows over the snapshot when the host places it, so the snapshot can go.
           if (!covering) clearSnapshot();
+          focus.pagePlaced(tabId);
         },
         (cause: unknown) => {
           if (!cancelled && cover) setCoverSettled(true);
@@ -118,6 +119,7 @@ export function ElectronPageSurface({
     bridge,
     clearSnapshot,
     covering,
+    focus,
     placement.height,
     placement.left,
     placement.top,

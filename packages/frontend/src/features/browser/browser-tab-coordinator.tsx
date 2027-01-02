@@ -6,15 +6,20 @@ import { useBrowserAnnotationStore } from "@/features/browser-annotations";
 import {
   browserEntryId,
   removePanelEntry,
-  type SessionPanelOwner,
   useSessionPanelLayoutStore,
 } from "@/features/session-panels";
 import { useWorkspacePresence, useWorkspaceState } from "@/state/app-state-provider";
 import { useBrowserDevToolsStore } from "./browser-devtools-store";
 import { useBrowserRecentPages } from "./browser-recent-pages";
 import { useBrowserRunners, type BrowserRuntime } from "./browser-runtime";
-import { browserTabPanelOwner, placeBrowserTab } from "./browser-tab-placement";
-import { browserNoticeText } from "./components/browser-notice-text";
+import { useDeviceTabs } from "./device-tabs";
+import { DeviceTabCoordinator } from "./device-tab-coordinator";
+import {
+  browserTabPanelOwner,
+  panelBrowserTabOwner,
+  placeBrowserTab,
+} from "./browser-tab-placement";
+import { showBrowserNotice } from "./components/browser-notice-text";
 
 /** Runs the browser tab coordinator for the app shell. Renders nothing. */
 export function BrowserTabCoordinator() {
@@ -22,12 +27,13 @@ export function BrowserTabCoordinator() {
   const runtimes = useBrowserRunners();
   const layoutStore = useSessionPanelLayoutStore();
   const annotationStore = useBrowserAnnotationStore();
+  const deviceTabs = useDeviceTabs();
   useEffect(
     () =>
       // The host closes the tabs of a deleted task or an archived chat. Annotations are client data.
       layoutStore.subscribePrunes((owners) => {
         for (const owner of owners) {
-          annotationStore.getState().removeOwner(annotationOwner(owner));
+          annotationStore.getState().removeOwner(panelBrowserTabOwner(owner));
         }
       }),
     [annotationStore, layoutStore],
@@ -47,6 +53,7 @@ export function BrowserTabCoordinator() {
 
   return (
     <>
+      {deviceTabs ? <DeviceTabCoordinator deviceTabs={deviceTabs} /> : null}
       {Array.from(runtimes.values(), (runtime) => (
         <RunnerTabCoordinator key={runtime.runnerId} runtime={runtime} roleIds={roleIds} />
       ))}
@@ -110,12 +117,7 @@ function RunnerTabCoordinator({
           toast.error("Could not save the browser tabs", { description: change.message });
           return;
         }
-        const text = browserNoticeText(change.notice);
-        if (text.tone === "warning") {
-          toast.warning(text.title, { description: text.description });
-          return;
-        }
-        toast.info(text.title, { description: text.description });
+        showBrowserNotice(change.notice);
       }),
     [layoutStore, recentPages, runtime, roleIds],
   );
@@ -130,13 +132,3 @@ function RunnerTabCoordinator({
   }, [runtime]);
   return null;
 }
-
-/** The annotation owner of the session panel layout that OpenDucktor pruned. */
-const annotationOwner = (owner: SessionPanelOwner) =>
-  owner.kind === "task"
-    ? { kind: "task" as const, workspaceId: owner.workspaceId, taskId: owner.taskId }
-    : {
-        kind: "workspace_session" as const,
-        workspaceId: owner.workspaceId,
-        sessionId: owner.sessionId,
-      };
