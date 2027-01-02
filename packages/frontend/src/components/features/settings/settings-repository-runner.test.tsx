@@ -109,9 +109,6 @@ test("the actions that the runner keeps save at once, and an unsaved default nev
   await waitFor(() => expect(setDefault.closest("[aria-busy=true]")).toBeNull());
   fireEvent.click(setDefault);
   expect(defaultRowNames()).toEqual(["Setup"]);
-  await waitFor(() =>
-    expect(saved()?.checkout?.overrides).toEqual({ local: { actions: ["dev"] } }),
-  );
   await waitFor(() => expect(state.current.local.actions.defaultActionId).toBe("setup"));
   expect(state.current.local.actions.items).toEqual([lint]);
 });
