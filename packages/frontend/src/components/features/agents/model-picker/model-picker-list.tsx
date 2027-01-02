@@ -150,7 +150,7 @@ type ModelRowProps = {
   ariaAttributes?: RowComponentProps["ariaAttributes"] | undefined;
 };
 
-export function ModelPickerIdentity({
+function ModelPickerIdentity({
   runtime,
   modelName,
   providerName,

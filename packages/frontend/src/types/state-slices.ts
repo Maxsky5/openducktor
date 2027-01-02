@@ -28,7 +28,6 @@ export type {
   AgentSessionReadModelStateContextValue,
   HostRuntimeEvents,
   HostRuntimeStatusContextValue,
-  RepoAgentDefaultInput,
   RepoSettingsInput,
 } from "@openducktor/frontend-core/types/session-slices";
 

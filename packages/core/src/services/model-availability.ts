@@ -55,7 +55,10 @@ export const catalogEntries = (catalog: AgentModelCatalog): AgentModelDescriptor
   return entries;
 };
 
-/** Splits the entries of a catalog into enabled and disabled models. It replaces an earlier split. */
+/**
+ * Splits the entries of a catalog into enabled and disabled models. It replaces an earlier split.
+ * `defaultModelsByProvider` keeps a default that is off, so it applies again when it turns on.
+ */
 export function catalogWithAvailability(
   catalog: AgentModelCatalog,
   disabled: readonly DisabledProviderModels[],
@@ -77,17 +80,11 @@ export function catalogWithAvailability(
   for (const [providerId, ids] of excluded) {
     if (ids.size) unlistedDisabledModels.push({ providerId, modelIds: [...ids] });
   }
-  const defaultModelsByProvider = Object.fromEntries(
-    Object.entries(catalog.defaultModelsByProvider).filter(([provider, id]) =>
-      models.some((entry) => entry.providerId === provider && entry.modelId === id),
-    ),
-  );
   return {
     ...rest,
     models,
     disabledEntries,
     ...(unlistedDisabledModels.length && { unlistedDisabledModels }),
-    defaultModelsByProvider,
   };
 }
 

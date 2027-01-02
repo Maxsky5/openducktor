@@ -1,5 +1,5 @@
 import { resolveInitialModelSelection } from "./model-selection-state";
-import { sessionModelDescriptor } from "./model-catalog-selection";
+import { pickCatalogDefaultModel, sessionModelDescriptor } from "./model-catalog-selection";
 import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import { expect, test } from "bun:test";
 import {
@@ -25,7 +25,7 @@ const model = (providerId: string, modelId: string): AgentModelDescriptor => ({
   providerName: providerId,
   variants: [],
 });
-test("partitions native models by exact pair and removes excluded defaults", () => {
+test("partitions native models by exact pair", () => {
   const models = [model("a", "x"), model("b", "x"), model("a", "X")];
   const native = {
     models: {
@@ -40,7 +40,6 @@ test("partitions native models by exact pair and removes excluded defaults", () 
   expect(result.catalog.models).toEqual(models.slice(1));
   expect(result.catalog.disabledEntries).toEqual([{ ...models[0]!, position: 0 }]);
   expect(result.catalog.unlistedDisabledModels).toEqual([{ providerId: "a", modelIds: ["old"] }]);
-  expect(result.catalog.defaultModelsByProvider).toEqual({ b: "x" });
   expect(native.models.catalog.models).toHaveLength(3);
   expect(
     exactModelProblem({ name: "Team" }, result.catalog, { providerId: "a", modelId: "x" }),
@@ -93,6 +92,15 @@ test("a catalog with no enabled models directs the user to settings even for an 
     expect(problem).toContain("Settings > Models");
     expect(problem).not.toContain("choose a different model");
   }
+});
+test("the default model of a runtime is the default again after it turns off and on", () => {
+  const catalog = {
+    models: [model("a", "x"), model("a", "y")],
+    defaultModelsByProvider: { a: "y" },
+  };
+  const off = catalogWithAvailability(catalog, [{ providerId: "a", modelIds: ["y"] }]);
+  expect(pickCatalogDefaultModel(off)?.modelId).toBe("x");
+  expect(pickCatalogDefaultModel(catalogWithAvailability(off, []))?.modelId).toBe("y");
 });
 test("the message of a model that is off names it as the pickers do, also for an alias", () => {
   const opus = { ...model("claude", "claude-opus-5-6"), aliases: ["opus"] };
