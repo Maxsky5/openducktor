@@ -437,6 +437,7 @@ const styles = StyleSheet.create((theme) => ({
   warningText: { flex: 1, color: theme.desktop.destructiveMuted },
   actions: { flexDirection: "row", gap: theme.space.md },
   stackedActions: { flexDirection: "column" },
-  action: { flex: 1, flexBasis: 0, minWidth: 0 },
-  stackedAction: { flex: 0, flexBasis: "auto" },
+  // Each button starts from the width of its label, so the longer label stays on one line.
+  action: { flexGrow: 1, flexShrink: 1, flexBasis: "auto", minWidth: 0 },
+  stackedAction: { flexGrow: 0, flexShrink: 0 },
 }));
