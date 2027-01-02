@@ -634,6 +634,38 @@ test("a launch failure stays in session snapshots and notifies once until an acc
   expect(read.type === "live" && read.session.launchFailure).toBeUndefined();
 });
 
+test("a request of OpenDucktor waits for a permission until its turn ends", async () => {
+  const request = {
+    requestId: "routine-approval:1",
+    requestType: "runtime_tool" as const,
+    title: "Delete the Routine",
+  };
+  let current: AgentSessionLiveSnapshot = { ...liveSnapshot("asking"), activity: "running" };
+  const { events, service } = createHarness();
+  await Effect.runPromise(
+    service.registerRuntimeAdapter(
+      fakeAdapter({ runtimeId: "asking-runtime", snapshots: () => [current] }),
+    ),
+  );
+  const { ref } = current;
+  const read = () => Effect.runPromise(service.read(ref));
+  expect(await Effect.runPromise(service.publishHostApprovals(ref, [request]))).toBe(true);
+  expect(events.at(-1)).toMatchObject({
+    type: "session_upsert",
+    session: { pendingApprovals: [request] },
+  });
+  expect(await read()).toMatchObject({
+    session: { activity: "waiting_for_permission", pendingApprovals: [request] },
+  });
+  // The runtime ended the turn, so nothing waits for the answer.
+  current = { ...current, activity: "idle" };
+  expect(await read()).toMatchObject({ session: { activity: "idle", pendingApprovals: [] } });
+  const gone = liveSnapshot("gone").ref;
+  expect(await Effect.runPromise(service.publishHostApprovals(gone, [request]))).toBe(false);
+  expect(await Effect.runPromise(service.findRuntimeSession(ref))).toEqual(ref);
+  expect(await Effect.runPromise(service.findRuntimeSession(gone))).toBeNull();
+});
+
 test("a launch failure of a session that is not live is left to the caller", async () => {
   const current = liveSnapshot("launched");
   const { events: envelopes, service } = createHarness();

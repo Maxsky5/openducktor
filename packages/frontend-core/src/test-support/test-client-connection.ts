@@ -58,6 +58,7 @@ export const createTestHostConnection = (
     subscribeBranchAutoUpdates: noSubscription,
     subscribeUsageProgress: noSubscription,
     subscribeWorkflowLibraryChanges: noSubscription,
+    subscribeRoutineChanges: noSubscription,
     subscribeBrowserTabEvents: noSubscription,
     subscribeRunEvents: noSubscription,
     subscribeAzureDevOpsConnectionUpdates: noSubscription,

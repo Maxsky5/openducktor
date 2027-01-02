@@ -22,6 +22,7 @@ const createFetch = ({
         ready: () => Effect.die(new Error("unexpected ready call")),
         listWorkspaces: () => listWorkspaces,
         invokeBrowserTool: unexpectedBrowserTool,
+        invokeRoutineTool: () => Effect.die(new Error("unexpected Routine tool call")),
         invokeSessionTool: unexpectedSessionTool,
         invoke: unexpectedTaskTool,
       },

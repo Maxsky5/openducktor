@@ -240,6 +240,15 @@ type AgentSessionLiveAdapterBase = {
     input: AgentSessionLiveReplyApprovalInput,
     options?: ApprovalReplyOptions,
   ) => Effect.Effect<void, HostError>;
+  /**
+   * Keeps the agent from going on without the result of its running tool calls while OpenDucktor
+   * asks the user during a call. Each hold needs one release. Only a runtime that gives a long call
+   * back to the model before it ends has it.
+   */
+  readonly holdToolResults?: (
+    ref: AgentSessionLiveRef,
+    held: boolean,
+  ) => Effect.Effect<void, HostError>;
   readonly replyQuestion: (
     input: WithRuntimeSessionScope<AgentSessionLiveReplyQuestionInput>,
   ) => Effect.Effect<void, HostError>;

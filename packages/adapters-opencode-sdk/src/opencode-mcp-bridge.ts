@@ -1,6 +1,7 @@
 import type { OpenCodeClient } from "@opencode/client";
 import {
   isWorkflowDesignerSessionScope,
+  ODT_ROUTINE_APPROVAL_TIMEOUT_MS,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
 } from "@openducktor/contracts";
 import {
@@ -152,6 +153,9 @@ export const createOpenCodeMcpBridge = ({
           // OpenCode otherwise looks for a sign-in after a refused request.
           oauth: false,
           codemode: false,
+          // A Routine change waits for the user. OpenCode has one limit for each server, and the
+          // MCP bridge ends the other tools after at most 35 seconds.
+          timeout: { execution: ODT_ROUTINE_APPROVAL_TIMEOUT_MS },
         },
       });
       requireCurrent();

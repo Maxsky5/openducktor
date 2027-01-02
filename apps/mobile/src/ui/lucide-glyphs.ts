@@ -21,6 +21,7 @@ export const LUCIDE_GLYPHS = {
   bug: "\u{e20c}",
   cable: "\u{e4e3}",
   calendar: "\u{e063}",
+  "calendar-clock": "\u{e304}",
   camera: "\u{e064}",
   "camera-off": "\u{e065}",
   check: "\u{e06c}",

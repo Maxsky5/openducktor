@@ -3,6 +3,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import {
   ODT_BROWSER_BRIDGE_TIMEOUT_MS,
   ODT_TOOL_SCHEMAS,
+  isOdtRoutineToolName,
   isOdtSubagentToolName,
   ODT_MCP_BRIDGE_VERSION,
   ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
@@ -43,6 +44,10 @@ const summaryPayload = {
 };
 
 const readTaskPayload = { task: { ...summaryPayload.task, description: "", artifacts: [] } };
+
+/** The tools that an older runner can lack. */
+const isOptionalToolName = (name: string) =>
+  isOdtSubagentToolName(name) || isOdtRoutineToolName(name);
 
 describe("OdtHostBridgeClient", () => {
   test("ready sends one authenticated readiness request and validates tool coverage", async () => {
@@ -162,14 +167,14 @@ describe("OdtHostBridgeClient", () => {
       code: "ODT_HOST_RESPONSE_INVALID",
       details: {
         missingToolNames: Object.keys(ODT_TOOL_SCHEMAS).filter(
-          (toolName) => toolName !== "odt_read_task" && !isOdtSubagentToolName(toolName),
+          (toolName) => toolName !== "odt_read_task" && !isOptionalToolName(toolName),
         ),
       },
     });
   });
 
   test("accepts a legacy host but rejects an incomplete subagent tool set", async () => {
-    const toolNames = Object.keys(ODT_TOOL_SCHEMAS).filter((name) => !isOdtSubagentToolName(name));
+    const toolNames = Object.keys(ODT_TOOL_SCHEMAS).filter((name) => !isOptionalToolName(name));
     const client = new OdtHostBridgeClient(
       { baseUrl: "http://127.0.0.1:14327" },
       {

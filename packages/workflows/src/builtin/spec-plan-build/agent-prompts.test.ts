@@ -62,7 +62,7 @@ describe("buildAgentSystemPrompt", () => {
     const legacy = specPlanBuildWorkflow.prompts.systemPrompt({
       role: "build",
       task: taskContext,
-      supportsSubagents: false,
+      toolSupport: false,
       settings: EMPTY_PROMPT_SETTINGS,
     });
     expect(legacy.prompt).not.toContain("odt_start_subagent");

@@ -22,6 +22,7 @@ export const ICONS = {
   bug: "bug",
   cable: "cable",
   calendar: "calendar",
+  "calendar-clock": "calendar-clock",
   camera: "camera",
   "camera-off": "camera-off",
   check: "check",

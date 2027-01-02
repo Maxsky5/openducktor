@@ -10,6 +10,7 @@ import {
 } from "./notification-navigation-logic";
 import { createTaskCardFixture } from "@/test-utils/shared-test-fixtures";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
 const session = agentSessionRecordFixture("session-1", { runtimeKind: "codex" });
@@ -408,3 +409,36 @@ test.each(["workspace", "tasks", "sessions"])(
     expect(navigate).not.toHaveBeenCalled();
   },
 );
+
+test("a Routine notification opens its session, its archived session, or the Routine", async () => {
+  const opened: string[] = [];
+  const open = (sessionId?: string) =>
+    navigateToNotificationTarget(
+      {
+        type: "routine",
+        workspaceId: "workspace",
+        routineId: "routine-1",
+        ...(sessionId !== undefined && { sessionId }),
+      },
+      createDependencies({
+        activeWorkspaceId: "workspace",
+        workspaces: [{ workspaceId: "workspace" }],
+        loadWorkspaceSessions: async (_workspaceId, archived) => [
+          workspaceSessionRecord(archived ? "archived" : "active"),
+        ],
+        navigate: (href) => opened.push(href),
+        openArchivedSession: (_workspace, id) => opened.push(`archived:${id}`),
+      }),
+    );
+  await open("active");
+  await open("archived");
+  await open("gone");
+  await open();
+  const routine = "/routines?workspace=workspace&routine=routine-1";
+  expect(opened).toEqual([
+    "/sessions?workspace=workspace&kind=workspace&session=active",
+    "archived:archived",
+    routine,
+    routine,
+  ]);
+});

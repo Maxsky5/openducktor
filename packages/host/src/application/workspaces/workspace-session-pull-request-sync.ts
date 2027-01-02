@@ -13,7 +13,11 @@ import type { TaskStoreError } from "../../ports/task-repository-ports";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { isOpenPullRequest, pullRequestRecordsMatch } from "../pull-requests/pull-request-records";
 import { runnerSyncFailure } from "../tasks/sync/runner-sync-failure";
-import type { PullRequestSync, PullRequestCheckout } from "../tasks/sync/pull-request-sync-target";
+import type {
+  PullRequestCheckout,
+  PullRequestSync,
+  PullRequestSyncOpening,
+} from "../tasks/sync/pull-request-sync-target";
 import type { WorkspacePullRequestPass } from "../pull-requests/workspace-pull-request-pass";
 import type { WorkspaceSessionUpdatedPublisher } from "./workspace-session-persistence-callbacks";
 import type { WorkspaceSessionService } from "./workspace-session-service";
@@ -69,6 +73,24 @@ export const createWorkspaceSessionPullRequestSync = ({
       const head = (yield* pass.refreshLinked(linked))?.headOid ?? null;
       if (head !== null) mergedHeads.set(linked.url, head);
       return head;
+    });
+
+  /**
+   * The last commit of the merged pull request of one session, outside a sync. Null when its pull
+   * request is not merged, or when its checkout is not available.
+   */
+  const readMergedHeadOf = <E>(
+    { pullRequest, runnerId }: WorkspaceSession,
+    openPass: Effect.Effect<PullRequestSyncOpening, E>,
+  ) =>
+    Effect.gen(function* () {
+      if (pullRequest?.state !== "merged") return null;
+      const opening = yield* openPass;
+      const checkout = opening.ran ? opening.pass.checkouts.get(runnerId) : null;
+      if (!checkout) return null;
+      return yield* checkout.run(
+        Effect.flatMap(checkout.read, (pass) => readMergedHead(pass, pullRequest)),
+      );
     });
 
   /** Refreshes and replaces the link of one session. Returns the link after the change. */
@@ -188,5 +210,5 @@ export const createWorkspaceSessionPullRequestSync = ({
       if (failure) return yield* Effect.fail(failure);
     });
 
-  return { sync };
+  return { sync, readMergedHeadOf };
 };

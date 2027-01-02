@@ -54,7 +54,7 @@ const catalog = agentModelCatalogSchema.parse({
   profiles: [{ name: "build", mode: "primary" }],
 });
 /** `brokenSharedFile` blocks every shared setting, as a broken trusted file does. */
-const setup = (brokenSharedFile = false, supportsSubagents = true) => {
+const setup = (brokenSharedFile = false, subagents = true) => {
   let currentCatalog = catalog;
   const catalogReads: LoadAgentRuntimeCatalogInput[] = [];
   let description = "First task context";
@@ -62,7 +62,7 @@ const setup = (brokenSharedFile = false, supportsSubagents = true) => {
   const readGlobalConfig = mock(() => Effect.succeed(settings));
   const getSettingsSnapshot = mock(() => Effect.succeed(toSettingsSnapshot(settings, [])));
   const preparation = createSessionTurnPreparation({
-    supportsSubagents: Effect.succeed(supportsSubagents),
+    toolSupport: Effect.succeed({ subagents, routines: true }),
     taskWorkflows: builtinTaskWorkflows,
     settingsConfig: { readGlobalConfig },
     settings: createWorkspaceSettingsServiceTestDouble({

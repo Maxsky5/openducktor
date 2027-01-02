@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { McpToolInvokeInput, OdtRequestCaller } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import type { JSONType } from "zod";
+import { unexpectedRoutineTools } from "../../../application/routines/test-support/routine-tools-stub";
 import { createSavedOwnerResolver } from "../../../application/agent-sessions/saved-owner-resolver";
 import { BrowserServiceError } from "../../../application/browser/browser-service-error";
 import { TaskPolicyError } from "../../../domain/task";
@@ -46,6 +47,7 @@ const openLink = async (services: Partial<CreateMcpServerRequestHandlersInput> =
       },
     },
     workflowsService: { invokeForwarded: unexpected },
+    routineTools: unexpectedRoutineTools,
     savedOwners: createSavedOwnerResolver({
       runnerId: TEST_RUNNER_ID,
       workspaceSettings: { getLocalRepoConfig: () => Effect.succeed(repoConfigFixture()) },

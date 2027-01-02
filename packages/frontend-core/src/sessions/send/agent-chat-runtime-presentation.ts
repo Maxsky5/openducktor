@@ -1,5 +1,6 @@
 import {
   isOdtBrowserToolName,
+  isOdtRoutineToolName,
   isOdtWorkflowDesignerReadOnlyToolName,
   ODT_HTML_PREVIEW_TOOL_NAME,
   type OdtToolName,
@@ -14,6 +15,7 @@ import {
   readOdtToolName,
   readOdtWorkflowsToolCallName,
 } from "../messages/odt-tool-call";
+import { ROUTINE_TOOL_DISPLAY_NAMES } from "../messages/routine-tool-call";
 import { SESSION_TOOL_DISPLAY_NAMES } from "../messages/session-tool-call";
 import type { AgentChatTaskToolName, AgentChatRuntimePresentation } from "./agent-chat.types";
 
@@ -102,6 +104,13 @@ const buildRuntimePresentation = ({
       // the regular row with this display name.
       if (odtTool === ODT_HTML_PREVIEW_TOOL_NAME) {
         return { kind: "regular", displayName: "HTML Preview" };
+      }
+      if (odtTool !== null && isOdtRoutineToolName(odtTool)) {
+        const showsCard = odtTool === "odt_create_routine" || odtTool === "odt_update_routine";
+        return {
+          kind: showsCard ? "routine" : "regular",
+          displayName: ROUTINE_TOOL_DISPLAY_NAMES[odtTool],
+        };
       }
       const sessionToolName =
         odtTool === null ? undefined : SESSION_TOOL_DISPLAY_NAMES.get(odtTool);

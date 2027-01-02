@@ -1,5 +1,6 @@
 import {
   ODT_HTML_PREVIEW_TOOL_NAME,
+  ODT_ROUTINE_TOOL_NAMES,
   type OdtToolName,
   type AgentToolData,
   type AgentToolPart,
@@ -26,6 +27,7 @@ const WHOLE_OUTPUT_TOOLS = new Set<OdtToolName>([
   "odt_update_task",
   "odt_set_task_artifact",
   ODT_HTML_PREVIEW_TOOL_NAME,
+  ...ODT_ROUTINE_TOOL_NAMES,
 ]);
 
 /**

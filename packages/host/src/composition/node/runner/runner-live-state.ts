@@ -36,6 +36,7 @@ export const createRunnerLiveState = ({
   definitions,
   lifecycleLogger,
   onBackgroundFailure,
+  replyHostRequest,
 }: {
   inputs: NodeRunnerLiveInputs;
   readModelPreferences: import("../../../application/runtimes/runtime-model-selection").ReadModelPreferences;
@@ -43,6 +44,7 @@ export const createRunnerLiveState = ({
   definitions: RuntimeDefinitionsService;
   lifecycleLogger: HostLifecycleLogger;
   onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>;
+  replyHostRequest: Parameters<typeof createHostApprovalPolicy>[0]["replyHostRequest"];
 }) => {
   const liveSessionAdapterRegistry = createLiveSessionAdapterRegistry();
   // Live changes reach the clients as host events of the runner.
@@ -94,6 +96,7 @@ export const createRunnerLiveState = ({
     resolveWorkflowRolePolicy: inputs.resolveWorkflowRolePolicy,
     reportFailure: (error) =>
       onBackgroundFailure(toHostOperationError(error, "approval-policy.observe")),
+    replyHostRequest,
   });
   const autoResume = createUsageLimitAutoResumeService({
     live: agentSessionLiveStateService,

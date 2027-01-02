@@ -44,6 +44,7 @@ import { HostTerminalClient } from "./terminal-client";
 import { HostBrowserClient } from "./browser-client";
 import { HostWorkflowLibraryClient } from "./workflow-library-client";
 import { HostSharedRepoFilesClient } from "./shared-repo-files-client";
+import { HostRoutineClient } from "./routine-client";
 
 export {
   HOST_UNREACHABLE_MESSAGE,
@@ -86,7 +87,8 @@ export type HostClient = {
   PublicMethods<HostAgentAssetClient> &
   PublicMethods<HostGitClient> &
   PublicMethods<HostWorkflowLibraryClient> &
-  PublicMethods<HostSharedRepoFilesClient>;
+  PublicMethods<HostSharedRepoFilesClient> &
+  PublicMethods<HostRoutineClient>;
 
 export const createHostClient = (invokeWithSchema: InvokeFn): HostClient => {
   const invokeFn: HostCommandInvoke = <Command extends HostCommandName>(
@@ -113,7 +115,17 @@ export const createHostClient = (invokeWithSchema: InvokeFn): HostClient => {
   const gitClient = new HostGitClient(invokeFn);
   const workflowLibraryClient = new HostWorkflowLibraryClient(invokeFn);
   const sharedRepoFilesClient = new HostSharedRepoFilesClient(invokeFn);
+  const routineClient = new HostRoutineClient(invokeFn);
   return {
+    routinesList: routineClient.routinesList.bind(routineClient),
+    routineRunsList: routineClient.routineRunsList.bind(routineClient),
+    routineHistoryList: routineClient.routineHistoryList.bind(routineClient),
+    routineCreate: routineClient.routineCreate.bind(routineClient),
+    routineUpdate: routineClient.routineUpdate.bind(routineClient),
+    routineSetPaused: routineClient.routineSetPaused.bind(routineClient),
+    routineDelete: routineClient.routineDelete.bind(routineClient),
+    routineRunNow: routineClient.routineRunNow.bind(routineClient),
+    routineSchedulePreview: routineClient.routineSchedulePreview.bind(routineClient),
     workspaceGetSharedRepoSettings:
       sharedRepoFilesClient.workspaceGetSharedRepoSettings.bind(sharedRepoFilesClient),
     workspaceSaveSharedRepoSettings:

@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import type { RoutineToolCall } from "../../ports/routine-approvals-port";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { readMcpServerVariables } from "../../test-support/mcp-server-variables";
 import {
@@ -911,6 +913,45 @@ describe("AntigravitySessionController", () => {
       outcome: "reject",
     });
     expect((await pending).outcome).toEqual({ outcome: "selected", optionId: "deny" });
+  });
+
+  test("asks the user in OpenDucktor before a Routine change", async () => {
+    const calls: RoutineToolCall[] = [];
+    let refusal: string | null = "The user rejected this change.";
+    const harness = await createConnectedController({
+      routineApprovals: {
+        approveCall: (call) =>
+          Effect.sync(() => {
+            calls.push(call);
+            return refusal;
+          }),
+      },
+    });
+    const { ref } = await startBuildSession(harness);
+    void sendText(harness, ref, "Delete the Routine.");
+    const prompt = await harness.fake.waitForPrompts(1);
+    const ask = () =>
+      prompt.client.request(methods.client.session.requestPermission, {
+        sessionId: ref.externalSessionId,
+        toolCall: {
+          toolCallId: "routine-1",
+          name: "mcp_openducktor_odt_delete_routine",
+          kind: "other",
+          rawInput: { routineId: "r1", toolSummary: "Delete a Routine" },
+        },
+        options: [
+          { optionId: "allow", name: "Allow", kind: "allow_once" },
+          { optionId: "deny", name: "Deny", kind: "reject_once" },
+        ],
+      });
+    expect((await ask()).outcome).toEqual({ outcome: "selected", optionId: "deny" });
+    refusal = null;
+    expect((await ask()).outcome).toEqual({ outcome: "selected", optionId: "allow" });
+    expect(calls[0]).toMatchObject({
+      toolName: "odt_delete_routine",
+      input: { routineId: "r1" },
+      caller: { runtime: "antigravity" },
+    });
   });
 
   test("gives a Workflow designer session the workflows server with the caller binding of the session", async () => {

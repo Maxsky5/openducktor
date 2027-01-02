@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  deferredDelegationReminder,
+  deferredToolReminder,
   formatPromptModelMention,
   MODEL_DELEGATION_GUIDANCE,
 } from "@openducktor/contracts";
@@ -27,7 +27,7 @@ test("preserves a full Unicode workflow prompt within native fragment limits acr
 
 test("repository turns name deferred tools only when the shared instructions do not already cover them", () => {
   const scope = { kind: "repository", workspaceId: "demo" } as const;
-  const plain = codexTurnContext(deferredDelegationReminder(scope, "Review"), undefined, false);
+  const plain = codexTurnContext(deferredToolReminder(scope, "Review"), undefined, false);
   expect(plain?.["openducktor-delegation"]?.value).toContain("odt_list_subagent_models");
   const mention = formatPromptModelMention({
     runtimeKind: "codex",
@@ -37,10 +37,16 @@ test("repository turns name deferred tools only when the shared instructions do 
     efforts: [],
   });
   const guided = codexTurnContext(
-    deferredDelegationReminder(scope, mention),
+    deferredToolReminder(scope, mention),
     "Repo rules.\n" + MODEL_DELEGATION_GUIDANCE,
     false,
   );
   expect(guided).not.toHaveProperty("openducktor-delegation");
   expect(Object.values(guided ?? {})[0]?.value).toContain(MODEL_DELEGATION_GUIDANCE);
+});
+
+test("a turn names the Routine tools only when the user speaks of a Routine", () => {
+  const scope = { kind: "repository", workspaceId: "demo" } as const;
+  expect(deferredToolReminder(scope, "Review the routing")).not.toContain("odt_list_routines");
+  expect(deferredToolReminder(scope, "Pause ma routine du matin")).toContain("odt_list_routines");
 });

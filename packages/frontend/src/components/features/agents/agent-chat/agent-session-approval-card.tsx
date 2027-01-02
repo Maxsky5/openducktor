@@ -17,6 +17,7 @@ import {
   approvalCardContent,
 } from "@openducktor/frontend-core/sessions/pending-input/agent-session-approval-card-model";
 import { PENDING_INPUT_LABELS } from "@openducktor/frontend-core/sessions/pending-input/pending-input-labels";
+import { RoutineApprovalDetails } from "./agent-session-routine-approval";
 import { RequestCardHeader } from "./request-card-header";
 import { useRequestCardCollapse } from "./use-request-card-collapse";
 
@@ -82,7 +83,11 @@ export function AgentSessionApprovalCard({
           style={{ display: isExpanded ? undefined : "none" }}
           className="space-y-2 border-t border-warning-border p-2.5"
         >
-          <ApprovalDetails request={request} rejectScope={rejectScope} />
+          {request.routineReview ? (
+            <RoutineApprovalDetails title={request.title} review={request.routineReview} />
+          ) : (
+            <ApprovalDetails request={request} rejectScope={rejectScope} />
+          )}
 
           <div className="flex flex-wrap gap-2 pt-1">
             {supportedOutcomes.map((outcome) => (

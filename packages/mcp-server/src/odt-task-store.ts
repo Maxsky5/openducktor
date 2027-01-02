@@ -1,6 +1,7 @@
 import type { RequestMeta } from "@modelcontextprotocol/sdk/types.js";
 import {
   ODT_TOOL_SCHEMAS,
+  type OdtRoutineToolName,
   type OdtSubagentToolName,
   isOdtManagedOnlyToolName,
   requiresSubagentCallerCapability,
@@ -37,6 +38,7 @@ export type CallerToolName =
   | "odt_publish_html"
   | OdtBrowserToolName
   | OdtSessionToolName
+  | OdtRoutineToolName
   | OdtSubagentToolName;
 export type PlainWorkspaceToolName = Exclude<
   WorkspaceScopedOdtToolName,
@@ -52,7 +54,7 @@ export class OdtTaskStore {
   constructor(options: Omit<OdtStoreOptions, "activeStatuses">, deps: OdtTaskStoreDeps = {}) {
     this.workspaceId = options.workspaceId;
     this.resolveCaller = options.resolveCaller;
-    this.supportsSubagents = options.supportsSubagents === true;
+    this.supportsSubagents = options.toolSupport?.subagents === true;
     this.client =
       deps.client ??
       new OdtHostBridgeClient(

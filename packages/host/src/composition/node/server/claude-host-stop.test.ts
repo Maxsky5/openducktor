@@ -105,6 +105,7 @@ const createHost = (
     notifications: { initialize: nothing, dispose: nothing },
     sessionSnoozes: { initialize: nothing, dispose: nothing },
     autopilot: { initialize: nothing, dispose: nothing },
+    routines: { initialize: nothing, dispose: nothing },
     azureDevOpsConnection: { shutdown: nothing },
     workspaceProviderSetup: { shutdown: nothing },
     runner: {

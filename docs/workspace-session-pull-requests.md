@@ -68,7 +68,7 @@ The archive then stops terminals and releases the agent, which takes time. So it
 - Before it stops anything, it reads the worktree status again.
 - The runner reads the status and the last commit just before it removes the worktree, and the last commit again before it deletes the branch.
 
-A change stops the removal, and the archive waits with `worktree_changed`. The session stays open, its files and commits stay, and a later pass checks it again. A runner without `session.proved_removal.v1` cannot do the last checks, so the archive keeps the worktree and branch. An archive that a user confirms does not use these checks.
+A change stops the removal, and the archive waits with `worktree_changed`. The session stays open, its files and commits stay, and a later pass checks it again. A runner without `session.proved_removal.v1` cannot do the last checks, so the archive keeps the worktree and branch. The cleanup of a [Routine](architecture-overview.md#routines) uses the same removal. An archive that a user confirms does not use these checks.
 
 An earlier removal can fail after Git drops the worktree, and its folder then stays. The archive deletes this folder only when it has no files and is in the managed worktree base. Otherwise it archives the session and keeps the folder and branch.
 

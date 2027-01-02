@@ -8,6 +8,7 @@ import { z } from "zod";
 import { createMcpServer } from "../mcp-server";
 import {
   ODT_MCP_TOOL_NAMES,
+  isOdtRoutineToolName,
   isOdtSubagentToolName,
   type OdtToolErrorPayload,
   type ReadTaskArtifactsResult,
@@ -164,7 +165,8 @@ export const startMockBridge = async (
       writeJson(response, {
         bridgeVersion: ODT_MCP_BRIDGE_VERSION,
         toolNames: ODT_MCP_TOOL_NAMES.filter(
-          (name) => !options.legacy || !isOdtSubagentToolName(name),
+          (name) =>
+            !options.legacy || (!isOdtSubagentToolName(name) && !isOdtRoutineToolName(name)),
         ),
         activeStatuses: options.activeStatuses ?? TEST_ACTIVE_STATUSES,
       });

@@ -80,7 +80,10 @@ export const selectedRunnerId = Effect.map(
   (connection) => connection.authority.runnerId,
 );
 
-export const checkoutCandidates = (registry: RunnerRegistryPort, workspaceId: string) =>
+export const checkoutCandidates = (
+  registry: Pick<RunnerRegistryPort, "list" | "listBindings">,
+  workspaceId: string,
+) =>
   Effect.gen(function* () {
     const [bindings, { runners }] = yield* Effect.all(
       [registry.listBindings({ workspaceId }), registry.list()],

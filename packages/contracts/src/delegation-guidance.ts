@@ -19,15 +19,32 @@ export function repositoryDelegationGuidance(text: string) {
   return modelMentions(text).length ? MODEL_DELEGATION_GUIDANCE : undefined;
 }
 
-export function deferredDelegationReminder(scope: RuntimeSessionAssociation, message: string) {
-  if (
-    scope.kind !== "repository" ||
-    scope.subagent ||
-    isWorkflowDesignerSessionScope(scope) ||
-    repositoryDelegationGuidance(message)
-  )
+/** The user names a Routine. The word is the same in most languages with a Latin script. */
+const ROUTINE_WORD = /\broutines?\b/i;
+
+/**
+ * Names the tools that a runtime hides until the model searches for them. Without it, a model
+ * looks for a Routine or a subagent in the code.
+ */
+export function deferredToolReminder(
+  scope: RuntimeSessionAssociation,
+  message: string,
+): string | undefined {
+  if (scope.kind !== "repository" || scope.subagent || isWorkflowDesignerSessionScope(scope))
     return;
-  return "Resolve unknown model IDs once with odt_list_subagent_models. Delegate via odt_start_subagent unless a native agent is requested.";
+  const reminders = [
+    ...(repositoryDelegationGuidance(message)
+      ? []
+      : [
+          "Resolve unknown model IDs once with odt_list_subagent_models. Delegate via odt_start_subagent unless a native agent is requested.",
+        ]),
+    ...(ROUTINE_WORD.test(message)
+      ? [
+          "OpenDucktor stores Routines. Use odt_list_routines, odt_create_routine, odt_update_routine and odt_delete_routine.",
+        ]
+      : []),
+  ];
+  return reminders.length > 0 ? reminders.join(" ") : undefined;
 }
 
 export const SUBAGENT_RUNNING_NEXT =

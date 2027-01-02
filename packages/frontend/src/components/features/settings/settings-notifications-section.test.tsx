@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from "bun:test";
 import {
   AGENT_NOTIFICATION_KIND_VALUES,
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
+  REMOTE_ROUTINES_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
   RUNNER_NOTIFICATION_KIND_VALUES,
   RUNNER_RESOURCES_CAPABILITY,
@@ -17,7 +18,7 @@ import {
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { act, type ReactElement, useState } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
@@ -490,10 +491,12 @@ describe("SettingsNotificationsSection", () => {
       snoozeSupported = true,
       pullRequestsSupported = true,
       resourcesSupported = true,
+      routinesSupported = true,
     }: {
       snoozeSupported?: boolean;
       pullRequestsSupported?: boolean;
       resourcesSupported?: boolean;
+      routinesSupported?: boolean;
     } = {},
   ) => {
     const onUpdate = mock(
@@ -503,6 +506,7 @@ describe("SettingsNotificationsSection", () => {
       host: createTestHostConnection({
         hasCapability: (capability) =>
           (snoozeSupported || capability !== REMOTE_SESSION_SNOOZE_CAPABILITY) &&
+          (routinesSupported || capability !== REMOTE_ROUTINES_CAPABILITY) &&
           (pullRequestsSupported || capability !== REMOTE_SESSION_PULL_REQUESTS_CAPABILITY) &&
           (resourcesSupported || capability !== RUNNER_RESOURCES_CAPABILITY),
       }),
@@ -521,6 +525,19 @@ describe("SettingsNotificationsSection", () => {
     );
     return onUpdate;
   };
+
+  test("saves the Routine rule in its own field, only on a host with Routines", async () => {
+    const notifications = createSpecPlanBuildNotificationSettings();
+    const onUpdate = renderSnoozeSettings(notifications);
+    fireEvent.click(await screen.findByRole("switch", { name: "Enable Routine missed or failed" }));
+    const [disable] = onUpdate.mock.calls.map(([updater]) => updater(notifications));
+    expect(disable?.routineProblem).toEqual({ enabled: false, target: "both", sound: "inherit" });
+    cleanup();
+
+    renderSnoozeSettings(notifications, { routinesSupported: false });
+    await screen.findByText("Allow notifications to receive alerts outside the app.");
+    expect(screen.queryByText("Routine missed or failed")).toBeNull();
+  });
 
   test("lists Snooze ended with agent activity and saves it in its own field", async () => {
     const notifications = createSpecPlanBuildNotificationSettings();

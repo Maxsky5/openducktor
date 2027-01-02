@@ -16,6 +16,7 @@ import { ImageGenerationRow } from "./rows/image-generation-row";
 import { NoticeRow } from "./rows/notice-row";
 import { ReasoningPartRow, ReasoningRow } from "./rows/reasoning-row";
 import { RowLayoutProvider } from "./rows/disclosure";
+import { RoutineToolRow } from "./rows/routine-tool-row";
 import { SeparatorRow } from "./rows/separator-row";
 import { AgentExchangeRow, SessionExchangeRow } from "./rows/session-exchange-row";
 import { SubagentRow } from "./rows/subagent-row";
@@ -127,6 +128,7 @@ type ToolRowKind = Extract<
     kind:
       | "computer_use"
       | "task_tool"
+      | "routine_tool"
       | "workflow_tool"
       | "artifact_tool"
       | "tool"
@@ -162,6 +164,18 @@ function ToolRow({
           meta={row.meta}
           messageId={message.id}
           tool={row.taskTool}
+          messageContent={message.content}
+          messageTimestamp={message.timestamp}
+          timeLabel={timeLabel}
+          rowKey={rowKey}
+        />
+      );
+    case "routine_tool":
+      return (
+        <RoutineToolRow
+          meta={row.meta}
+          messageId={message.id}
+          displayName={row.displayName}
           messageContent={message.content}
           messageTimestamp={message.timestamp}
           timeLabel={timeLabel}

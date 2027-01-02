@@ -950,13 +950,13 @@ test.each(["current", "runner preview"])(
           yield* run(sql`DELETE FROM runners`);
           yield* run(sql`DROP TABLE model_choices`);
           yield* run(sql`DROP TABLE global_model_defaults`);
-          yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at = 1798852254322`);
+          yield* run(sql`DROP TABLE routine_runs`);
+          yield* run(sql`DROP TABLE routines`);
           yield* run(sql`ALTER TABLE workspaces DROP COLUMN branch_auto_update`);
           yield* run(sql`ALTER TABLE workspaces DROP COLUMN branch_auto_update_interval_minutes`);
-          yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at = 1798809716844`);
           yield* run(sql`DROP TABLE runner_transfers`);
           yield* run(sql`ALTER TABLE workspace_sessions DROP COLUMN worktree_origin`);
-          yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at = 1798586718903`);
+          yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at >= 1798586718903`);
           yield* run(sql`ALTER TABLE workspace_sessions DROP COLUMN pull_request`);
           yield* run(sql`ALTER TABLE workspace_sessions DROP COLUMN pull_request_merge_action`);
           yield* run(sql`ALTER TABLE host_settings DROP COLUMN session_pull_request_merge_action`);
@@ -1288,9 +1288,11 @@ test("existing workspaces get automatic branch updates off, with an interval of 
   const rows = await withDatabase(databasePath, ({ session, run }) =>
     Effect.gen(function* () {
       yield* ensureHostSchema(session, databasePath);
-      // Undo the migration and the one after it, so the workspace exists before them.
+      // Undo this migration and the later ones, so the workspace exists before it.
       yield* run("DROP TABLE model_choices");
       yield* run("DROP TABLE global_model_defaults");
+      yield* run("DROP TABLE routine_runs");
+      yield* run("DROP TABLE routines");
       yield* run("ALTER TABLE workspaces DROP COLUMN branch_auto_update");
       yield* run("ALTER TABLE workspaces DROP COLUMN branch_auto_update_interval_minutes");
       yield* run("DELETE FROM __drizzle_migrations WHERE created_at >= 1798809716844");

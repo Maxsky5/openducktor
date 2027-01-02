@@ -23,6 +23,7 @@ import type {
   AgentSessionLiveLoadContextInput,
   AgentSessionLiveReadInput,
   AgentSessionLiveReadResult,
+  AgentSessionLivePendingApprovalRequest,
   AgentSessionLiveRef,
   AgentSessionAuthorizedRoot,
   AgentSessionLiveRefreshInput,
@@ -96,6 +97,9 @@ export type AgentSessionLiveControlPort = Omit<
   | "reportPersistenceFault"
   | "publishUsageLimitAutoResume"
   | "replyApproval"
+  | "publishHostApprovals"
+  | "findRuntimeSession"
+  | "holdToolResults"
   | "registerRuntimeAdapter"
   | "releaseRuntime"
   | "createRuntimeRegistration"
@@ -192,6 +196,23 @@ export type AgentSessionLiveStateService = {
     ref: AgentSessionLiveRef,
     message: string,
   ) => Effect.Effect<string | null, HostError>;
+  /**
+   * Shows the permission requests of OpenDucktor itself in a live session, in place of its earlier
+   * ones. It returns false for a session that is not live.
+   */
+  readonly publishHostApprovals: (
+    ref: AgentSessionLiveRef,
+    requests: readonly AgentSessionLivePendingApprovalRequest[],
+  ) => Effect.Effect<boolean, HostError>;
+  /** Holds or releases the results of the running tool calls of a session, when its runtime needs it. */
+  readonly holdToolResults: (
+    ref: AgentSessionLiveRef,
+    held: boolean,
+  ) => Effect.Effect<void, HostError>;
+  /** Finds a live session by its native ID. */
+  readonly findRuntimeSession: (
+    session: Pick<AgentSessionLiveRef, "workspaceId" | "runtimeKind" | "externalSessionId">,
+  ) => Effect.Effect<AgentSessionLiveRef | null, HostError>;
   readonly holdWorkflowLaunch: (
     ref: AgentSessionLiveRef,
     held: boolean,

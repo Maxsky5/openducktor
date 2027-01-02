@@ -9,6 +9,10 @@ import type {
   ToolKind,
 } from "@agentclientprotocol/sdk/unstable";
 import {
+  type AgentToolData,
+  isOdtRoutineChangeToolName,
+  ODT_MCP_SERVER_NAME,
+  type OdtRoutineChangeToolName,
   type AgentSessionLivePendingApprovalRequest,
   type AgentSessionLivePendingQuestionRequest,
   type RuntimeApprovalReplyOutcome,
@@ -37,8 +41,15 @@ const classifyAntigravityPermission = (
   return "unknown";
 };
 
+/** A call of a managed tool that changes a Routine. OpenDucktor asks the user itself. */
+export type AntigravityRoutineCall = {
+  readonly toolName: OdtRoutineChangeToolName;
+  readonly input: AgentToolData;
+};
+
 type AntigravityPermissionDecision =
-  | { readonly kind: "allow" | "ask" }
+  | { readonly kind: "ask" }
+  | { readonly kind: "allow"; readonly routineCall?: AntigravityRoutineCall }
   | { readonly kind: "refuse"; readonly reason: string; readonly message: string };
 
 /**
@@ -76,6 +87,12 @@ export const decideAntigravityPermission = (
         message: "The parent does not permit this operation.",
       };
   }
+  if (
+    mcp?.managed &&
+    mcp.serverName === ODT_MCP_SERVER_NAME &&
+    isOdtRoutineChangeToolName(mcp.toolName)
+  )
+    return { kind: "allow", routineCall: { toolName: mcp.toolName, input: mcp.args ?? {} } };
   if (mcp?.managed) return { kind: mcp.requiresApproval ? "ask" : "allow" };
   if (session.readOnly && classifyAntigravityPermission(request) === "mutating") {
     return {

@@ -576,6 +576,7 @@ describe("host-owned Workspace Session lifecycle", () => {
           }),
       },
       live: {
+        hasScheduledAutoResume: () => Effect.succeed(false),
         forkSession: (request) =>
           Effect.suspend(() => {
             calls.push("fork");

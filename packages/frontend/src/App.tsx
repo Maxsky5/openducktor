@@ -25,6 +25,7 @@ import { WorkflowEditorLayout } from "@/features/workflows/editor/chat/workflow-
 import {
   AGENT_ASSETS_PATH,
   agentAssetsPageLoader,
+  routinesPageLoader,
   USAGE_PATH,
   usagePageLoader,
   workflowEditorPageLoader,
@@ -32,6 +33,8 @@ import {
 import { AgentAssetsPageSkeleton } from "@/pages/agent-assets/agent-assets-page-skeleton";
 import { KanbanPage } from "@/pages/kanban/kanban-page";
 import { NotFoundPage } from "@/pages/not-found-page";
+import { ROUTINES_PATH } from "@/features/routines/routine-routes";
+import { RoutinesPageSkeleton } from "@/pages/routines/routines-page-skeleton";
 import { SessionsPage } from "@/pages/sessions/sessions-page";
 import { WorkflowsPage } from "@/pages/workflows/workflows-page";
 import { AppStateProvider } from "@/state";
@@ -39,6 +42,7 @@ import { UsagePageFrame } from "./pages/usage/usage-layout";
 import { UsageHeaderSkeleton, UsagePageSkeleton } from "./pages/usage/usage-page-skeleton";
 
 const UsagePage = createLazyView(usagePageLoader);
+const RoutinesPage = createLazyView(routinesPageLoader);
 const AgentAssetsPage = createLazyView(agentAssetsPageLoader);
 const WorkflowEditorPage = createLazyView(workflowEditorPageLoader);
 
@@ -91,6 +95,10 @@ const routes = createRoutesFromElements(
       <Route
         path={AGENT_ASSETS_PATH}
         element={withRouteFallback(<AgentAssetsPage />, <AgentAssetsPageSkeleton />)}
+      />
+      <Route
+        path={ROUTINES_PATH}
+        element={withRouteFallback(<RoutinesPage />, <RoutinesPageSkeleton />)}
       />
       <Route path={USAGE_PATH} element={withRouteFallback(<UsagePage />, <UsageRouteFallback />)} />
       <Route path="/workflows" element={<WorkflowsPage />} />

@@ -71,6 +71,11 @@ export type WorkflowLibraryChangeListener = (
   payload: HostEventPayload<"openducktor://workflow-library-changed"> | ConnectionControlEvent,
 ) => void | Promise<void>;
 
+/** Changes of Routines and their runs. Control events report stream loss and reconnects. */
+export type RoutineChangeListener = (
+  payload: HostEventPayload<"openducktor://routines-changed"> | ConnectionControlEvent,
+) => void | Promise<void>;
+
 export type StartupProgressListener = (
   event: SessionStartupProgressEvent | ConnectionControlEvent,
 ) => void | Promise<void>;
@@ -116,6 +121,7 @@ export type HostConnection = {
   subscribeBranchAutoUpdates: (listener: BranchAutoUpdateListener) => Promise<() => void>;
   subscribeUsageProgress: (listener: UsageProgressListener) => Promise<() => void>;
   subscribeWorkflowLibraryChanges: (listener: WorkflowLibraryChangeListener) => Promise<() => void>;
+  subscribeRoutineChanges: (listener: RoutineChangeListener) => Promise<() => void>;
   subscribeBrowserTabEvents: (listener: BrowserTabEventListener) => Promise<() => void>;
   subscribeRunEvents: (listener: RunEventListener) => Promise<() => void>;
   subscribeAzureDevOpsConnectionUpdates: (

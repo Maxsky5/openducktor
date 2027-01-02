@@ -31,6 +31,7 @@ describe("resolveCodexThreadConfig per-session MCP overrides", () => {
       openducktor: expect.objectContaining({
         enabled: true,
         required: true,
+        tool_timeout_sec: 604800,
         url: "http://127.0.0.1:4321/mcp",
         http_headers: { "x-openducktor-app-token": "token-1" },
       }),

@@ -412,6 +412,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
     /** Ends a snooze. A conversation without a snooze stays unchanged. */
     wake: ({ chat }: SessionSnoozeWake) => end(chat),
     list: (scope: WorkspaceRef) => store.list(scope),
+    isSnoozed: (chat: AgentChatRef): boolean => snoozes.has(handoffChatKey(chat)),
     /** Reads a live change of a watched workspace. It reads no saved data. */
     acceptLive(envelope: AgentSessionLiveEnvelope) {
       const workspaceId = liveEnvelopeWorkspaceId(envelope);

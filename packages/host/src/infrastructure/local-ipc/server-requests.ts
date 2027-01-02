@@ -1,8 +1,10 @@
 import { changeSchema } from "../../ports/server-instance-port";
 import {
+  routineRefSchema,
   runnerIdSchema,
   runnerTokenIssuedSchema,
   remotePairingCodeSchema,
+  workspaceSessionRefInputSchema,
 } from "@openducktor/contracts";
 import { z } from "zod";
 
@@ -21,6 +23,8 @@ export const localRequestSchema = z.union([
     type: z.literal("change"),
     change: changeSchema,
   }),
+  z.strictObject({ type: z.literal("routine-blocking-session"), routine: routineRefSchema }),
+  z.strictObject({ type: z.literal("session-busy"), session: workspaceSessionRefInputSchema }),
 ]);
 export type LocalRequest = z.infer<typeof localRequestSchema>;
 export const localReplySchema = z.discriminatedUnion("type", [
@@ -33,6 +37,11 @@ export const localReplySchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("issued"), issued: runnerTokenIssuedSchema }),
   z.strictObject({ type: z.literal("done") }),
+  z.strictObject({
+    type: z.literal("routine-blocking-session"),
+    blocking: z.strictObject({ sessionId: z.string().min(1), title: z.string() }).nullable(),
+  }),
+  z.strictObject({ type: z.literal("session-busy"), busy: z.boolean() }),
   z.strictObject({ type: z.literal("error"), message: z.string().min(1) }),
 ]);
 export type LocalReply = z.infer<typeof localReplySchema>;

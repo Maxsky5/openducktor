@@ -1,3 +1,4 @@
+import { unexpectedRoutineApprovals } from "../../application/routines/test-support/routine-approvals-stub";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
@@ -95,6 +96,7 @@ const prepareAdapter = async ({
       resolveSessionMode: () => Effect.sync(() => setting.mode),
       resolveWorkflowRolePolicy: () => ({ tools: [], readOnly: false }),
       workflowsReadiness: createWorkflowsMcpReadiness(),
+      routineApprovals: unexpectedRoutineApprovals,
       directoriesMatch: (left, right) => Effect.succeed(left === right),
       attachmentStageDirectory: "/tmp/openducktor-local-attachments",
       createFileSearch: () => ({

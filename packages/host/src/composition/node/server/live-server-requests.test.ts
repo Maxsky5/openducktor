@@ -132,7 +132,7 @@ const removed = (externalSessionId: string): AgentSessionLiveEnvelope => ({
 const unserved = (name: string) => () => Effect.die(new Error(`This test does not serve ${name}.`));
 
 const serverInput = (input: Partial<LiveServerRequestsInput>): LiveServerRequestsInput => ({
-  supportsSubagents: true,
+  toolSupport: { subagents: true, routines: true },
   readSessionRootRefs: unserved("session.rootsRead"),
   workspaceWorkflows: { sessionTaskWorkflow: unserved("session.policyRead") },
   profiles: { findSessionProfileId: unserved("session.profileRead") },
@@ -193,9 +193,9 @@ const openLiveLink = async (
 describe("live server requests", () => {
   test.each([true, false])(
     "restores subagent tools only when the runner can enforce them (%s)",
-    async (supportsSubagents) => {
+    async (subagents) => {
       const { inputs } = await openLiveLink({
-        supportsSubagents,
+        toolSupport: { subagents, routines: true },
         workspaceWorkflows: {
           sessionTaskWorkflow: () => Effect.succeed(createReviewTaskWorkflow()),
         },
@@ -214,13 +214,13 @@ describe("live server requests", () => {
       });
       expect(policy.readOnly).toBe(true);
       expect(policy.tools).toContain("odt_list_sessions");
-      expect(policy.tools.includes("odt_start_subagent")).toBe(supportsSubagents);
+      expect(policy.tools.includes("odt_start_subagent")).toBe(subagents);
     },
   );
 
   test.each([true, false])(
     "returns delegated roots only when the runner can enforce them (%s)",
-    async (supportsSubagents) => {
+    async (subagents) => {
       const ordinary = queue.target;
       const subagent = {
         subagentId: "worker",
@@ -236,11 +236,11 @@ describe("live server requests", () => {
         sessionScope: { ...ordinary.sessionScope, subagent },
       };
       const { inputs } = await openLiveLink({
-        supportsSubagents,
+        toolSupport: { subagents, routines: true },
         readSessionRootRefs: () => Effect.succeed([ordinary, child]),
       });
       const roots = await Effect.runPromise(inputs.readSessionRootRefs(scope));
-      expect(roots).toEqual(supportsSubagents ? [ordinary, child] : [ordinary]);
+      expect(roots).toEqual(subagents ? [ordinary, child] : [ordinary]);
     },
   );
 

@@ -217,6 +217,13 @@ export type CodexAppServerClient = {
   threadSettingsUpdate(
     params: CodexAppServerThreadSettingsUpdateParams,
   ): Promise<CodexAppServerThreadSetNameResult>;
+  /** Holds the tool results of a thread while a user answers a request of OpenDucktor. */
+  threadIncrementElicitation(
+    params: CodexAppServerRequestParamsMap["thread/increment_elicitation"],
+  ): Promise<CodexAppServerClientRequestMap["thread/increment_elicitation"]["result"]>;
+  threadDecrementElicitation(
+    params: CodexAppServerRequestParamsMap["thread/decrement_elicitation"],
+  ): Promise<CodexAppServerClientRequestMap["thread/decrement_elicitation"]["result"]>;
   /** Tells the model that the user approved the action of a denied auto-review. */
   threadApproveGuardianDeniedAction(
     params: CodexAppServerRequestParamsMap["thread/approveGuardianDeniedAction"],

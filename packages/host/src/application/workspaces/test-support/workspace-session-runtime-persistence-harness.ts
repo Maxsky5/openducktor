@@ -555,7 +555,7 @@ export const createPersistenceHarness = async (
         requireReady,
         status: () => Effect.succeed(runtimeStatusFixture(runtimeKind, state.runtimeVersion)),
       },
-      live: workspaceLive,
+      live: { ...workspaceLive, hasScheduledAutoResume: () => Effect.succeed(false) },
       ...overrides,
     };
   };

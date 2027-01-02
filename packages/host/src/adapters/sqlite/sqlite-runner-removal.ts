@@ -1,6 +1,7 @@
 import type { RunnerForgetPreview } from "@openducktor/contracts";
 import { and, eq, or, sql, type AnyColumn } from "drizzle-orm";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
+import { releaseRunner } from "../../domain/routines/routine-decisions";
 import { runnerFailure } from "../../application/runners/runner-failure";
 import { HostInvariantError, HostValidationError } from "../../effect/host-errors";
 import {
@@ -21,6 +22,8 @@ import {
 } from "./sqlite-host-settings-schema";
 import { deleteRunnerModelSettings } from "./sqlite-model-settings-store";
 import { sessionMessageQueues as queues } from "./sqlite-session-message-queue-schema";
+import { routines } from "./sqlite-routine-schema";
+import { readRoutines, saveRoutineChange } from "./sqlite-routine-store";
 import { bumpCatalogRevision } from "./sqlite-shared-settings-database";
 
 const requireRevoked = (session: HostDatabaseSession, runnerId: string) =>
@@ -91,6 +94,22 @@ export const previewRunnerRemoval = (session: HostDatabaseSession, runnerId: str
     return { workspaces, tasks: placed, sessions } satisfies RunnerForgetPreview;
   });
 
+/** Takes the runner away from its Routines. The active ones are paused and need another runner. */
+const releaseRoutines = (session: HostDatabaseSession, runnerId: string) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const [runner] = yield* session.execute(
+      (db) => db.select().from(runners).where(eq(runners.runnerId, runnerId)),
+      "runner.remove",
+    );
+    const name = runner?.displayName ?? runnerId;
+    for (const routine of yield* readRoutines(session, eq(routines.runnerId, runnerId))) {
+      const change = yield* Effect.fromResult(releaseRunner(routine, name, now));
+      const ref = { workspaceId: routine.workspaceId, routineId: routine.id };
+      yield* saveRoutineChange(session, ref, change, now);
+    }
+  });
+
 /**
  * Deletes a revoked runner and every record that refers to it. Tasks stay and become unassigned.
  * The foreign keys refuse the last statement if a reference to the runner remains.
@@ -115,6 +134,7 @@ export const removeRunner = (session: HostDatabaseSession, runnerId: string) =>
       db.update(tasks).set({ pendingRunnerId: null }).where(eq(tasks.pendingRunnerId, runnerId)),
     );
     yield* deleteRunnerModelSettings(session, runnerId);
+    yield* releaseRoutines(session, runnerId);
     yield* run((db) => db.delete(tokens).where(eq(tokens.targetRunnerId, runnerId)));
     yield* run((db) => db.delete(runners).where(eq(runners.runnerId, runnerId)));
     yield* bumpCatalogRevision(session);

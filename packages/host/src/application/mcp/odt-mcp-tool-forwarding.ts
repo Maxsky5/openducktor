@@ -1,7 +1,9 @@
 import {
+  isOdtRoutineToolName,
   isOdtSubagentToolName,
   isOdtWorkflowDesignerToolName,
   odtCallerSchema,
+  type OdtRoutineChangeToolName,
 } from "@openducktor/contracts";
 import {
   type McpToolInvokeInput,
@@ -19,26 +21,30 @@ const bridgeBodySchema = z.record(z.string(), z.json());
 const workspaceIdSchema = z.string();
 const detailsSchema = z.record(z.string(), z.json());
 
+/** These tools act for the one live session that calls them. */
+const needsLiveCaller = (toolName: string) =>
+  isOdtSubagentToolName(toolName) || isOdtRoutineToolName(toolName);
+
 /**
  * The runner part of a forwarded tool call. It takes the native caller out of the bridge body and
  * reads its caller chain from the live sessions. A caller that fails to parse or resolve goes to
  * the server as `rejected`, so the server reports it after the errors of the tool input, as one
  * process did. Other tools forward the body unchanged, so their strict schema refuses a `caller`.
  */
-export const toForwardedToolCall = (
+export const toForwardedToolCall = <Name extends OdtForwardedToolName | OdtRoutineChangeToolName>(
   callerChains: CallerChainResolver,
-  toolName: OdtForwardedToolName,
+  toolName: Name,
   body: JSONType,
-): Effect.Effect<McpToolInvokeInput, HostError> =>
+): Effect.Effect<Omit<McpToolInvokeInput, "toolName"> & { toolName: Name }, HostError> =>
   Effect.gen(function* () {
     const record = bridgeBodySchema.safeParse(body);
     const workspace = workspaceIdSchema.safeParse(record.success ? record.data.workspaceId : null);
     const workspaceId = workspace.success ? workspace.data : null;
     const designerTool = isOdtWorkflowDesignerToolName(toolName);
-    if (isOdtSubagentToolName(toolName) && (!record.success || !record.data.caller))
+    if (needsLiveCaller(toolName) && (!record.success || !record.data.caller))
       return yield* new HostValidationError({
         field: "caller",
-        message: "A subagent tool requires a managed, live session. Reopen the calling session.",
+        message: `${toolName} requires a managed, live session. Reopen the calling session.`,
       });
     if (!record.success || !odtToolTakesCaller(toolName)) {
       return { toolName, workspaceId, body, caller: null };
@@ -63,7 +69,7 @@ export const toForwardedToolCall = (
 
 const requestCaller = (
   callerChains: CallerChainResolver,
-  toolName: OdtForwardedToolName,
+  toolName: string,
   workspaceId: string,
   rawCaller: JSONType | undefined,
 ): Effect.Effect<OdtRequestCaller, HostError> => {
@@ -84,7 +90,7 @@ const requestCaller = (
     .resolve({
       workspaceId,
       caller: parsed.data,
-      ...(isOdtSubagentToolName(toolName) && { requireLive: true }),
+      ...(needsLiveCaller(toolName) && { requireLive: true }),
     })
     .pipe(
       Effect.catchTag("HostValidationError", (error) => {

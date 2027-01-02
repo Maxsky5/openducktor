@@ -65,6 +65,10 @@ export const createHostApprovalPolicy = (deps: {
   /** The role policy that the live session kept from its start. */
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   reportFailure: (error: HostError) => Effect.Effect<void>;
+  /** Answers a request of OpenDucktor itself, which no role policy covers. Null: a runtime owns it. */
+  replyHostRequest: (
+    input: AgentSessionLiveReplyApprovalInput,
+  ) => Effect.Effect<void, HostError> | null;
 }) => {
   const workers = createHostOperationWorkers();
   const scope = Scope.makeUnsafe();
@@ -256,6 +260,7 @@ export const createHostApprovalPolicy = (deps: {
       );
       if (session.statusUnavailableReason) continue;
       for (const request of session.pendingApprovals) {
+        if (request.routineReview) continue;
         Effect.runSync(
           FiberSet.run(
             background,
@@ -276,7 +281,8 @@ export const createHostApprovalPolicy = (deps: {
       observe({ type: "snapshot", ...scope, sessions: [...sessions], messageQueues: [] });
     });
   return {
-    reply: (input: AgentSessionLiveReplyApprovalInput) => reply(input),
+    reply: (input: AgentSessionLiveReplyApprovalInput) =>
+      deps.replyHostRequest(input) ?? reply(input),
     observe,
     reconcile,
     shutdown: () => Scope.close(scope, Exit.void).pipe(Effect.ensuring(workers.shutdown())),

@@ -299,6 +299,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
           }),
       },
       live: {
+        hasScheduledAutoResume: () => Effect.succeed(false),
         forkSession: () => Effect.die(new Error("unexpected fork")),
         resumeSession: (request) =>
           Effect.succeed({
@@ -972,6 +973,88 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     expect(registeredWorktreePaths().includes(path.resolve(workingDirectory))).toBe(!removed);
     expect(gitCommand("branch", "--list", branch) === "").toBe(removed);
     if (!removed) expect(gitCommand("rev-parse", keptBranch)).toBe(tip);
+  });
+
+  // Each case creates one real worktree.
+  test.each([
+    { local: "no commit", removed: true },
+    { local: "a commit on the remote branch", removed: true },
+    { local: "a commit in the merged pull request", removed: true },
+    { local: "a commit that exists only here", removed: false },
+    { local: "uncommitted changes", removed: false },
+    { local: "a reused worktree", removed: false },
+    { local: "a runner that cannot check the last commit", removed: false },
+  ])("the cleanup of a Routine loses no work with $local", async ({ local, removed }) => {
+    await writeFile(path.join(repoPath, ".env"), "ROOT_ENV=1\n");
+    const h = setup({ actions: false });
+    const { session } = await h.create(h.createInput);
+    const { workingDirectory } = session.executionTarget;
+    const branch = "odt/named-chat";
+    let mergedHead: string | null = null;
+    if (local.startsWith("a commit")) {
+      runGit(workingDirectory, ...commitIdentity, "commit", "--allow-empty", "-m", "Work");
+      const tip = runGit(workingDirectory, "rev-parse", "HEAD");
+      if (local === "a commit on the remote branch")
+        gitCommand("update-ref", `refs/remotes/origin/${branch}`, tip);
+      if (local === "a commit in the merged pull request") mergedHead = tip;
+    }
+    if (local === "uncommitted changes")
+      await writeFile(path.join(workingDirectory, "notes.txt"), "keep");
+    const { store } = h.dependencies;
+    const dependencies: typeof h.dependencies = {
+      ...h.dependencies,
+      store: {
+        ...store,
+        readWorktreeOrigin: () =>
+          Effect.succeed(local === "a reused worktree" ? "reused" : "created_for_session"),
+      },
+      sessionWorktrees: {
+        ...h.dependencies.sessionWorktrees,
+        checksProvedHead: () =>
+          Effect.succeed(local !== "a runner that cannot check the last commit"),
+      },
+    };
+    const service = createWorkspaceSessionService(dependencies);
+    const input = {
+      workspaceId: "fairnest",
+      sessionId: session.id,
+      readMergedHead: () => Effect.succeed(mergedHead),
+      hasOtherWork: Effect.succeed(false),
+    };
+    // A session with planned work, or with work that only another host sees, stays.
+    expect(
+      await Effect.runPromise(
+        service.archiveFinished({ ...input, hasOtherWork: Effect.succeed(true) }),
+      ),
+    ).toBeNull();
+    expect(
+      await Effect.runPromise(
+        createWorkspaceSessionService({
+          ...dependencies,
+          // The plan belongs to an agent that started.
+          store: {
+            ...dependencies.store,
+            get: (ref) =>
+              dependencies.store
+                .get(ref)
+                .pipe(Effect.map((saved) => ({ ...saved, externalSessionId: "native" }))),
+          },
+          live: {
+            ...dependencies.live,
+            read: (ref) => Effect.succeed({ type: "missing", ref }),
+            hasScheduledAutoResume: () => Effect.succeed(true),
+          },
+        }).archiveFinished(input),
+      ),
+    ).toBeNull();
+    const archived = await Effect.runPromise(service.archiveFinished(input));
+
+    expect(archived).toMatchObject({
+      archivedAt: expect.any(Number),
+      executionTarget: { worktreeState: removed ? "removed" : "present" },
+    });
+    expect(registeredWorktreePaths().includes(path.resolve(workingDirectory))).toBe(!removed);
+    expect(gitCommand("branch", "--list", branch) === "").toBe(removed);
   });
 
   // Each case creates one real worktree.

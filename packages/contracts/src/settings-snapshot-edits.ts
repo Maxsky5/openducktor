@@ -264,6 +264,7 @@ const globalRule = object(
       sessionAutoArchived: optional(),
       sessionAutoArchiveBlocked: optional(),
       runnerResourcesLow: optional(),
+      routineProblem: optional(),
     }),
     reusablePrompts: "replace",
     agentRuntimes: object(

@@ -1,9 +1,11 @@
 import {
+  type GitTargetBranch,
   type WorkspaceSession,
   type WorkspaceSessionArchiveInput,
   workspaceSessionWorktreeBranch,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { targetBranchRef } from "../../domain/task/task-branch-policy";
 import type { HostError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
@@ -46,7 +48,10 @@ const planUnattendedWorktreeRemoval = (
   dependencies: MergedWorktreePlanDependencies,
   ref: WorkspaceSessionStoreRef & { repoPath: string },
   session: WorkspaceSession,
-  hasEveryCommit: (branchName: string) => Effect.Effect<boolean, HostError>,
+  hasEveryCommit: (
+    branchName: string,
+    defaultTargetBranch: GitTargetBranch,
+  ) => Effect.Effect<boolean, HostError>,
 ): Effect.Effect<MergedWorktreePlan, HostError | TaskStoreError> =>
   Effect.gen(function* () {
     const target = session.executionTarget;
@@ -78,7 +83,7 @@ const planUnattendedWorktreeRemoval = (
     // Read before the proof, so a commit during the proof stops the removal.
     const [head] = yield* dependencies.git.listRefTips(ref.repoPath, [`refs/heads/${branchName}`]);
     if (!head) return { kind: "keep" };
-    const safe = yield* hasEveryCommit(branchName);
+    const safe = yield* hasEveryCommit(branchName, config.defaultTargetBranch);
     if (!safe || (yield* hasWorktreeOwners(dependencies, ref, session))) return { kind: "keep" };
     return {
       kind: "remove",
@@ -97,4 +102,33 @@ export const planMergedWorktreeRemoval = (
 ) =>
   planUnattendedWorktreeRemoval(dependencies, ref, session, (branchName) =>
     mergedPullRequestHasBranch(dependencies.git, ref.repoPath, branchName, mergedHeadOid),
+  );
+
+/**
+ * The removal in the cleanup of a Routine. The branch on a remote, the target branch, or the merged
+ * pull request must have every commit of the branch.
+ */
+export const planFinishedWorktreeRemoval = (
+  dependencies: MergedWorktreePlanDependencies,
+  ref: WorkspaceSessionStoreRef & { repoPath: string },
+  session: WorkspaceSession,
+  /** Reads the last commit of the merged pull request of the session, or null. */
+  readMergedHead: Effect.Effect<string | null, HostError>,
+) =>
+  planUnattendedWorktreeRemoval(dependencies, ref, session, (branchName, defaultTargetBranch) =>
+    Effect.gen(function* () {
+      const { git } = dependencies;
+      const tips = yield* git.listRefTips(ref.repoPath, [
+        `refs/remotes/*/${branchName}`,
+        targetBranchRef(session.targetBranch ?? defaultTargetBranch),
+      ]);
+      for (const oid of new Set(tips.map((tip) => tip.oid)))
+        if (yield* git.isBranchIncluded(ref.repoPath, branchName, oid)) return true;
+      return yield* mergedPullRequestHasBranch(
+        git,
+        ref.repoPath,
+        branchName,
+        yield* readMergedHead,
+      );
+    }),
   );

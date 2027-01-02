@@ -26,6 +26,7 @@ import { workspaceSessions } from "./sqlite-workspace-session-schema";
 import { agentSessionTurns } from "./sqlite-agent-session-turn-schema";
 import { workflowLibrarySchema } from "./sqlite-workflow-library-schema";
 import { workspaceSharedSettingOverrides } from "./sqlite-shared-setting-overrides-schema";
+import { routineRuns, routines } from "./sqlite-routine-schema";
 export { workspaceSessions } from "./sqlite-workspace-session-schema";
 export { agentSessionTurns } from "./sqlite-agent-session-turn-schema";
 
@@ -446,6 +447,8 @@ export const hostDatabaseSchema = {
   runtimeHandoffs,
   sideChats,
   sessionSnoozes,
+  routines,
+  routineRuns,
   taskPullRequests,
   taskDirectMerges,
   taskIssueLinks,

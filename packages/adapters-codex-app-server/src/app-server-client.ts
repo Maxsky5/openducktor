@@ -56,6 +56,12 @@ export const createCodexAppServerClient = (
     async threadUnsubscribe(params) {
       return requestCodex(transport, { method: "thread/unsubscribe", params });
     },
+    async threadIncrementElicitation(params) {
+      return requestCodex(transport, { method: "thread/increment_elicitation", params });
+    },
+    async threadDecrementElicitation(params) {
+      return requestCodex(transport, { method: "thread/decrement_elicitation", params });
+    },
     async threadApproveGuardianDeniedAction(params) {
       return requestCodex(transport, { method: "thread/approveGuardianDeniedAction", params });
     },

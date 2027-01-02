@@ -1,9 +1,12 @@
 import { z } from "zod";
 import {
+  isOdtRoutineToolName,
   isOdtSubagentToolName,
+  ODT_ROUTINE_CHANGE_TOOL_NAMES,
   ODT_SUBAGENT_TOOL_NAMES,
   ODT_SUBAGENT_CALLER_TASK_TOOLS,
 } from "../odt-tool-names";
+import { routineApprovalReviewSchema } from "../routine-approval-schemas";
 import { runtimeKindSchema } from "../agent-runtime-schemas";
 import { browserTabOwnerSchema } from "../browser-tab-schemas";
 import { draftOwnerFlagSchema } from "../draft-owner-flag";
@@ -129,12 +132,13 @@ const CALLER_TASK_TOOL_NAME_SET: ReadonlySet<string> = new Set(ODT_CALLER_TASK_T
 
 /**
  * Reports whether a forwarded tool takes a caller: a Workflow designer tool, a caller task tool, or
- * a session tool or a subagent tool. A session send uses the caller as its sender.
+ * a session tool, a subagent tool, or a Routine tool. A session send uses the caller as its sender.
  */
-export const odtToolTakesCaller = (toolName: OdtForwardedToolName): boolean =>
+export const odtToolTakesCaller = (toolName: string): boolean =>
   isOdtWorkflowDesignerToolName(toolName) ||
   isOdtSessionToolName(toolName) ||
   isOdtSubagentToolName(toolName) ||
+  isOdtRoutineToolName(toolName) ||
   CALLER_TASK_TOOL_NAME_SET.has(toolName);
 
 /** The bridge commands that need server data and no caller. */
@@ -146,6 +150,7 @@ const forwardedToolNameSchema = z.union([
     ...ODT_FORWARDED_TASK_TOOL_NAMES,
     ...ODT_SESSION_TOOL_NAMES,
     ...ODT_SUBAGENT_TOOL_NAMES,
+    "odt_list_routines",
   ]),
   z.enum(ODT_WORKFLOW_DESIGNER_TOOL_NAMES),
 ]);
@@ -162,11 +167,44 @@ export const mcpToolInvokeInputSchema = z.strictObject({
 });
 export type McpToolInvokeInput = z.infer<typeof mcpToolInvokeInputSchema>;
 
+const toolErrorResultSchema = z.strictObject({
+  status: z.literal("error"),
+  payload: odtToolErrorPayloadSchema,
+});
 /** The HTTP payload of the bridge: 200 for `ok` and 400 for `error`. */
 export const mcpToolInvokeResultSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("ok"), payload: z.json() }),
-  z.strictObject({ status: z.literal("error"), payload: odtToolErrorPayloadSchema }),
+  toolErrorResultSchema,
 ]);
+
+/**
+ * One call of a Routine change tool, before the runner asks the user. The server checks the call,
+ * adds the defaults, and changes nothing.
+ */
+export const routineToolPrepareInputSchema = mcpToolInvokeInputSchema.extend({
+  toolName: z.enum(ODT_ROUTINE_CHANGE_TOOL_NAMES),
+  /** The time zone of the runner, for a schedule without one. */
+  timeZone: z.string().min(1),
+});
+export type RoutineToolPrepareInput = z.infer<typeof routineToolPrepareInputSchema>;
+
+export const routineToolPrepareResultSchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("ok"),
+    /** The exact change. Only the server reads it, when the runner commits it. */
+    proposal: z.json(),
+    review: routineApprovalReviewSchema,
+  }),
+  toolErrorResultSchema,
+]);
+
+/** Saves a prepared change that the user approved once. A repeated commit changes nothing more. */
+export const routineToolCommitInputSchema = z.strictObject({
+  workspaceId: z.string().min(1),
+  caller: odtRequestCallerSchema,
+  proposal: z.json(),
+});
+export type RoutineToolCommitInput = z.infer<typeof routineToolCommitInputSchema>;
 
 /**
  * Reads the saved owner of a caller chain, or checks that the task or active Workspace Session of
@@ -198,6 +236,15 @@ export const MCP_SERVER_REQUESTS = {
     input: mcpToolInvokeInputSchema,
     result: mcpToolInvokeResultSchema,
     cancellable: true,
+  },
+  "routine.toolPrepare": {
+    input: routineToolPrepareInputSchema,
+    result: routineToolPrepareResultSchema,
+    cancellable: true,
+  },
+  "routine.toolCommit": {
+    input: routineToolCommitInputSchema,
+    result: mcpToolInvokeResultSchema,
   },
   "owner.read": { input: ownerReadInputSchema, result: ownerReadResultSchema },
 } satisfies Record<string, RunnerLinkOperationSchema>;

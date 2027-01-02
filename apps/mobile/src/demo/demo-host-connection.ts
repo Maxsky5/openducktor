@@ -10,6 +10,7 @@ import {
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
+  REMOTE_ROUTINES_CAPABILITY,
   type SessionStartupProgressEvent,
   type TaskEventCursor,
   type TaskEventStreamFrame,
@@ -119,6 +120,7 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
       capability !== REMOTE_SIDE_CHATS_CAPABILITY &&
       capability !== REMOTE_SIDE_CHAT_TITLES_CAPABILITY &&
       capability !== REMOTE_SESSION_SNOOZE_CAPABILITY &&
+      capability !== REMOTE_ROUTINES_CAPABILITY &&
       capability !== REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY &&
       capability !== REMOTE_SESSION_MCP_CAPABILITY,
     subscribeWorkspaceProviderSetupUpdates: noEvents,
@@ -132,6 +134,7 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
     subscribeTaskMergeStatusUpdates: noEvents,
     subscribeBranchAutoUpdates: noEvents,
     subscribeUsageProgress: noEvents,
+    subscribeRoutineChanges: noEvents,
     subscribeBrowserTabEvents: noEvents,
     subscribeRunEvents: noEvents,
     subscribeAzureDevOpsConnectionUpdates: noEvents,

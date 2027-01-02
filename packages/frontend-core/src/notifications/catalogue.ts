@@ -15,6 +15,7 @@ export const NOTIFICATION_KIND_LABELS = {
   "session.auto_archived": "Session archived",
   "session.auto_archive_blocked": "Session not archived",
   "runner.resources_low": "Runner low on memory or disk",
+  "routine.run_problem": "Routine missed or failed",
 } satisfies Record<AgentNotificationKind | TaskNotificationKind | OwnFieldNotificationKind, string>;
 
 export const NOTIFICATION_KIND_DESCRIPTIONS = {
@@ -30,4 +31,5 @@ export const NOTIFICATION_KIND_DESCRIPTIONS = {
   "session.auto_archive_blocked":
     "The pull request of a session merged, but the archive or the worktree removal failed.",
   "runner.resources_low": "A machine that runs your agents is low on memory or disk space.",
+  "routine.run_problem": "A run of a Routine did not start at its due time, or its start failed.",
 } satisfies Record<AgentNotificationKind | TaskNotificationKind | OwnFieldNotificationKind, string>;

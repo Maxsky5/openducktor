@@ -6,9 +6,9 @@ OpenDucktor stores shared workspace data and settings in `<config-root>/database
 
 | Store | Data |
 |---|---|
-| `database.sqlite` | Workspaces and runner bindings, runner registrations and proof hashes, replay cursors, tasks, session records, handoffs, turns, subagents, snoozes, queues, workflows, roles, prompts, model choices, global default models, policies, Git defaults, workspace environment, host identity and remote access settings. |
+| `database.sqlite` | Workspaces and runner bindings, runner registrations and proof hashes, replay cursors, tasks, session records, handoffs, turns, subagents, snoozes, Routines and their runs, queues, workflows, roles, prompts, model choices, global default models, policies, Git defaults, workspace environment, host identity and remote access settings. |
 | `runner.sqlite` | Runner identity and server binding, checkouts, trust, worktree settings, branch claims, runner overrides, runtime profiles, journal counter and pending facts. |
-| `config.json` | Theme, appearance, chat, Kanban, general UI, notifications with `notifications.snoozeEnded` and `notifications.runnerResourcesLow`, reusable prompts, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
+| `config.json` | Theme, appearance, chat, Kanban, general UI, notifications with `notifications.snoozeEnded`, `notifications.runnerResourcesLow`, and `notifications.routineProblem`, reusable prompts, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
 | `usage-index.sqlite` | A disposable cache of the native runtime history and the last downloaded API rates for the Usage page. Deleting it costs one rebuild. See [Usage](usage.md#index). |
 | Existing external files | Asset bytes and owner markers, worktrees, browser permissions and saved tabs, MCP discovery, logs, Electron profiles, and keychain secrets. |
 | Files of a registered checkout | The shared settings in `.openducktor.json` and the shared workflows in `.openducktor/workflows`. The team edits them through Git. See [Shared repository files](#shared-repository-files). |
@@ -139,6 +139,20 @@ Migration `0017_session_snoozes` adds the `session_snoozes` table. Each row snoo
 `notifications.snoozeEnded` in `config.json` holds the **Snooze ended** setting. It is not a key of `notifications.kinds`, because an older client rejects an unknown key there. When the field is missing, a read adds the default: enabled, with in-app and OS delivery and the global sound.
 
 `notifications.runnerResourcesLow` holds the **Runner low on memory or disk** setting in the same way. Its default is enabled, with in-app delivery and the global sound. An older version of OpenDucktor refuses a `config.json` with this field, so restore the `config.json` of that version before you run it.
+
+### Routines
+
+Migration `0024_routines` adds the `routines` and `routine_runs` tables. [Routines](architecture-overview.md#routines) describes the rules that use them.
+
+- `routines` holds the settings and the state of each Routine. `schedule` and `model` are JSON columns with the contract schemas `routineScheduleSchema` and `agentSessionModelSelectionSchema`. A workspace removal deletes the rows through `ON DELETE CASCADE`.
+- `next_run_at_ms` is the earliest due time without a result. It stays in the past while a run waits. A check constraint allows it only for an active Routine.
+- `runner_id` is NULL after the user forgot the runner. The same transaction pauses the active Routines of that runner and settles a waiting run as Skipped.
+- `routine_runs` holds one row for each due time and for each manual run. The unique key of `routine_id` and `due_at_ms` prevents a second result for a due time. `due_at_ms` is NULL only for a manual run.
+- The claim of a run reserves `session_id` before the session exists, so this column has no foreign key. `custom_agent_role_id` has none either, because a deleted role must give a Failed run with its reason.
+- Each new run deletes the rows after the newest 100. It keeps an older row while its session is not archived, because the overlap rule and the cleanup still need it. It also keeps the last Started row, and the first Missed or Failed row with each reason since then, because they stop a repeated notification. The history shows at most 100 rows.
+- `cleaned_up_at_ms` marks a session that the cleanup archived. The cleanup does not archive it again after the user restores it.
+
+`notifications.routineProblem` in `config.json` holds the **Routine missed or failed** setting. It has its own field for the same reason as `notifications.snoozeEnded`.
 
 ### OpenDucktor subagents
 

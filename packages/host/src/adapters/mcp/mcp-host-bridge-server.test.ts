@@ -51,6 +51,7 @@ const withBridge = async (
     workflowsService: unexpectedWorkflowsService,
     bridgeService: {
       invokeBrowserTool: unexpectedBrowserTool,
+      invokeRoutineTool: () => Effect.die(new Error("unexpected Routine tool call")),
       invokeSessionTool: unexpectedSessionTool,
       ready: () =>
         Effect.succeed({

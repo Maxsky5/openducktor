@@ -31,6 +31,7 @@ export type MessageRowKind =
   | { kind: "reasoning" }
   | { kind: "computer_use"; meta: MetaOf<"tool"> }
   | { kind: "task_tool"; meta: MetaOf<"tool">; taskTool: TaskToolPresentation["taskTool"] }
+  | { kind: "routine_tool"; meta: MetaOf<"tool">; displayName: string }
   | {
       kind: "workflow_tool";
       meta: MetaOf<"tool">;
@@ -97,6 +98,9 @@ const resolveMessageRowKind = (
       if (preview) return { kind: "html_preview", meta, preview };
       if (presentation.kind === "task") {
         return { kind: "task_tool", meta, taskTool: presentation.taskTool };
+      }
+      if (presentation.kind === "routine") {
+        return { kind: "routine_tool", meta, displayName: presentation.displayName };
       }
       if (presentation.kind === "artifact") {
         return {

@@ -30,6 +30,7 @@ import {
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { RegularToolMessage } from "./agent-chat-regular-tool-message";
+import { AgentChatRoutineTool } from "./agent-chat-routine-tool";
 import { AgentChatTaskTool } from "./agent-chat-task-tool";
 import { MessageModelMention } from "./agent-chat-model-mention";
 import {
@@ -581,6 +582,37 @@ const renderSystemMessage = (
   );
 };
 
+/** A call with a card of its own under its tool line: a task, or a saved Routine. */
+type ToolCard = Extract<AgentChatToolCallPresentation, { kind: "task" | "routine" }>;
+
+const readToolCard = (presentation: AgentChatToolCallPresentation | null): ToolCard | null =>
+  presentation?.kind === "task" || presentation?.kind === "routine" ? presentation : null;
+
+const ToolCardBody = ({
+  card,
+  message,
+  meta,
+  timeLabel,
+  sessionWorkingDirectory,
+}: Pick<MessageBodyProps, "message" | "timeLabel" | "sessionWorkingDirectory"> & {
+  card: ToolCard;
+  meta: ToolMeta;
+}): ReactElement => {
+  const row = {
+    meta,
+    messageId: message.id,
+    timeLabel,
+    messageContent: message.content,
+    messageTimestamp: message.timestamp,
+    sessionWorkingDirectory,
+  };
+  return card.kind === "task" ? (
+    <AgentChatTaskTool tool={card.taskTool} {...row} />
+  ) : (
+    <AgentChatRoutineTool displayName={card.displayName} {...row} />
+  );
+};
+
 export const MessageBody = ({
   message,
   modelCatalog,
@@ -606,15 +638,14 @@ export const MessageBody = ({
   }
 
   if (meta?.kind === "tool") {
-    if (toolCallPresentation?.kind === "task" && !meta.denial) {
+    const card = meta.denial ? null : readToolCard(toolCallPresentation);
+    if (card) {
       return (
-        <AgentChatTaskTool
+        <ToolCardBody
+          card={card}
+          message={message}
           meta={meta}
-          messageId={message.id}
-          tool={toolCallPresentation.taskTool}
           timeLabel={timeLabel}
-          messageContent={message.content}
-          messageTimestamp={message.timestamp}
           sessionWorkingDirectory={sessionWorkingDirectory}
         />
       );

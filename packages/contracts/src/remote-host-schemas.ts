@@ -19,6 +19,12 @@ export const REMOTE_SIDE_CHAT_TITLES_CAPABILITY = "session.side_chat_titles.v1";
  */
 export const REMOTE_SESSION_SNOOZE_CAPABILITY = "session.snooze.v1";
 /**
+ * The host runs Routines, serves the `routine_*` commands and `routines_list`, publishes
+ * `openducktor://routines-changed`, and reads `notifications.routineProblem`. A notification can
+ * have a `routine` navigation target.
+ */
+export const REMOTE_ROUTINES_CAPABILITY = "routines.v1";
+/**
  * The host links pull requests to Workspace Sessions from their branch, serves
  * `workspace_session_set_pull_request_merge_action`, and reads `git.sessionPullRequestMergeAction`,
  * `notifications.sessionAutoArchived`, and `notifications.sessionAutoArchiveBlocked`.

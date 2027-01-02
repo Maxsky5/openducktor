@@ -17,6 +17,7 @@ import {
   Reply,
   ScrollText,
   Search,
+  CalendarClock,
   Send,
   Settings2,
   Spline,
@@ -37,6 +38,7 @@ import {
   ODT_LIST_SESSIONS_TOOL_NAME,
   ODT_WORKSPACE_DISCOVERY_TOOL_NAME,
   ODT_READ_SESSION_TOOL_NAME,
+  ODT_ROUTINE_TOOL_NAMES,
   ODT_SEND_SESSION_MESSAGE_TOOL_NAME,
   ODT_WAIT_SESSION_REPLY_TOOL_NAME,
   type OdtToolName,
@@ -66,6 +68,7 @@ const ODT_TOOL_ICONS = {
 // A running wait shows the running bars, so its icon shows only once it got a reply or ended.
 const SESSION_TOOL_ICONS: ReadonlyMap<OdtToolName, LucideIcon> = new Map([
   [ODT_WORKSPACE_DISCOVERY_TOOL_NAME, FolderGit2],
+  ...ODT_ROUTINE_TOOL_NAMES.map((name) => [name, CalendarClock] as const),
   [ODT_LIST_SESSIONS_TOOL_NAME, Search],
   [ODT_READ_SESSION_TOOL_NAME, FileText],
   [ODT_SEND_SESSION_MESSAGE_TOOL_NAME, Send],

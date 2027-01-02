@@ -14,6 +14,7 @@ import { z, type JSONType } from "zod";
 import type { SavedOwnerResolver } from "../../../application/agent-sessions/saved-owner-resolver";
 import type { BrowserOwnerAccess } from "../../../application/browser/browser-owner-access";
 import type { OdtMcpServerTools } from "../../../application/mcp/odt-mcp-bridge-service";
+import type { RoutineTools } from "../../../application/routines/routine-tools";
 import type { OdtWorkflowsServerTools } from "../../../application/mcp/workflows/odt-workflows-bridge-service";
 import { HostValidationError } from "../../../effect/host-errors";
 import type { OperationHandlers } from "../runner-link-operations";
@@ -28,12 +29,13 @@ const forwardedWorkspace = z.object({ workspaceId: z.string() });
 /** The server requests of the MCP host bridge of a runner. */
 export type McpServerRequestHandlers = Pick<
   OperationHandlers<typeof SERVER_REQUESTS>,
-  "mcp.toolInvoke" | "owner.read"
+  "mcp.toolInvoke" | "owner.read" | "routine.toolPrepare" | "routine.toolCommit"
 >;
 
 export type CreateMcpServerRequestHandlersInput = {
   bridgeService: OdtMcpServerTools;
   workflowsService: OdtWorkflowsServerTools;
+  routineTools: RoutineTools;
   savedOwners: SavedOwnerResolver;
   browserOwners: Pick<BrowserOwnerAccess, "requireOwner">;
 };
@@ -58,6 +60,13 @@ const ownerFields = (owner: RuntimeSessionOwner): RuntimeSessionOwner => {
       };
 };
 
+/** A tool failure is an answer of the server, so the runner gives it to the agent unchanged. */
+const toToolError = (cause: McpHostBridgeError) =>
+  Effect.succeed({
+    status: "error" as const,
+    payload: bridgeErrorPayload(cause, errorMessage(cause)),
+  });
+
 /**
  * Serves the server requests of the MCP host bridge. The server runs the task, session, and
  * workflow tools with the caller that the runner sent, and reads saved owners for the browser
@@ -67,6 +76,7 @@ const ownerFields = (owner: RuntimeSessionOwner): RuntimeSessionOwner => {
 export const createMcpServerRequestHandlers = ({
   bridgeService,
   workflowsService,
+  routineTools,
   savedOwners,
   browserOwners,
 }: CreateMcpServerRequestHandlersInput): McpServerRequestHandlers => {
@@ -106,6 +116,7 @@ export const createMcpServerRequestHandlers = ({
         }),
       );
     if (toolName === "odt_mcp_ready") return bridgeService.ready(body);
+    if (toolName === "odt_list_routines") return routineTools.list(savedOwners, body, caller);
     if (toolName === "odt_list_workspaces") return bridgeService.listWorkspaces(body);
     if (isOdtSessionToolName(toolName) || isOdtSubagentToolName(toolName))
       return bridgeService.invokeForwardedSessionTool(toolName, body, caller);
@@ -121,12 +132,23 @@ export const createMcpServerRequestHandlers = ({
           // SAFETY: each tool result passed its response schema, which describes a JSON value.
           payload: payload as JSONType,
         })),
-        Effect.catch((cause) =>
-          Effect.succeed({
-            status: "error" as const,
-            payload: bridgeErrorPayload(cause, errorMessage(cause)),
-          }),
-        ),
+        Effect.catch(toToolError),
+      ),
+    "routine.toolPrepare": (input) =>
+      routineTools.prepare(savedOwners, input).pipe(
+        Effect.map(({ proposal, review }) => ({
+          status: "ok" as const,
+          // SAFETY: the proposal passed its schema, which describes a JSON value.
+          proposal: proposal as JSONType,
+          review,
+        })),
+        Effect.catch(toToolError),
+      ),
+    "routine.toolCommit": (input) =>
+      routineTools.commit(savedOwners, input).pipe(
+        // SAFETY: the result passed its response schema, which describes a JSON value.
+        Effect.map((payload) => ({ status: "ok" as const, payload: payload as JSONType })),
+        Effect.catch(toToolError),
       ),
     "owner.read": (input) =>
       input.subject === "caller"

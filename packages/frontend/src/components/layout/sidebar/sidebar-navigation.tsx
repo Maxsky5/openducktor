@@ -1,10 +1,26 @@
-import { Blocks, ChartSpline, Columns3, type LucideIcon, Workflow } from "lucide-react";
+import {
+  Blocks,
+  CalendarClock,
+  ChartSpline,
+  Columns3,
+  type LucideIcon,
+  Workflow,
+} from "lucide-react";
 import { type MouseEvent, type ReactElement, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import { cn } from "@/lib/utils";
 import { useShortcutTitle } from "@/features/shortcuts/shortcut-controls";
 import { WORKFLOWS_ROUTE } from "@/features/workflows/workflow-routes";
-import { AGENT_ASSETS_PATH, agentAssetsPageLoader, USAGE_PATH, usagePageLoader } from "@/pages";
+import { ROUTINES_PATH } from "@/features/routines/routine-routes";
+import {
+  AGENT_ASSETS_PATH,
+  agentAssetsPageLoader,
+  routinesPageLoader,
+  USAGE_PATH,
+  usagePageLoader,
+} from "@/pages";
+import { REMOTE_ROUTINES_CAPABILITY } from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 
 const KANBAN_ROUTE = "/kanban";
 
@@ -149,6 +165,7 @@ export function SidebarFooterLinks({
 }: Pick<SidebarNavigationProps, "onBeforeNavigate">): ReactElement {
   const usageTitle = useShortcutTitle("usage", "Usage");
   const workflowsTitle = useShortcutTitle("workflows", "Workflows");
+  const supportsRoutines = useHostCapability(REMOTE_ROUTINES_CAPABILITY);
   const agentAssetsTitle = useShortcutTitle("agent-assets", "Agent assets");
   return (
     <SidebarPageLinks
@@ -169,6 +186,17 @@ export function SidebarFooterLinks({
           icon: Blocks,
           preload: agentAssetsPageLoader.preload,
         },
+        ...(supportsRoutines
+          ? [
+              {
+                route: ROUTINES_PATH,
+                label: "Routines",
+                title: "Routines",
+                icon: CalendarClock,
+                preload: routinesPageLoader.preload,
+              },
+            ]
+          : []),
       ]}
       iconOnly
       className="flex items-center gap-1"

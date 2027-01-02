@@ -5,6 +5,8 @@ import {
   isOdtBrowserToolName,
   type OdtBrowserToolName,
   isOdtSessionToolName,
+  isOdtRoutineToolName,
+  type OdtRoutineToolName,
   isOdtSubagentToolName,
   type OdtSubagentToolName,
   type OdtSessionToolName,
@@ -61,6 +63,8 @@ export type McpHostBridgeService = {
   listWorkspaces(body: JSONType): BridgeCall;
   invoke(toolName: OdtMcpTaskToolName, body: JSONType): BridgeCall;
   invokeBrowserTool(toolName: OdtBrowserToolName, body: JSONType): BridgeCall;
+  /** A change tool waits for the user, so its call has no short time limit. */
+  invokeRoutineTool(toolName: OdtRoutineToolName, body: JSONType): BridgeCall;
   invokeSessionTool(toolName: OdtSessionToolName | OdtSubagentToolName, body: JSONType): BridgeCall;
 };
 
@@ -77,6 +81,7 @@ const isTaskToolName = (command: string): command is OdtMcpTaskToolName =>
   !isOdtBrowserToolName(command) &&
   !isOdtSessionToolName(command) &&
   !isOdtSubagentToolName(command) &&
+  !isOdtRoutineToolName(command) &&
   ODT_WORKSPACE_SCOPED_TOOL_NAMES.some((toolName) => toolName === command);
 
 const bridgeHttpResponse = (
@@ -167,6 +172,9 @@ const handleBridgeRequest = (
     }
     if (isOdtSessionToolName(command) || isOdtSubagentToolName(command)) {
       return bridgeHttpResponse(200, yield* bridgeService.invokeSessionTool(command, body));
+    }
+    if (isOdtRoutineToolName(command)) {
+      return bridgeHttpResponse(200, yield* bridgeService.invokeRoutineTool(command, body));
     }
     if (!isTaskToolName(command)) {
       return bridgeHttpResponse(

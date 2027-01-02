@@ -4,7 +4,7 @@ import { relayTransferItem } from "../../../interface/runner-link/server/transfe
 import { runPreparation } from "../../../adapters/runner-link/server-side/remote-worktree-start";
 import type { McpDelegationTools } from "../../../application/mcp/odt-mcp-bridge-tool-context";
 import { createRunnerTransfers } from "../../../application/transfers/runner-transfers";
-import { RUNNER_SUBAGENTS_CAPABILITY } from "@openducktor/contracts/runner-link";
+import { odtToolSupportOf } from "@openducktor/contracts/runner-link";
 import { runnerFailure } from "../../../application/runners/runner-failure";
 import { createOutageRecovery } from "../../../application/runners/outage-recovery";
 import { type RunnerConnection, withRunner } from "../../../ports/runner-registry-port";
@@ -83,6 +83,7 @@ import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { NodeGitProviderComposition } from "./git-provider-composition";
 import { createNodeGitProviderCommandHandlers } from "./node-git-provider-command-handlers";
 import type { FailureLog } from "../shared/node-host-lifecycle-logger";
+import type { NodeRoutines } from "./node-routines";
 import { createNodeSessionDirectory } from "./node-session-directory";
 import { stagedHandoffOwners } from "./node-runtime-handoff";
 import type { NodeServerPorts } from "./node-server-ports";
@@ -119,6 +120,7 @@ export type NodeServerServices = {
   readonly launchCommands: Parameters<typeof createAgentSessionLiveCommandHandlers>[0];
   readonly notificationService: NotificationService;
   readonly sessionSnoozes: SessionSnoozeService;
+  readonly routines: NodeRoutines;
   readonly autopilot: AutopilotService;
   readonly branchAutoUpdates: BranchAutoUpdateService;
   readonly runtimeDefinitionsService: RuntimeDefinitionsService;
@@ -205,13 +207,11 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       ),
       ...createNotificationCommandHandlers(notificationService),
       ...createAutopilotCommandHandlers(services.autopilot),
+      ...services.routines.commandHandlers,
       ...createWorkflowLibraryCommandHandlers(taskSessions.workflowLibrary),
       ...createWorkflowReadCommandHandlers(workspaceWorkflows),
       ...createAgentSessionLiveCommandHandlers(
-        {
-          ...services.launchCommands,
-          subagents,
-        },
+        { ...services.launchCommands, subagents },
         messageDelivery,
         services.sessionSnoozes,
       ),
@@ -379,6 +379,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       },
       reportFailure,
     });
+    const toolSupport = odtToolSupportOf(connection.capabilities);
     const side: RunnerLinkServerSide = {
       // The server runs no relayed command of a runner.
       responder: operationResponder(
@@ -390,7 +391,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
               workspaceWorkflows,
               savedOwners,
               sessionTools: services.mcpDelegation?.sessionTools ?? sessionTools,
-              ...(connection.capabilities.includes(RUNNER_SUBAGENTS_CAPABILITY) && {
+              ...(toolSupport.subagents && {
                 subagents: services.mcpDelegation?.subagents ?? {
                   ...subagents.tools,
                   odt_start_subagent: transfers.startSubagent,
@@ -399,7 +400,9 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
               taskAssetReadService: assets.taskAssetReadService,
               taskService,
               workspaceSettingsService,
+              supportsRoutines: toolSupport.routines,
             }),
+            routineTools: services.routines.tools,
             workflowsService: createOdtWorkflowsServerTools({
               workflowLibrary: taskSessions.workflowLibrary,
               workspaceSettingsService,
@@ -424,7 +427,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
           ...createRuntimeSettingsServerRequests(services.runtimeSettings, runnerId),
           ...createRuntimeHostServerRequests(() => agentSessionCommandService.handoff),
           ...createLiveServerRequests({
-            supportsSubagents: connection.capabilities.includes(RUNNER_SUBAGENTS_CAPABILITY),
+            toolSupport,
             readSessionRootRefs: workspaceSessions.readSessionRootRefs,
             workspaceWorkflows: {
               sessionTaskWorkflow: (scope) =>

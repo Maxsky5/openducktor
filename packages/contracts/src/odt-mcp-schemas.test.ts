@@ -119,6 +119,10 @@ describe("odt mcp public task schemas", () => {
       "odt_list_workspaces",
       ...ODT_SESSION_TOOL_NAMES,
       ...ODT_SUBAGENT_TOOL_NAMES,
+      "odt_list_routines",
+      "odt_create_routine",
+      "odt_update_routine",
+      "odt_delete_routine",
     ]);
     expect(ODT_EXTERNAL_MCP_TOOL_NAMES).toEqual([
       ...ODT_MCP_TOOL_NAMES.slice(0, 10),

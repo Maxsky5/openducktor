@@ -133,6 +133,7 @@ describe("CodexAppServerAdapter managed MCP binding", () => {
       "mcp_servers.openducktor.enabled_tools",
       "mcp_servers.openducktor.http_headers",
       "mcp_servers.openducktor.required",
+      "mcp_servers.openducktor.tool_timeout_sec",
       "mcp_servers.openducktor.url",
       "model_reasoning_effort",
     ]);

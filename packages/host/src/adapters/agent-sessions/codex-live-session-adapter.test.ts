@@ -347,6 +347,7 @@ const createControllerHarness = ({
           deniedActions.calls.push({ method: "release", callId: locator.callId, failure });
           setDeniedAction({ callId: locator.callId, state: "available", failure });
         },
+        holdToolResults: async () => {},
         allowDeniedAction: async (locator: CodexDeniedActionLocator) => {
           deniedActions.calls.push({ method: "allow", callId: locator.callId });
           if (deniedActions.allowError) throw deniedActions.allowError;

@@ -2258,6 +2258,22 @@ export class CodexAppServerAdapter implements AgentCatalogPort, AgentSessionPort
     return this.runtimeEvents.deniedActions.allow(input);
   }
 
+  /**
+   * Holds the results of the running tool calls of a thread, or releases them. Codex gives a
+   * script that waits for a tool back to the model after some seconds, and the model can then end
+   * its turn before the user answered.
+   */
+  async holdToolResults(
+    { externalSessionId }: Pick<AgentSessionLiveRef, "externalSessionId">,
+    held: boolean,
+  ): Promise<void> {
+    const client = this.runtimeClients.clientForRuntime(this.options.runtime.runtimeId);
+    const params = { threadId: externalSessionId };
+    await (held
+      ? client.threadIncrementElicitation(params)
+      : client.threadDecrementElicitation(params));
+  }
+
   async replyQuestion(input: ReplyQuestionInput): Promise<AgentEvent> {
     assertCodexRuntimePolicyBinding(input, "reply to Codex question");
     const mustRestoreQuestions = !this.localSessions.has(input.externalSessionId);

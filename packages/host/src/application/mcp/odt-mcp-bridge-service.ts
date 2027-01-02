@@ -77,7 +77,10 @@ export const createOdtMcpServerTools = (input: CreateOdtMcpToolContextInput): Od
       return context.workspaceWorkflows.catalog().pipe(
         Effect.map(({ workflows }) => ({
           bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-          toolNames: availableOdtTools(ODT_MCP_TOOL_NAMES, !!context.subagents),
+          toolNames: availableOdtTools(ODT_MCP_TOOL_NAMES, {
+            subagents: !!context.subagents,
+            routines: context.supportsRoutines,
+          }),
           activeStatuses: hostActiveStatuses(workflows),
         })),
       );

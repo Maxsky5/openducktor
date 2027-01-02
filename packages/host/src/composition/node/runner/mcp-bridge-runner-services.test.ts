@@ -30,6 +30,7 @@ import { requestJson } from "../../../adapters/mcp/test-support/mcp-host-bridge-
 import { createRemoteHtmlPreviews } from "../../../adapters/runner-link/server-side/remote-browser";
 import { createCallerChainResolver } from "../../../application/agent-sessions/caller-chain-resolver";
 import { createSavedOwnerResolver } from "../../../application/agent-sessions/saved-owner-resolver";
+import { unexpectedRoutineTools } from "../../../application/routines/test-support/routine-tools-stub";
 import { createOdtMcpServerTools } from "../../../application/mcp/odt-mcp-bridge-service";
 import type { WorkspaceRuntimeSessionOwner } from "../../../ports/workspace-session-store-port";
 import { createOdtMcpBridgeService } from "../../../test-support/in-process-odt-mcp-bridge";
@@ -123,6 +124,7 @@ const serverRequests = (saved = owner, subagents?: SubagentTools): McpServerRequ
   return createMcpServerRequestHandlers({
     bridgeService: createOdtMcpServerTools(tools),
     workflowsService: { invokeForwarded: unexpected },
+    routineTools: unexpectedRoutineTools,
     savedOwners: tools.savedOwners,
     browserOwners: { requireOwner: () => Effect.void },
   });
@@ -459,6 +461,9 @@ describe("MCP host bridge of the runner", () => {
       }),
       runnerId: TEST_RUNNER_ID,
       liveSessions: { list: () => [] },
+      live: () => {
+        throw new Error("The test asks for no Routine change.");
+      },
       browser: { runAgentTool: unexpected },
       previews: { publish: unexpected },
     });

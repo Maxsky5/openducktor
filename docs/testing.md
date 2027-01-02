@@ -225,3 +225,35 @@ A regression means that a case passed every baseline sample and now fails at lea
 Use `bun run eval:subagents --dry-run --case SUB-02` to inspect the isolated Chat Completions input without a model request. This mode uses a fixed prompt and a subset of the tools. Use a runner profile to evaluate runtime behavior. Run `bun test packages/evals/src packages/host/src/evals` for deterministic tests.
 
 To use Chat Completions directly, set `ODT_EVAL_URL` to the full endpoint URL and run `bun run eval:subagents --model "$MODEL"`. Set `ODT_EVAL_API_KEY` if the provider requires a bearer token. This mode permits up to six model turns and reports token usage when available.
+
+## Routine tool evaluations
+
+The [17 scenarios](../packages/evals/src/routines/scenarios.ts) test the [Routine tools](external-mcp.md#routine-tools) with real models. They use the real tools, the real approval, and the real database of a temporary host, so nothing is simulated. The evaluator answers each approval request as the scenario says. It then grades the Routines that the host saved. The provider can charge for the requests.
+
+```sh
+bun run eval:routines --runtime claude --list
+bun run eval:routines --runtime claude --model claude-haiku-5-5 --effort low --case ROU-01
+bun run eval:routines --runtime claude --model claude-haiku-5-5 --effort low --samples 3 > before.json
+bun run eval:routines --runtime claude --model claude-haiku-5-5 --effort low --samples 3 --baseline before.json
+```
+
+The profile options, the config directory, the baseline, and the exit codes are the same as for the [subagent evaluations](#use-a-runner-profile). `--case` can occur more than once.
+
+A sample passes when all of these are true:
+
+- The saved Routines have the expected schedule, prompt, settings, and state. Two schedules are equal when their time zone and their next 60 due times are equal.
+- A setting that the user did not name has its default.
+- Each other Routine stays as it was.
+- The user gets one approval request for each change, and no Routine call fails.
+
+The temporary repository turns off the automations of OpenCode. An agent once used them in place of the Routine tools, and OpenCode keeps them after the run. The description of `odt_create_routine` therefore forbids the scheduler of the harness. If you change that text, check this behavior by hand.
+
+These metrics have no effect on the result:
+
+| Metric | What it counts |
+|---|---|
+| `extraCalls` | Calls above the fewest that can do the work, such as a list after a change. |
+| `invalidCalls` | Routine calls and model searches that failed. |
+| `replyLength` | The characters of all tool replies. They stay in the context of the agent. |
+
+Compare reports before you change a tool name, a description, a schema, or a reply. Use more than one runtime, because each one shows the tools to the model in another way.

@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { connectionOf } from "../connection/client-connection";
 import { errorMessage } from "../lib/errors";
 import { CONNECTION_RECONNECTED_EVENT_KIND } from "../recovery/connection-control-events";
+import { refreshWorkspaceRoutines } from "./routines";
 import { updateWorkspaceSessionQueries, workspaceSessionQueryKeys } from "./workspace-sessions";
 import {
   invalidateSessionDirectory,
@@ -67,6 +68,10 @@ export const observeWorkspaceSessionRecords = (
           event.workspaceId,
           event.session,
         );
+        // A Routine run links to its session, or to the archived session.
+        const { archivedAt } = event.session;
+        if (previous ? previous.archivedAt !== archivedAt : archivedAt !== null)
+          void refreshWorkspaceRoutines(queryClient, event.workspaceId);
         void invalidateWorkspaceSessionDirectoryEntry(
           queryClient,
           event.workspaceId,

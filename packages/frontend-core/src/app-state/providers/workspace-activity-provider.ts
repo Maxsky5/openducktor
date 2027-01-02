@@ -21,6 +21,7 @@ import { useClientConnection } from "../../connection/client-connection-react";
 import { observeWorkspaceSessionRecords } from "../../queries/workspace-session-updates";
 import { observeBranchAutoUpdates } from "../../queries/branch-auto-update";
 import { observeTaskMergeStatusUpdates } from "../../queries/task-merge-status";
+import { observeRoutineChanges, refreshRoutineList } from "../../queries/routines";
 import { observeWorkflowLibraryChanges } from "../../queries/workflow-library-changes";
 import { createAgentSessionListLiveSync } from "../../queries/agent-sessions";
 import { createAgentTurnGitSync } from "../../queries/agent-turn-git-sync";
@@ -130,6 +131,16 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
 
   // Library events keep workflows, boards, and Settings current without polling.
   useEffect(() => observeWorkflowLibraryChanges(queryClient), [queryClient]);
+
+  // Routine events keep the Routines and their history current without polling.
+  useEffect(() => observeRoutineChanges(queryClient), [queryClient]);
+  const openWorkspaceIds = workspaces
+    .map(({ workspaceId }) => workspaceId)
+    .toSorted()
+    .join(" ");
+  useEffect(() => {
+    void refreshRoutineList(queryClient);
+  }, [openWorkspaceIds, queryClient]);
 
   // Saved chat events keep archived lists current without polling.
   useEffect(

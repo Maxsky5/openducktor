@@ -163,6 +163,10 @@ const codexAppServerThreadUnsubscribeResultSchema = z.object({ status: z.string(
 export type CodexAppServerThreadUnsubscribeResult = z.output<
   typeof codexAppServerThreadUnsubscribeResultSchema
 >;
+const codexAppServerThreadElicitationResultSchema = z.object({ paused: z.boolean() });
+export type CodexAppServerThreadElicitationResult = z.output<
+  typeof codexAppServerThreadElicitationResultSchema
+>;
 const codexAppServerThreadBackgroundTerminalsTerminateResultSchema = z.object({
   terminated: z.boolean(),
 });
@@ -224,6 +228,8 @@ export type CodexAppServerRequestResultMap = {
   "thread/goal/clear": CodexAppServerThreadGoalClearResult;
   "thread/settings/update": CodexAppServerThreadSetNameResult;
   "thread/unsubscribe": CodexAppServerThreadUnsubscribeResult;
+  "thread/increment_elicitation": CodexAppServerThreadElicitationResult;
+  "thread/decrement_elicitation": CodexAppServerThreadElicitationResult;
   "thread/approveGuardianDeniedAction": CodexAppServerThreadSetNameResult;
   "thread/backgroundTerminals/terminate": CodexAppServerThreadBackgroundTerminalsTerminateResult;
   "thread/backgroundTerminals/clean": CodexAppServerThreadSetNameResult;
@@ -270,6 +276,8 @@ const codexAppServerRequestResultSchemas: CodexAppServerRequestResultSchemaMap =
   "thread/goal/clear": codexAppServerThreadGoalClearResultSchema,
   "thread/settings/update": codexAppServerEmptyResponseSchema,
   "thread/unsubscribe": codexAppServerThreadUnsubscribeResultSchema,
+  "thread/increment_elicitation": codexAppServerThreadElicitationResultSchema,
+  "thread/decrement_elicitation": codexAppServerThreadElicitationResultSchema,
   "thread/approveGuardianDeniedAction": codexAppServerEmptyResponseSchema,
   "thread/backgroundTerminals/terminate":
     codexAppServerThreadBackgroundTerminalsTerminateResultSchema,

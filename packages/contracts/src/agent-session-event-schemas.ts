@@ -18,6 +18,7 @@ import {
   agentSessionForkPointSchema,
 } from "./agent-session-schemas";
 import { fileContentSchema, fileDiffSchema } from "./git-schemas";
+import { routineApprovalReviewSchema } from "./routine-approval-schemas";
 
 type ZodSchemaFields = Parameters<typeof z.object>[0];
 import { skillDescriptorSchema } from "./skill-schemas";
@@ -326,6 +327,8 @@ export type AgentTranscriptSessionStatus = z.infer<typeof agentSessionStatusSche
 
 /** The fields of a pending approval that the transcript and the live state share. */
 export const agentPendingApprovalRequestFields = {
+  /** The change of a Routine that the host asks the user to approve for the agent. */
+  routineReview: routineApprovalReviewSchema.optional(),
   requestType: runtimeApprovalRequestTypeSchema,
   title: z.string(),
   summary: z.string().optional(),

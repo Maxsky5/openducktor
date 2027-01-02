@@ -109,3 +109,8 @@ export type PullRequestSync = {
 export type PullRequestSyncOpening =
   | { ran: true; pass: PullRequestSync }
   | Omit<Extract<RepoPullRequestSyncResult, { ran: false }>, "changedTaskIds">;
+
+/** Opens the pull request pass of a workspace with the services of the server. */
+export const createPullRequestPassOpener =
+  (dependencies: Parameters<typeof openPullRequestSync>[1]) => (workspaceId: string) =>
+    openPullRequestSync({ workspaceId }, dependencies);

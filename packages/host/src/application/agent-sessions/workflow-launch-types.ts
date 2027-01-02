@@ -14,6 +14,7 @@ import type { TaskSessionStartPreparationService } from "../tasks/worktrees/task
 import type { Effect } from "effect";
 import type { SessionLaunchService } from "./session-launch-types";
 import type {
+  OdtToolSupport,
   AgentSessionRecord,
   AgentSessionLiveReadResult,
   WorkflowLaunchDecision,
@@ -28,7 +29,7 @@ import type { AgentMessageDeliveryService } from "./agent-message-delivery-servi
 import type { EventPublishingTaskService } from "../tasks/event-publishing-task-service";
 
 export type WorkflowLaunchPreparationDependencies = LaunchModelDependencies & {
-  supportsSubagents: Effect.Effect<boolean, HostError>;
+  toolSupport: Effect.Effect<OdtToolSupport, HostError>;
   resolveParts: (
     parts: Parameters<typeof resolveSessionMessageParts>[0],
   ) => ReturnType<typeof resolveSessionMessageParts>;

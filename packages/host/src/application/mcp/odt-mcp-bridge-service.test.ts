@@ -10,6 +10,7 @@ import {
 } from "../../test-support/task-service-test-double";
 import {
   ODT_MCP_TOOL_NAMES,
+  isOdtRoutineToolName,
   isOdtSubagentToolName,
   type TaskCard,
   ODT_MCP_BRIDGE_VERSION,
@@ -130,7 +131,9 @@ describe("createOdtMcpBridgeService", () => {
     });
     await expect(Effect.runPromise(service.ready())).resolves.toEqual({
       bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-      toolNames: ODT_MCP_TOOL_NAMES.filter((name) => !isOdtSubagentToolName(name)),
+      toolNames: ODT_MCP_TOOL_NAMES.filter(
+        (name) => !isOdtSubagentToolName(name) && !isOdtRoutineToolName(name),
+      ),
       activeStatuses: [
         "open",
         "spec_ready",

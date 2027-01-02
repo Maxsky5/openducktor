@@ -243,6 +243,12 @@ export const codexAppServerRequestParamsSchemas = {
     origin: threadGoalMutationOriginSchema.nullable().optional(),
   }),
   "thread/unsubscribe": z.strictObject({ threadId: z.string() }),
+  /**
+   * Holds the tool results and the command time limits of a thread while a user answers a request
+   * that Codex does not know. Codex counts the holds. Experimental API.
+   */
+  "thread/increment_elicitation": z.strictObject({ threadId: z.string() }),
+  "thread/decrement_elicitation": z.strictObject({ threadId: z.string() }),
   /** `event` is the snake_case core `GuardianAssessmentEvent` of the denied review. */
   "thread/approveGuardianDeniedAction": z.strictObject({ threadId: z.string(), event: z.json() }),
   /** Stops one background terminal of a thread. Experimental API since Codex 0.140.0. */
@@ -401,6 +407,14 @@ export const codexAppServerClientRequestSchema = z.discriminatedUnion("method", 
   z.strictObject({
     method: z.literal("thread/unsubscribe"),
     params: codexAppServerRequestParamsSchemas["thread/unsubscribe"],
+  }),
+  z.strictObject({
+    method: z.literal("thread/increment_elicitation"),
+    params: codexAppServerRequestParamsSchemas["thread/increment_elicitation"],
+  }),
+  z.strictObject({
+    method: z.literal("thread/decrement_elicitation"),
+    params: codexAppServerRequestParamsSchemas["thread/decrement_elicitation"],
   }),
   z.strictObject({
     method: z.literal("thread/approveGuardianDeniedAction"),

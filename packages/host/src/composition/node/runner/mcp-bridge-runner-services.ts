@@ -1,4 +1,8 @@
-import { ODT_HTML_PREVIEW_TOOL_NAME } from "@openducktor/contracts";
+import {
+  type AgentSessionLiveEnvelope,
+  isOdtRoutineChangeToolName,
+  ODT_HTML_PREVIEW_TOOL_NAME,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createMcpHostBridgeServer } from "../../../adapters/mcp/mcp-host-bridge-server";
 import type {
@@ -36,6 +40,10 @@ import {
   createWorkflowsMcpReadiness,
   type WorkflowsMcpReadiness,
 } from "../../../application/mcp/workflows/workflows-mcp-readiness";
+import {
+  createRoutineApprovalGate,
+  type RoutineApprovalGate,
+} from "../../../application/routines/routine-approval-gate";
 import type { HostError } from "../../../effect/host-errors";
 import type { ServerLinkPort } from "../../../ports/server-request-port";
 import {
@@ -61,6 +69,8 @@ export type NodeRunnerMcpRuntimeParts = {
   readUrl: () => string | null;
   /** OpenCode approval replies record into it. The bridge consumes it. */
   designerApprovals: WorkflowDesignerApprovalLedger;
+  /** Asks the user before an agent changes a Routine. */
+  routineApprovals: Pick<RoutineApprovalGate, "approveCall" | "reply">;
   /** The bridge records `openducktor_workflows` ready calls. Antigravity waits for them. */
   workflowsReadiness: WorkflowsMcpReadiness;
   /** The MCP bridge connection for one workspace. */
@@ -82,6 +92,7 @@ export const createMcpBridgeRunnerServices = ({
   settings,
   runnerId,
   liveSessions,
+  live,
   browser,
   previews,
 }: {
@@ -92,6 +103,7 @@ export const createMcpBridgeRunnerServices = ({
   runnerId: string;
   /** The live sessions of the runner. The bridge reads them at each tool call. */
   liveSessions: CreateCallerChainResolverInput["liveSessions"];
+  live: Parameters<typeof createRoutineApprovalGate>[0]["live"];
   browser: Pick<BrowserService, "runAgentTool">;
   previews: Pick<SessionHtmlPreviewService, "publish">;
 }) => {
@@ -107,6 +119,12 @@ export const createMcpBridgeRunnerServices = ({
     sessionHtmlPreviews: createSessionHtmlPreviewPublisher(managedCallers, previews),
   };
   const forward = createServerMcpToolForwarder(link.server);
+  const routineApprovals = createRoutineApprovalGate({
+    server: link.server,
+    callerChains,
+    live,
+    timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
   const workflows = createOdtWorkflowsRunnerTools({
     callerChains,
     designerApprovals,
@@ -121,6 +139,10 @@ export const createMcpBridgeRunnerServices = ({
         ? executePublishHtml(local, body)
         : toForwardedToolCall(callerChains, toolName, body).pipe(Effect.flatMap(forward)),
     invokeBrowserTool: (toolName, body) => executeOdtMcpBrowserTool(local, toolName, body),
+    invokeRoutineTool: (toolName, body) =>
+      isOdtRoutineChangeToolName(toolName)
+        ? routineApprovals.invoke(toolName, body)
+        : toForwardedToolCall(callerChains, toolName, body).pipe(Effect.flatMap(forward)),
     invokeSessionTool: (toolName, body) =>
       toForwardedToolCall(callerChains, toolName, body).pipe(Effect.flatMap(forward)),
   };
@@ -141,10 +163,14 @@ export const createMcpBridgeRunnerServices = ({
   });
   return {
     bridge,
-    observeSession: browserCallers.observe,
+    observeSession: (envelope: AgentSessionLiveEnvelope) => {
+      browserCallers.observe(envelope);
+      routineApprovals.observe(envelope);
+    },
     runtimeParts: {
       designerApprovals,
       workflowsReadiness,
+      routineApprovals,
       ensureConnection: (input) => bridge.ensureConnection(input),
       readUrl: () => bridge.status().hostUrl,
     } satisfies NodeRunnerMcpRuntimeParts,

@@ -1,3 +1,4 @@
+import { unexpectedRoutineApprovals } from "../../application/routines/test-support/routine-approvals-stub";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { Effect } from "effect";
 import { createClaudeAgentSdkService } from "./claude-agent-sdk-service";
@@ -27,6 +28,7 @@ export const createClaudeServiceFixture = (
     claudeExecutablePath: process.execPath,
     resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
     composerPredictionsEnabled: () => false,
+    routineApprovals: unexpectedRoutineApprovals,
     fileSearch: { dispose: () => {}, prewarm: () => {}, release: () => {}, search: async () => [] },
     now: () => "2026-06-25T20:00:00.000Z",
     launchPolicy: {

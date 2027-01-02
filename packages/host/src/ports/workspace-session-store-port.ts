@@ -72,6 +72,8 @@ export type WorkspaceSessionStorePort = {
   ): Result<{ session: WorkspaceSession; created: boolean }>;
 
   get(input: WorkspaceSessionStoreRef): Result;
+  /** Tells if OpenDucktor created the worktree for this session. Null: unknown, or no worktree. */
+  readWorktreeOrigin(input: WorkspaceSessionStoreRef): Result<WorktreeOrigin | null>;
   /** Requires a root owner before any checkout or archive change. */
   listSideChatIds(input: WorkspaceSessionStoreRef): Result<string[]>;
   listIds(input: WorkspaceSessionStoreScope): Result<string[]>;

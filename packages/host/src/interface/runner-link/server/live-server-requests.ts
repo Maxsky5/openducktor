@@ -1,4 +1,5 @@
 import type {
+  OdtToolSupport,
   AgentSessionAuthorizedRoot,
   AgentSessionControlSummary,
   AgentSessionResumeIntent,
@@ -26,7 +27,7 @@ export type LiveServerRequestHandlers = OperationHandlers<
 >;
 
 export type LiveServerRequestsInput = {
-  readonly supportsSubagents: boolean;
+  readonly toolSupport: OdtToolSupport;
   readonly readSessionRootRefs: (
     scope: RunnerWorkspaceRef,
   ) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
@@ -59,7 +60,9 @@ export const createLiveServerRequests = (
         .readSessionRootRefs(scope)
         .pipe(
           Effect.map((roots) =>
-            input.supportsSubagents ? roots : roots.filter((root) => !root.sessionScope.subagent),
+            input.toolSupport.subagents
+              ? roots
+              : roots.filter((root) => !root.sessionScope.subagent),
           ),
         ),
     "session.policyRead": ({ workspaceId, sessions, includeRejection }) =>
@@ -67,7 +70,7 @@ export const createLiveServerRequests = (
         input.workspaceWorkflows.sessionTaskWorkflow,
         workspaceId,
         sessions,
-        input.supportsSubagents,
+        input.toolSupport,
         includeRejection ? readOnlyRejectionWith(input.promptSettings) : undefined,
       ).pipe(Effect.map((reads) => ({ sessions: reads }))),
     "session.profileRead": (query) => input.profiles.findSessionProfileId(query),

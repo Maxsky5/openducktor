@@ -113,6 +113,8 @@ Runtime catalog reads follow these rules:
 | Task merge status | Infinite, updated by events |
 | Task worktree cleanup impact | 0 |
 | Usage report | Cache by host instance, runner list revision, runtime sources and filters until Refresh. Clear on lost authorization or a host change. Recovery skips the long read (`skipHostRecovery`) and starts it again after admission. |
+| Routines and the runs of a Routine | Infinite, updated by events |
+| Routine schedule preview | 0, not kept after the form closes |
 | Workflow library list and versions | 0, invalidated by library events |
 | Workflow document, task moves, role impact, and export | 0, not kept after the view closes |
 | Agent asset lists and MCP connections | 0, invalidated by agent asset writes and runtime catalog events |
@@ -120,6 +122,8 @@ Runtime catalog reads follow these rules:
 The connection owns the workflow catalog and each workspace board in `workflows.ts`. Every task projection resolves its exact workflow ID and revision before it enters the task cache. The board has the workflow files of an only checkout on the embedded runner. The new task form reads the files of any other checkout with a key that has the runner ID. It uses an only checkout without a question. When a workspace has several, the form reads each online checkout while it is open. The workflow step asks for a checkout only when one of them has a workflow for the issue type. The server workflows stay available during these reads. A read that ends changes the steps and the question only when the user moves to another step. Recovery normally reloads a previously requested catalog before task replay and invalidates board reads. A task snapshot can reuse that catalog until a library change invalidates it. Each workspace reloads its board within its own task recovery, so a failed board does not block the other workspaces. Closing a workspace cancels and removes its board query. Missing definitions or invalid board metadata fail the affected read without a built-in substitution.
 
 On a mobile reconnect, a complete replay from the same host can confirm the cached workflow catalog. A workflow commit, a gap or unknown host data requires a new read. Only a continuous task subscription that acknowledges its replay can confirm an active task board. The client reads an incomplete or invalidated board again. The client checks the current Done retention setting in parallel with task replay. A change to this setting or a board with closed tasks requires a new read. A closed task can leave the retention window during the pause.
+
+The Routine reads in `routines.ts` use the key prefix `routines`. `openducktor://routines-changed` marks the list and the runs of the changed Routine stale. A reconnect with missed events marks all of them stale. A workspace that opens or closes, and a session that is archived or restored, send no Routine event, so the client marks the list stale for them.
 
 The workflow library reads in `workflow-library.ts` use the key prefix `workflow-library`. The event `openducktor://workflow-library-changed` marks them stale, and only the reads that a view observes read again.
 

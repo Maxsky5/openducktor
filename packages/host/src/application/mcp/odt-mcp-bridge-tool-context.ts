@@ -1,6 +1,7 @@
 import type { TaskWorkflowResolver, WorkspaceWorkflowPort } from "../../ports/task-workflow-port";
 import type {
   OdtBrowserToolName,
+  OdtRoutineToolName,
   OdtSessionToolName,
   OdtSubagentToolName,
   WorkspaceScopedOdtToolName,
@@ -48,10 +49,10 @@ export const ODT_MCP_READ_TOOL_NAMES = [
 
 export type OdtMcpReadToolName = (typeof ODT_MCP_READ_TOOL_NAMES)[number];
 
-/** Workspace tools that act on tasks. Browser and session tools have their own handlers. */
+/** Workspace tools that act on tasks. The other tools have their own handlers. */
 export type OdtMcpTaskToolName = Exclude<
   WorkspaceScopedOdtToolName,
-  OdtBrowserToolName | OdtSessionToolName | OdtSubagentToolName
+  OdtBrowserToolName | OdtSessionToolName | OdtSubagentToolName | OdtRoutineToolName
 >;
 
 export type OdtMcpMutationToolName = Exclude<OdtMcpTaskToolName, OdtMcpReadToolName>;
@@ -101,6 +102,8 @@ export type CreateOdtMcpToolContextInput = {
   taskAssetReadService: OdtMcpTaskAssetReadService;
   taskService: OdtMcpTaskService;
   workspaceSettingsService: OdtMcpWorkspaceSettingsService;
+  /** The runner asks the user to approve each Routine change, so its sessions get the tools. */
+  supportsRoutines?: boolean;
 };
 
 export type McpDelegationTools = {
@@ -117,6 +120,7 @@ export const createOdtMcpToolContext = ({
   taskAssetReadService,
   taskService,
   workspaceSettingsService,
+  supportsRoutines = false,
 }: CreateOdtMcpToolContextInput) => {
   const workspaceScopeForWorkspace = (workspaceId: string) =>
     Effect.gen(function* () {
@@ -149,6 +153,7 @@ export const createOdtMcpToolContext = ({
     taskAssetReadService,
     taskService,
     workspaceSettingsService,
+    supportsRoutines,
     workspaceScopeForWorkspace,
     taskForWorkspace,
     taskScopeForWorkspace,

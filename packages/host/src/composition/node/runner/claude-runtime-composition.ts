@@ -1,3 +1,4 @@
+import type { RoutineApprovals } from "../../../ports/routine-approvals-port";
 import { toHostOperationError } from "../../../effect/host-errors";
 import { createCheckoutPathResolver } from "../shared/node-checkout-path";
 import { createClaudeAgentAssets } from "../../../adapters/agent-assets/claude-agent-asset-behavior";
@@ -39,6 +40,7 @@ export type CreateClaudeRuntimeCompositionInput = {
   readRuntimeVersion: (profileId?: RuntimeProfileId) => string | null;
   resolveMcpBridgeConnection: ClaudeMcpBridgeConnectionResolver;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
+  routineApprovals: RoutineApprovals;
   /** The composer prediction setting of the runner. */
   composerPredictionsEnabled: () => boolean;
   runtimeExecutableProbe: RuntimeExecutableProbePort;
@@ -60,6 +62,7 @@ export const createClaudeRuntimeComposition = ({
   readRuntimeVersion,
   resolveMcpBridgeConnection,
   resolveWorkflowRolePolicy,
+  routineApprovals,
   composerPredictionsEnabled,
   runtimeExecutableProbe,
   runtimeProfileService,
@@ -103,6 +106,7 @@ export const createClaudeRuntimeComposition = ({
         ),
       resolveMcpBridgeConnection,
       resolveWorkflowRolePolicy,
+      routineApprovals,
       composerPredictionsEnabled,
       sessionStore,
       toolDiscovery,

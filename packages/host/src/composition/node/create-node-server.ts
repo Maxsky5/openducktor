@@ -25,11 +25,12 @@ export const createNodeServer = (
   Effect.gen(function* () {
     const { configDir, hostInstanceId, registrations, journal, serverId } = storage;
     const peers = createLocalServer(configDir.root, hostInstanceId, input.onBackgroundFailure);
-    const { server, change, recover } = yield* createNodeServerCore(
+    const { server, change, recover, work } = yield* createNodeServerCore(
       input,
       storage,
       {
         notify: peers.notify,
+        work: peers.work,
         tryGuard: createOperationGuard(configDir.root),
         isGuardHeld: (key) => isOperationGuardHeld(configDir.root, key),
       },
@@ -78,7 +79,7 @@ export const createNodeServer = (
       createSide: server.createSide,
       recover,
     });
-    yield* acquireForStartup(peers.start({ command, change }), peers.stop);
+    yield* acquireForStartup(peers.start({ command, change, work }), peers.stop);
     return {
       ...server,
       runnerNetwork,

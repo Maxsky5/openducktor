@@ -189,6 +189,7 @@ test("delegated Codex sessions enforce the original tool list and read-only sand
           enabled_tools: ["odt_get_subagent"],
           http_headers: { "x-odt-allowed-tools": "odt_get_subagent" },
           required: true,
+          tool_timeout_sec: 604800,
         },
       },
       "agents.enabled": false,

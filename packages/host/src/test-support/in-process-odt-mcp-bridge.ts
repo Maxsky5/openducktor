@@ -45,6 +45,7 @@ export const createOdtMcpBridgeService = ({
         Effect.flatMap((call) => tools.invokeForwarded(toolName, call.body, call.caller)),
       );
     },
+    invokeRoutineTool: () => Effect.die(new Error("Unexpected Routine tool call.")),
     invokeBrowserTool: (toolName: OdtBrowserToolName, input: JSONType) =>
       executeOdtMcpBrowserTool(local, toolName, input),
     invokeSessionTool: (toolName: OdtSessionToolName | OdtSubagentToolName, body: JSONType) =>

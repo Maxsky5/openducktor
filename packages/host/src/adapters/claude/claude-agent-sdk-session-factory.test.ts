@@ -1,3 +1,4 @@
+import { unexpectedRoutineApprovals } from "../../application/routines/test-support/routine-approvals-stub";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { describe, expect, mock, spyOn, test } from "bun:test";
@@ -65,6 +66,7 @@ const createSession = ({ input, serviceInput, ...overrides }: FactoryOverrides) 
     serviceInput: {
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
       composerPredictionsEnabled: () => false,
+      routineApprovals: unexpectedRoutineApprovals,
       claudeExecutablePath: process.execPath,
       launchPolicy: { resolve: () => Effect.succeed({}) },
       onBackgroundFailure: () => Effect.void,

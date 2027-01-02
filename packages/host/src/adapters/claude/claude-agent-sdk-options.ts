@@ -23,6 +23,7 @@ import { planClaudeSessionMcpOverrides } from "./claude-agent-sdk-session-mcp";
 import { toClaudeFastMode } from "./claude-agent-sdk-session-model";
 import { createClaudePostToolUseHook } from "./claude-agent-sdk-post-tool-use-hook";
 import { createClaudePreToolUseHook } from "./claude-agent-sdk-pre-tool-use-hook";
+import { createClaudeRoutineApprovalHook } from "./claude-agent-sdk-routine-approval-hook";
 import {
   CLAUDE_ASK_USER_QUESTION_DIALOG_KINDS,
   createClaudeUserDialogHandler,
@@ -201,7 +202,13 @@ export const buildClaudeAgentSdkOptions = async ({
     emit: (event) => emit(session, event),
   });
   const hooks: NonNullable<Options["hooks"]> = {
-    PreToolUse: [{ hooks: [createClaudePreToolUseHook({ session, rolePolicy })] }],
+    PreToolUse: [
+      { hooks: [createClaudePreToolUseHook({ session, rolePolicy })] },
+      createClaudeRoutineApprovalHook({
+        session,
+        routineApprovals: serviceInput.routineApprovals,
+      }),
+    ],
     PostToolUse: [{ hooks: [postToolUseHook] }],
     PostToolUseFailure: [{ hooks: [postToolUseHook] }],
   };

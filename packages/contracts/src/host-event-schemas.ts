@@ -17,6 +17,7 @@ import { taskMergeStatusSnapshotSchema } from "./task-merge-status-schemas";
 import { branchAutoUpdateSnapshotSchema } from "./branch-auto-update-schemas";
 import { usageIndexProgressSchema } from "./usage-schemas";
 import { workspaceSessionSchema } from "./workspace-session-schemas";
+import { routinesChangedSchema } from "./routine-schemas";
 
 /**
  * A change of the workflow library. `draft` changes only one draft. It names the workflow ID that
@@ -112,6 +113,10 @@ export const hostEventEnvelopeSchema = z.discriminatedUnion("channel", [
   z.strictObject({
     channel: z.literal("openducktor://workspace-session-updated"),
     payload: z.strictObject({ workspaceId: z.string().min(1), session: workspaceSessionSchema }),
+  }),
+  z.strictObject({
+    channel: z.literal("openducktor://routines-changed"),
+    payload: routinesChangedSchema,
   }),
   z
     .object({

@@ -1,6 +1,7 @@
 import { requireShared } from "../workspaces/shared-repo-settings-reads";
 import { promptSettings, readModelDefault } from "../workspaces/shared-setting-needs";
 import {
+  type OdtToolSupport,
   resolveRuntimeProfileId,
   type AgentMessageTarget,
   type AgentSessionModelSelection,
@@ -37,7 +38,7 @@ type PreparationTarget = Omit<AgentMessageTarget, "externalSessionId" | "session
 };
 
 export const createSessionTurnPreparation = (deps: {
-  supportsSubagents: Effect.Effect<boolean, HostError>;
+  toolSupport: Effect.Effect<OdtToolSupport, HostError>;
   settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
   settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
   queries: Pick<AgentRuntimeQueryPort, "loadRuntimeCatalog">;
@@ -114,7 +115,7 @@ export const createSessionTurnPreparation = (deps: {
           });
         }
         return workflow.prompts.systemPrompt({
-          supportsSubagents: yield* deps.supportsSubagents,
+          toolSupport: yield* deps.toolSupport,
           role: target.sessionScope.role,
           task: {
             taskId: task.id,
