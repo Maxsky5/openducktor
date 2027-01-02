@@ -97,7 +97,7 @@ export type SessionStartModalModel = {
   supportsProfiles: boolean;
   supportsVariants: boolean;
   selectionCatalogError: string | null;
-  disabledModelReason?: string | null;
+  modelUnavailableReason?: string | null;
   /** Why the runtime of the start is not ready, or null. */
   runtimeBlockedReason?: string | null;
   isSelectionCatalogLoading: boolean;
@@ -205,7 +205,7 @@ const sessionStartBlockedReason = (
   if (model.kickoffPromptError) return "Could not load the first message.";
   if (!reuse && model.selectionCatalogError !== null) return "The models did not load.";
   if (!reuse && model.isSelectionCatalogLoading) return "Loading the models…";
-  if (!reuse && model.disabledModelReason) return model.disabledModelReason;
+  if (!reuse && model.modelUnavailableReason) return model.modelUnavailableReason;
   if (model.showTargetBranchSelector && !model.selectedTargetBranch) {
     return "Choose a target branch to start.";
   }

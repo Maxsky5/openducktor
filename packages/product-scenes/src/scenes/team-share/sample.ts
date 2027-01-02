@@ -33,7 +33,7 @@ export const SHARED = {
 /** The default model of Maya before the trust. */
 const MAYA_MODEL: ModelChoice = { runtime: "claude", model: "claude-lyra-3", effort: "medium" };
 
-/** The cards of the Agents section on each computer, at the start and at the end. */
+/** The models table of the Agents section on each computer, at the start and at the end. */
 export const VIEWS = {
   samBefore: {
     defaultModel: { status: "local", value: SHARED.defaultModel },

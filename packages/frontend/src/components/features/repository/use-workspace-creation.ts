@@ -18,12 +18,7 @@ import {
 import { cloneProtocolOf } from "@openducktor/core";
 import { useReducer, useRef, useState } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import {
-  normalizeNamingModelForSave,
-  prepareModelDefaultsForSave,
-} from "@openducktor/frontend-core/lib/repo-agent-defaults";
-import type { RecommendedDefaultModelSelection } from "@openducktor/frontend-core/sessions/model-selection/recommended-default-model";
-import type { WorkspaceModelDefaultsDraft } from "@/types/state-slices";
+import type { ModelDefaultDraft } from "@openducktor/frontend-core/lib/repo-agent-defaults";
 import { useWorkspaceCreationTargetBranch } from "./use-workspace-creation-target-branch";
 import type { CloneRepositoryFinder } from "./use-clone-repository";
 import {
@@ -152,14 +147,21 @@ export function useWorkspaceCreation({
     }
   };
 
-  /** Opens the models step after the provider step succeeds. */
-  const continueAfter = async (provide: () => Promise<boolean>): Promise<void> => {
+  /**
+   * Continues after the provider step succeeds: to the model step, or to the creation when a global
+   * default model applies already.
+   */
+  const continueAfter = async (
+    provide: () => Promise<boolean>,
+    asksDefaultModel: boolean,
+  ): Promise<void> => {
     if (!continueTargetBranch) return;
     setContinuing(true);
     try {
       if (!(await provide())) return;
       dispatch({ type: "defaultTargetBranch", targetBranch: continueTargetBranch });
-      dispatch({ type: "stage", stage: "models" });
+      if (asksDefaultModel) dispatch({ type: "stage", stage: "models" });
+      else await submit({ targetBranch: continueTargetBranch });
     } finally {
       setContinuing(false);
     }
@@ -172,14 +174,19 @@ export function useWorkspaceCreation({
     return true;
   };
 
-  const submit = async (
-    fallbackDefaultModel?: RecommendedDefaultModelSelection | null,
-  ): Promise<void> => {
-    const targetBranch = state.defaultTargetBranch;
+  const submit = async ({
+    targetBranch = state.defaultTargetBranch,
+    saveDefaultModel,
+  }: {
+    targetBranch?: GitTargetBranch | null;
+    /** Saves the default model that the user chose, before the creation. */
+    saveDefaultModel?: () => Promise<Pick<WorkspaceProviderSetupCommit, "defaultModel">>;
+  } = {}): Promise<void> => {
+    const { stage } = state;
     if (
       submitInFlight.current ||
       disabled ||
-      state.stage !== "models" ||
+      stage === "repository" ||
       !state.repoPath ||
       validationError ||
       !targetBranch
@@ -194,11 +201,6 @@ export function useWorkspaceCreation({
       const completed = await runChange(async () => {
         // A lost acknowledgement can remove the host setup before its reply arrives.
         if (state.commitStatus === "complete") return;
-        const modelDraftToSave =
-          !state.defaultModelTouched && !state.modelDraft.defaultModel && fallbackDefaultModel
-            ? { ...state.modelDraft, defaultModel: { ...fallbackDefaultModel } }
-            : state.modelDraft;
-        const namingModel = normalizeNamingModelForSave(modelDraftToSave.namingModel);
         const commitInput: Omit<WorkspaceProviderSetupCommit, "setupId" | "revision"> = {
           workspaceId: state.workspaceId.trim(),
           workspaceName: state.workspaceName.trim(),
@@ -206,11 +208,9 @@ export function useWorkspaceCreation({
           ...(state.updatesBranch && {
             branchAutoUpdate: { ...DEFAULT_BRANCH_AUTO_UPDATE, enabled: true },
           }),
-          ...prepareModelDefaultsForSave(modelDraftToSave),
+          agentDefaults: {},
+          ...(await saveDefaultModel?.()),
         };
-        if (namingModel) {
-          commitInput.namingModel = namingModel;
-        }
         const outcome = await provider.commit(commitInput, async (input) => {
           dispatch({ type: "commitAttempted" });
           return commitWorkspaceProviderSetup(input);
@@ -237,7 +237,7 @@ export function useWorkspaceCreation({
           workspaceId: state.createdWorkspace?.workspaceId ?? state.workspaceId.trim(),
         });
     } catch (cause) {
-      dispatch({ type: "error", error: errorMessage(cause), stage: "models" });
+      dispatch({ type: "error", error: errorMessage(cause), stage });
     } finally {
       submitInFlight.current = false;
       dispatch({ type: "progress", value: "idle" });
@@ -271,10 +271,10 @@ export function useWorkspaceCreation({
             (saved.progress.registrationSaved
               ? "Workspace and settings are saved. Retry to complete creation."
               : "No workspace was created. Retry creation."),
-          stage: "models",
+          stage: state.stage,
         });
       } catch (cause) {
-        dispatch({ type: "error", error: errorMessage(cause), stage: "models" });
+        dispatch({ type: "error", error: errorMessage(cause), stage: state.stage });
       }
     },
     abandon,
@@ -292,8 +292,8 @@ export function useWorkspaceCreation({
     workspaceId: state.workspaceId,
     defaultTargetBranch,
     targetBranches,
-    defaultModelTouched: state.defaultModelTouched,
-    modelDraft: state.modelDraft,
+    /** The default model that the user chose. Undefined until the first choice. */
+    chosenDefaultModel: state.defaultModel,
     createdWorkspaceId: state.createdWorkspace?.workspaceId ?? null,
     canLinkAnotherRunner,
     linkAnotherRunner: state.linkAnotherRunner,
@@ -308,7 +308,7 @@ export function useWorkspaceCreation({
       try {
         await onSuccess?.({ workspaceId: linkWorkspace.workspaceId });
       } catch (cause) {
-        dispatch({ type: "error", error: errorMessage(cause), stage: "models" });
+        dispatch({ type: "error", error: errorMessage(cause), stage: state.stage });
         dispatch({ type: "link", value: false });
         setLinkWorkspace(null);
       }
@@ -334,15 +334,21 @@ export function useWorkspaceCreation({
       }
       dispatch({ type: "stage", stage: state.stage === "models" ? "details" : "repository" });
     },
-    /** Whether the details step is complete and Continue can open the models step. */
+    /** Whether the details step is complete. */
     canContinue: continueTargetBranch !== null,
     /** Continue waits for the provider check. */
     continuing,
-    /** Checks the Git provider, then opens the models step. */
-    next: () =>
-      continueAfter(async () => (await provider.isReady()) || (await provider.check()) === true),
+    /** Checks the Git provider, then continues. A retry of a started creation needs no check. */
+    next: (asksDefaultModel: boolean) =>
+      state.commitStatus === "not_attempted"
+        ? continueAfter(
+            async () => (await provider.isReady()) || (await provider.check()) === true,
+            asksDefaultModel,
+          )
+        : submit(),
     /** Continues without a Git provider. */
-    skipProvider: () => continueAfter(async () => (await provider.skip()) === true),
+    skipProvider: (asksDefaultModel: boolean) =>
+      continueAfter(async () => (await provider.skip()) === true, asksDefaultModel),
     updateWorkspaceId: (workspaceId: string) =>
       dispatch({ type: "id", workspaceId: workspaceId.trim() }),
     updateWorkspaceName: (workspaceName: string) =>
@@ -357,10 +363,7 @@ export function useWorkspaceCreation({
       dispatch({ type: "defaultTargetBranch", targetBranch }),
     updatesBranch: state.updatesBranch,
     setUpdatesBranch: (value: boolean) => dispatch({ type: "updatesBranch", value }),
-    updateModelDraft: (
-      updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,
-    ) => dispatch({ type: "models", updater }),
-    clearDefaultModel: () => dispatch({ type: "clearDefaultModel" }),
+    chooseDefaultModel: (model: ModelDefaultDraft) => dispatch({ type: "defaultModel", model }),
     submit,
   };
 }
@@ -408,12 +411,6 @@ export type WorkspaceCreationStage = "repository" | "details" | "models";
 /** Where the repository of the new workspace comes from. */
 type WorkspaceCreationSource = "folder" | "clone";
 
-const emptyModelDraft = (): WorkspaceModelDefaultsDraft => ({
-  defaultModel: undefined,
-  namingModel: undefined,
-  agentDefaults: {},
-});
-
 type State = {
   stage: WorkspaceCreationStage;
   source: WorkspaceCreationSource;
@@ -428,8 +425,7 @@ type State = {
   /** The new workspace keeps its default target branch current. */
   updatesBranch: boolean;
   editedId: boolean;
-  defaultModelTouched: boolean;
-  modelDraft: WorkspaceModelDefaultsDraft;
+  defaultModel: ModelDefaultDraft | undefined;
   createdWorkspace: WorkspaceRecord | null;
   linkAnotherRunner: boolean;
   commitStatus: "not_attempted" | "attempted" | "complete";
@@ -447,11 +443,7 @@ type Action =
   | { type: "id"; workspaceId: string }
   | { type: "defaultTargetBranch"; targetBranch: GitTargetBranch }
   | { type: "updatesBranch"; value: boolean }
-  | {
-      type: "models";
-      updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft;
-    }
-  | { type: "clearDefaultModel" }
+  | { type: "defaultModel"; model: ModelDefaultDraft }
   | { type: "created"; workspace: WorkspaceRecord }
   | { type: "link"; value: boolean }
   | { type: "committed" }
@@ -468,8 +460,7 @@ const initialState: State = {
   defaultTargetBranch: null,
   updatesBranch: false,
   editedId: false,
-  defaultModelTouched: false,
-  modelDraft: emptyModelDraft(),
+  defaultModel: undefined,
   createdWorkspace: null,
   linkAnotherRunner: false,
   commitStatus: "not_attempted",
@@ -499,8 +490,7 @@ const reducer = (state: State, action: Action): State => {
         defaultTargetBranch: null,
         updatesBranch: false,
         editedId: false,
-        defaultModelTouched: false,
-        modelDraft: emptyModelDraft(),
+        defaultModel: undefined,
         commitStatus: "not_attempted",
         error: null,
       };
@@ -514,24 +504,8 @@ const reducer = (state: State, action: Action): State => {
       return { ...state, defaultTargetBranch: action.targetBranch };
     case "updatesBranch":
       return { ...state, updatesBranch: action.value };
-    case "models": {
-      const nextModelDraft = action.updater(state.modelDraft);
-      return {
-        ...state,
-        defaultModelTouched:
-          state.defaultModelTouched ||
-          nextModelDraft.defaultModel !== state.modelDraft.defaultModel,
-        modelDraft: nextModelDraft,
-        error: null,
-      };
-    }
-    case "clearDefaultModel":
-      return {
-        ...state,
-        defaultModelTouched: true,
-        modelDraft: { ...state.modelDraft, defaultModel: undefined },
-        error: null,
-      };
+    case "defaultModel":
+      return { ...state, defaultModel: action.model, error: null };
     case "created":
       return { ...state, createdWorkspace: action.workspace };
     case "link":
@@ -559,5 +533,3 @@ type WorkspaceCreationFormProps = {
   onReopenClosedWorkspace?: (workspace: WorkspaceRecord, runnerId: string) => Promise<void>;
   runWorkspaceChange?: (change: () => Promise<void>) => Promise<boolean>;
 };
-
-export type WorkspaceCreationController = ReturnType<typeof useWorkspaceCreation>;

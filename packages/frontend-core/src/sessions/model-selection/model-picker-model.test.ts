@@ -3,7 +3,6 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import {
   type AgentModelFavorite,
-  agentModelFavoritesSchema,
   CODEX_RUNTIME_DESCRIPTOR,
   OPENCODE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
@@ -301,7 +300,7 @@ describe("model-picker-model", () => {
     ]);
   });
 
-  test("scopes favorites per runtime profile while mapping legacy favorites to the default profile", () => {
+  test("a favorite applies to every profile of its runtime", () => {
     const codexCatalog = catalog("codex");
     const profiledRuntimes = buildModelPickerRuntimesFromCatalogs({
       runtimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
@@ -324,63 +323,42 @@ describe("model-picker-model", () => {
         retry: async () => {},
       })),
     });
-    const legacyDefaultFavorite: AgentModelFavorite = {
+    const favorite: AgentModelFavorite = {
       runnerId: TEST_RUNNER_ID,
       runtimeKind: "codex",
       providerId: "openai",
       modelId: "gpt-5",
     };
-    const workFavorite: AgentModelFavorite = {
-      runnerId: TEST_RUNNER_ID,
-      runtimeKind: "codex",
-      runtimeProfileId: "codex:work",
-      providerId: "proxy",
-      modelId: "sonnet",
-    };
-
     const defaultItems = buildModelPickerItems({
       runtimes: profiledRuntimes,
-      favorites: [legacyDefaultFavorite, workFavorite],
+      favorites: [favorite],
       activeView: "codex",
       searchQuery: "",
       lockedRuntimeKind: null,
     });
     const workItems = buildModelPickerItems({
       runtimes: profiledRuntimes,
-      favorites: [legacyDefaultFavorite, workFavorite],
+      favorites: [favorite],
       activeView: "codex:work",
       searchQuery: "",
       lockedRuntimeKind: null,
     });
     const favoriteItems = buildModelPickerItems({
       runtimes: profiledRuntimes,
-      favorites: [legacyDefaultFavorite, workFavorite],
+      favorites: [favorite],
       activeView: "favorites",
       searchQuery: "",
       lockedRuntimeKind: null,
     });
 
-    expect(defaultItems.map((item) => ({ id: item.model.modelId, fav: item.isFavorite }))).toEqual([
-      { id: "gpt-5", fav: true },
-      { id: "sonnet", fav: false },
+    for (const items of [defaultItems, workItems])
+      expect(items.map((item) => ({ id: item.model.modelId, fav: item.isFavorite }))).toEqual([
+        { id: "gpt-5", fav: true },
+        { id: "sonnet", fav: false },
+      ]);
+    expect(favoriteItems.map((item) => item.value.runtimeProfileId)).toEqual([
+      "codex",
+      "codex:work",
     ]);
-    expect(workItems.map((item) => ({ id: item.model.modelId, fav: item.isFavorite }))).toEqual([
-      { id: "sonnet", fav: true },
-      { id: "gpt-5", fav: false },
-    ]);
-    expect(favoriteItems.map((item) => item.value)).toEqual([
-      { runtimeKind: "codex", runtimeProfileId: "codex", providerId: "openai", modelId: "gpt-5" },
-      {
-        runtimeKind: "codex",
-        runtimeProfileId: "codex:work",
-        providerId: "proxy",
-        modelId: "sonnet",
-      },
-    ]);
-    expect(
-      agentModelFavoritesSchema.parse(
-        [...defaultItems, ...workItems].map((i) => ({ ...i.value, runnerId: TEST_RUNNER_ID })),
-      ),
-    ).toHaveLength(4);
   });
 });

@@ -19,11 +19,6 @@ import type {
   GitProviderRepository,
   SettingsSnapshotRuntimePreview,
 } from "@openducktor/contracts";
-import type {
-  RepoAgentDefaultRole,
-  ModelDefaultDraft,
-  NamingModelDraft,
-} from "@openducktor/frontend-core/lib/repo-agent-defaults";
 import type { ObservedCheck } from "@openducktor/frontend-core/types/diagnostics";
 
 export type {
@@ -36,21 +31,6 @@ export type {
   RepoAgentDefaultInput,
   RepoSettingsInput,
 } from "@openducktor/frontend-core/types/session-slices";
-
-export type WorkspaceModelDefaultsDraft = {
-  defaultModel?: ModelDefaultDraft | undefined;
-  /** The model that writes session titles and branch names. Only the settings edit it. */
-  namingModel?: NamingModelDraft | undefined;
-  agentDefaults: Partial<Record<RepoAgentDefaultRole, ModelDefaultDraft | undefined>>;
-};
-
-/**
- * The model defaults that a form shows. A saved workspace also has its ID: its repository
- * workflows add their bundled roles. A new workspace has none.
- */
-export type WorkspaceModelDefaultsView = WorkspaceModelDefaultsDraft & {
-  readonly workspaceId?: string | undefined;
-};
 
 /** The commands that change the open workspaces or the selected one. */
 export type WorkspaceActions = {

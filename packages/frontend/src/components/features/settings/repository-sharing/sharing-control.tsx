@@ -1,4 +1,9 @@
-import { isSharedCommandSetting, type SharedSettingTarget } from "@openducktor/contracts";
+import {
+  isSharedCommandSetting,
+  jsonValuesEqual,
+  type SharedSettingTarget,
+  type SharedSettingValue,
+} from "@openducktor/contracts";
 import type { ReactElement, ReactNode } from "react";
 import {
   RepositoryControl,
@@ -42,14 +47,20 @@ export function SharingControl({
   target,
   label,
   iconOnly = false,
+  inherited,
 }: SharingTargetProps & {
   /** The name of the setting, for screen readers. */
   readonly label: string;
   /** Only the icon, for a list row. */
   readonly iconOnly?: boolean;
+  /** The value that applies while the repository has none. The user can save it in the repository. */
+  readonly inherited?: SharedSettingValue | undefined;
 }): ReactElement | null {
   const setting = useSharedSetting(target);
   if (!setting) return null;
+  const { share, shareInherited } = setting;
+  const saveInherited =
+    shareInherited && inherited !== undefined ? () => shareInherited(inherited) : null;
   const items = menuItems(setting).flatMap(({ label: itemLabel, run }): RepositoryControlItem[] =>
     run ? [{ label: itemLabel, run }] : [],
   );
@@ -58,7 +69,7 @@ export function SharingControl({
       status={setting.status}
       subject={label}
       items={items}
-      onSave={setting.share}
+      onSave={share ?? saveInherited}
       disabled={setting.disabled}
       iconOnly={iconOnly}
     />
@@ -152,7 +163,10 @@ export function SharingHint({
   target,
   className,
   showUntrusted = true,
+  inUse,
 }: SharingTargetProps & {
+  /** The value that applies. An equal repository value needs no line. */
+  readonly inUse?: SharedSettingValue | undefined;
   readonly className?: string;
   /** False for a list row: the trust banner of the page names the untrusted values already. */
   readonly showUntrusted?: boolean;
@@ -173,7 +187,8 @@ export function SharingHint({
     setting.repositoryValue === undefined
       ? null
       : sharedValueText(target, setting.repositoryValue, setting.names);
-  if (setting.status === "untrusted" && showUntrusted && value !== null)
+  const isInUse = inUse !== undefined && jsonValuesEqual(setting.repositoryValue, inUse);
+  if (setting.status === "untrusted" && showUntrusted && value !== null && !isInUse)
     return (
       <>
         {kept}

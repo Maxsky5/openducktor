@@ -29,6 +29,8 @@ export type ModelPickerSpeedOptions = {
 };
 
 export type ModelPickerOptionsPane = {
+  /** The model that the options belong to. Set it when no value is selected, for an inherited model. */
+  inheritedModel?: ModelPickerValue | null;
   effort: ModelPickerEffortOptions;
   profile?: ModelPickerProfileOptions | undefined;
   speed?: ModelPickerSpeedOptions | undefined;

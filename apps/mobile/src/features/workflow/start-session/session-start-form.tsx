@@ -72,8 +72,10 @@ function modelNotice(model: SessionStartModalModel) {
         message={model.selectionCatalogError}
       />
     );
-  if (model.disabledModelReason)
-    return <Callout tone="warning" title="Model unavailable" message={model.disabledModelReason} />;
+  if (model.modelUnavailableReason)
+    return (
+      <Callout tone="warning" title="Model unavailable" message={model.modelUnavailableReason} />
+    );
   return null;
 }
 
@@ -373,7 +375,7 @@ function StartModelFields({
       <ModelField
         runnerId={model.runnerChoice?.runnerId ?? null}
         runtimes={model.modelPickerRuntimes}
-        favorites={model.favoriteState.favorites}
+        favoriteState={model.favoriteState}
         selection={model.selectedModelSelection}
         placeholder="Select a model"
         disabled={busy}

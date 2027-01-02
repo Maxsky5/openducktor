@@ -43,6 +43,7 @@ Invalidate these read-mostly values after a write.
 | Settings snapshot | 15 min |
 | Usage sources | 15 min per runner. Profile changes invalidate the list with the settings snapshot. A favorite edit updates only snapshots. |
 | Repository config | 10 min |
+| Model settings (`model_settings_read`) | 15 min |
 | Workspace list | 5 min |
 | Runtime definitions | 30 min |
 | Runtime catalog | 30 min |
@@ -70,7 +71,9 @@ At startup, the desktop and web clients read the settings snapshot for each onli
 
 The client applies the favorites from `openducktor://model-favorites-changed` to all cached settings snapshots. It invalidates reads in progress because they can return older favorites. If the event omits the list, the client invalidates the settings snapshots.
 
-At startup and when the active workspace changes, the client reads the catalogs of enabled profiles for one checkout per online runner. It uses the active workspace if the runner has a checkout there. Otherwise it uses the first open workspace with a checkout on that runner. The favorites picker uses the same rule. Each read starts when the profile is ready. `useRuntimeCatalogBootstrap` refreshes these catalogs in the background when they become stale.
+`openducktor://model-settings-changed` carries the complete model settings. The client writes them to the cache, to the cached runtime catalogs and to `inheritedModels` of the cached repository configs. A settings, catalog or config read that runs during the change can return older values, so `readWithModelSettings` puts the current settings in its answer. The changed queries keep their age, their invalidation and their error, because the event does not make the rest of the answer current. If a model turned on or off, the client also reads the catalogs again for a runner without `models.server_choices.v1`. An edit on the Models page shows at once. If the host refuses it, the page shows the saved value again with the error. The cached repository configs only show which defaults use a model. The host reads the defaults again when it checks an edit, so an old config never decides a save.
+
+At startup and when the active workspace changes, the client reads the catalogs of enabled profiles for one checkout per online runner. It uses the active workspace if the runner has a checkout there. Otherwise it uses the first open workspace with a checkout on that runner. The Models page uses the same rule for each online runner. For a runner without a repository, the client previews the models in the home folder of that runner at startup too, once, because each preview starts a process. The client also reads the model settings at startup, so the Models page opens with its data. Each read starts when the profile is ready. `useRuntimeCatalogBootstrap` refreshes these catalogs in the background when they become stale.
 
 When the session start dialog opens, it reads the repository config for each selectable online checkout. It reads branches only for actions that use a target branch. A task with an assigned runner reads only its own checkout. While the dialog is open, `useCheckoutToReview` gives its checkout to the trust prompt, so the question comes before Start. A runner pick stays in the dialog until a launch completes. The MCP field reads options for the selected runner and profile independently. It keeps its size during a switch and never shows the servers of the previous runner.
 

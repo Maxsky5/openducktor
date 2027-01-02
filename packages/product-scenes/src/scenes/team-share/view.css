@@ -33,6 +33,10 @@
     .tsh-checkout[data-away] {
       opacity: 0.5;
     }
+    /* RepositoryAgentsSection: grid gap-4 p-4. */
+    .tsh-models {
+      padding: calc(16 * var(--u));
+    }
     .tsh-window {
       position: relative;
       height: 100%;

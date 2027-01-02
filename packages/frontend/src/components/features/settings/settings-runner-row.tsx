@@ -12,7 +12,6 @@ import {
   runnerDetails,
   runnerStatusLabel,
 } from "@openducktor/frontend-core/connection/runner-selection";
-import { SettingsRunnerFavorites } from "./settings-runner-favorites";
 import type { RunnerRepositorySettings } from "./settings-runner-repositories";
 import { toneBadgeClassName } from "@/lib/task-status-presentation";
 import { Badge } from "@/components/ui/badge";
@@ -165,7 +164,6 @@ export function SettingsRunnerRow({
           <RunnerIdentity runner={runner} />
         )}
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 @max-[25rem]:contents">
-          {repositories && <SettingsRunnerFavorites runner={runner} settings={repositories} />}
           {kind === "remote" && status === "offline" && (
             <ReconnectRunner className={runnerActionClassName} />
           )}

@@ -5,7 +5,8 @@ import type { HostClient } from "@openducktor/host-client";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import type { PropsWithChildren, ReactElement } from "react";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
-import { workspaceQueryKeys } from "../../queries/workspace";
+import { workspaceQueryKeys, writeAgentModelFavoritesToQueries } from "../../queries/workspace";
+import { useTaskQueryReadModel } from "../../tasks/operations/use-task-query-read-model";
 import { createFeedbackFake } from "../../test-support/feedback-fake";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import { createSettingsSnapshotFixture } from "../../test-support/shared-test-fixtures";
@@ -45,6 +46,42 @@ describe("useSessionGrouping", () => {
       read.resolve(saved);
       await harness.waitFor((state) => !state.disabled);
       expect(harness.getLatest().pending).toBe(false);
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("a new favorite renders no reader of the session grouping and of the task settings", async () => {
+    let renders = 0;
+    const lastTaskLoadErrorToastRef = { current: null };
+    const harness = createHookHarness(
+      () => {
+        renders += 1;
+        const { doneVisibleDays } = useTaskQueryReadModel({
+          activeWorkspaceId: null,
+          lastTaskLoadErrorToastRef,
+        });
+        return { ...useSessionGrouping(), doneVisibleDays, client: useQueryClient() };
+      },
+      undefined,
+      {
+        wrapper: createWrapper({
+          workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
+        }),
+      },
+    );
+    try {
+      await harness.mount();
+      await harness.waitFor((state) => !state.disabled && state.doneVisibleDays !== null);
+      const before = renders;
+      await harness.run(async ({ client }) => {
+        await writeAgentModelFavoritesToQueries(client, [
+          { runnerId: "laptop", runtimeKind: "claude", providerId: "claude", modelId: "opus" },
+        ]);
+        // The cache tells its readers in the next task.
+        await Bun.sleep(0);
+      });
+      expect(renders).toBe(before);
     } finally {
       await harness.unmount();
     }

@@ -110,6 +110,15 @@ const resolveModelPickerSummary = ({
   });
 };
 
+const findPickerRuntime = (
+  runtimes: readonly ModelPickerRuntime[],
+  value: ModelPickerValue | null,
+): ModelPickerRuntime | undefined => {
+  if (!value) return undefined;
+  const profileId = resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId);
+  return runtimes.find((runtime) => modelPickerRuntimeProfileId(runtime) === profileId);
+};
+
 const EMPTY_PRESENTATION = { visibleResources: [], emptyMessage: null };
 
 const isNestedPopoverTarget = (target: EventTarget | null): boolean =>
@@ -252,16 +261,11 @@ function useModelPickerController({
   );
 
   const hostProfiles = useHostRuntimeProfiles(runnerId);
-  const selectedProfileId = value
-    ? resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId)
-    : null;
-  const selectedRuntime = selectedProfileId
-    ? runtimes.find((runtime) => modelPickerRuntimeProfileId(runtime) === selectedProfileId)
-    : undefined;
+  const shownValue = value ?? options.inheritedModel ?? null;
   const summary = resolveModelPickerSummary({
-    selectedRuntime,
+    selectedRuntime: findPickerRuntime(runtimes, shownValue),
     hostProfiles,
-    value,
+    value: shownValue,
     options,
     placeholder,
     closedDisabledReason,
@@ -339,8 +343,10 @@ function useModelPickerController({
           runtimes,
           favoriteState.favorites,
           selectionPolicy,
-          value?.runtimeKind,
-          value ? resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId) : undefined,
+          shownValue?.runtimeKind,
+          shownValue
+            ? resolveRuntimeProfileId(shownValue.runtimeKind, shownValue.runtimeProfileId)
+            : undefined,
         ),
       );
       const activeElement = document.activeElement;
@@ -441,7 +447,6 @@ function useModelPickerController({
     items,
     visibleResources,
     emptyMessage,
-    selectedRuntime,
     summary,
     effectiveGetModelDisabledReason,
     focusBoundary: (fromEnd: boolean) =>
@@ -483,6 +488,7 @@ function ModelPickerPopoverPanel({
   selectionPolicy: ModelPickerSelectionPolicy;
   options: ModelPickerOptionsPaneModel;
 }): ReactElement {
+  const optionsModel = value ?? options.inheritedModel ?? null;
   const hasProfileLabels = runtimes.some((runtime) => Boolean(runtime.profileLabel));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -557,8 +563,8 @@ function ModelPickerPopoverPanel({
         </div>
       </div>
       <ModelPickerOptionsPane
-        selectedRuntime={ctrl.selectedRuntime}
-        value={value}
+        selectedRuntime={findPickerRuntime(runtimes, optionsModel)}
+        value={optionsModel}
         selectionPolicy={selectionPolicy}
         options={options}
       />
@@ -624,6 +630,7 @@ export function ModelPicker({
               <ModelPickerTrigger
                 ref={triggerRef}
                 summary={ctrl.summary}
+                isInherited={value === null && options.inheritedModel !== undefined}
                 triggerVariant={triggerVariant}
                 shortcutId={shortcutId}
                 className={triggerClassName}

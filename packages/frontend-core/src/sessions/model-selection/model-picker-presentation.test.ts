@@ -111,7 +111,7 @@ describe("resolveModelPickerActiveView", () => {
     ).toBe("favorites");
   });
 
-  test("opens favorites only when the locked runtime profile itself has a favorite", () => {
+  test("opens favorites for a locked profile when its runtime has a favorite", () => {
     const profiledRuntimes: ModelPickerRuntime[] = [
       { ...runtime(CLAUDE_RUNTIME_DESCRIPTOR), runtimeProfileId: "claude" },
       {
@@ -129,15 +129,15 @@ describe("resolveModelPickerActiveView", () => {
 
     expect(
       resolveModelPickerActiveView(profiledRuntimes, [claudeFavorite], lockedToWork, "claude"),
-    ).toBe("claude:work");
+    ).toBe("favorites");
     expect(
       resolveModelPickerActiveView(
         profiledRuntimes,
-        [{ ...claudeFavorite, runtimeProfileId: "claude:work" }],
+        [{ ...claudeFavorite, runtimeKind: "codex" }],
         lockedToWork,
         "claude",
       ),
-    ).toBe("favorites");
+    ).toBe("claude:work");
   });
 });
 
@@ -300,14 +300,7 @@ describe("resolveModelTriggerSummary", () => {
     expect(
       resolveModelPickerActiveView(
         runtimes,
-        [
-          {
-            runnerId: TEST_RUNNER_ID,
-            runtimeKind: "opencode",
-            providerId: "openai",
-            modelId: "gpt-5",
-          },
-        ],
+        [{ runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" }],
         { kind: "speed_only", runtimeKind: "claude", reason: "Reused session" },
       ),
     ).toBe("claude");

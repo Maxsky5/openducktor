@@ -171,9 +171,11 @@ type PreviewCatalogSource = {
 
 type UseRuntimeModelCatalogsArgs = CatalogQueryScope & (LiveCatalogSource | PreviewCatalogSource);
 
-const PREVIEW_READINESS: RuntimeReadinessSnapshot = { state: "ready", message: null };
+/** A preview does not use the shared runtime, so it never waits for it. */
+export const PREVIEW_READINESS: RuntimeReadinessSnapshot = { state: "ready", message: null };
 
-const sourceQueryOptions = (
+/** The read of the models of a runtime profile for a checkout. */
+export const sourceQueryOptions = (
   checkout: WorkspaceCheckoutRef,
   target: RuntimeCatalogProfileTarget,
   source: LiveCatalogSource | PreviewCatalogSource,
@@ -383,8 +385,9 @@ type CatalogRead = Pick<
 >;
 
 // A combined result keeps its identity until a read changes, so the model pickers keep their props.
-const catalogReads = (results: UseQueryResult<CachedRuntimeCatalog, Error>[]): CatalogRead[] =>
-  results.map(({ data, error, isFetching }) => ({ data, error, isFetching }));
+export const catalogReads = (
+  results: UseQueryResult<CachedRuntimeCatalog, Error>[],
+): CatalogRead[] => results.map(({ data, error, isFetching }) => ({ data, error, isFetching }));
 
 export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
   const {
@@ -510,7 +513,7 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
  * Builds what a view shows for one model catalog read. A runtime that is not ready hides an
  * earlier read error, so the view offers no retry that the runtime cannot serve.
  */
-const toRuntimeModelCatalogResource = ({
+export const toRuntimeModelCatalogResource = ({
   query,
   readiness,
   isEnabled,

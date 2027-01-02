@@ -35,14 +35,13 @@ describe("model-selection-options", () => {
       ...catalog,
       models: [],
       disabledEntries: catalog.models,
-      disabledProfileName: "Team",
     };
     const input = { selectionCatalog, selectedModelSelection: makeSelectedSessionModel() };
     const live = resolveModelSelectionOptions({ ...input, liveSession: true });
     expect(live.selectedModelEntry?.modelName).toBe("Claude Sonnet");
     expect(live.agentProfileOptions[0]).toMatchObject({
       disabled: true,
-      description: expect.stringContaining("Team"),
+      description: expect.stringContaining("Settings > Models"),
     });
     expect(live.variantOptions).toEqual([]);
     expect(resolveModelSelectionOptions(input).selectedModelEntry).toBeNull();

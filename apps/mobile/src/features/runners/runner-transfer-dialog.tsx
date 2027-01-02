@@ -270,7 +270,7 @@ function ReplacementModel(props: TransferModelProps) {
           runnerId={props.runnerId}
           runtimes={runtimes}
           selection={selection}
-          favorites={favoriteState.favorites}
+          favoriteState={favoriteState}
           onChoose={(value) => {
             show(false);
             choose(value);

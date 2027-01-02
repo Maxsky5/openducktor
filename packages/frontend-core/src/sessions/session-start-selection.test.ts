@@ -169,7 +169,7 @@ describe("required session default selection", () => {
         loadRepoRuntimeCatalog,
       }),
     ).rejects.toThrow(
-      "No model is configured for the Builder session. Set a Builder default or the repository Default Model in Settings > Repositories > Agents.",
+      "No default model applies to the Builder session. Set a Builder model or a default model in Settings > Models or Settings > Repositories > Agents.",
     );
     expect(loadRepoRuntimeCatalog).not.toHaveBeenCalled();
   });
@@ -214,7 +214,7 @@ describe("required session default selection", () => {
         loadRepoRuntimeCatalog: async () => createRuntimeCatalogFixture({ models: catalog }),
       }),
     ).rejects.toThrow(
-      "The saved Builder default or repository Default Model is not available for runtime opencode. Update it in Settings > Repositories > Agents.",
+      "The default model of the Builder session is not available for runtime opencode. Update it in Settings > Models or Settings > Repositories > Agents.",
     );
   });
 
@@ -271,7 +271,7 @@ describe("required session default selection", () => {
         loadRepoRuntimeCatalog,
       }),
     ).rejects.toThrow(
-      "The saved Builder default or repository Default Model for runtime opencode could not load. Cannot resolve the selected runtime. Start it from the runtime controls. Update the default in Settings > Repositories > Agents.",
+      "The default model of the Builder session for runtime opencode could not load. Cannot resolve the selected runtime. Start it from the runtime controls. Update the default in Settings > Models or Settings > Repositories > Agents.",
     );
   });
 
@@ -301,7 +301,7 @@ describe("required session default selection", () => {
         loadRepoRuntimeCatalog,
       }),
     ).rejects.toThrow(
-      "The saved Builder default or repository Default Model for runtime opencode could not load. OpenCode could not load the model catalog. Restart the runtime and retry. Update the default in Settings > Repositories > Agents.",
+      "The default model of the Builder session for runtime opencode could not load. OpenCode could not load the model catalog. Restart the runtime and retry. Update the default in Settings > Models or Settings > Repositories > Agents.",
     );
   });
 });

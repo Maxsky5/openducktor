@@ -1,9 +1,8 @@
 import {
   type AgentModelFavorite,
   type AgentModelFavoriteEdit,
-  type ModelProfileRef,
-  modelProfileKey,
-  isSameAgentModelFavorite,
+  type ModelRef,
+  modelRefKey,
   type SettingsSnapshot,
 } from "@openducktor/contracts";
 import {
@@ -24,9 +23,10 @@ import type { ModelPickerFavoriteState } from "./model-picker-model";
 const AGENT_MODEL_FAVORITES_MUTATION_KEY = ["agent-model-favorites"] as const;
 
 export type AgentModelFavoritesState = ModelPickerFavoriteState & {
-  isFavorite: (model: ModelProfileRef) => boolean;
+  isFavorite: (model: ModelRef) => boolean;
 };
 
+/** The favorites of a runner. A star applies to every profile of the runtime. */
 export function useAgentModelFavorites({
   runnerId,
   saveAgentModelFavorites,
@@ -36,7 +36,10 @@ export function useAgentModelFavorites({
 }): AgentModelFavoritesState {
   const client = useQueryClient();
   const options = settingsSnapshotQueryOptions();
-  const { data, error, refetch, isLoading } = useQuery(options);
+  const { data, error, refetch, isLoading } = useQuery({
+    ...options,
+    select: (settings) => settings.agentModelFavorites,
+  });
   const mutationKey = [...AGENT_MODEL_FAVORITES_MUTATION_KEY, runnerId];
   const pending = useMutationState<MutationState<void, Error, AgentModelFavoriteEdit>>({
     filters: { mutationKey, status: "pending" },
@@ -45,13 +48,13 @@ export function useAgentModelFavorites({
   const favorites = useMemo(() => {
     if (!data) return null;
     const rows = new Map<string, AgentModelFavorite>();
-    for (const row of data.agentModelFavorites) {
-      if (row.runnerId === runnerId) rows.set(modelProfileKey(row), row);
+    for (const row of data) {
+      if (row.runnerId === runnerId) rows.set(modelRefKey(row), row);
     }
     for (const { variables } of pending) {
       if (!variables) continue;
       const { target, favorite } = variables;
-      const key = modelProfileKey(target);
+      const key = modelRefKey(target);
       if (favorite) rows.set(key, target);
       else rows.delete(key);
     }
@@ -67,7 +70,7 @@ export function useAgentModelFavorites({
     onError: (cause, edit) => setFailure({ edit, message: errorMessage(cause) }),
     onSuccess: (_, edit) => {
       setFailure((current) =>
-        current && isSameAgentModelFavorite(current.edit.target, edit.target) ? null : current,
+        current && modelRefKey(current.edit.target) === modelRefKey(edit.target) ? null : current,
       );
     },
     mutationFn: async (change: AgentModelFavoriteEdit) => {
@@ -80,8 +83,7 @@ export function useAgentModelFavorites({
     },
   });
   const isFavorite = useCallback(
-    (model: ModelProfileRef) =>
-      favorites?.some((row) => modelProfileKey(row) === modelProfileKey(model)) ?? false,
+    (model: ModelRef) => favorites?.some((row) => modelRefKey(row) === modelRefKey(model)) ?? false,
     [favorites],
   );
   const canMutate = Boolean(runnerId && favorites && !error);
@@ -89,27 +91,28 @@ export function useAgentModelFavorites({
     failure?.edit.target.runnerId === runnerId &&
     !pending.some(
       ({ variables }) =>
-        variables && isSameAgentModelFavorite(failure.edit.target, variables.target),
+        variables && modelRefKey(failure.edit.target) === modelRefKey(variables.target),
     )
       ? failure
       : null;
   const toggleFavorite = useCallback(
-    (model: ModelProfileRef, saved?: readonly AgentModelFavorite[]) => {
+    (model: ModelRef, saved: readonly ModelRef[] = []) => {
       if (!canMutate || !runnerId) return;
       const existing =
-        saved?.find((row) => row.runnerId === runnerId && isFavorite(row)) ??
-        favorites?.find((row) => modelProfileKey(row) === modelProfileKey(model));
-      const { runtimeKind, runtimeProfileId, providerId, modelId } = model;
+        // An older star can name an alias of the model.
+        favorites?.find((row) =>
+          [...saved, model].some((entry) => modelRefKey(entry) === modelRefKey(row)),
+        );
+      const { runtimeKind, providerId, modelId } = model;
       const target = existing ?? {
         runnerId,
         runtimeKind,
         providerId,
         modelId,
-        ...(runtimeProfileId && { runtimeProfileId }),
       };
       mutate({ target, favorite: !existing });
     },
-    [runnerId, canMutate, isFavorite, favorites, mutate],
+    [runnerId, canMutate, favorites, mutate],
   );
   return useMemo(
     () => ({

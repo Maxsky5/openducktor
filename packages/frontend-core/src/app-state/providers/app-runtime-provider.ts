@@ -18,9 +18,17 @@ import {
   type ActiveWorkspaceContextValue,
   RuntimeDefinitionsContext,
   type RuntimeDefinitionsContextValue,
+  type RuntimeSettings,
 } from "../app-state-contexts";
 import { runtimeDefinitionsQueryOptions } from "../../queries/runtime";
 import { settingsSnapshotQueryOptions } from "../../queries/workspace";
+
+// The provider renders the whole app, so it follows only the settings that it shares.
+const readRuntimeSettings = ({
+  agentRuntimes,
+  runtimeProfiles,
+  usageSources,
+}: SettingsSnapshot): RuntimeSettings => ({ agentRuntimes, runtimeProfiles, usageSources });
 
 type AppRuntimeProviderProps = PropsWithChildren<{
   loadRepoRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
@@ -45,15 +53,16 @@ export function AppRuntimeProvider({
     refetch,
   } = useQuery(runtimeDefinitionsQueryOptions());
   const {
-    data: settingsSnapshot,
+    data: runtimeSettings,
     error: settingsSnapshotError,
     isFetching: isFetchingRuntimeSettings,
     refetch: refetchRuntimeSettings,
-  } = useQuery(
-    settingsSnapshotQueryOptions(
+  } = useQuery({
+    ...settingsSnapshotQueryOptions(
       selection.ready && selection.list?.runners.length !== 1 ? selection.runnerId : null,
     ),
-  );
+    select: readRuntimeSettings,
+  });
 
   const activeWorkspaceValue = useMemo<ActiveWorkspaceContextValue>(
     () => ({
@@ -65,10 +74,10 @@ export function AppRuntimeProvider({
 
   const runtimeDefinitionsError = error ? errorMessage(error) : null;
   const runtimeSettingsError = settingsSnapshotError ? errorMessage(settingsSnapshotError) : null;
-  const agentRuntimes = settingsSnapshot?.agentRuntimes ?? DEFAULT_AGENT_RUNTIMES;
-  const runtimeProfiles = settingsSnapshot?.runtimeProfiles;
-  const usageSources = settingsSnapshot?.usageSources;
-  const hasSettingsSnapshot = settingsSnapshot !== undefined;
+  const agentRuntimes = runtimeSettings?.agentRuntimes ?? DEFAULT_AGENT_RUNTIMES;
+  const runtimeProfiles = runtimeSettings?.runtimeProfiles;
+  const usageSources = runtimeSettings?.usageSources;
+  const hasSettingsSnapshot = runtimeSettings !== undefined;
   // The settings load while no snapshot exists, also on a retry after an error. A refresh of a
   // loaded snapshot keeps this value, so it does not render every reader of the runtime context.
   const isLoadingRuntimeSettings = isFetchingRuntimeSettings && !hasSettingsSnapshot;
@@ -99,7 +108,7 @@ export function AppRuntimeProvider({
       isLoadingRuntimeSettings,
       runtimeSettingsError,
       hasRuntimeSettingsSnapshot: hasSettingsSnapshot,
-      refreshRuntimeSettings: async (): Promise<SettingsSnapshot | void> => {
+      refreshRuntimeSettings: async (): Promise<RuntimeSettings | void> => {
         const refreshResult = await refetchRuntimeSettings();
         if (refreshResult.error) {
           throw refreshResult.error;

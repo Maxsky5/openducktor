@@ -35,4 +35,4 @@ Evidence goes to `evidence/onboarding/`: `onboard-start.png` before the first st
 - `Use this folder` stays disabled until `Load path` lists the folder.
 - The workspace step fills `Workspace name` with the folder name shortly after it renders. A fill before that gives a merged name such as `repoverify-scratch`. Wait until the field has a value, then fill it.
 - The coding agents step shows the executables of the user's machine. The run starts every enabled runtime with the user's own configuration.
-- The models step can show `Select a model` for the default model. Then `Start <role>` dialogs also show `Select a model` until you pick one.
+- The default model step shows only while the host has no global default model. It can show `Select a model`. Then `Start <role>` dialogs also show `Select a model` until you pick one.

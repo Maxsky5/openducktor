@@ -23,7 +23,6 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { settingsReview } from "./repository-sharing/repository-sharing-test-harness";
 import { SettingsRunnersSection } from "./settings-runners-section";
-import { SettingsRunnerFavorites } from "./settings-runner-favorites";
 import { RunnerRepositories } from "./settings-runner-repositories";
 
 test("browses a computer without switching the workspace runner and only loads settings for the requested folder", async () => {
@@ -139,58 +138,6 @@ test("opens the shared link dialog for this computer from a repository without a
   } finally {
     view.unmount();
     restoreMotion();
-    await connection.dispose();
-  }
-});
-
-test("removes a saved star on the offline runner without a checkout or model catalog", async () => {
-  const local = testRunnersList().runners[0]!;
-  const runner = {
-    ...local,
-    kind: "remote" as const,
-    runnerId: crypto.randomUUID(),
-    status: "offline" as const,
-    instanceId: null,
-  };
-  const star = {
-    runnerId: runner.runnerId,
-    runtimeKind: "codex" as const,
-    providerId: "codex",
-    modelId: "archived-model",
-  };
-  const localStar = { ...star, runnerId: local.runnerId };
-  const first = Promise.withResolvers<(typeof star)[]>();
-  const save = mock(async () => [localStar]).mockImplementationOnce(() => first.promise);
-  const connection = createTestClientConnection({
-    client: {
-      workspaceGetSettingsSnapshot: async () =>
-        createSettingsSnapshotFixture({ agentModelFavorites: [localStar, star] }),
-      workspaceUpdateAgentModelFavorites: save,
-    },
-  });
-  const view = render(
-    <QueryProvider connection={connection}>
-      <SettingsRunnerFavorites
-        runner={runner}
-        settings={{ workspaces: [], saving: false, onConfigureGit: mock() }}
-      />
-    </QueryProvider>,
-  );
-  try {
-    fireEvent.click(await screen.findByRole("button", { name: "Favorite models 1" }));
-    fireEvent.click(
-      await screen.findByRole("option", { name: "Remove archived-model from favorites" }),
-    );
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ target: star, favorite: false }));
-    first.reject(new Error("Cannot save favorites"));
-    await screen.findByText("Cannot save favorites");
-    expect(
-      screen.getByRole("option", { name: "Remove archived-model from favorites" }),
-    ).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-  } finally {
-    view.unmount();
     await connection.dispose();
   }
 });

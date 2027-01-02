@@ -46,6 +46,12 @@ export type WorkspaceScopeContextValue = {
   activeWorkspace: WorkspaceRecord | null;
 };
 
+/** The host settings that decide which runtimes the app shows. */
+export type RuntimeSettings = Pick<
+  SettingsSnapshot,
+  "agentRuntimes" | "runtimeProfiles" | "usageSources"
+>;
+
 export type RuntimeDefinitionsContextValue = {
   runtimeDefinitions: RuntimeDescriptor[];
   availableRuntimeDefinitions: RuntimeDescriptor[];
@@ -58,7 +64,7 @@ export type RuntimeDefinitionsContextValue = {
   isLoadingRuntimeSettings: boolean;
   runtimeSettingsError: string | null;
   hasRuntimeSettingsSnapshot: boolean;
-  refreshRuntimeSettings: () => Promise<SettingsSnapshot | void>;
+  refreshRuntimeSettings: () => Promise<RuntimeSettings | void>;
   loadRepoRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
   loadRepoRuntimeFileSearch: (
     runtimeRef: RuntimeWorkingDirectoryRef,

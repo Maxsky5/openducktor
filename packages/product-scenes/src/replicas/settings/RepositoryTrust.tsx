@@ -17,7 +17,7 @@ import { Button } from "../ui/Button";
 import {
   type ModelSetting,
   modelValueText,
-  SHARED_MODEL_TEXT,
+  MODEL_TABLE_TEXT,
   TRUST_DIALOG_TEXT as TEXT,
   TRUST_NOTICE_TEXT,
   type TrustState,
@@ -88,7 +88,7 @@ export function TrustDialog({ workspace, path, shared }: TrustDialogProps): Reac
             <strong>{TEXT.settings}</strong>
             {(["defaultModel", "namingModel"] as const).map((setting) => (
               <div className="trust-row" key={setting}>
-                <span>{SHARED_MODEL_TEXT[setting].title}</span>
+                <span>{MODEL_TABLE_TEXT[setting].title}</span>
                 <span>{modelValueText(shared[setting])}</span>
               </div>
             ))}

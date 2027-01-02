@@ -25,7 +25,10 @@ const sentTimeOf = ({ segments }: AgentChatComposerDraft): string => {
 /** The transcript message of a first message that the runtime did not report yet. */
 export const usePendingFirstMessage = (composer: AgentChatComposerDraft): AgentChatMessage => {
   const reusablePrompts =
-    useQuery(settingsSnapshotQueryOptions()).data?.reusablePrompts ?? NO_PROMPTS;
+    useQuery({
+      ...settingsSnapshotQueryOptions(),
+      select: (settings) => settings.reusablePrompts,
+    }).data ?? NO_PROMPTS;
   return useMemo(
     () =>
       buildPendingUserMessage({

@@ -13,27 +13,29 @@ export const SHARING_LABELS = {
   untrusted: "In repository",
 } as const satisfies Record<SharingStatus, string>;
 
-/** The two models that a card of the Agents section shares, by their field of the file. */
+/** The two models that the scenes share, by their field of the file. */
 export type ModelSetting = "defaultModel" | "namingModel";
 
-/** What a card shows: its status, and its model. Null shows Select a model. */
+/** What a row shows: its status, and the own model of the repository. Null shows Off. */
 export type SharedModelView = { status: SharingStatus; value: ModelChoice | null };
 
-/** The words of the cards. */
-export const SHARED_MODEL_TEXT = {
-  defaultModel: {
-    title: "Default model",
-    description: "Used for new sessions and for task sessions that have no role default.",
-  },
-  namingModel: {
-    title: "Naming model",
-    description:
-      "Names chats, side chats and branches. Without a model, chats and side chats use the first message as the title. Task branches use the task title, and new chat worktrees need a name.",
-  },
+/** The words of the models table. */
+export const MODEL_TABLE_TEXT = {
+  title: "Default models",
+  defaultModel: { title: "Default model", detail: undefined },
+  namingModel: { title: "Naming model", detail: "Names chats and branches." },
   clear: "Clear",
-  empty: "Select a model",
+  off: "Off",
   review: "Review and trust",
+  source: { repository: "Repository", file: "Shared file" },
 } as const;
+
+/** The line that names the level of a model. */
+export const modelSourceText = ({ status, value }: SharedModelView): string => {
+  if (!value) return `Source: ${MODEL_TABLE_TEXT.off}`;
+  const { repository, file } = MODEL_TABLE_TEXT.source;
+  return `Source: ${status === "shared" ? file : repository}`;
+};
 
 /** The text of a model value: the runtime, the model, and the effort, as `names.model` joins them. */
 export const modelValueText = (value: ModelChoice): string =>

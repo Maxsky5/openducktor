@@ -166,6 +166,7 @@ export const useSettingsModalPromptValidation = ({
     "remote-access": 0,
     runners: 0,
     git: 0,
+    models: 0,
     runtimes: 0,
     repositories: promptValidationState.repoTotalErrorCount,
     prompts: promptValidationState.globalErrorCount,

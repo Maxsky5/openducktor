@@ -18,7 +18,10 @@ export function useKanbanTaskCardView(): KanbanTaskCardViewState {
   const queryClient = useQueryClient();
   const hostClient = useHostClient();
   const settingsOptions = settingsSnapshotQueryOptions();
-  const settingsQuery = useQuery(settingsOptions);
+  const settingsQuery = useQuery({
+    ...settingsOptions,
+    select: ({ kanban }) => kanban.taskCardView,
+  });
   const mutation = useMutation<KanbanTaskCardView, Error, KanbanTaskCardView>({
     mutationKey: KANBAN_TASK_CARD_VIEW_MUTATION_KEY,
     scope: { id: KANBAN_TASK_CARD_VIEW_MUTATION_KEY[1] },
@@ -48,8 +51,7 @@ export function useKanbanTaskCardView(): KanbanTaskCardViewState {
   );
 
   return {
-    taskCardView:
-      (isPending ? mutation.variables : null) ?? settingsQuery.data?.kanban.taskCardView ?? null,
+    taskCardView: (isPending ? mutation.variables : null) ?? settingsQuery.data ?? null,
     isPending,
     changeTaskCardView,
   };

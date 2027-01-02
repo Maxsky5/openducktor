@@ -1,11 +1,11 @@
 @layer views {
   :where(.stage) {
-    /* The content pane of a narrow Settings dialog: under 40rem, the role rows take one column. The
+    /* The content pane of a narrow Settings dialog: under 44rem, a row stacks its parts. The
        pane holds the open model picker under the Spec role. The picker keeps 8 pixels from the
        right edge of the pane, as the collision padding of the popover does. */
     .rt-pane {
       --design-width: 640;
-      height: calc(536 * var(--u));
+      height: calc(528 * var(--u));
     }
     .rt-pane .mp {
       width: calc(100cqw - 52 * var(--u));
@@ -15,7 +15,6 @@
     @container stage (width <= 560px) {
       .rt-pane {
         --design-width: 420;
-        height: calc(580 * var(--u));
       }
     }
   }

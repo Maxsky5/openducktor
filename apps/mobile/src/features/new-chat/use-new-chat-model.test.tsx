@@ -105,6 +105,25 @@ describe("new chat model", () => {
     }
   });
 
+  test("names a runtime profile that the runner does not have", async () => {
+    const harness = renderNewChatModel(
+      createHostRuntimeStatusContextValue({
+        snapshot: {
+          ...snapshotWithDisabledWork,
+          runtimeProfiles: [{ ...profile, id: "codex", name: "Default", status: ready }],
+        },
+      }),
+    );
+    try {
+      await harness.mount();
+      await harness.waitFor((model) => model.error !== null);
+      expect(harness.getLatest().state.kind).toBe("disabled");
+      expect(harness.getLatest().error).toContain("which is not available on this runner.");
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("loads until the host reports the runtime profiles", async () => {
     const harness = renderNewChatModel(
       createHostRuntimeStatusContextValue({

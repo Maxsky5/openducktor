@@ -1,6 +1,5 @@
 import {
   effectiveRepoActions,
-  isModelSetting,
   SHARED_SCALAR_SETTING_NAMES,
   sharedFileEntries,
   sharedSettingConfigValue,
@@ -13,12 +12,10 @@ import {
   type RepoActions,
   type RepoSharedSettingsReview,
   type SettingsRepoConfig,
-  type SettingsSnapshot,
   type SharedRepoSettingsFile,
   type SharedSettingTarget,
   type SharedSettingValue,
 } from "@openducktor/contracts";
-import type { SharedRepoSettingsReviewRead } from "@openducktor/frontend-core/queries/shared-repo-files";
 
 /**
  * Where a setting takes its value from, as the sharing control of the setting shows it.
@@ -280,42 +277,3 @@ export const actionsAfterEdit = (
     : null;
   return { local: { items, defaultActionId: edited.defaultActionId }, file };
 };
-
-/** A read-only view for warnings. Never copy a shared default into the local draft. */
-export function modelDefaultsForReview(
-  local: readonly SettingsRepoConfig[],
-  reviews: readonly Pick<SharedRepoSettingsReviewRead, "data" | "error">[],
-  draftFile: (workspaceId: string) => SharedRepoSettingsFile | undefined,
-) {
-  const workspaces: SettingsSnapshot["workspaces"] = {};
-  const failed: string[] = [];
-  let loading = false;
-  for (const [index, config] of local.entries()) {
-    const { workspaceId, workspaceName } = config;
-    const read = reviews[index];
-    if (!read) {
-      workspaces[workspaceId] = config;
-      continue;
-    }
-    const review = read.data;
-    if (read.error || review?.blocked?.names.some(isModelSetting)) {
-      failed.push(workspaceName);
-      continue;
-    }
-    if (!review) {
-      loading = true;
-      continue;
-    }
-    const file = draftFile(workspaceId) ?? reviewFileOf(review);
-    const targets = repositoryEditedTargets({ workspaceId, review, file }, config).filter(
-      (target) => isModelSetting(target.name),
-    );
-    workspaces[workspaceId] = file ? viewOf(config, file, workspaceId, targets) : config;
-  }
-  const notice = failed.length
-    ? `Cannot check model defaults for ${failed.join(", ")}. Check the shared files in Repository settings.`
-    : loading
-      ? "Checking shared model defaults…"
-      : null;
-  return { workspaces, notice };
-}

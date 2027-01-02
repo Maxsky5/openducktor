@@ -9,8 +9,6 @@ import type { RuntimeExecutableValidationResult } from "@openducktor/frontend-co
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { ProfileModelSelection } from "./settings-runtime-models";
-import { RuntimeProfileModels } from "./settings-runtime-profile-models";
 import { runtimeExecutableResultForPath } from "@/state/operations/runtime-executables/runtime-executable-validation";
 import { RuntimeProfileArgumentsEditor } from "./settings-runtime-profile-arguments-editor";
 import {
@@ -30,7 +28,6 @@ type RuntimeProfileEditorSlice = RuntimeProfileEnvironmentSlice & {
 };
 
 type ProfileEditorProps = {
-  modelSelection?: ProfileModelSelection | undefined;
   profile: RuntimeProfileSettings;
   profileValidation: RuntimeProfileValidation;
   definition: RuntimeDescriptor;
@@ -50,7 +47,6 @@ type ProfileEditorProps = {
 };
 
 export function RuntimeProfileEditor({
-  modelSelection,
   profile,
   profileValidation,
   definition,
@@ -198,15 +194,7 @@ export function RuntimeProfileEditor({
           )}
         </div>
 
-        {supportsRuntimeProfiles && modelSelection ? (
-          <RuntimeProfileModels
-            selection={modelSelection}
-            profile={profile}
-            disabled={disabled}
-            onUpdateProfile={onUpdateProfile}
-          />
-        ) : null}
-        <div className="flex flex-col gap-6 pt-6">
+        <div className="flex flex-col gap-6 border-t border-border pt-6">
           {supportsRuntimeProfiles ? (
             <>
               <RuntimeProfileEnvironmentEditor

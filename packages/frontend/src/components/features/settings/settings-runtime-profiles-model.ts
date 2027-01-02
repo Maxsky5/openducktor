@@ -5,19 +5,17 @@ import {
   knownRuntimeKindValues,
   RUNTIME_DESCRIPTORS_BY_KIND,
   resolveRuntimeProfileId,
-  type AgentModelCatalog,
+  type AgentModelDefault,
   type AgentRuntimes,
   type RuntimeKind,
   type RuntimeProfileId,
   type RuntimeProfileSettings,
   type RuntimeProfileVariable,
-  type DisabledProviderModels,
   type SettingsSnapshot,
   type WorkspaceRecord,
 } from "@openducktor/contracts";
 import {
-  isModelDisabled,
-  sessionModelDescriptor,
+  type ModelDefaults,
   validateRuntimeProfileArgumentsIssues,
   validateRuntimeProfileEnvironmentIssues,
 } from "@openducktor/core";
@@ -455,46 +453,38 @@ export const validateRuntimeProfilesDraft = (
   };
 };
 
-/** Lists workspace defaults (Default model, Naming model, role defaults) referencing a profile. */
+/**
+ * Lists the defaults (Default model, Naming model, role defaults) that use a profile: of each
+ * workspace, and of the runner in **Models**.
+ */
 export const findDefaultsUsingProfile = (
   snapshot: Pick<SettingsSnapshot, "workspaces">,
   workspaces: readonly WorkspaceRecord[],
   profileId: RuntimeProfileId,
-  disabled?: readonly DisabledProviderModels[],
-  catalog?: AgentModelCatalog | null,
+  runnerModels: ModelDefaults | null = null,
 ): RuntimeProfileAffectedDefault[] => {
-  const workspaceNameById = new Map(
+  const usesProfile = (
+    model: Pick<AgentModelDefault, "runtimeKind" | "runtimeProfileId"> | undefined,
+  ) =>
+    model !== undefined &&
+    resolveRuntimeProfileId(model.runtimeKind, model.runtimeProfileId) === profileId;
+  const affectedIn = (workspaceId: string, workspaceName: string, models: ModelDefaults) => {
+    const scopes = [
+      ...(usesProfile(models.defaultModel) ? ["Default model"] : []),
+      ...(usesProfile(models.namingModel) ? ["Naming model"] : []),
+      ...Object.entries(models.agentDefaults).flatMap(([role, model]) =>
+        usesProfile(model) ? [`${role} role default`] : [],
+      ),
+    ];
+    return scopes.map((scope) => ({ workspaceId, workspaceName, scope }));
+  };
+  const names = new Map(
     workspaces.map((workspace) => [workspace.workspaceId, workspace.workspaceName]),
   );
-  const affected: RuntimeProfileAffectedDefault[] = [];
-  const matchesProfile = (
-    model:
-      | {
-          runtimeKind: RuntimeKind;
-          runtimeProfileId?: RuntimeProfileId | undefined;
-          providerId: string;
-          modelId: string;
-        }
-      | null
-      | undefined,
-  ): boolean =>
-    model != null &&
-    resolveRuntimeProfileId(model.runtimeKind, model.runtimeProfileId) === profileId &&
-    (!disabled || isModelDisabled(disabled, sessionModelDescriptor(catalog, model) ?? model));
-
-  for (const [workspaceId, repoConfig] of Object.entries(snapshot.workspaces)) {
-    const workspaceName = workspaceNameById.get(workspaceId) ?? workspaceId;
-    if (matchesProfile(repoConfig.defaultModel)) {
-      affected.push({ workspaceId, workspaceName, scope: "Default model" });
-    }
-    if (matchesProfile(repoConfig.namingModel)) {
-      affected.push({ workspaceId, workspaceName, scope: "Naming model" });
-    }
-    for (const [role, roleDefault] of Object.entries(repoConfig.agentDefaults)) {
-      if (matchesProfile(roleDefault)) {
-        affected.push({ workspaceId, workspaceName, scope: `${role} role default` });
-      }
-    }
-  }
-  return affected;
+  return [
+    ...Object.entries(snapshot.workspaces).flatMap(([id, config]) =>
+      affectedIn(id, names.get(id) ?? id, config),
+    ),
+    ...(runnerModels ? affectedIn("models", "Settings > Models", runnerModels) : []),
+  ];
 };

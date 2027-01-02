@@ -1,6 +1,6 @@
 import {
   resolveRuntimeProfileId,
-  type AgentModelFavorite,
+  type ModelRef,
   type RuntimeKind,
   type RuntimeProfileId,
 } from "@openducktor/contracts";
@@ -52,7 +52,7 @@ export type ModelPickerListRow = ModelPickerHeaderRow | ModelPickerModelRow;
  */
 export const modelPickerTabs = (
   runtimes: readonly ModelPickerRuntime[],
-  favorites: readonly AgentModelFavorite[] | null,
+  favorites: readonly ModelRef[] | null,
 ): ModelPickerTab[] => {
   const hasFavorites = hasAvailableModelPickerFavorites(runtimes, favorites);
   const runtimeTabs = runtimes.map((runtime) => {
@@ -70,7 +70,7 @@ export const modelPickerTabs = (
 
 type ModelPickerViewInput = {
   runtimes: readonly ModelPickerRuntime[];
-  favorites: readonly AgentModelFavorite[] | null;
+  favorites: readonly ModelRef[] | null;
   /** The runtime of the selected model, or null. */
   selectionRuntimeKind: RuntimeKind | null;
   /** The runtime profile of the selected model, or null. */

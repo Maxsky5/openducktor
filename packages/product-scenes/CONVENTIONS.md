@@ -51,14 +51,14 @@ Build these parts from their replicas. Do not copy their markup, their styles, o
 | The keys that the visitor holds or presses | `keystrokes` of `SessionWindow`, which shows `Keystrokes` of `replicas/ui`, or `KeyHud` of `replicas/shell` over the stage of a website scene. In the timeline, `heldKeys` or `keyPresses` of `replicas/ui/held-keys.ts`. The displays are not app UI, and a `captioned` scene hides them |
 | The position hints of the session rows and the workspace tiles | `hints` of `NavData`, and `positionHints` of `replicas/shell/position-hints.ts` in the timeline |
 | The Settings dialog over a window | `SettingsDialog` in `replicas/settings` with one pane for each section in `panes`, `RepositoriesPane` for the Repositories section, and `settingsDialog` of `replicas/settings/settings-dialog.ts` in the timeline |
-| The model picker of a composer, a start dialog, or the settings | `ModelTrigger`, `ModelPicker`, and `EffortTrack` in `replicas/models`, with the sample catalogs of `sample/models.ts`, and `modelPicker` of `replicas/models/model-picker.ts` in the timeline. The composer, `ModelFields`, and `RoleDefault` show the trigger |
+| The model picker of a composer, a start dialog, or the settings | `ModelTrigger`, `ModelPicker`, and `EffortTrack` in `replicas/models`, with the sample catalogs of `sample/models.ts`, and `modelPicker` of `replicas/models/model-picker.ts` in the timeline. The composer, `ModelFields`, and `ModelDefaults` show the trigger |
 | A subagent or a side chat in a panel tab | `ChildSession` and `ChildTab` in `replicas/studio`, with `child-session.ts` in the timeline, and `SubagentCard`, `ModelMention`, and `SessionChip` in `replicas/transcript` |
 | A comment on a passage and the feedback chips | `replicas/feedback` |
 | An HTML preview in a transcript and in full screen | `HtmlPreviewRow` in `replicas/transcript` and `HtmlPreviewDialog` in `replicas/studio` |
 | A file in a panel tab, its menu, and a terminal excerpt | `FileView`, `FileTab`, `FileMenu`, and `TerminalOutput` in `replicas/studio`, and `FileLink` and `ExcerptChip` in `replicas/transcript` |
 | A runtime handoff | `RuntimeHandoff` in `replicas/transcript` with `handoff.ts` in the timeline |
 | The Agent assets page | `replicas/agent-assets` |
-| The control that shares a setting, and the trust review | `SharedModels` and `RepositoryTrust` in `replicas/settings`, with `sharing.ts` in the timeline |
+| The control that shares a setting, and the trust review | `ModelDefaults` and `RepositoryTrust` in `replicas/settings`, with `sharing.ts` in the timeline |
 | The chat of the Workflow designer | `DesignerPanel` in `replicas/workflows` |
 | The snooze menu | `SnoozeMenu` in `replicas/shell` with `snooze-menu.ts` in the timeline |
 | The requests that dock above a composer | `requestStack` of `replicas/studio/requests.ts` in the timeline. `studioRequests` adds the start dialog |

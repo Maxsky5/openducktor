@@ -6,10 +6,7 @@ import {
   OPENCODE_RUNTIME_DESCRIPTOR,
   type SettingsSnapshot,
 } from "@openducktor/contracts";
-import {
-  createSettingsSnapshotFixture,
-  createRepoSettingsConfigFixture,
-} from "@/test-utils/shared-test-fixtures";
+import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { buildRuntimeAvailabilityValidationState } from "./use-settings-modal-runtime-validation";
 
 const createSnapshot = (): SettingsSnapshot =>
@@ -31,91 +28,15 @@ const createSnapshot = (): SettingsSnapshot =>
         roleOverrides: {},
       },
     },
-    workspaces: {
-      repo: {
-        ...createRepoSettingsConfigFixture("repo", "/repo"),
-        defaultModel: {
-          runtimeKind: "codex",
-          providerId: "codex",
-          modelId: "gpt-5.4",
-          variant: "medium",
-          profileId: "",
-        },
-        agentDefaults: {
-          build: {
-            runtimeKind: "codex",
-            providerId: "codex",
-            modelId: "gpt-5.4",
-            variant: "medium",
-            profileId: "",
-          },
-        },
-      },
-    },
   });
 
 describe("settings runtime availability validation", () => {
-  test("warns about disabled optional defaults without blocking settings", () => {
-    const validation = buildRuntimeAvailabilityValidationState({
-      runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-      snapshotDraft: createSnapshot(),
-    });
-
-    expect(validation.warningsByWorkspaceId).toEqual({
-      repo: [
-        'Default Model runtime "Codex" is disabled.',
-        'build agent runtime "Codex" is disabled.',
-      ],
-    });
-    expect(validation.totalErrorCount).toBe(0);
-  });
-
-  test("warns when the runtime of the naming model is disabled", () => {
-    const snapshotDraft = createSnapshot();
-    const repo = snapshotDraft.workspaces.repo;
-    if (!repo) throw new Error("Expected the repo fixture");
-    snapshotDraft.workspaces.repo = {
-      ...repo,
-      defaultModel: undefined,
-      agentDefaults: {},
-      namingModel: { runtimeKind: "codex", providerId: "codex", modelId: "gpt-5.4-mini" },
-    };
-
-    const validation = buildRuntimeAvailabilityValidationState({
-      runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-      snapshotDraft,
-    });
-
-    expect(validation.warningsByWorkspaceId).toEqual({
-      repo: ['Naming model runtime "Codex" is disabled.'],
-    });
-    expect(validation.totalErrorCount).toBe(0);
-  });
-
   test("does not require a runtime while runtime definitions are unavailable", () => {
     const validation = buildRuntimeAvailabilityValidationState({
       runtimeDefinitions: [],
       snapshotDraft: createSnapshot(),
     });
 
-    expect(validation.totalErrorCount).toBe(0);
-  });
-
-  test("warns about all disabled optional defaults when every runtime is disabled", () => {
-    const snapshotDraft = createSnapshot();
-    snapshotDraft.agentRuntimes.opencode.enabled = false;
-
-    const validation = buildRuntimeAvailabilityValidationState({
-      runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-      snapshotDraft,
-    });
-
-    expect(validation.warningsByWorkspaceId).toEqual({
-      repo: [
-        'Default Model runtime "Codex" is disabled.',
-        'build agent runtime "Codex" is disabled.',
-      ],
-    });
     expect(validation.totalErrorCount).toBe(0);
   });
 

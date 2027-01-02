@@ -1,5 +1,6 @@
 import {
   Bell,
+  Brain,
   Columns3,
   Cpu,
   FolderGit2,
@@ -26,6 +27,7 @@ export const SETTINGS_SECTIONS = [
   { label: "Remote control", Icon: Radio },
   { label: "Runners", Icon: Server },
   { label: "Git", Icon: FolderGit2 },
+  { label: "Models", Icon: Brain },
   { label: "Agent runtimes", Icon: Cpu },
   { label: "Repositories", Icon: FolderGit2 },
   { label: "System prompts", Icon: MessageSquareText },

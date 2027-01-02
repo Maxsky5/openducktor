@@ -367,7 +367,7 @@ export function DraftModelOptionsSheet({
   repoConfig: WorkspaceSessionDraftOptionsModel["repoConfig"];
   disabled: boolean;
 }): ReactElement {
-  const { favorites } = useModelFavorites(runnerId);
+  const favoriteState = useModelFavorites(runnerId);
   const modelName = modelSummary(model.runtimes, model.selection).title;
   return (
     <InPlaceSheet visible={visible} title="Message Options" onClose={onClose}>
@@ -375,7 +375,7 @@ export function DraftModelOptionsSheet({
         <ModelField
           runnerId={runnerId}
           runtimes={model.runtimes}
-          favorites={favorites}
+          favoriteState={favoriteState}
           selection={model.selection}
           placeholder="Select a model"
           disabled={disabled}
@@ -386,7 +386,7 @@ export function DraftModelOptionsSheet({
         {repoConfig.isError ? (
           <Callout
             tone="destructive"
-            title="The repository Default Model did not load"
+            title="The Default Model did not load"
             message={errorMessage(repoConfig.error)}
             action={
               <Button

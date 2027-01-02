@@ -38,6 +38,8 @@ const EMPTY_HOST_RUNTIME_PROFILES: readonly RuntimeProfileEntry[] = [];
 export const useHostRuntimeStatusDirectory = () =>
   useSessionContext(HostRuntimeStatusContext, "useHostRuntimeStatusDirectory");
 
+export const useOptionalHostRuntimeStatusDirectory = () => use(HostRuntimeStatusContext);
+
 export const useHostRuntimeStatusContext = (runnerId?: string | null): RunnerRuntimeStatus => {
   const status = useHostRuntimeStatusDirectory();
   return runnerId ? status.forRunner(runnerId) : status;

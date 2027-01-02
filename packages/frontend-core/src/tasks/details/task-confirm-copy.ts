@@ -1,3 +1,4 @@
+import { listLabels } from "../../lib/list-labels";
 import { leftoverFilesLine } from "../../lib/leftover-files-line";
 import { plural } from "../../lib/plural";
 import type { TaskWorktreeOwnersRead } from "../../queries/use-task-worktree-owners";
@@ -104,12 +105,6 @@ const lossWarning = (warning: string, impact: TaskConfirmImpact): string => {
     parts.push(leftoverFilesLine("task", impact.leftoverFileCount, true));
   return parts.join(" ");
 };
-
-/** "A", "A and B", or "A, B, and C". Hermes on mobile has no `Intl.ListFormat`. */
-const listLabels = (labels: readonly string[]): string =>
-  labels.length < 3
-    ? labels.join(" and ")
-    : `${labels.slice(0, -1).join(", ")}, and ${labels.at(-1)}`;
 
 /** What a reset loses for good: the uncommitted work and the session history of the reset roles. */
 const resetWarning = (

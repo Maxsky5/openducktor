@@ -37,7 +37,10 @@ export function useKanbanBoardTasks({ workspaceId }: { workspaceId: string | nul
   const workflowQuery = useQuery(
     optionalWorkspaceWorkflowQueryOptions(workspaceId ? { workspaceId } : null),
   );
-  const settingsQuery = useQuery(settingsSnapshotQueryOptions());
+  const settingsQuery = useQuery({
+    ...settingsSnapshotQueryOptions(),
+    select: ({ kanban, appearance }) => ({ kanban, appearance }),
+  });
   const workspace = workflowQuery.data;
   const workflowError = workflowQuery.error;
   const kanbanTasks =

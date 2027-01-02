@@ -25,7 +25,7 @@ import {
 import { useWorkspaceCreation } from "@/components/features/repository/use-workspace-creation";
 import {
   useWorkspaceCreationModels,
-  useWorkspaceCreationWithRecommendedDefault,
+  useWorkspaceCreationDefaultModel,
 } from "@/components/features/repository/use-workspace-creation-models";
 import { FooterAction } from "@/components/features/repository/footer-action";
 import { RuntimeExecutablePanel } from "@/components/features/settings/runtime-executable-panel";
@@ -399,14 +399,16 @@ export function WorkspaceStage({
     onSuccess: onComplete,
     disabled: isFinalizing,
   });
+  const readsModels = rawWorkspaceCreation.stage !== "repository";
   const models = useWorkspaceCreationModels({
     checkout: rawWorkspaceCreation.checkout,
-    active: rawWorkspaceCreation.stage !== "repository",
+    active: readsModels,
     saveAgentModelFavorites: workspaceState.saveAgentModelFavorites,
   });
-  const workspaceCreation = useWorkspaceCreationWithRecommendedDefault(
+  const workspaceCreation = useWorkspaceCreationDefaultModel(
     rawWorkspaceCreation,
     models,
+    readsModels,
   );
 
   if (workspaceCreation.linkWorkspace)
@@ -429,7 +431,7 @@ export function WorkspaceStage({
         {({ fields, action, cancel }) => (
           <>
             <CardContent className="grid min-w-0 grid-cols-1 gap-4 px-4 py-5 sm:gap-5 sm:px-9">
-              <WorkspaceCreationStepper stage={workspaceCreation.stage} />
+              <WorkspaceCreationStepper controller={workspaceCreation} />
               {fields}
             </CardContent>
             <div className="@container/actions flex justify-between gap-2 border-t border-border px-4 py-4 sm:px-9">

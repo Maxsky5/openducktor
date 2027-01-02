@@ -1,6 +1,6 @@
 // The sample data of the runtimes scene: the role defaults of the fieldnotes repository. At the
 // end, each role of the built-in workflow uses another runtime.
-import type { RoleDefaultData } from "../../replicas/settings/RoleDefault";
+import type { RoleDefaultData } from "../../replicas/settings/ModelDefaults";
 import type { ModelChoice } from "../../sample/models";
 
 /** The Spec default at the start: Vega 2 Pro on OpenCode, with the plan agent profile. */

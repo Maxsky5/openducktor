@@ -8,13 +8,16 @@ import {
 import {
   type AgentModelSelection,
   coerceVisibleSelectionToCatalog,
-  disabledSelectionMessage,
   isSameSelection,
   STANDARD_SPEED,
 } from "@openducktor/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAreRuntimesPending } from "../../app-state/app-state-contexts";
 import { useClientConnection } from "../../connection/client-connection-react";
+import {
+  missingRuntimeProfileReason,
+  modelUnavailableReason,
+} from "../../lib/session-start-errors";
 import { readRuntimeProfileReadiness } from "../../lib/runtime-readiness";
 import { useRefreshStaleRuntimeCatalog } from "../../queries/use-runtime-catalog-query";
 import {
@@ -112,15 +115,33 @@ const resolveCatalogDefault = (
   return isOffline ? defaultSelection : null;
 };
 
-const resolveCreateModelDisabledReason = (
-  effectiveDraftSelection: AgentModelSelection | null,
-  catalog: ReturnType<typeof catalogForProfile>,
-  defaultCatalog: ReturnType<typeof catalogForProfile>,
-  defaultSelection: AgentModelSelection | null,
-): string | null =>
-  effectiveDraftSelection
-    ? disabledSelectionMessage(catalog, effectiveDraftSelection)
-    : disabledSelectionMessage(defaultCatalog, defaultSelection);
+type ChosenModel = {
+  selection: AgentModelSelection | null;
+  catalog: ReturnType<typeof catalogForProfile>;
+};
+
+/**
+ * Why the runner cannot use the model of the draft, or else the saved default. No catalog read
+ * exists for a missing profile, so the profiles that the runner reported give that reason. A
+ * disabled or removed profile is among them, and `useRuntimeBlockedReason` explains it.
+ */
+const resolveDisabledReason = ({
+  draft,
+  saved,
+  profiles,
+  isReported,
+}: {
+  draft: ChosenModel;
+  saved: ChosenModel;
+  profiles: Parameters<typeof modelUnavailableReason>[2];
+  isReported: boolean;
+}): string | null => {
+  const { selection, catalog } = draft.selection ? draft : saved;
+  return (
+    (isReported ? missingRuntimeProfileReason(selection, profiles) : null) ??
+    modelUnavailableReason(catalog, selection, profiles)
+  );
+};
 
 const resolveSupportsProfiles = (
   availableRuntimeDefinitions: readonly {
@@ -269,6 +290,12 @@ export function useWorkspaceSessionCreateModel(
     },
     [handleSelectModelPair, runtimes],
   );
+  const disabledReason = resolveDisabledReason({
+    draft: { selection: effectiveDraftSelection, catalog },
+    saved: { selection: defaultSelection, catalog: defaultCatalog },
+    profiles: allProfiles,
+    isReported: !isOffline && !runtimesPending,
+  });
   const refreshRuntimeCatalog = useRefreshStaleRuntimeCatalog(loadRepoRuntimeCatalog);
   // An open model picker reads the stale catalogs that it can show again.
   const onCatalogSelectorOpen = useCallback(() => {
@@ -283,12 +310,7 @@ export function useWorkspaceSessionCreateModel(
     }
   }, [checkout, refreshRuntimeCatalog, runtimeProfiles]);
   return {
-    disabledReason: resolveCreateModelDisabledReason(
-      effectiveDraftSelection,
-      catalog,
-      defaultCatalog,
-      defaultSelection,
-    ),
+    disabledReason,
     runnerId,
     selection,
     catalog,

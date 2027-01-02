@@ -9,6 +9,7 @@ import {
   type SettingsSnapshotSaveInput,
   type WorkspaceRecord,
 } from "@openducktor/contracts";
+import type { ModelDefaults } from "@openducktor/core";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -38,6 +39,8 @@ type UseSettingsModalSaveOrchestrationArgs = {
   loadedSnapshot: SettingsSnapshot | null;
   snapshotDraft: SettingsSnapshot | null;
   workspaces?: readonly WorkspaceRecord[];
+  /** The global default models that only this runner has. They can name a profile. */
+  runnerModels?: ModelDefaults | null;
   pendingSecrets?: PendingRuntimeProfileSecrets;
   clearPendingSecrets?: () => void;
   /** The shared settings files. A save writes them before the local settings. */
@@ -96,6 +99,7 @@ export const useSettingsModalSaveOrchestration = ({
   loadedSnapshot,
   snapshotDraft,
   workspaces = [],
+  runnerModels = null,
   pendingSecrets = {},
   clearPendingSecrets,
   sharedFiles,
@@ -206,7 +210,12 @@ export const useSettingsModalSaveOrchestration = ({
           impact: entry,
           affectedDefaults:
             entry.reason === "remove"
-              ? findDefaultsUsingProfile(snapshotDraft, workspaces, entry.runtimeProfileId)
+              ? findDefaultsUsingProfile(
+                  snapshotDraft,
+                  workspaces,
+                  entry.runtimeProfileId,
+                  runnerModels,
+                )
               : [],
           liveSessionCount: liveSessionCountForProfile(
             impact,
@@ -252,6 +261,7 @@ export const useSettingsModalSaveOrchestration = ({
       askProfileConfirmation,
       openRuntimeReview,
       previewSettingsSnapshotRuntime,
+      runnerModels,
       saveConfirmed,
       snapshotDraft,
       workspaces,

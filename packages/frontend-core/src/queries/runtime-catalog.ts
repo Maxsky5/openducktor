@@ -1,5 +1,7 @@
+import type { HostClient } from "@openducktor/host-client";
 import {
   resolveRuntimeProfileId,
+  runtimeKindSchema,
   type RepoRuntimeRef,
   type RuntimeKind,
   type RuntimeProfileId,
@@ -13,6 +15,7 @@ import type {
 } from "@openducktor/core";
 import { type QueryKey, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { errorMessage } from "../lib/errors";
+import { type CatalogOwner, readWithModelSettings, withModelChoices } from "./model-settings-reads";
 import { normalizeWorkingDirectory } from "../lib/working-directory";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 
@@ -62,6 +65,16 @@ export const runtimeCatalogQueryKeys = {
   matchesModelCatalog: (key: QueryKey, runnerId: string, profile: RuntimeProfileId) =>
     (key[0] === "workspace-model-preview" && key[1] === runnerId && key[4] === profile) ||
     (key[3] === runnerId && runtimeCatalogQueryKeys.matchesCatalogRuntimeProfile(key, profile)),
+  /** The runner and the runtime of a live or a preview catalog key. */
+  catalogOwner: (key: QueryKey): CatalogOwner | null => {
+    const isPreview = key[0] === "workspace-model-preview";
+    if (!isPreview && (key[0] !== runtimeCatalogKey[0] || key[1] !== "catalog")) return null;
+    const [runnerId, kind] = isPreview ? [key[1], key[3]] : [key[3], key[4]];
+    const runtimeKind = runtimeKindSchema.safeParse(kind);
+    return runnerId && runtimeKind.success
+      ? { runnerId: String(runnerId), runtimeKind: runtimeKind.data }
+      : null;
+  },
   /** True for a catalog key of this runtime kind in any workspace or directory. */
   matchesCatalogRuntimeKind: (key: QueryKey, runtimeKind: RuntimeKind): boolean =>
     key[0] === runtimeCatalogKey[0] && key[1] === "catalog" && key[4] === runtimeKind,
@@ -159,6 +172,33 @@ export const invalidateReportedRuntimeCatalog = (
     : queryClient.invalidateQueries(filters);
 };
 
+/** The folder in the query key of a preview without a repository. */
+const HOME_FOLDER = "";
+
+/** The models of a runner without a repository, which previews them in its home folder. */
+export const runnerPreviewQueryOptions = (
+  host: Pick<HostClient, "agentRuntimePreviewModels">,
+  runnerId: string,
+  runtimeKind: RuntimeKind,
+  runtimeProfileId: RuntimeProfileId,
+  executablePath = "",
+) =>
+  catalogQueryOptions(
+    runtimeCatalogQueryKeys.preview(
+      runnerId,
+      HOME_FOLDER,
+      runtimeKind,
+      runtimeProfileId,
+      executablePath,
+    ),
+    () =>
+      host.agentRuntimePreviewModels({
+        runnerId,
+        runtimeKind,
+        ...(runtimeProfileId !== runtimeKind && { runtimeProfileId }),
+      }),
+  );
+
 /** Previews need a time limit because they have no workspace close event. */
 export const catalogQueryOptions = (
   queryKey: QueryKey,
@@ -166,8 +206,16 @@ export const catalogQueryOptions = (
 ) =>
   queryOptions<CachedRuntimeCatalog, Error, CachedRuntimeCatalog, QueryKey>({
     queryKey,
-    queryFn: async ({ client }): Promise<CachedRuntimeCatalog> =>
-      withLastModels(client.getQueryData<CachedRuntimeCatalog>(queryKey), await loadCatalog()),
+    queryFn: ({ client }): Promise<CachedRuntimeCatalog> => {
+      const owner = runtimeCatalogQueryKeys.catalogOwner(queryKey);
+      return readWithModelSettings<CachedRuntimeCatalog>(
+        client,
+        async () =>
+          withLastModels(client.getQueryData<CachedRuntimeCatalog>(queryKey), await loadCatalog()),
+        (catalog, settings) =>
+          owner ? withModelChoices(client, catalog, settings, owner) : catalog,
+      );
+    },
     staleTime: runtimeCatalogStaleTime,
     gcTime: 60 * 60_000,
     retry: false,

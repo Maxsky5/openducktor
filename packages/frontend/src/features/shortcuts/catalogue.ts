@@ -133,6 +133,7 @@ const BUILTIN_COMMANDS = {
   "settings:runners": { label: "Settings: Runners", group: "Settings", scope: APP },
   "settings:remote-access": { label: "Settings: Remote control", group: "Settings", scope: APP },
   "settings:git": { label: "Settings: Git", group: "Settings", scope: APP },
+  "settings:models": { label: "Settings: Models", group: "Settings", scope: APP },
   "settings:runtimes": { label: "Settings: Agent runtimes", group: "Settings", scope: APP },
   "settings:repositories": { label: "Settings: Repositories", group: "Settings", scope: APP },
   "settings:prompts": { label: "Settings: System prompts", group: "Settings", scope: APP },

@@ -19,6 +19,7 @@ import {
   type RuntimeBoundModelSelection,
 } from "../lib/repo-agent-defaults";
 import {
+  MODEL_DEFAULTS_LOCATION,
   missingSessionDefaultModelError,
   unavailableSessionDefaultCatalogError,
   unavailableSessionDefaultModelError,
@@ -135,12 +136,12 @@ export const resolveRequiredDefaultSessionSelection = async ({
   if (savedDefaultSelection.speed !== undefined) {
     if (validatedSelection.speed !== savedDefaultSelection.speed) {
       throw new Error(
-        `The saved ${roleLabel} default speed '${savedDefaultSelection.speed}' is not supported by model '${validatedSelection.providerId}/${validatedSelection.modelId}' on runtime ${runtimeKind}. Update it in Settings > Repositories > Agents.`,
+        `The saved ${roleLabel} default speed '${savedDefaultSelection.speed}' is not supported by model '${validatedSelection.providerId}/${validatedSelection.modelId}' on runtime ${runtimeKind}. Update it in ${MODEL_DEFAULTS_LOCATION}.`,
       );
     }
     if (catalog.speedAvailability?.status === "blocked") {
       throw new Error(
-        `The saved ${roleLabel} default speed '${savedDefaultSelection.speed}' cannot be used on runtime ${runtimeKind}: ${catalog.speedAvailability.reason.message} Update it in Settings > Repositories > Agents.`,
+        `The saved ${roleLabel} default speed '${savedDefaultSelection.speed}' cannot be used on runtime ${runtimeKind}: ${catalog.speedAvailability.reason.message} Update it in ${MODEL_DEFAULTS_LOCATION}.`,
       );
     }
   }

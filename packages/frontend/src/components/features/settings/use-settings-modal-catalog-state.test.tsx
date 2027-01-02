@@ -119,7 +119,7 @@ describe("useSettingsModalCatalogState", () => {
       workingDirectory: "/repo",
     });
     expect(harness.getLatest().getCatalogForRuntime("opencode")).toEqual(OPENCODE_CATALOG);
-    expect(harness.getLatest().isCatalogLoadingForRuntime("opencode")).toBe(false);
+    expect(harness.getLatest().resources.some(({ isLoading }) => isLoading)).toBe(false);
 
     await harness.unmount();
   });
@@ -137,12 +137,14 @@ describe("useSettingsModalCatalogState", () => {
       loadRepoRuntimeCatalog,
     );
     await loadingHarness.mount();
-    await loadingHarness.waitFor((state) => state.isCatalogLoadingForRuntime("opencode"));
+    await loadingHarness.waitFor((state) => state.resources.some(({ isLoading }) => isLoading));
 
     expect(loadingHarness.getLatest().getCatalogForRuntime("opencode")).toBeNull();
 
     catalogDeferred.resolve(runtimeCatalog());
-    await loadingHarness.waitFor((state) => state.isCatalogLoadingForRuntime("opencode") === false);
+    await loadingHarness.waitFor(
+      (state) => state.resources.some(({ isLoading }) => isLoading) === false,
+    );
 
     expect(loadingHarness.getLatest().getCatalogForRuntime("opencode")).toEqual(OPENCODE_CATALOG);
 

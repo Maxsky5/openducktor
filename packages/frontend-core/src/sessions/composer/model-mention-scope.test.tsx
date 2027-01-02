@@ -144,7 +144,7 @@ test("restored models wait for a runtime snapshot", async () => {
     h.update(createHostRuntimeStatusContextValue({ statusByKind: {} }));
     expect(h.current().unavailable).toBe(true);
     expect(h.current().chipDisplays.model?.unavailable).toBe(true);
-    expect(h.current().models.notice).toContain("Enable models");
+    expect(h.current().models.notice).toContain("Turn on models in Settings > Models");
   } finally {
     h.close();
   }

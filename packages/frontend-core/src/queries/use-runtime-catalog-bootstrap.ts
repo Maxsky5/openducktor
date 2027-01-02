@@ -1,4 +1,5 @@
 import {
+  REMOTE_MODEL_SETTINGS_CAPABILITY,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeDescriptor,
   type WorkspaceRecord,
@@ -14,7 +15,11 @@ import { checkoutRuntimeRef } from "../sessions/agent-orchestrator/support/sessi
 import type { ActiveWorkspace } from "../types/session-slices";
 import { catalogCheckout } from "../workspaces/workspace-runner";
 import { useRunners } from "./runners";
-import { runtimeCatalogQueryOptions } from "./runtime-catalog";
+import { useHostClient } from "../connection/client-connection-react";
+import { useHostCapability } from "../connection/use-host-capability";
+import { readsServerChoices } from "../models/use-runner-model-catalogs";
+import { modelSettingsQueryOptions } from "./model-settings";
+import { runnerPreviewQueryOptions, runtimeCatalogQueryOptions } from "./runtime-catalog";
 import { deriveActiveRuntimeProfileTargets } from "./use-runtime-model-catalogs";
 
 type BootstrapInput = {
@@ -27,11 +32,17 @@ type BootstrapInput = {
 
 // Query observers report expiration even when no picker is mounted. A failed refresh
 // keeps its models and waits for an explicit retry or the normal recovery events.
+const ignoreReads = () => null;
+
 const expiredReads = (queries: UseQueryResult[]) =>
   queries
     .filter((query) => query.isSuccess && query.isStale && !query.isFetching)
     .map((query) => query.refetch);
 
+/**
+ * Reads the model settings and the models of each online runner at startup, so a page or a picker
+ * that opens later waits for nothing.
+ */
 export function useRuntimeCatalogBootstrap({
   activeWorkspace,
   workspaces,
@@ -39,6 +50,8 @@ export function useRuntimeCatalogBootstrap({
   statusForRunner,
   loadRepoRuntimeCatalog,
 }: BootstrapInput): void {
+  const host = useHostClient();
+  const hasModelSettings = useHostCapability(REMOTE_MODEL_SETTINGS_CAPABILITY);
   const { data } = useRunners();
   // A load knows the workspaces one render before the app selects the saved one.
   const active = activeWorkspace ?? workspaces.find(({ isActive }) => isActive) ?? null;
@@ -61,6 +74,23 @@ export function useRuntimeCatalogBootstrap({
       });
       return [runtimeCatalogQueryOptions(ref, loadRepoRuntimeCatalog)];
     });
+  });
+  // A preview starts a process on its runner, so only a new view reads it again.
+  const previews = (data?.runners ?? []).flatMap((runner) => {
+    const { runnerId, status } = runner;
+    if (status !== "online" || !readsServerChoices(runner)) return [];
+    if (catalogCheckout(runnerId, workspaces, active)) return [];
+    const profiles = Object.values(statusForRunner(runnerId).profilesById ?? {});
+    if (!profiles.length) return [];
+    return deriveActiveRuntimeProfileTargets(profiles, kinds).map(
+      ({ runtimeKind, runtimeProfileId, executablePath }) =>
+        runnerPreviewQueryOptions(host, runnerId, runtimeKind, runtimeProfileId, executablePath),
+    );
+  });
+  useQueries({ queries: previews, combine: ignoreReads });
+  useQueries({
+    queries: [{ ...modelSettingsQueryOptions(), enabled: hasModelSettings }],
+    combine: ignoreReads,
   });
   const expired = useQueries({ queries, combine: expiredReads });
   useEffect(() => {

@@ -23,7 +23,6 @@ import {
   REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_RUNTIME_PROFILES_CAPABILITY,
-  REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY,
   REMOTE_SESSION_HTML_PREVIEWS_CAPABILITY,
   REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
@@ -34,7 +33,7 @@ import {
   REMOTE_SESSION_MENTIONS_CAPABILITY,
   REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
   REMOTE_SUBAGENTS_CAPABILITY,
-  REMOTE_MODEL_SELECTION_CAPABILITY,
+  REMOTE_MODEL_SETTINGS_CAPABILITY,
   REMOTE_SIDE_CHATS_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
@@ -125,7 +124,6 @@ const remoteClientHello = (version: string, clientKind: RemoteClientKind) => ({
     REMOTE_PULL_REQUEST_SEARCH_CAPABILITY,
     REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
     REMOTE_RUNTIME_PROFILES_CAPABILITY,
-    REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY,
     REMOTE_SHARED_REPO_FILES_CAPABILITY,
     REMOTE_SESSION_MCP_CAPABILITY,
     REMOTE_COMPOSER_PREDICTIONS_CAPABILITY,
@@ -136,7 +134,7 @@ const remoteClientHello = (version: string, clientKind: RemoteClientKind) => ({
     REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
     REMOTE_BROWSER_CAPABILITY,
     REMOTE_SUBAGENTS_CAPABILITY,
-    REMOTE_MODEL_SELECTION_CAPABILITY,
+    REMOTE_MODEL_SETTINGS_CAPABILITY,
     REMOTE_SIDE_CHATS_CAPABILITY,
     REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
     REMOTE_SESSION_SNOOZE_CAPABILITY,
@@ -404,7 +402,8 @@ export const createRemoteHostConnection = ({
         if (
           event.channel === "openducktor://runner-transfers-updated" ||
           event.channel === "openducktor://runners-changed" ||
-          event.channel === "openducktor://model-favorites-changed"
+          event.channel === "openducktor://model-favorites-changed" ||
+          event.channel === "openducktor://model-settings-changed"
         )
           logListenerFailure(listener(event));
       }, listener),

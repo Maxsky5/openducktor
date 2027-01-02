@@ -86,11 +86,11 @@ To use another computer for the same workspace, turn on **Link another runner af
 - If the workspace has folders on more than one computer, right-click its icon and select a workspace runner. Existing tasks and sessions stay on their original computer.
 - In a new workspace session, choose the runner next to **Current checkout**.
 
-### Choose favorite models
+### Choose models for all runners
 
-Select the star next to a model in the session model picker. The star applies to all workspaces and devices that use that runner. It does not change the default model.
+Open **Settings** > **Models** to turn models on or off, select favorites and set the default models. The page opens on **All runners**. These choices apply to every runner, also to a runner that you connect later.
 
-On desktop or web, open **Settings** > **Runners**, select the runner and open **Favorite models**. Search for a model or select a runtime. Select a row to add or remove its star. You can also remove models that are no longer available.
+To make an exception, select one runner at the top of the page. You can do this while the runner is offline. The reset button beside the runner removes its exceptions. See [Models](../apps/docs-website/content/models.mdx).
 
 ### Register from the CLI
 

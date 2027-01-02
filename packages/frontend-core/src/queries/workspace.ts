@@ -10,12 +10,14 @@ import {
   type WorkspaceRecord,
   checkoutForRunner,
 } from "@openducktor/contracts";
+import { mergeModelDefaults } from "@openducktor/core";
 import { type QueryClient, type QueryFilters, queryOptions } from "@tanstack/react-query";
 import { normalizeTargetBranch } from "../lib/target-branch";
 import type { RepoAgentDefaultInput, RepoSettingsInput } from "../types/session-slices";
 import { connectionHost } from "../connection/client-connection";
 import { runtimeCatalogQueryKeys } from "./runtime-catalog";
 import { SETTINGS_SNAPSHOT_STALE_TIME_MS, workspaceQueryKeys } from "./workspace-keys";
+import { readWithModelSettings, withInheritedModels } from "./model-settings-reads";
 import { skippedQueryOptions } from "./skipped-query";
 
 type WorkspaceRecordUpdate =
@@ -53,27 +55,37 @@ const toRepoAgentDefaultInput = (
   return input;
 };
 
-export const toRepoSettingsInput = (config: RepoConfig): RepoSettingsInput => ({
-  defaultModel: toRepoAgentDefaultInput(config.defaultModel),
-  worktreeBasePath: checkoutForRunner(config)?.worktreeBasePath ?? "",
-  branchPrefix: config.branchPrefix,
-  defaultTargetBranch: normalizeTargetBranch(config.defaultTargetBranch),
-  beforeWorktreeRemovalHooks: config.hooks.beforeWorktreeRemoval,
-  actions: config.actions,
-  worktreeCopyPaths: config.worktreeCopyPaths,
-  agentDefaults: {
-    spec: toRepoAgentDefaultInput(config.agentDefaults.spec),
-    planner: toRepoAgentDefaultInput(config.agentDefaults.planner),
-    build: toRepoAgentDefaultInput(config.agentDefaults.build),
-    qa: toRepoAgentDefaultInput(config.agentDefaults.qa),
-    ...Object.fromEntries(
-      Object.entries(config.agentDefaults).map(([role, entry]) => [
-        role,
-        toRepoAgentDefaultInput(entry),
-      ]),
-    ),
-  },
-});
+/** An effective config has the global default models. A saved config has none. */
+type RepositorySettings = RepoConfig & Pick<EffectiveRepoConfig, "inheritedModels">;
+
+/** The settings for new sessions. Their models are the effective ones, from every level. */
+export const toRepoSettingsInput = (config: RepositorySettings): RepoSettingsInput => {
+  const { defaultModel, agentDefaults } = mergeModelDefaults([
+    config,
+    ...(config.inheritedModels ?? []),
+  ]);
+  return {
+    defaultModel: toRepoAgentDefaultInput(defaultModel),
+    worktreeBasePath: checkoutForRunner(config)?.worktreeBasePath ?? "",
+    branchPrefix: config.branchPrefix,
+    defaultTargetBranch: normalizeTargetBranch(config.defaultTargetBranch),
+    beforeWorktreeRemovalHooks: config.hooks.beforeWorktreeRemoval,
+    actions: config.actions,
+    worktreeCopyPaths: config.worktreeCopyPaths,
+    agentDefaults: {
+      spec: toRepoAgentDefaultInput(agentDefaults.spec),
+      planner: toRepoAgentDefaultInput(agentDefaults.planner),
+      build: toRepoAgentDefaultInput(agentDefaults.build),
+      qa: toRepoAgentDefaultInput(agentDefaults.qa),
+      ...Object.fromEntries(
+        Object.entries(agentDefaults).map(([role, entry]) => [
+          role,
+          toRepoAgentDefaultInput(entry),
+        ]),
+      ),
+    },
+  };
+};
 
 export const settingsSnapshotQueryOptions = (runnerId?: string | null) =>
   queryOptions({
@@ -90,7 +102,11 @@ export const repoConfigQueryOptions = (workspaceId: string, runnerId?: string | 
   queryOptions<EffectiveRepoConfig, Error, EffectiveRepoConfig, RepoConfigQueryKey>({
     queryKey: workspaceQueryKeys.repoConfig(workspaceId, runnerId),
     queryFn: ({ client }) =>
-      connectionHost(client).workspaceGetRepoConfig(workspaceId, runnerId ?? null),
+      readWithModelSettings(
+        client,
+        () => connectionHost(client).workspaceGetRepoConfig(workspaceId, runnerId ?? null),
+        (config, settings) => withInheritedModels(config, settings, runnerId ?? null),
+      ),
     staleTime: REPO_CONFIG_STALE_TIME_MS,
     gcTime: Number.POSITIVE_INFINITY,
   });

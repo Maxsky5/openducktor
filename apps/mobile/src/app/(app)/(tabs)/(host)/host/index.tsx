@@ -50,6 +50,19 @@ function RunnerSettingsRow(): ReactElement {
   );
 }
 
+function ModelsSettingsRow(): ReactElement {
+  const router = useRouter();
+  return (
+    <SettingsRow
+      title="Models"
+      description="Choose the models and the defaults of every runner."
+      leading={<SettingsIconTile icon="brain" />}
+      onPress={() => router.push(routes.models())}
+      accessibilityHint="Turns models on or off and sets the default models."
+    />
+  );
+}
+
 /** The diagnostics verdict, as the desktop diagnostics trigger. It shows while the host answers. */
 function DiagnosticsSummary(): ReactElement | null {
   const { phase } = useCommandGate();
@@ -110,7 +123,10 @@ export default function HostScreen(): ReactElement {
             damagedHosts={damagedHosts}
             activeHostId={session.host.id}
             activePhase={phase}
-            activeHostSettings={<RunnerSettingsRow />}
+            activeHostSettings={[
+              <ModelsSettingsRow key="models" />,
+              <RunnerSettingsRow key="runners" />,
+            ]}
             onAddHost={addHost}
           />
         )}

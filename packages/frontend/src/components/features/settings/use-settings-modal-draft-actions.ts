@@ -1,10 +1,11 @@
 import type {
-  AgentModelDefault,
   AgentRuntimes,
+  ModelDefaultSlot,
   RuntimeProfileSettings,
   SettingsRepoConfig,
   SettingsSnapshot,
 } from "@openducktor/contracts";
+import { withModelSlot } from "@openducktor/core";
 import {
   globalPromptLayersOf,
   repoPromptLayersOf,
@@ -12,10 +13,7 @@ import {
   withRepoPromptLayers,
 } from "@openducktor/workflows";
 import { useMemo } from "react";
-import type { RepoAgentDefaultInput } from "@/types/state-slices";
-import { applyRepoAgentDefaultField } from "@/components/features/repository/model-defaults/model-defaults-model";
-import { ensureDraftAgentDefault } from "@/components/features/repository/model-defaults/model-defaults-model";
-import { updateRepoDefaultModel } from "./settings-modal-model";
+import type { ModelDefaultDraft } from "@openducktor/frontend-core/lib/repo-agent-defaults";
 import type { PromptSettingsLayersUpdater } from "./settings-prompt-layers";
 import {
   ensureRuntimeProfiles,
@@ -45,55 +43,9 @@ export const createRepoConfigActions = (updateSelectedRepoConfig: UpdateSelected
     );
   },
 
-  updateSelectedRepoAgentDefault: (
-    role: string,
-    field: keyof RepoAgentDefaultInput,
-    value: string,
-  ): void => {
-    updateSelectedRepoConfig((repoConfig) => {
-      const currentRoleDefault = repoConfig.agentDefaults[role];
-      const resolvedRuntimeKind =
-        currentRoleDefault?.runtimeKind ?? repoConfig.defaultModel?.runtimeKind;
-      const baseRoleDefault = ensureDraftAgentDefault(currentRoleDefault);
-      if (resolvedRuntimeKind) {
-        baseRoleDefault.runtimeKind = resolvedRuntimeKind;
-      }
-      const nextRoleDefault = applyRepoAgentDefaultField(baseRoleDefault, field, value);
-
-      return {
-        ...repoConfig,
-        agentDefaults: {
-          ...repoConfig.agentDefaults,
-          // SAFETY: the draft can hold a default without runtimeKind. prepareModelDefaultsForSave
-          // rejects that default before the save.
-          [role]: nextRoleDefault as AgentModelDefault,
-        },
-      };
-    });
-  },
-
-  clearSelectedRepoAgentDefault: (role: string): void => {
-    updateSelectedRepoConfig((repoConfig) => {
-      const { [role]: _ignored, ...remainingDefaults } = repoConfig.agentDefaults;
-      return {
-        ...repoConfig,
-        agentDefaults: remainingDefaults,
-      };
-    });
-  },
-
-  updateSelectedRepoDefaultModel: (field: keyof RepoAgentDefaultInput, value: string): void => {
-    updateSelectedRepoConfig((repoConfig) => {
-      const nextDefaultModel = updateRepoDefaultModel(repoConfig.defaultModel, field, value);
-      return nextDefaultModel ? { ...repoConfig, defaultModel: nextDefaultModel } : repoConfig;
-    });
-  },
-
-  clearSelectedRepoDefaultModel: (): void => {
-    updateSelectedRepoConfig((repoConfig) => ({
-      ...repoConfig,
-      defaultModel: undefined,
-    }));
+  /** Sets one model of the repository, or clears it, so that it follows the global models. */
+  updateSelectedRepoModel: (slot: ModelDefaultSlot, model: ModelDefaultDraft | null): void => {
+    updateSelectedRepoConfig((repoConfig) => withModelSlot(repoConfig, slot, model));
   },
 });
 

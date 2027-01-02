@@ -44,7 +44,6 @@ const { effortLabel } = await importProduct<{ effortLabel: (value: string) => st
 );
 
 const PICKER = "packages/frontend/src/components/features/agents/model-picker";
-const DEFAULTS = "packages/frontend/src/components/features/repository/model-defaults";
 
 /** The `agy models` lines of the sample catalog: one line for each thinking level of a model. */
 function agyModels(): string {
@@ -105,7 +104,7 @@ describe("the copied model picker", () => {
     expect(picked.variant).toBe(SPEC_PICKED.effort);
   });
 
-  test("the words of the picker and of the role defaults come from the product", async () => {
+  test("the words of the picker come from the product", async () => {
     const picker = await readProductWords([
       `${PICKER}/model-picker.tsx`,
       `${PICKER}/model-picker-options-pane.tsx`,
@@ -113,10 +112,6 @@ describe("the copied model picker", () => {
     for (const words of ['"Search models..."', "Effort </span>", "Agent </span>"])
       expect(picker).toContain(words);
     expect(picker).toContain('{ from: "#006aff", to: "#0059d4"');
-    const defaults = await readProductWords([`${DEFAULTS}/repository-model-defaults-fields.tsx`]);
-    expect(defaults).toContain("> Agent defaults by role <");
-    expect(defaults).toContain("> Override the workspace default for specific roles. <");
-    expect(defaults).toContain('"Use workspace default"');
     const start = await readProductWords([
       "packages/frontend/src/components/features/agents/session-start-modal.tsx",
     ]);

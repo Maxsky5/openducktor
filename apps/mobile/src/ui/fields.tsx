@@ -158,16 +158,17 @@ export function Toggle({
   value,
   disabled = false,
 }: {
-  value: boolean;
+  /** A mixed switch controls several values that differ. */
+  value: boolean | "mixed";
   disabled?: boolean;
 }): ReactElement {
   const theme = useAppTheme();
   const reducedMotion = useReducedMotion();
-  const on = useSharedValue(value ? 1 : 0);
+  const target = value === "mixed" ? 0.5 : Number(value);
+  const on = useSharedValue(target);
   useEffect(() => {
-    const target = value ? 1 : 0;
     on.set(reducedMotion ? target : withSpring(target, motion.settle));
-  }, [on, reducedMotion, value]);
+  }, [on, reducedMotion, target]);
   // The desktop switch colors: the input color when off, the switch color when on.
   const offTrack = theme.desktop.input;
   const onTrack = theme.desktop.switchChecked;

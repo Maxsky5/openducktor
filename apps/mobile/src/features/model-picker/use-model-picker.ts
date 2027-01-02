@@ -1,4 +1,4 @@
-import { resolveRuntimeProfileId, type AgentModelFavorite } from "@openducktor/contracts";
+import { resolveRuntimeProfileId, type ModelRef } from "@openducktor/contracts";
 import { type AgentModelSelection, resolveSavedModelAlias } from "@openducktor/core";
 
 import {
@@ -46,7 +46,7 @@ export function useModelPicker({
   visible: boolean;
   runtimes: readonly ModelPickerRuntime[];
   selection: AgentModelSelection | null;
-  favorites: readonly AgentModelFavorite[] | null;
+  favorites: readonly ModelRef[] | null;
 }): ModelPicker {
   const selectionRuntimeKind = selection?.runtimeKind ?? null;
   const selectionProfileId = selectionRuntimeKind

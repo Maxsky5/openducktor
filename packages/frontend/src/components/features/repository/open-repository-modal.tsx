@@ -24,7 +24,7 @@ import {
 import { useWorkspaceCreation } from "./use-workspace-creation";
 import {
   useWorkspaceCreationModels,
-  useWorkspaceCreationWithRecommendedDefault,
+  useWorkspaceCreationDefaultModel,
 } from "./use-workspace-creation-models";
 
 /** `add` starts the new workspace flow. `reopen` starts on the closed workspace choices. */
@@ -183,12 +183,13 @@ function OpenRepositoryModalSession({
     onSubmittingChange: setIsCreatingWorkspace,
     onSuccess: () => onOpenChange(false),
   });
+  const readsModels = open && showCreationFlow && rawCreation.stage !== "repository";
   const models = useWorkspaceCreationModels({
     checkout: rawCreation.checkout,
-    active: open && showCreationFlow && rawCreation.stage !== "repository",
+    active: readsModels,
     saveAgentModelFavorites,
   });
-  const creation = useWorkspaceCreationWithRecommendedDefault(rawCreation, models);
+  const creation = useWorkspaceCreationDefaultModel(rawCreation, models, readsModels);
   const workspaceChangeLocked = isSwitchingWorkspace || isCreatingWorkspace || isChangingWorkspace;
   const interactionLocked = workspaceChangeLocked || creation.busy;
   const cancellationLocked = workspaceChangeLocked || !creation.canAbandon;
@@ -254,7 +255,7 @@ function OpenRepositoryModalSession({
               <>
                 <DialogBody className="min-h-0 overflow-y-auto p-4 sm:px-6 sm:py-5">
                   <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-5">
-                    <WorkspaceCreationStepper stage={creation.stage} />
+                    <WorkspaceCreationStepper controller={creation} />
                     {fields}
                   </div>
                 </DialogBody>

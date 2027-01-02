@@ -28,9 +28,11 @@ export function useTaskQueryReadModel({
 }: UseTaskQueryReadModelArgs): TaskQueryReadModel {
   const queryClient = useQueryClient();
   const { feedback } = useClientConnection();
-  const settingsSnapshotQuery = useQuery(settingsSnapshotQueryOptions());
-  const settingsSnapshot = settingsSnapshotQuery.data ?? null;
-  const doneVisibleDays = settingsSnapshot?.kanban.doneVisibleDays ?? null;
+  const settingsSnapshotQuery = useQuery({
+    ...settingsSnapshotQueryOptions(),
+    select: ({ kanban }) => kanban.doneVisibleDays,
+  });
+  const doneVisibleDays = settingsSnapshotQuery.data ?? null;
   const scope: WorkspaceRef = { workspaceId: activeWorkspaceId ?? "__disabled__" };
   const hasActiveWorkspace = activeWorkspaceId !== null;
   const hasLoadedTaskData =

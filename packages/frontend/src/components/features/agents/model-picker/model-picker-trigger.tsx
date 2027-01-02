@@ -15,6 +15,8 @@ export type ModelPickerTriggerProps = Omit<
 > & {
   ref?: Ref<HTMLButtonElement> | undefined;
   summary: ModelTriggerSummary;
+  /** The field has no own model, so what applies instead shows in a muted tone. */
+  isInherited?: boolean | undefined;
   triggerVariant: "composer" | "form";
   shortcutId: ShortcutActionId | undefined;
   disabledReason: string | null;
@@ -25,6 +27,7 @@ export type ModelPickerTriggerProps = Omit<
 export function ModelPickerTrigger({
   ref,
   summary,
+  isInherited,
   triggerVariant,
   shortcutId,
   className,
@@ -57,7 +60,10 @@ export function ModelPickerTrigger({
         className,
       )}
     >
-      <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+      <span
+        data-inherited={isInherited}
+        className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden data-[inherited=true]:text-muted-foreground data-[inherited=true]:[&_[data-slot=trigger-effort]]:text-muted-foreground"
+      >
         {summary.runtime ? (
           <span className="shrink-0">
             <AgentRuntimeIcon runtimeKind={summary.runtime.kind} />

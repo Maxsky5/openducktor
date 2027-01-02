@@ -1,5 +1,5 @@
 import type {
-  AgentModelFavorite,
+  ModelRef,
   RuntimeDescriptor,
   RuntimeKind,
   RuntimeProfileId,
@@ -175,7 +175,7 @@ export const resolveModelTriggerSummary = ({
  */
 export const resolveModelPickerActiveView = (
   runtimes: readonly ModelPickerRuntime[],
-  favorites: readonly AgentModelFavorite[] | null,
+  favorites: readonly ModelRef[] | null,
   selectionPolicy: ModelPickerSelectionPolicy,
   selectedRuntimeKind?: RuntimeKind | null,
   selectedRuntimeProfileId?: RuntimeProfileId | null,

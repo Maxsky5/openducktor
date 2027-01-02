@@ -306,15 +306,10 @@ export function SettingsRepositoryContent({
     promptValidationState,
     selectedRepoPromptValidationErrors,
     selectedRepoPromptValidationErrorCount,
-    selectedRepoModelWarnings,
     setSelectedWorkspaceId,
     retrySelectedRepoBranchesLoad,
     updateSelectedRepoConfig,
     updateRepoPromptLayers,
-    updateSelectedRepoAgentDefault,
-    clearSelectedRepoAgentDefault,
-    updateSelectedRepoDefaultModel,
-    clearSelectedRepoDefaultModel,
   } = controller;
   const selectableWorkspaces = useMemo(
     () => selectableWorkspacesOf(controller.workspaces, snapshotDraft?.workspaces),
@@ -402,24 +397,16 @@ export function SettingsRepositoryContent({
 
           {selectedRepoConfig && repositorySection === "agents" ? (
             <RepositoryAgentsSection
-              runnerId={selectedCheckout?.runnerId ?? null}
-              selectedRepoConfig={selectedRepoConfig}
-              availableRuntimeDefinitions={availableRuntimeDefinitions}
-              catalogResources={catalogResources}
-              favoriteState={favoriteState}
-              loadingState={{
-                isLoadingSettings,
-                isSaving,
+              sources={{
+                runnerId: selectedCheckout?.runnerId ?? null,
+                catalogResources,
+                favoriteState,
               }}
+              repository={selectedRepoConfig}
+              runtimeDefinitions={availableRuntimeDefinitions}
+              disabled={isLoadingSettings || isSaving}
               runtimeDefinitionsError={runtimeDefinitionsError}
-              modelWarnings={selectedRepoModelWarnings}
-              getCatalogForRuntime={controller.getCatalogForRuntime}
-              isCatalogLoadingForRuntime={controller.isCatalogLoadingForRuntime}
-              onUpdateSelectedRepoConfig={updateSelectedRepoConfig}
-              onUpdateSelectedRepoAgentDefault={updateSelectedRepoAgentDefault}
-              onClearSelectedRepoAgentDefault={clearSelectedRepoAgentDefault}
-              onUpdateSelectedRepoDefaultModel={updateSelectedRepoDefaultModel}
-              onClearSelectedRepoDefaultModel={clearSelectedRepoDefaultModel}
+              onUpdateModel={controller.updateSelectedRepoModel}
             />
           ) : null}
 

@@ -1,13 +1,13 @@
-// The Agent defaults by role section of the Agents settings of a repository, from
-// repository-model-defaults-fields.tsx, in a Settings dialog narrower than 40rem, where the role
-// rows take one column. The markup holds a frame from the end of the story, before the picker
-// closes: the model picker of the Spec role is open on Antigravity, Gemini 4 Comet is selected at
-// the effort xhigh, and the Spec trigger sums it up. So visitors without motion see the runtime
-// rail, a model list, and the effort slider.
+// The roles of the models table in the Agents settings of a repository, from
+// settings-repository-agents-section.tsx, in a Settings dialog where the table is narrower than
+// 44rem. The scene leaves out the default and the naming model. The markup holds a frame from the
+// end of the story, before the picker closes: the model picker of the Spec role is open on
+// Antigravity, Gemini 4 Comet is selected at the effort xhigh, and the Spec trigger sums it up. So
+// visitors without motion see the runtime rail, a model list, and the effort slider.
 import type { ReactElement } from "react";
 import { SceneFrame, type SceneViewProps } from "../../frame/SceneFrame";
 import { ModelPicker } from "../../replicas/models/ModelPicker";
-import { RoleDefault, RoleDefaults } from "../../replicas/settings/RoleDefault";
+import { ModelDefaults, RoleDefault } from "../../replicas/settings/ModelDefaults";
 import { SettingsPane } from "../../replicas/settings/SettingsPane";
 import { Pointer } from "../../replicas/shell/Pointer";
 import { Tooltip } from "../../replicas/ui/Tooltip";
@@ -19,11 +19,11 @@ export function RuntimesView(props: SceneViewProps): ReactElement {
     <SceneFrame
       {...props}
       name="runtimes"
-      alt="The Agent defaults by role section of the Agents settings of a repository. The Spec role uses Vega 2 Pro on OpenCode, with the plan profile and the effort medium. You open its model picker. The rail on the left shows Favorites, OpenCode, Codex, Claude, and Antigravity. You select Codex, Claude, and then Antigravity, and the list shows the models of each runtime. You select Gemini 4 Comet on Antigravity. The model keeps the effort medium, and you drag the effort slider to xhigh. The label over the thumb follows it. You close the picker. Now Spec uses Antigravity, the Planner uses GPT-6-Astra on Codex at the Fast speed, the Builder uses Lyra 3 on Claude, and QA uses Vega 2 Pro on OpenCode."
+      alt="The models of the workflow roles in the Agents settings of a repository. The Spec role uses Vega 2 Pro on OpenCode, with the plan profile and the effort medium. You open its model picker. The rail on the left shows Favorites, OpenCode, Codex, Claude, and Antigravity. You select Codex, Claude, and then Antigravity, and the list shows the models of each runtime. You select Gemini 4 Comet on Antigravity. The model keeps the effort medium, and you drag the effort slider to xhigh. The label over the thumb follows it. You close the picker. Now Spec uses Antigravity, the Planner uses GPT-6-Astra on Codex at the Fast speed, the Builder uses Lyra 3 on Claude, and QA uses Vega 2 Pro on OpenCode."
     >
       <SettingsPane className="rt-pane" data-pane>
         <div className="set-content">
-          <RoleDefaults>
+          <ModelDefaults>
             {ROLE_DEFAULTS.map((item) => (
               <RoleDefault
                 {...item}
@@ -39,7 +39,7 @@ export function RuntimesView(props: SceneViewProps): ReactElement {
                 }
               />
             ))}
-          </RoleDefaults>
+          </ModelDefaults>
         </div>
         <Tooltip />
         <Pointer />

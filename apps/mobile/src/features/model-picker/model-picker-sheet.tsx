@@ -22,8 +22,6 @@ import { ModelGroupHeader, ModelRow } from "./model-row";
 import { RuntimeRail } from "./runtime-rail";
 import { type ModelPicker, useModelPicker } from "./use-model-picker";
 import { modelPickerFavoriteDisabledReason } from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
-import { useModelFavorites } from "./use-model-favorites";
-import type { AgentModelFavorite } from "@openducktor/contracts";
 import { useCommandGate } from "@/host-session/active-session-context";
 
 const keyOf = (row: ModelPickerListRow): string => row.key;
@@ -144,20 +142,19 @@ function emptyStateOf(
 }
 
 function ModelPickerContent({
-  runnerId,
+  favoriteState,
   picker,
   disabled,
   onChoose,
 }: {
-  runnerId: string | null;
+  favoriteState: ModelPickerFavoriteState;
   picker: ModelPicker;
   disabled: boolean;
-  onChoose: ((value: ModelPickerValue) => void) | undefined;
+  onChoose: (value: ModelPickerValue) => void;
 }): ReactElement {
   const { rows } = picker;
-  const choose = useCallback((item: ModelPickerItem) => onChoose?.(item.value), [onChoose]);
+  const choose = useCallback((item: ModelPickerItem) => onChoose(item.value), [onChoose]);
   // A star change is a host command, so it waits for a live host connection, as Send does.
-  const favoriteState = useModelFavorites(runnerId);
   const gate = useCommandGate();
   const favoriteDisabledReason = gate.open
     ? modelPickerFavoriteDisabledReason(favoriteState)
@@ -174,13 +171,13 @@ function ModelPickerContent({
       ) : (
         <ModelRow
           row={item}
-          disabled={disabled || (!onChoose && favoriteDisabledReason !== null)}
+          disabled={disabled}
           favoriteDisabledReason={favoriteDisabledReason}
-          onSelect={onChoose ? choose : toggle}
+          onSelect={choose}
           onToggleFavorite={toggle}
         />
       ),
-    [choose, disabled, favoriteDisabledReason, onChoose, toggle],
+    [choose, disabled, favoriteDisabledReason, toggle],
   );
   // A browsed list opens at the selected model, with the rows above it in view.
   const initialIndex = useMemo(
@@ -238,34 +235,37 @@ function ModelPickerContent({
  * adds or removes a favorite. A choice closes the sheet.
  */
 export function ModelPickerSheet({
-  title = "Model",
   runnerId,
   visible,
   runtimes,
   selection,
-  favorites,
+  favoriteState,
   disabled = false,
   onChoose,
   onClose,
 }: {
-  title?: string;
   runnerId: string | null;
   visible: boolean;
   /** One runtime shows its models without a choice of runtime. */
   runtimes: readonly ModelPickerRuntime[];
   selection: AgentModelSelection | null;
-  favorites: readonly AgentModelFavorite[] | null;
+  /** The stars of the models and how they save. */
+  favoriteState: ModelPickerFavoriteState;
   /** True while a choice cannot apply, such as while the host connection is down. */
   disabled?: boolean | undefined;
-  /** Without it, the sheet edits the favorites: a row does the same as its star. */
-  onChoose?: ((value: ModelPickerValue) => void) | undefined;
+  onChoose: (value: ModelPickerValue) => void;
   onClose: () => void;
 }): ReactElement {
   const runtimesPending = useAreRuntimesPending(runnerId);
-  const picker = useModelPicker({ visible, runtimes, selection, favorites });
+  const picker = useModelPicker({
+    visible,
+    runtimes,
+    selection,
+    favorites: favoriteState.favorites,
+  });
   const choose = useCallback(
     (value: ModelPickerValue) => {
-      onChoose?.(value);
+      onChoose(value);
       onClose();
     },
     [onChoose, onClose],
@@ -273,7 +273,7 @@ export function ModelPickerSheet({
   return (
     <InPlaceSheet
       visible={visible}
-      title={title}
+      title="Model"
       onClose={onClose}
       scrolls={false}
       padded={false}
@@ -289,10 +289,10 @@ export function ModelPickerSheet({
         )
       ) : (
         <ModelPickerContent
-          runnerId={runnerId}
+          favoriteState={favoriteState}
           picker={picker}
           disabled={disabled}
-          onChoose={onChoose && choose}
+          onChoose={choose}
         />
       )}
     </InPlaceSheet>

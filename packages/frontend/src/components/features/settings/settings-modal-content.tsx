@@ -2,6 +2,7 @@ import { runnerNotice } from "@openducktor/frontend-core/queries/runners";
 import { RunnerProblem } from "@/components/features/runners/runner-problem";
 import { SettingsMachine } from "./settings-machine";
 import { RUNTIMES_PANE_CLASS_NAME, SettingsRuntimesLayout } from "./settings-runtimes-layout";
+import { SettingsModelsSection } from "./models/settings-models-section";
 import { SettingsRunnersSection } from "./settings-runners-section";
 import { SettingsKeyboardShortcutsSection } from "./settings-keyboard-shortcuts-section";
 import { globalPromptLayersOf } from "@openducktor/workflows";
@@ -110,6 +111,7 @@ export function SettingsModalContent({
       />
     );
   }
+  if (section === "models") return <SettingsModelsSection workspaces={controller.workspaces} />;
   if (section === "keyboard-shortcuts")
     return <SettingsKeyboardShortcutsSection disabled={isInteractionDisabled} />;
   if (section === "general") {
@@ -156,7 +158,6 @@ export function SettingsModalContent({
           <AgentRuntimesSection
             agentRuntimes={snapshotDraft?.agentRuntimes ?? null}
             runtimeProfiles={controller.runtimeProfiles}
-            modelSelection={controller.modelSelection}
             runtimeDefinitions={runtimeDefinitions}
             isLoadingRuntimeDefinitions={isLoadingRuntimeDefinitions}
             runtimeDefinitionsError={runtimeDefinitionsError}

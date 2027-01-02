@@ -733,12 +733,6 @@ describe("AgentRuntimesSection", () => {
     const renderWithProfiles = (focus = false) =>
       createSection(DEFAULT_AGENT_RUNTIMES, {
         runtimeProfiles: buildSlice(),
-        modelSelection: {
-          resources: [],
-          hasCheckout: true,
-          snapshot: { workspaces: {} },
-          workspaces: [],
-        },
         focusRequest: focus ? { kind: "runtime-executable", runtimeKind: "claude" } : null,
         runtimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR],
       });
@@ -757,7 +751,7 @@ describe("AgentRuntimesSection", () => {
         "/tmp/claude-work",
       );
 
-      expect(screen.getByRole("region", { name: "Models" })).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Models" })).toBeNull();
       expect(screen.getByRole("button", { name: "Add Claude profile" })).toBeTruthy();
       renderer.rerender(renderWithProfiles(true));
       expect(document.activeElement === screen.getByLabelText("Executable path")).toBe(true);
