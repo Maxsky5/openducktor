@@ -151,10 +151,6 @@ test.each([
       bridge: {
         browser: { surface: "frame", frames: null },
         portForwards: {
-          preview: async (_tabId, { url }) => {
-            visits.push("device " + url);
-            throw new Error("Tunnel closed");
-          },
           open: async () => {
             throw new Error("Unexpected system browser");
           },
@@ -163,6 +159,10 @@ test.each([
         },
         devicePages: {
           subscribe: () => () => {},
+          open: async (_tabId, { url }) => {
+            visits.push("device " + url);
+            throw new Error("Tunnel closed");
+          },
           navigate: async () => {},
           close: async () => {},
           view: createElectronBrowserBridgeFixture(),

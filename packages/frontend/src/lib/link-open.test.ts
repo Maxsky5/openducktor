@@ -171,24 +171,17 @@ describe("link open", () => {
   });
 });
 
-test("a loopback link of another runner leaves the choice of its page to the browser tabs of the panel", async () => {
+test("a loopback link of another runner opens in a browser tab, or says why it cannot", async () => {
   const address = "http://localhost:3000/";
-  const previewed: string[] = [];
   const source = {
     runnerId: "A",
     workspaceId: "repo",
     forward: true,
     systemReason: null,
     openSystem: openExternalUrl,
-    preview: async (_tabId: string, url: string) => {
-      previewed.push(url);
-    },
   };
   const panel = target();
   const unregister = registerInAppLinkTarget({ ...panel.value, source });
-  await expect(
-    openLink(address, "app", openExternalUrl, { ...source, runnerId: "B" }),
-  ).rejects.toThrow("same workspace");
   await openLink(address, "app", openExternalUrl, source);
   expect(panel.opened).toEqual([address]);
 
@@ -199,6 +192,5 @@ test("a loopback link of another runner leaves the choice of its page to the bro
     "Tab limit reached",
   );
   expect(full.opened).toEqual([]);
-  expect(previewed).toEqual([]);
   expect(systemOpened).toEqual([]);
 });

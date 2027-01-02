@@ -80,14 +80,12 @@ export const useBrowserPanelModel = (
   );
 
   return useMemo(() => {
-    if (!owner || !runtime || !snapshot || !ownerKey) return null;
+    if (!owner || !runner || !runtime || !snapshot || !ownerKey) return null;
     const { openingTabs, closingTabs, requests, store } = runtime;
     /** This computer renders the page, so it needs no browser and no video on the runner. */
     const openOnDevice = async (tabId: string, url: string) => {
-      const preview = source?.preview;
-      if (!preview || !deviceTabs) throw new Error("Reconnect to the runner to open this page.");
-      const { runnerId } = runtime;
-      await deviceTabs.open({ tabId, runnerId, owner, url }, () => preview(tabId, url));
+      if (!deviceTabs || blocked) throw new Error(blocked ?? "This app cannot show this page.");
+      await deviceTabs.open(tabId, owner, runner, url);
       openingTabs.remove(ownerKey, tabId);
     };
     const openOnRunner = async (tabId: string, address: string | null) => {
@@ -102,18 +100,21 @@ export const useBrowserPanelModel = (
       }
     };
     const openTab = async (tabId: string, address: string | null) => {
-      if (!source?.preview) return openOnRunner(tabId, address);
+      if (!deviceTabs || runtime.surface !== "live") return openOnRunner(tabId, address);
       if (address === null) return openingTabs.add(ownerKey, tabId, true);
       const local = loopbackLink(address);
       return local ? openOnDevice(tabId, local) : openOnRunner(tabId, address);
     };
     const closeTab = async (tabId: string) => {
-      if (devicePages.has(tabId)) await deviceTabs?.close(tabId);
+      if (deviceTabs?.tabs().has(tabId)) {
+        // The launcher of a tab stays until its page opened.
+        openingTabs.remove(ownerKey, tabId);
+        return deviceTabs.close(tabId);
+      }
       if (openingTabs.choosing(tabId)) {
         openingTabs.remove(ownerKey, tabId);
         return;
       }
-      if (devicePages.has(tabId)) return;
       closingTabs.add(tabId);
       try {
         await requests.close(tabId);
@@ -144,7 +145,7 @@ export const useBrowserPanelModel = (
         </BrowserRuntimeScope>
       ),
       tabs,
-      isSynced: !!runner && snapshot.status === "ready" && engine !== null,
+      isSynced: snapshot.status === "ready" && engine !== null,
       startBlockedReason:
         blocked ?? browserStartBlockedReason(snapshot, tabs.length, runtime.surface),
       openingTabIds,
@@ -162,7 +163,6 @@ export const useBrowserPanelModel = (
   }, [
     source,
     deviceTabs,
-    devicePages,
     ownerKey,
     runner,
     blocked,

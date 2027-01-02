@@ -20,8 +20,6 @@ export type BrowserLinkSource = {
   workspaceId: string;
   systemReason: string | null;
   forward: boolean;
-  /** Renders a loopback page of the runner on this computer, in the tab with this ID. */
-  preview?: ((tabId: string, url: string) => Promise<void>) | undefined;
   openSystem(url: string, open: (href: string) => Promise<void>): Promise<void>;
 };
 
@@ -45,9 +43,7 @@ export function browserLinkSource(
     runnerName: runner.displayName,
     url,
   });
-  const preview = !own && !systemReason && forwards?.preview;
   return {
-    preview: preview ? (tabId, url) => preview(tabId, input(url)) : undefined,
     runnerId: runner.runnerId,
     workspaceId,
     systemReason,

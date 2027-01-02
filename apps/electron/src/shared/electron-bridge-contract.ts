@@ -44,6 +44,8 @@ export const devicePreviewEventSchema = z.strictObject({
   tabId: browserTabIdSchema,
   /** Null when the page ended. */
   page: devicePageSchema.nullable(),
+  /** The first event of a page that another page opened. */
+  openerTabId: browserTabIdSchema.optional(),
 });
 export type DevicePreviewEvent = z.infer<typeof devicePreviewEventSchema>;
 export const ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL = "openducktor:host-channel:endpoint";

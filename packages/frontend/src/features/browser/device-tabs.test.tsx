@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 import {
+  BROWSER_TAB_LIMIT,
   type BrowserNavigation,
+  type BrowserTabOwner,
   type DevicePage,
   REMOTE_BROWSER_CAPABILITY,
   type RunnerSummary,
+  type WorkspaceSession,
 } from "@openducktor/contracts";
 import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runner-keys";
 import { testRunnersList } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -19,6 +22,18 @@ import {
   createBrowserTabSummaryFixture,
   createElectronBrowserBridgeFixture,
 } from "@/test-utils/session-panel-fixtures";
+import {
+  browserEntryId,
+  browserTabEntry,
+  useSessionPanelLayoutStore,
+} from "@/features/session-panels";
+import type { SessionPanelLayoutStore } from "@/features/session-panels";
+import type { DevicePageEvent } from "@/lib/shell-bridge";
+import { workspaceSessionQueryKeys } from "@openducktor/frontend-core/queries/workspace-sessions";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
+import { DeviceTabCoordinator } from "./device-tab-coordinator";
+import { useDeviceTabs } from "./device-tabs";
+import { browserTabPanelOwner } from "./browser-tab-placement";
 import { BrowserLayer } from "./browser-layer";
 import { BrowserRuntimeProvider } from "./browser-runtime";
 import { useBrowserPanelModel } from "./use-browser-panel-model";
@@ -27,20 +42,23 @@ const TAB_ID = browserTabIdFixture(1);
 const DEV_URL = "http://localhost:3000/home";
 
 /** One panel of a desktop window that shows the work of another runner. */
-const renderPanel = async () => {
+const renderPanel = async (
+  owner: BrowserTabOwner = { kind: "task", workspaceId: "workspace-1", taskId: "task-1" },
+) => {
   const list = testRunnersList();
   const runner = list.runners[0]!;
   runner.capabilities.push(REMOTE_BROWSER_CAPABILITY);
   runner.kind = "remote";
-  const { owner } = createBrowserTabSummaryFixture({});
+  const archived: WorkspaceSession[] = [];
   const calls: string[] = [];
   const pageStarts = Promise.withResolvers<void>();
   const navigations: BrowserNavigation[] = [];
   const surfaces: { tabId: string; visible: boolean }[] = [];
-  let emit: (event: { tabId: string; page: DevicePage | null }) => void = () => {};
+  let emit: (event: DevicePageEvent) => void = () => {};
   const connection = createTestClientConnection({
     host: createTestHostConnection({
       client: {
+        workspaceSessionListArchived: async () => archived,
         browserTabsList: async () => ({ tabs: [] }),
         browserStateRead: async () => ({ kind: "ready", engine: "chrome_for_testing" }),
         browserTabOpen: async ({ address }) => {
@@ -55,10 +73,6 @@ const renderPanel = async () => {
     bridge: {
       browser: { surface: "frame", frames: null },
       portForwards: {
-        preview: async (tabId, { url }) => {
-          calls.push(`device ${tabId} ${url}`);
-          await pageStarts.promise;
-        },
         open: async () => {
           throw new Error("Unexpected system browser");
         },
@@ -69,6 +83,10 @@ const renderPanel = async () => {
         subscribe: (listener) => {
           emit = listener;
           return () => {};
+        },
+        open: async (tabId, { url }) => {
+          calls.push(`device ${tabId} ${url}`);
+          await pageStarts.promise;
         },
         navigate: async (_tabId, navigation) => {
           navigations.push(navigation);
@@ -96,10 +114,17 @@ const renderPanel = async () => {
       addressFocusRequest: 0,
     });
   }
+  let layouts: SessionPanelLayoutStore | null = null;
+  function Coordinator() {
+    layouts = useSessionPanelLayoutStore();
+    const deviceTabs = useDeviceTabs();
+    return deviceTabs && <DeviceTabCoordinator deviceTabs={deviceTabs} />;
+  }
   const view = render(
     withShellPlatform(
       <QueryProvider connection={connection}>
         <BrowserRuntimeProvider>
+          <Coordinator />
           <Panel />
           <BrowserLayer />
         </BrowserRuntimeProvider>
@@ -121,7 +146,18 @@ const renderPanel = async () => {
       next.runners[0]!.status = status;
       act(() => void connection.queryClient.setQueryData(runnerQueryKeys.list, next));
     },
+    layouts: () => layouts!,
     emit: (page: DevicePage | null) => act(() => emit({ tabId: TAB_ID, page })),
+    /** The page of `TAB_ID` opens another page. */
+    emitPopup: (tabId: string, url: string) =>
+      act(() => emit({ tabId, page: page({ url }), openerTabId: TAB_ID })),
+    archive: (session: WorkspaceSession) =>
+      act(() =>
+        connection.queryClient.setQueryData(
+          workspaceSessionQueryKeys.list(owner.workspaceId, true),
+          [session],
+        ),
+      ),
   };
 };
 
@@ -190,4 +226,54 @@ test("a site link stays on the runner, and closing a device tab ends its page", 
       "runner https://example.com/",
     ]),
   );
+});
+
+test("a page that opens another page gets a tab after its own tab, up to the tab limit", async () => {
+  const { calls, startPage, model, layouts, emitPopup } = await renderPanel();
+  startPage();
+  await act(() => model().openTab(TAB_ID, DEV_URL));
+  const { owner } = model().tabs[0]!;
+  const panelOwner = browserTabPanelOwner(owner);
+  act(() =>
+    layouts().update(panelOwner, (layout) => ({
+      ...layout,
+      panels: { ...layout.panels, right: [browserTabEntry(TAB_ID)] },
+    })),
+  );
+
+  emitPopup(browserTabIdFixture(2), "https://example.com/");
+  expect(model().tabs[1]).toMatchObject({
+    tabId: browserTabIdFixture(2),
+    owner,
+    openerTabId: TAB_ID,
+    url: "https://example.com/",
+  });
+  expect(
+    layouts()
+      .read(panelOwner)
+      .panels.right.map((entry) => entry.id),
+  ).toEqual([TAB_ID, browserTabIdFixture(2)].map(browserEntryId));
+
+  for (let id = 3; id <= BROWSER_TAB_LIMIT + 1; id += 1)
+    emitPopup(browserTabIdFixture(id), DEV_URL);
+  expect(model().tabs).toHaveLength(BROWSER_TAB_LIMIT);
+  expect(calls.at(-1)).toBe(`close ${browserTabIdFixture(BROWSER_TAB_LIMIT + 1)}`);
+});
+
+test("archiving a session ends its device pages and keeps the pages of other sessions", async () => {
+  const session = workspaceSessionRecord("session-1");
+  const { calls, startPage, model, archive } = await renderPanel({
+    kind: "workspace_session",
+    workspaceId: "workspace-1",
+    sessionId: session.id,
+  });
+  startPage();
+  await act(() => model().openTab(TAB_ID, DEV_URL));
+
+  archive({ ...session, id: "another-session", archivedAt: 1 });
+  await act(async () => {});
+  expect(model().tabs).toHaveLength(1);
+  archive({ ...session, archivedAt: 1 });
+  await waitFor(() => expect(model().tabs).toEqual([]));
+  expect(calls.at(-1)).toBe(`close ${TAB_ID}`);
 });

@@ -29,6 +29,7 @@ import { BrowserToolbar } from "./components/browser-toolbar";
 import { BrowserDownloadsMenu } from "./components/browser-downloads-menu";
 import { BrowserTabPromptBars, BrowserTabPromptOverlays } from "./browser-tab-prompts";
 import { AnnotationListContent } from "./browser-tab-annotations";
+import { useDeviceTabs } from "./device-tabs";
 import { showsBrowserNewTab, useNewTabPage } from "./use-new-tab-page";
 import type { BrowserTabContentProps } from "./browser-tab-content";
 import {
@@ -80,7 +81,7 @@ export function LiveTabContent({
   const { openExternalUrl, resolveMediaSource } = useShellPlatform();
   /** Opens a dev page in a new tab that this computer renders. */
   const preview =
-    source?.preview && ((url: string) => openLink(url, "app", openExternalUrl, source));
+    useDeviceTabs() && ((url: string) => openLink(url, "app", openExternalUrl, source));
   const openExternal = useOpenExternalPage(tab, source);
   const { blocked, showing, navigate, replacement, status, restart, view } = useLivePage(
     tab,
@@ -202,7 +203,7 @@ export function LiveTabContent({
 function useLivePage(
   tab: BrowserTabSummary,
   isShown: boolean,
-  preview: ((url: string) => Promise<void>) | undefined,
+  preview: ((url: string) => Promise<void>) | null,
 ) {
   const host = useHostConnection();
   const runtime = useBrowserRuntime();

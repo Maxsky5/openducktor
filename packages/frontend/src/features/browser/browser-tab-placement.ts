@@ -15,6 +15,16 @@ export const browserTabPanelOwner = (owner: BrowserTabOwner): SessionPanelOwner 
     ? { kind: "task", workspaceId: owner.workspaceId, taskId: owner.taskId }
     : { kind: "chat", workspaceId: owner.workspaceId, sessionId: owner.sessionId };
 
+/** The browser tab owner of a session panel layout. */
+export const panelBrowserTabOwner = (owner: SessionPanelOwner): BrowserTabOwner =>
+  owner.kind === "task"
+    ? { kind: "task", workspaceId: owner.workspaceId, taskId: owner.taskId }
+    : {
+        kind: "workspace_session",
+        workspaceId: owner.workspaceId,
+        sessionId: owner.sessionId,
+      };
+
 /**
  * Places a new host tab in the layout of its owner, whether the page of the owner shows or not.
  * A new popup goes right after its opener. A panel popup takes each selection of its opener, so

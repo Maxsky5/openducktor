@@ -8,6 +8,7 @@ import type {
   BrowserFrameSource,
   BrowserNavigation,
   DevicePage,
+  PortForwardInput,
 } from "@openducktor/contracts";
 import { createHostClient } from "@openducktor/host-client";
 import type { HostConnection } from "@openducktor/frontend-core/connection/host-connection";
@@ -81,13 +82,22 @@ export type ElectronPageViewBridge = Pick<
   "setSurface" | "setPan" | "subscribePan" | "zoomFactor" | "focusPage" | "capturePage"
 >;
 
+export type DevicePageEvent = {
+  tabId: string;
+  /** The new state of the page, or null when the page ended. */
+  page: DevicePage | null;
+  /** The first event of a page that another page opened. */
+  openerTabId?: string | undefined;
+};
+
 /**
- * The pages of other runners that the desktop app renders on this computer. `portForwards.preview`
- * opens one. The host does not know these pages.
+ * The pages of other runners that the desktop app renders on this computer. The host does not know
+ * these pages.
  */
 export type DevicePagesBridge = {
-  /** Reports each change of a page, and null when the page ended. */
-  subscribe(listener: (event: { tabId: string; page: DevicePage | null }) => void): () => void;
+  subscribe(listener: (event: DevicePageEvent) => void): () => void;
+  /** Opens a loopback page of the runner through a tunnel. */
+  open(tabId: string, input: PortForwardInput): Promise<void>;
   navigate(tabId: string, navigation: BrowserNavigation): Promise<void>;
   close(tabId: string): Promise<void>;
   view: ElectronPageViewBridge;

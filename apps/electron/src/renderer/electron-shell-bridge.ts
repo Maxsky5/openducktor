@@ -104,6 +104,7 @@ const createDevicePagesBridge = (
   electronApi: OpenDucktorElectronApi,
 ): NonNullable<ShellBridge["devicePages"]> => ({
   subscribe: (listener) => electronApi.subscribeDevicePreviews(listener),
+  open: (tabId, input) => electronApi.devicePreview({ type: "open", tabId, input }),
   navigate: (tabId, navigation) =>
     electronApi.devicePreview({ type: "navigate", tabId, navigation }),
   close: (tabId) => electronApi.devicePreview({ type: "close", tabId }),
@@ -121,10 +122,7 @@ export const createElectronShellBridge = (): ShellBridge => {
 
   return {
     ...hostConnection,
-    portForwards: {
-      ...portForwardBridge(electronApi.forwardPort),
-      preview: (tabId, input) => electronApi.devicePreview({ type: "open", tabId, input }),
-    },
+    portForwards: portForwardBridge(electronApi.forwardPort),
     devicePages: createDevicePagesBridge(electronApi),
     remoteAccess: { ...electronApi.remoteAccess, subscribeState: observeRemoteAccess },
     getArtifactPreviewEnvironment: () => electronApi.getArtifactPreviewEnvironment(),
