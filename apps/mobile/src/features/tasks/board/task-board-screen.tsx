@@ -4,6 +4,7 @@ import {
   type ResolvedTaskCard as TaskCardData,
   type WorkflowRoleId as AgentRole,
 } from "@openducktor/workflows";
+import { hasTaskBoard } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { type NativeStackNavigationOptions, Stack, useRouter } from "expo-router";
 import { type ReactElement, useCallback, useMemo, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
@@ -126,16 +127,18 @@ function BoardHeaderTitle(): ReactElement {
   return <WorkspaceHeaderTitle />;
 }
 
-/** The Tasks tab: the board of the selected workspace. */
+/** The Tasks tab: the board of the selected workspace. The tab stays hidden for No project. */
 export function TaskBoardScreen(): ReactElement {
   const search = useHeaderSearch();
   return (
     <Screen background="grouped">
       <Stack.Screen options={{ title: "Tasks", headerTitle: BoardHeaderTitle }} />
       <SelectedWorkspaceGate>
-        {(workspace) => (
-          <TaskBoardContent key={workspace.workspaceId} workspace={workspace} search={search} />
-        )}
+        {(workspace) =>
+          hasTaskBoard(workspace) ? (
+            <TaskBoardContent key={workspace.workspaceId} workspace={workspace} search={search} />
+          ) : null
+        }
       </SelectedWorkspaceGate>
     </Screen>
   );

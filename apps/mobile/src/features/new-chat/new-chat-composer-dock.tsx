@@ -18,11 +18,11 @@ import { Text } from "@/ui/text";
 import type { NewChatDraftController } from "./use-new-chat-draft-controller";
 
 export function NewChatHeroView({
-  workspaceName,
+  title,
   preSaveError,
   hostValidationError,
 }: {
-  workspaceName: string;
+  title: string;
   preSaveError: Error | null;
   hostValidationError: ReturnType<typeof workspaceSessionValidationError>;
 }): ReactElement {
@@ -38,7 +38,7 @@ export function NewChatHeroView({
           <Icon name="message-circle-plus" size={24} color="secondaryLabel" />
         </View>
         <Text variant="title3" style={styles.heroTitle}>
-          Start a new session in {workspaceName}
+          {title}
         </Text>
         {preSaveError && !hostValidationError ? (
           <Callout

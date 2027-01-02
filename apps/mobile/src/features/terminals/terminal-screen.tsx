@@ -6,7 +6,7 @@ import { type ReactElement, useCallback, useMemo } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { WorkHeaderTitle } from "@/features/work-owner/work-header-title";
-import type { CheckedOutWorkOwner } from "@/features/work-owner/work-owner-context";
+import type { ReadableWorkOwner } from "@/features/work-owner/work-owner-context";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { toWorkOwnerParams } from "@/features/work-owner/work-owner-params";
 import {
@@ -31,7 +31,7 @@ export function TerminalScreen(): ReactElement {
   const id = Array.isArray(tabId) ? tabId[0] : tabId;
   const routeContext = useTerminalRouteContext(params);
   return (
-    <WorkOwnerScreen title="Terminal" diffs={false} needsCheckout>
+    <WorkOwnerScreen title="Terminal" diffs={false} needs="folder">
       {(owner) =>
         id ? (
           <TerminalContent owner={owner} routeContext={routeContext} tabId={id} />
@@ -52,7 +52,7 @@ function TerminalContent({
   routeContext,
   tabId,
 }: {
-  owner: CheckedOutWorkOwner;
+  owner: ReadableWorkOwner;
   routeContext: TerminalRouteContext;
   tabId: string;
 }): ReactElement {

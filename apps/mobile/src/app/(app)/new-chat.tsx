@@ -1,4 +1,5 @@
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { useSessionWorkspaceChoices } from "@openducktor/frontend-core/workspaces/use-no-project";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactElement, useEffect } from "react";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
@@ -18,7 +19,9 @@ export default function NewChatRoute(): ReactElement {
   const workspaceId = routeParam(params["workspaceId"]);
   const routeDraftId = routeParam(params["draftId"]);
   const startupAttemptId = routeParam(params["startupAttemptId"]);
-  const workspace = workspaces.find((entry) => entry.workspaceId === workspaceId) ?? null;
+  // No project can have a draft before the host lists it.
+  const choices = useSessionWorkspaceChoices(workspaces);
+  const workspace = choices.find((entry) => entry.workspaceId === workspaceId) ?? null;
 
   useEffect(() => {
     if (!workspace || routeDraftId || startupAttemptId) return;

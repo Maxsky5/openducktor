@@ -998,7 +998,9 @@ describe("sessionsScreenState", () => {
   });
 
   test("asks for a workspace, then for a first session", () => {
-    expect(state({ workspaceCount: 0 })).toBe("no_workspace");
+    expect(state({ workspaceCount: 0, model: model({}) })).toBe("no_workspace");
+    // The draft of an unused No project shows without an open workspace.
+    expect(state({ workspaceCount: 0 })).toBe("list");
     expect(state({ model: model({}) })).toBe("no_sessions");
   });
 });

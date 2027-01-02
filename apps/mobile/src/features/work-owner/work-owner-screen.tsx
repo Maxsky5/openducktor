@@ -6,9 +6,10 @@ import { RunnerProblem } from "@/features/runners/runner-problem";
 import { Screen } from "@/ui/screen";
 import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
 import { useWorkOwnerRef } from "./use-work-owner-ref";
-import { hasWorkspaceCheckout } from "./work-owner-model";
+import { hasReadableFolder, hasWorkspaceCheckout } from "./work-owner-model";
 import {
   type CheckedOutWorkOwner,
+  type ReadableWorkOwner,
   type UnresolvedOwnerState,
   type WorkOwner,
   WorkOwnerProvider,
@@ -31,10 +32,15 @@ type WorkOwnerScreenBaseProps = {
 
 export type WorkOwnerScreenProps = WorkOwnerScreenBaseProps &
   (
-    | { needsCheckout?: false; children: (owner: WorkOwner) => ReactNode }
+    | { needs?: undefined; children: (owner: WorkOwner) => ReactNode }
     | {
-        /** The views read the repository folder. Without it, the screen shows why. */
-        needsCheckout: true;
+        /** The views read the folder of the owner. Without it, the screen shows why. */
+        needs: "folder";
+        children: (owner: ReadableWorkOwner) => ReactNode;
+      }
+    | {
+        /** The views read Git in the folder, so No project cannot show them. */
+        needs: "repository";
         children: (owner: CheckedOutWorkOwner) => ReactNode;
       }
   );
@@ -63,26 +69,37 @@ export function WorkOwnerScreen(props: WorkOwnerScreenProps): ReactElement {
   return (
     <WorkOwnerProvider ownerRef={ownerRef} diffs={diffs}>
       <WorkOwnerStates title={title} background={background} skeleton={skeleton}>
-        {props.needsCheckout ? checkedOutContent(props) : props.children}
+        {ownerContent(props)}
       </WorkOwnerStates>
     </WorkOwnerProvider>
   );
 }
 
-const checkedOutContent =
-  ({
-    title,
-    skeleton,
-    children,
-  }: Extract<WorkOwnerScreenProps, { needsCheckout: true }>): OwnerContent =>
-  (owner) => {
-    if (hasWorkspaceCheckout(owner)) return children(owner);
+const ownerContent = (props: WorkOwnerScreenProps): OwnerContent => {
+  if (!props.needs) return props.children;
+  const { title, skeleton } = props;
+  return (owner) => {
+    if (!hasReadableFolder(owner)) {
+      return (
+        owner.checkoutState && (
+          <UnresolvedOwner title={title} skeleton={skeleton} state={owner.checkoutState} />
+        )
+      );
+    }
+    if (props.needs === "folder") return props.children(owner);
+    if (hasWorkspaceCheckout(owner)) return props.children(owner);
     return (
-      owner.checkoutState && (
-        <UnresolvedOwner title={title} skeleton={skeleton} state={owner.checkoutState} />
-      )
+      <>
+        <Stack.Screen options={{ title }} />
+        <EmptyState
+          icon="folder-x"
+          title="No Repository"
+          message="This session works without a repository, so it has no changes to show."
+        />
+      </>
     );
   };
+};
 
 function UnresolvedOwner({
   title,

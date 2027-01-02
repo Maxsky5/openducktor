@@ -12,7 +12,7 @@ import type { RuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtim
 import type { useRuntimeTranscriptSessionHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-session-history";
 import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { WorkspaceAccessRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { createContext, type PropsWithChildren, type ReactElement, use, useMemo } from "react";
 import type { WorkOwnerParams } from "@/navigation/routes";
 
@@ -26,8 +26,8 @@ export type SessionOwner =
 export type SessionTarget = {
   workspace: WorkspaceRecord;
   worktreeUnavailable?: SessionWorktreeIssue;
-  /** The checkout of the workspace, or null when the workspace has no repository folder. */
-  checkout: WorkspaceCheckoutRef | null;
+  /** The workspace on the runner of the session, or null while the runner cannot work for it. */
+  checkout: WorkspaceAccessRef | null;
   /** A stable identity object. Pass it to store hooks as it is. */
   identity: AgentSessionIdentity;
   runtimeProfileId?: RuntimeProfileId | undefined;

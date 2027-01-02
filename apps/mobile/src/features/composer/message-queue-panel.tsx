@@ -106,8 +106,8 @@ export function MessageQueuePanel({
   /** The attachment pickers that an edit of a queued message offers. */
   pickers: AttachmentPickers;
   attachmentSupport: AgentModelAttachmentSupport | undefined;
-  /** Where `#` finds pull requests in an edit of a queued message. */
-  pullRequestSource: PullRequestPickerSource;
+  /** Where `#` finds pull requests in an edit of a queued message. Null for No project. */
+  pullRequestSource: PullRequestPickerSource | null;
 }): ReactElement | null {
   const { queue, onAction, onSaveEdit } = model;
   const { running, failures, run } = useQueueActions();

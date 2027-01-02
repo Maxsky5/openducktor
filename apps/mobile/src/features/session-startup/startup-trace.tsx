@@ -1,3 +1,4 @@
+import { workspaceIdLabel } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
   startupActiveStep,
@@ -203,7 +204,8 @@ function StartupTraceHeader({
   const phaseIcon: IconName = readyWithWarnings ? "triangle-alert" : PHASE_ICONS[phase];
   const phaseTone: ToastTone = readyWithWarnings ? "warning" : PHASE_TONES[phase];
   const phaseLabel = startupTitle(attempt);
-  const workspace = attempt.origin.workspaceId.split(/[\\/]/).filter(Boolean).at(-1);
+  const workspaceName = workspaceIdLabel(attempt.origin);
+  const workspace = workspaceName.split(/[\\/]/).filter(Boolean).at(-1);
   const scope = attempt.origin.scope.kind === "task" ? ` · ${attempt.origin.scope.taskId}` : "";
   return (
     <>
@@ -231,7 +233,7 @@ function StartupTraceHeader({
       </View>
       <ToastSubtitle
         origin={activeStep ?? `${workspace}${scope}`}
-        accessibilityOrigin={activeStep ?? `${attempt.origin.workspaceId}${scope}`}
+        accessibilityOrigin={activeStep ?? `${workspaceName}${scope}`}
       />
     </>
   );

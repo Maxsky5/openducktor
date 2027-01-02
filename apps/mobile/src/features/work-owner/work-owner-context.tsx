@@ -38,8 +38,14 @@ import {
 } from "@openducktor/frontend-core/queries/workspace";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
-import { useSelectedCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
-import { type WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import {
+  useSelectedCheckout,
+  useSelectedWorkspaceAccess,
+} from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import type {
+  WorkspaceAccessRef,
+  WorkspaceCheckoutRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRoute } from "expo-router";
 import {
@@ -108,10 +114,10 @@ export type WorkOwner = {
   key: string;
   workspace: WorkspaceRecord;
   /**
-   * The checkout of the workspace on the runner of the owner. A chat owner always has one. Views
-   * that read the folder show `checkoutState` without it.
+   * The workspace on the runner of the owner. A chat owner always has one. Views that read the
+   * folder show `checkoutState` without it. Git views need its repository folder too.
    */
-  checkout: WorkspaceCheckoutRef | null;
+  checkout: WorkspaceAccessRef | null;
   /** Why `checkout` is null: its runner still loads or cannot give the folder. */
   checkoutState: UnresolvedOwnerState | null;
   title: string;
@@ -123,6 +129,9 @@ export type WorkOwner = {
   feedback: WorkOwnerFeedbackTarget;
   git: WorkOwnerGit;
 };
+
+/** A work owner whose folder a view can read now: a checkout, or a session folder of No project. */
+export type ReadableWorkOwner = WorkOwner & { checkout: WorkspaceAccessRef };
 
 /** A work owner whose workspace has a repository folder on the host. */
 export type CheckedOutWorkOwner = WorkOwner & { checkout: WorkspaceCheckoutRef };
@@ -455,7 +464,7 @@ function ChatOwnerSource({
 }: PropsWithChildren<{ ownerRef: Extract<WorkOwnerRef, { kind: "chat" }>; diffs: boolean }>) {
   const { resolution, workspace, retry } = useChatOwnerResolution(ownerRef);
   const runner = useRunnerSelection(workspace, null, ownerRef.runnerId);
-  const checkout = useSelectedCheckout(workspace, runner);
+  const checkout = useSelectedWorkspaceAccess(workspace, runner);
   if (resolution.status !== "ready") {
     return <WorkOwnerContext value={toOwnerState(resolution, retry)}>{children}</WorkOwnerContext>;
   }
@@ -493,23 +502,25 @@ function ChatGitSource({
   ownerRef: Extract<WorkOwnerRef, { kind: "chat" }>;
   diffs: boolean;
   workspace: WorkspaceRecord;
-  checkout: WorkspaceCheckoutRef;
+  checkout: WorkspaceAccessRef;
   record: WorkspaceSession;
   commentOwner: InlineCommentOwner;
   title: string;
 }>): ReactElement {
   const showsDiffs = useScreenInView() && diffs;
   const isRepositoryRoot = record.executionTarget.kind === "local_repo_root";
+  // The Git hooks read nothing for No project, which has no repository folder.
+  const repo = useMemo(() => ({ ...checkout, repoPath: checkout.repoPath ?? "" }), [checkout]);
   // The repository root uses the workspace checkout, as the desktop workspace branch does.
   const rootBranch = useQuery({
-    ...currentBranchQueryOptions(checkout),
+    ...currentBranchQueryOptions(repo),
     enabled: isRepositoryRoot,
   });
   const subject = { kind: "session" as const, record };
   const savedTarget = useSessionTarget(workspace.workspaceId, subject);
   const sessionGit = useWorkspaceSessionGit({
-    repo: checkout,
-    folder: sessionWorkFolder(subject, checkout.repoPath),
+    repo,
+    folder: sessionWorkFolder(subject, repo.repoPath),
     target: savedTarget,
     activeBranch: rootBranch.data ?? null,
     isSwitchingBranch: false,
@@ -518,7 +529,7 @@ function ChatGitSource({
   const { branch, workingDirectory } = sessionGit;
   const panel = useWorkspaceSessionGitPanel({
     isVisible: showsDiffs,
-    repo: checkout,
+    repo,
     sessionId: record.id,
     git: sessionGit,
     visibility: appStateVisibility,

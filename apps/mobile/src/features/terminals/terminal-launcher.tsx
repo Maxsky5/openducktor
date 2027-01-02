@@ -68,7 +68,7 @@ function LauncherCard({
 }
 
 /**
- * The start choices of a task or chat: a new shell, then each repository action, default first.
+ * The start choices of a task or chat: a new shell, then each workspace action, default first.
  * Each choice starts a terminal on the host. A blocked start shows its reason on every card.
  */
 export function TerminalLauncher({
@@ -107,7 +107,7 @@ export function TerminalLauncher({
       </View>
       {actions.length > 0 ? (
         <>
-          <SectionHeader title="Repository actions" />
+          <SectionHeader title="Actions" />
           <View style={styles.cards}>
             {actions.map((action) => (
               <LauncherCard
@@ -130,7 +130,7 @@ export function TerminalLauncher({
         </>
       ) : null}
       {split?.kind === "empty" ? (
-        <SectionFooter text="Add repository actions in the repository settings on the host." />
+        <SectionFooter text="Add actions in the workspace settings on the host." />
       ) : null}
       {actionsState?.kind === "blocked" ? (
         <View style={styles.notice}>
@@ -145,7 +145,7 @@ export function TerminalLauncher({
         <View style={styles.notice}>
           <Callout
             tone="warning"
-            title="Could not load repository actions"
+            title="Could not load the actions"
             message={errorMessage(repoConfig.error)}
           />
         </View>

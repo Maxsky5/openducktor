@@ -46,7 +46,7 @@ export function TerminalsScreen(): ReactElement {
     <WorkOwnerScreen
       title="Terminals"
       diffs={false}
-      needsCheckout
+      needs="folder"
       background="grouped"
       skeleton={<TerminalsSkeleton />}
     >
@@ -329,7 +329,7 @@ function NoTerminals(): ReactElement {
       <View style={styles.emptyCopy}>
         <Text weight="medium">No open terminals</Text>
         <Text variant="subhead" style={styles.emptyText}>
-          Start a shell or run a repository action. Terminals keep running on the host.
+          Start a shell or run an action. Terminals keep running on the host.
         </Text>
       </View>
     </View>

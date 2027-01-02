@@ -17,7 +17,8 @@ import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/us
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { useWorkspaceSessionClosing } from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
 import { AgentStudioWorkspaceScope } from "@openducktor/frontend-core/app-state/providers/agent-studio-state-provider";
-import { useSelectedCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { useSessionWorkspaceChoices } from "@openducktor/frontend-core/workspaces/use-no-project";
+import { useSelectedWorkspaceAccess } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
   useAgentSessionReadModelStateContext,
   useAgentSessionsContext,
@@ -156,9 +157,12 @@ export function SessionScreen({ params }: { params: RawRouteParams }): ReactElem
 function SessionWorkspaceGate({ route }: { route: SessionRoute }): ReactElement {
   const { workspaces, selectedWorkspace, selectWorkspace, isLoading, error, refreshWorkspaces } =
     useMobileWorkspaces();
-  const workspace = workspaces.find((entry) => entry.workspaceId === route.workspaceId) ?? null;
   const { workspaceId } = route;
-  const workspaceOpen = workspace !== null;
+  // The first session of No project can open before the app reads its workspace from the host.
+  const workspace =
+    useSessionWorkspaceChoices(workspaces).find((entry) => entry.workspaceId === workspaceId) ??
+    null;
+  const workspaceOpen = workspaces.some((entry) => entry.workspaceId === workspaceId);
   const navigation = useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList>>();
   useFocusEffect(
     useCallback(() => {
@@ -380,7 +384,7 @@ function SessionTargetResolver({
   if (!identity) throw new Error("The session route always names a session identity.");
   const { readOnly, transcriptScope } = route;
   const runner = useRunnerSelection(workspace, identity);
-  const checkout = useSelectedCheckout(workspace, runner);
+  const checkout = useSelectedWorkspaceAccess(workspace, runner);
   const { resolution, retry } = useSessionOwnerResolution({
     identity,
     readOnly,

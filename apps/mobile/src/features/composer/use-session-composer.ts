@@ -2,6 +2,7 @@ import { createScopedChatDraftPersistence } from "@openducktor/frontend-core/ses
 import { useStartedSessionNextModel } from "@openducktor/frontend-core/sessions/startup/use-chat-start";
 import { useCompactHeight, useFontScale } from "@/ui/window-metrics";
 import { useSessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { useSessionBackgroundTasks } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
 import { useSessionGoalRow } from "@openducktor/frontend-core/sessions/goals/use-agent-session-goal-row";
@@ -309,8 +310,11 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     : "default";
   const workspaceId = target.workspace.workspaceId;
   const taskId = target.owner.kind === "task" ? target.owner.taskId : undefined;
-  const pullRequestSource = useMemo<PullRequestPickerSource>(
-    () => ({ workspace: { workspaceId, targetRunnerId: target.identity.runnerId }, taskId }),
+  const pullRequestSource = useMemo<PullRequestPickerSource | null>(
+    () =>
+      hasRepository({ workspaceId })
+        ? { workspace: { workspaceId, targetRunnerId: target.identity.runnerId }, taskId }
+        : null,
     [taskId, workspaceId, target.identity.runnerId],
   );
   const policyModel: ComposerPolicyModel = {

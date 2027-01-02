@@ -1,5 +1,5 @@
 import { useModelFavorites } from "@/features/model-picker/use-model-favorites";
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { useWorkspaceAccess } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { RuntimeProfileId } from "@openducktor/contracts";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import {
@@ -32,7 +32,7 @@ import type {
 import { useLocalSearchParams } from "expo-router";
 import { type ReactElement, useCallback, useMemo, useState } from "react";
 import { useHandoffModelSelection } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
-import { type WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { type WorkspaceAccessRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { AgentStudioWorkspaceScope } from "@openducktor/frontend-core/app-state/providers/agent-studio-state-provider";
@@ -61,7 +61,7 @@ export function ComposerOptionsSheet(): ReactElement {
   const workspace = route.ok
     ? workspaces.find((entry) => entry.workspaceId === route.route.workspaceId)
     : undefined;
-  const checkout = useWorkspaceCheckout(workspace, route.ok ? route.route.identity.runnerId : null);
+  const checkout = useWorkspaceAccess(workspace, route.ok ? route.route.identity.runnerId : null);
   if (!route.ok) {
     return (
       <SheetScreen title={TITLE} closeLabel="Done" draggable>
@@ -131,7 +131,7 @@ function useSessionModelField({
   refreshCatalog,
   handleSelectModelPair,
 }: {
-  checkout: WorkspaceCheckoutRef | null;
+  checkout: WorkspaceAccessRef | null;
   identity: AgentSessionIdentity;
   runtimeProfileId: RuntimeProfileId | undefined;
   profiles: readonly RuntimeProfileDescriptorLike[];
@@ -201,7 +201,7 @@ function SessionOptions({
   readOnly,
 }: {
   workspaceId: string;
-  checkout: WorkspaceCheckoutRef | null;
+  checkout: WorkspaceAccessRef | null;
   identity: AgentSessionIdentity;
   readOnly: boolean;
 }): ReactElement {

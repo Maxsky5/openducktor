@@ -5,6 +5,8 @@ import {
   canArchiveWorkspaceSession,
   effectiveWorktreeRemoval,
   isWorktreeChat,
+  type SessionFolderArchivePlan,
+  sessionFolderArchivePlan,
   sharedWorktreeNotice,
   taskWorktreeNotice,
   type WorkspaceSessionArchivePreviewRead,
@@ -16,6 +18,8 @@ import {
 } from "@openducktor/frontend-core/workspace-sessions/workspace-session-archive-plan";
 
 export type ArchiveChatForm = {
+  /** The folder choice of a No project session, which replaces the worktree choice, or null. */
+  sessionFolder: SessionFolderArchivePlan | null;
   /** Only a chat in its own worktree offers to remove the worktree and its branch. */
   offersWorktreeRemoval: boolean;
   /** The removal that the archive does: off while other chats or tasks need the worktree. */
@@ -25,7 +29,7 @@ export type ArchiveChatForm = {
   /** Names the open tasks that keep the worktree, or null when no task needs it. */
   taskNotice: string | null;
   canArchive: boolean;
-  /** The confirm button reads as destructive while it deletes a worktree. */
+  /** The confirm button reads as destructive while it deletes a worktree or a session folder. */
   destructive: boolean;
   notice: WorktreeArchiveNotice;
   warnings: WorktreeArchiveWarning[];
@@ -34,19 +38,22 @@ export type ArchiveChatForm = {
 /** The archive sheet follows the desktop archive dialog rules. */
 export const archiveChatForm = ({
   record,
-  wantsWorktreeRemoval,
+  wantsRemoval,
   preview,
   isArchiving,
 }: {
   record: WorkspaceSession;
-  /** The switch choice. A worktree that other chats or tasks need stays anyway. */
-  wantsWorktreeRemoval: boolean;
+  /** The switch choice. A worktree or a session folder that other chats or tasks need stays anyway. */
+  wantsRemoval: boolean;
   preview: WorkspaceSessionArchivePreviewRead;
   isArchiving: boolean;
 }): ArchiveChatForm => {
   const offersWorktreeRemoval = isWorktreeChat(record);
-  const removeWorktree = effectiveWorktreeRemoval(wantsWorktreeRemoval, preview);
+  const removeWorktree = effectiveWorktreeRemoval(wantsRemoval, preview);
+  const sessionFolder = sessionFolderArchivePlan(record, wantsRemoval, preview);
+  const deletesSessionFolder = sessionFolder?.deletes ?? false;
   return {
+    sessionFolder,
     offersWorktreeRemoval,
     removeWorktree,
     sharedNotice: offersWorktreeRemoval ? sharedWorktreeNotice(preview) : null,
@@ -54,10 +61,11 @@ export const archiveChatForm = ({
     canArchive: canArchiveWorkspaceSession({
       record,
       removeWorktree,
+      deletesSessionFolder,
       preview,
       isArchiving,
     }),
-    destructive: offersWorktreeRemoval && removeWorktree,
+    destructive: deletesSessionFolder || (offersWorktreeRemoval && removeWorktree),
     notice: offersWorktreeRemoval
       ? worktreeArchiveNotice(removeWorktree, preview)
       : { kind: "keep", text: ARCHIVE_CHAT_TEXT.repositoryFilesStay },
@@ -72,18 +80,18 @@ export const archiveChatForm = ({
 export const archiveChatInput = ({
   workspace,
   record,
-  wantsWorktreeRemoval,
+  wantsRemoval,
   preview,
 }: {
   workspace: Pick<WorkspaceRecord, "workspaceId">;
   record: WorkspaceSession;
-  wantsWorktreeRemoval: boolean;
+  wantsRemoval: boolean;
   preview: WorkspaceSessionArchivePreviewRead;
 }): ArchiveWorkspaceSessionInput => {
   const removes =
     isWorktreeChat(record) &&
     !preview.isFetching &&
-    effectiveWorktreeRemoval(wantsWorktreeRemoval, preview);
+    effectiveWorktreeRemoval(wantsRemoval, preview);
   return {
     workspaceId: workspace.workspaceId,
     runnerId: record.runnerId,
@@ -91,5 +99,7 @@ export const archiveChatInput = ({
     confirmStop: true,
     removeWorktree: removes,
     worktreeConfirmation: worktreeArchiveConfirmation(record, removes, preview),
+    removeSessionFolder: sessionFolderArchivePlan(record, wantsRemoval, preview)
+      ?.removeSessionFolder,
   };
 };

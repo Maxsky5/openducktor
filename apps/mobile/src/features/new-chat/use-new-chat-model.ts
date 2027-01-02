@@ -17,7 +17,7 @@ type NewChatModelState =
   | { kind: "disabled"; message: string }
   /** No level has a Default Model and the user chose no model. */
   | { kind: "no_default" }
-  /** The repository settings, which hold the Default Model, did not load. */
+  /** The workspace settings, which hold the Default Model, did not load. */
   | { kind: "settings_failed"; message: string }
   /** The selected model is not in the catalog of its runtime. */
   | { kind: "not_in_catalog"; modelLabel: string; runtimeLabel: string }
@@ -38,9 +38,9 @@ type WorkspaceSessionCreateModel = ReturnType<typeof useWorkspaceSessionCreateMo
 type NewChatModelStateInput = {
   /** The model that the user chose, or the Default Model checked against its catalog. */
   selection: AgentModelSelection | null;
-  /** The Default Model that applies to the repository. */
+  /** The Default Model that applies to the workspace. */
   defaultSelection: AgentModelSelection | null;
-  /** The read of the repository settings, which hold the Default Model. */
+  /** The read of the workspace settings, which hold the Default Model. */
   repoSettings: RepoSettingsRead;
   /** The runtime of the selection, else of the Default Model. */
   runtimeKind: RuntimeKind | null;
@@ -106,9 +106,9 @@ const newChatModelError = (model: NewChatModelState): string | null => {
     case "disabled":
       return model.message;
     case "no_default":
-      return "No Default Model applies to this repository. Choose a model, or set a Default Model in Models on the Host tab.";
+      return "No Default Model applies to this workspace. Choose a model, or set a Default Model in Models on the Host tab.";
     case "settings_failed":
-      return `The repository settings did not load, so the Default Model is unknown. ${model.message} Choose a model or retry loading settings.`;
+      return `The workspace settings did not load, so the Default Model is unknown. ${model.message} Choose a model or retry loading settings.`;
     case "not_in_catalog":
       return `${model.modelLabel} is not in the ${model.runtimeLabel} model catalog. Choose another model.`;
     case "catalog_failed":

@@ -15,6 +15,7 @@ import {
 } from "@openducktor/frontend-core/sessions/composer/agent-chat-composer-policy";
 import { useAgentChatComposerDraftState } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-draft-state";
 import { useWorkspaceSessionDraftCore } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
+import { useSessionWorkspaceChoices } from "@openducktor/frontend-core/workspaces/use-no-project";
 import { useNavigation, useRouter } from "expo-router";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFeedbackStore } from "@/app-shell/app-services";
@@ -69,7 +70,7 @@ export function useNewChatDraftController({
   const connection = useClientConnection();
   const draftStore = connection.drafts.newWorkspaceSessions;
   const { feedback } = useFeedbackStore();
-  const { workspaces } = useMobileWorkspaces();
+  const workspaces = useSessionWorkspaceChoices(useMobileWorkspaces().workspaces);
   const runner = useWorkspaceDraftRunner(workspace, draft);
   const { choice, checkout, target } = runner;
   const gate = useCommandGate();
