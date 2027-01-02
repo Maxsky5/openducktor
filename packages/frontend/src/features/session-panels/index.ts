@@ -26,7 +26,7 @@ export { SessionPanelsRoot } from "./session-panels-root";
 export { SessionPanelFolderContext } from "./session-panel-folder";
 export { BulkCloseDialog } from "./bulk-close-dialog";
 export { useNarrowWindow } from "./use-narrow-window";
-export type { BrowserTabView } from "./use-session-panel-browser-tabs";
+export type { BrowserTabViewProps } from "./use-session-panel-browser-tabs";
 export { useSessionPanelLayoutPruning } from "./use-session-panel-layout-pruning";
 export {
   type SessionPanelBrowserModel,

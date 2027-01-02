@@ -96,6 +96,30 @@ describe("Electron browser engine pages", () => {
     expect(guest.debuggerAttachedAtLoad).toEqual([false, true]);
   });
 
+  test("places a local preview like a tab, and keeps it from the host and its CDP clients", async () => {
+    const harness = createEngineHarness();
+    harness.events.length = 0;
+    const spec = { tabId: TAB_ID, workspaceId: WORKSPACE_ID, partition: "preview-1" };
+    harness.engine.addPreview(spec);
+    const view = harness.view();
+
+    await Effect.runPromise(harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true)));
+    expect(harness.viewPort.placeOf(view)).toBe(MAIN_WINDOW_ID);
+    expect(await Effect.runPromise(harness.engine.capturePage(TAB_ID))).toStartWith("data:image/");
+    // The dialogs of the page stay native, because the host has no tab that could answer them.
+    expect(view.webContents.listenerCount("-run-dialog")).toBe(1);
+    expect(harness.engine.hasLiveTab(TAB_ID)).toBe(false);
+    const session = await Effect.runPromiseExit(Effect.scoped(harness.engine.openSession(TAB_ID)));
+    expect(Exit.isFailure(session)).toBe(true);
+
+    // A page that ends by itself frees its tab.
+    view.webContents.destroy();
+    harness.engine.addPreview(spec);
+    await Effect.runPromise(harness.engine.closeTab(TAB_ID));
+    expect(harness.page().destroyed).toBe(true);
+    expect(harness.events).toEqual([]);
+  });
+
   test("leaves an idle page that no panel shows detached, so it draws no frames", async () => {
     const harness = createEngineHarness();
     await createTab(harness);

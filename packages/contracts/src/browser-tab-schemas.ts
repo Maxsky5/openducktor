@@ -334,6 +334,17 @@ export const browserTabSummarySchema = z.strictObject({
 });
 export type BrowserTabSummary = z.infer<typeof browserTabSummarySchema>;
 
+/** What a client knows about a page that it renders itself for another runner. */
+export const devicePageSchema = browserTabSummarySchema.pick({
+  url: true,
+  title: true,
+  loading: true,
+  canGoBack: true,
+  canGoForward: true,
+  error: true,
+});
+export type DevicePage = z.infer<typeof devicePageSchema>;
+
 const browserNoticeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("scheme_refused"), scheme: nonBlankString }),
   z.strictObject({ kind: z.literal("popup_limit"), limit: z.number().int().positive() }),
@@ -468,7 +479,7 @@ export const browserTabFrameStateRequestSchema = z.strictObject({
 });
 export type BrowserTabFrameStateRequest = z.infer<typeof browserTabFrameStateRequestSchema>;
 
-const browserNavigationSchema = z.discriminatedUnion("kind", [
+export const browserNavigationSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("address"),
     address: withMaxUtf16Length(z.string(), BROWSER_URL_MAX_LENGTH),

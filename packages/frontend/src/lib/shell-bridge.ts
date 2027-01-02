@@ -6,6 +6,8 @@ import type {
   TaskAssetRenderContext,
   BrowserFailure,
   BrowserFrameSource,
+  BrowserNavigation,
+  DevicePage,
 } from "@openducktor/contracts";
 import { createHostClient } from "@openducktor/host-client";
 import type { HostConnection } from "@openducktor/frontend-core/connection/host-connection";
@@ -73,6 +75,24 @@ export type ElectronBrowserBridge = {
   pickFiles(input: { multiple: boolean; accept: readonly string[] }): Promise<string[]>;
 };
 
+/** Places the native page view of a tab over its page slot. */
+export type ElectronPageViewBridge = Pick<
+  ElectronBrowserBridge,
+  "setSurface" | "setPan" | "subscribePan" | "zoomFactor" | "focusPage" | "capturePage"
+>;
+
+/**
+ * The pages of other runners that the desktop app renders on this computer. `portForwards.preview`
+ * opens one. The host does not know these pages.
+ */
+export type DevicePagesBridge = {
+  /** Reports each change of a page, and null when the page ended. */
+  subscribe(listener: (event: { tabId: string; page: DevicePage | null }) => void): () => void;
+  navigate(tabId: string, navigation: BrowserNavigation): Promise<void>;
+  close(tabId: string): Promise<void>;
+  view: ElectronPageViewBridge;
+};
+
 /** Pages that this browser shows itself, in the iframes of user tabs. */
 export type BrowserFrameBridge = {
   /** How the iframe shows a page: from a preview of a host page, at its own URL, or not at all. */
@@ -93,6 +113,8 @@ export type BrowserBridge = ElectronBrowserBridge | FrameBrowserBridge;
 
 export type ShellBridge = HostConnection & {
   portForwards?: import("@openducktor/contracts").PortForwardBridge | undefined;
+  /** Desktop only: the tabs that show dev pages of other runners. */
+  devicePages?: DevicePagesBridge;
   forwardServer?: string;
   shortcuts?: import("@openducktor/contracts").ElectronShortcutBridge;
   dispose?: () => Promise<void>;

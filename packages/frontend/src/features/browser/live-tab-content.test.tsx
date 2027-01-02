@@ -11,7 +11,12 @@ import {
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createShellBridgeFixture, withShellPlatform } from "@/test-utils/focused-fixture";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { createBrowserTabSummaryFixture } from "@/test-utils/session-panel-fixtures";
+import {
+  createBrowserTabSummaryFixture,
+  createElectronBrowserBridgeFixture,
+} from "@/test-utils/session-panel-fixtures";
+import { registerInAppLinkTarget } from "@/lib/link-open";
+import { useEffect } from "react";
 import { BrowserRuntimeProvider, BrowserRuntimeScope, useBrowserRunners } from "./browser-runtime";
 import { BrowserTabContent } from "./browser-tab-content";
 
@@ -146,7 +151,7 @@ test.each([
       bridge: {
         browser: { surface: "frame", frames: null },
         portForwards: {
-          preview: async ({ url }) => {
+          preview: async (_tabId, { url }) => {
             visits.push("device " + url);
             throw new Error("Tunnel closed");
           },
@@ -156,8 +161,29 @@ test.each([
           setServerAccess: async () => {},
           forgetRunner: async () => {},
         },
+        devicePages: {
+          subscribe: () => () => {},
+          navigate: async () => {},
+          close: async () => {},
+          view: createElectronBrowserBridgeFixture(),
+        },
       },
     });
+    function LinkTarget() {
+      const model = useBrowserPanelModel(tab.owner, tab.runnerId);
+      useEffect(
+        () =>
+          model
+            ? registerInAppLinkTarget({
+                source: model.source,
+                blockedReason: model.startBlockedReason,
+                open: (url) => model.openTab(crypto.randomUUID(), url),
+              })
+            : undefined,
+        [model],
+      );
+      return null;
+    }
     function Panel() {
       const model = useBrowserPanelModel(tab.owner, tab.runnerId);
       if (!model?.isSynced) return null;
@@ -179,6 +205,7 @@ test.each([
         <QueryProvider connection={connection}>
           <BrowserRuntimeProvider>
             {existing ? <RemoteTab tab={tab} /> : <Panel />}
+            <LinkTarget />
           </BrowserRuntimeProvider>
         </QueryProvider>,
         shell,

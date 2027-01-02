@@ -48,6 +48,10 @@ import {
   ELECTRON_NOTIFICATION_REQUEST_PERMISSION_CHANNEL,
   ELECTRON_NOTIFICATION_SHOW_CHANNEL,
   ELECTRON_OPEN_EXTERNAL_URL_CHANNEL,
+  type DevicePreviewEvent,
+  devicePreviewEventSchema,
+  ELECTRON_DEVICE_PREVIEW_CHANNEL,
+  ELECTRON_DEVICE_PREVIEW_EVENT_CHANNEL,
   ELECTRON_PORT_FORWARD_CHANNEL,
   ELECTRON_REMOTE_ACCESS_CHANNEL,
   ELECTRON_SHORTCUT_APPLY_CHANNEL,
@@ -256,12 +260,18 @@ const electronApi: OpenDucktorElectronApi = {
   selectHost: () => ipcRenderer.invoke(ELECTRON_HOST_SELECT_CHANNEL),
   setNativeTheme: (theme) =>
     ipcRenderer.invoke(ELECTRON_NATIVE_THEME_CHANNEL, themePreferenceSchema.unwrap().parse(theme)),
-  async previewPort(input) {
+  async devicePreview(command) {
     const failure = z
       .string()
       .nullable()
-      .parse(await ipcRenderer.invoke(ELECTRON_PORT_FORWARD_CHANNEL, { type: "preview", input }));
+      .parse(await ipcRenderer.invoke(ELECTRON_DEVICE_PREVIEW_CHANNEL, command));
     if (failure !== null) throw new Error(failure);
+  },
+  subscribeDevicePreviews(listener) {
+    const handleEvent = (_event: Electron.IpcRendererEvent, value: DevicePreviewEvent) =>
+      listener(devicePreviewEventSchema.parse(value));
+    ipcRenderer.on(ELECTRON_DEVICE_PREVIEW_EVENT_CHANNEL, handleEvent);
+    return () => ipcRenderer.off(ELECTRON_DEVICE_PREVIEW_EVENT_CHANNEL, handleEvent);
   },
   forwardPort: async (command) => ipcRenderer.invoke(ELECTRON_PORT_FORWARD_CHANNEL, command),
   hostChannelEndpoint: async () =>

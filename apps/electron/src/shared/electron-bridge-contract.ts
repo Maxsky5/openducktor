@@ -14,10 +14,38 @@ import type {
   NotificationOsDeliveryRequest,
   ThemePreference,
 } from "@openducktor/contracts";
-import { browserTabIdSchema } from "@openducktor/contracts";
+import {
+  browserNavigationSchema,
+  browserTabIdSchema,
+  devicePageSchema,
+  portForwardInputSchema,
+} from "@openducktor/contracts";
 import { z } from "zod";
 
 export const ELECTRON_PORT_FORWARD_CHANNEL = "openducktor:browser:forward";
+export const ELECTRON_DEVICE_PREVIEW_CHANNEL = "openducktor:browser:device-preview";
+export const ELECTRON_DEVICE_PREVIEW_EVENT_CHANNEL = "openducktor:browser:device-preview-event";
+/** A page of another runner that this computer renders in a browser tab. */
+export const devicePreviewCommandSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("open"),
+    tabId: browserTabIdSchema,
+    input: portForwardInputSchema,
+  }),
+  z.strictObject({
+    type: z.literal("navigate"),
+    tabId: browserTabIdSchema,
+    navigation: browserNavigationSchema,
+  }),
+  z.strictObject({ type: z.literal("close"), tabId: browserTabIdSchema }),
+]);
+export type DevicePreviewCommand = z.infer<typeof devicePreviewCommandSchema>;
+export const devicePreviewEventSchema = z.strictObject({
+  tabId: browserTabIdSchema,
+  /** Null when the page ended. */
+  page: devicePageSchema.nullable(),
+});
+export type DevicePreviewEvent = z.infer<typeof devicePreviewEventSchema>;
 export const ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL = "openducktor:host-channel:endpoint";
 export const electronHostChannelEndpointSchema = z.strictObject({
   url: z.string().startsWith("ws://127.0.0.1:"),
@@ -177,11 +205,13 @@ export type OpenDucktorElectronApi = {
   platform: AppPlatform;
   selectHost(): Promise<void>;
   setNativeTheme(theme: ThemePreference): Promise<void>;
-  /** The address and per-launch token of the desktop host channel. */
-  previewPort(input: import("@openducktor/contracts").PortForwardInput): Promise<void>;
+  /** Opens, navigates, or closes a page of another runner that this computer renders. */
+  devicePreview(command: DevicePreviewCommand): Promise<void>;
+  subscribeDevicePreviews(listener: (event: DevicePreviewEvent) => void): () => void;
   forwardPort(
     command: import("@openducktor/contracts").ForwardCommand,
   ): Promise<{ url: string; nameResolves: boolean } | null>;
+  /** The address and per-launch token of the desktop host channel. */
   hostChannelEndpoint(): Promise<ElectronHostChannelEndpoint>;
   /** Remote control operations. The host channel carries its live state. */
   remoteAccess: Omit<import("@openducktor/contracts").RemoteAccessBridge, "subscribeState">;

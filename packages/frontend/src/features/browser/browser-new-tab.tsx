@@ -55,26 +55,22 @@ export function BrowserLauncher({
   tabId,
   workspaceId,
   addressFocusRequest,
-  preview,
   blocked,
-  open,
+  openOnDevice,
+  openOnRunner,
 }: {
   tabId: string;
   workspaceId: string;
   addressFocusRequest: number;
-  preview: ((url: string) => Promise<void>) | undefined;
   blocked: string | null;
-  open(url: string): Promise<void>;
+  openOnDevice(url: string): Promise<void>;
+  openOnRunner(url: string): Promise<void>;
 }) {
   const [onDevice, setOnDevice] = useState(true);
   const visit = async (url: string) => {
     if (blocked) throw new Error(blocked);
     const local = onDevice && loopbackLink(url);
-    if (local) {
-      if (!preview) throw new Error("Reconnect to the runner to open the preview.");
-      return preview(local);
-    }
-    await open(url);
+    await (local ? openOnDevice(local) : openOnRunner(url));
   };
   return (
     <div data-testid="browser-tab-view" className="flex h-full min-h-0 flex-col">

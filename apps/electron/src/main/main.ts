@@ -115,6 +115,8 @@ import {
 import { createMainWindowIpcRegistrar } from "./electron-ipc-admission";
 import {
   ELECTRON_ARTIFACT_PREVIEW_PROTOCOL,
+  type DevicePreviewCommand,
+  ELECTRON_DEVICE_PREVIEW_CHANNEL,
   ELECTRON_PORT_FORWARD_CHANNEL,
   ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL,
   ELECTRON_HTML_PREVIEW_PROTOCOL,
@@ -123,7 +125,7 @@ import { resolveElectronWindowChromeOptions } from "./electron-window-chrome";
 import { installApplicationMenu } from "./main-menu";
 import { createElectronBrowserRuntime } from "./browser/electron-browser-runtime";
 import { registerElectronTerminalIpc } from "./terminals/electron-terminal-ipc";
-import { openDevicePreview } from "./browser/device-preview";
+import { createDevicePreviews } from "./browser/device-preview";
 import { createNodePtyPort } from "@openducktor/host/node-pty";
 
 const {
@@ -621,18 +623,15 @@ const registerIpcHandlers = (
 ): void => {
   ipcMain.handle(
     ELECTRON_PORT_FORWARD_CHANNEL,
-    (
-      event,
-      command:
-        | import("@openducktor/contracts").ForwardCommand
-        | { type: "preview"; input: import("@openducktor/contracts").PortForwardInput },
-    ) =>
-      command.type === "preview"
-        ? openDevicePreview(event.sender, hostChannelServer.forwards, command.input).then(
-            () => null,
-            (cause: unknown) => errorMessage(cause),
-          )
-        : hostChannelServer.forwards.command(command),
+    (_event, command: import("@openducktor/contracts").ForwardCommand) =>
+      hostChannelServer.forwards.command(command),
+  );
+  const devicePreviews = createDevicePreviews(browserRuntime.engine);
+  ipcMain.handle(ELECTRON_DEVICE_PREVIEW_CHANNEL, (event, command: DevicePreviewCommand) =>
+    devicePreviews.run(event.sender, hostChannelServer.forwards, command).then(
+      () => null,
+      (cause: unknown) => errorMessage(cause),
+    ),
   );
   ipcMain.handle(ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL, () => hostChannelServer.endpoint);
   registerElectronEditorClipboardIpc({ clipboard, ipcMain });

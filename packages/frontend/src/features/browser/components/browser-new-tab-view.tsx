@@ -60,8 +60,8 @@ export function BrowserNewTabView({
               </SegmentedControlRoot>
               <p className="text-xs text-muted-foreground">
                 {choice.onDevice
-                  ? "Dev servers open in a separate window on this device. Other sites open on the runner."
-                  : "All addresses open in this tab on the runner."}
+                  ? "This device renders dev servers in this tab. Other sites open on the runner."
+                  : "The runner renders all addresses and sends the picture to this tab."}
               </p>
             </div>
           )}

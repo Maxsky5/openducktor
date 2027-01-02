@@ -65,7 +65,8 @@ export const portForwardAccessSchema = z.strictObject({
 export type PortForwardAccess = z.infer<typeof portForwardAccessSchema>;
 export type PortForwardInput = z.infer<typeof portForwardInputSchema>;
 export type PortForwardBridge = {
-  preview?(input: PortForwardInput): Promise<void>;
+  /** Renders a dev page of another runner in a tab of this window. */
+  preview?(tabId: string, input: PortForwardInput): Promise<void>;
   open(input: PortForwardInput): Promise<{ url: string; nameResolves: boolean }>;
   setServerAccess(serverId: string, access: PortForwardAccess | null): Promise<void>;
   forgetRunner(serverId: string, runnerId: string): Promise<void>;

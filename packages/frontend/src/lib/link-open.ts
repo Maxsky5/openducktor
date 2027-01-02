@@ -100,7 +100,6 @@ export const inAppLinkBlockedReason = (
       source.workspaceId !== target.source.workspaceId)
   )
     return "Open a task or session on this runner in the same workspace.";
-  if (source?.preview && loopbackLink(url)) return null;
   return target.blockedReason;
 };
 
@@ -116,9 +115,7 @@ export const openLink = async (
   const reason = inAppLinkBlockedReason(url, target, source);
   if (!target || reason)
     throw new Error(reason ?? "Open a task or session page to open links in a browser tab.");
-  const loopback = loopbackLink(url);
-  if (loopback && source?.preview) return source.preview(loopback);
-  await target.open(loopback ?? url);
+  await target.open(loopbackLink(url) ?? url);
 };
 
 /** Shows the link menu, such as for a right-click. The menu says why a choice cannot run. */

@@ -1,6 +1,6 @@
 import { type BrowserViewport, sameBrowserPageSize } from "@openducktor/contracts";
 import { type ReactElement, useEffect, useState } from "react";
-import type { ElectronBrowserBridge } from "@/lib/shell-bridge";
+import type { ElectronPageViewBridge } from "@/lib/shell-bridge";
 import type { BrowserFocusRegistry } from "./browser-focus-registry";
 import type { BrowserPagePans } from "./browser-page-pans";
 import { reportBrowserFailure } from "./browser-page-replacement";
@@ -10,7 +10,7 @@ import type { BrowserSurfacePlacement } from "./use-browser-surface-placement";
 import { holdPageOccluders } from "./use-page-occluders";
 
 type ElectronPageSurfaceProps = {
-  bridge: ElectronBrowserBridge;
+  bridge: ElectronPageViewBridge;
   focus: Pick<BrowserFocusRegistry, "registerPage">;
   occluded: boolean;
   placement: BrowserSurfacePlacement;

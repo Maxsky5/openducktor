@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import { loopbackLink } from "@openducktor/frontend-core/browser/browser-links";
-import { systemLink } from "@/lib/link-open";
+import { openLink, systemLink } from "@/lib/link-open";
 import { useBrowserLinkSource } from "@/lib/use-browser-link-source";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -77,9 +77,11 @@ export function LiveTabContent({
   const host = useHostConnection();
   const source = useBrowserLinkSource(tab.runnerId, tab.owner.workspaceId);
   const local = loopbackLink(tab.url);
-  const preview = source?.preview;
+  const { openExternalUrl, resolveMediaSource } = useShellPlatform();
+  /** Opens a dev page in a new tab that this computer renders. */
+  const preview =
+    source?.preview && ((url: string) => openLink(url, "app", openExternalUrl, source));
   const openExternal = useOpenExternalPage(tab, source);
-  const { resolveMediaSource } = useShellPlatform();
   const { blocked, showing, navigate, replacement, status, restart, view } = useLivePage(
     tab,
     isShown,

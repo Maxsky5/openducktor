@@ -123,7 +123,8 @@ export type BrowserGuestEvents = {
 export type BrowserGuestBinding = {
   readonly guest: ElectronBrowserGuest;
   readonly connection: ElectronDebuggerCdpConnection;
-  readonly targetId: string;
+  /** Null for a local preview, which takes no CDP session of the host. */
+  readonly targetId: string | null;
   /** Stops the handlers. The guest page keeps running. */
   release(): void;
 };
@@ -179,6 +180,33 @@ const readWheelPan = (event: CdpEvent): number | null => {
   return Number.isFinite(deltaX) ? deltaX : null;
 };
 
+/** Sends the shortcuts of a focused panel page to its window, and reloads the page on its keys. */
+export const forwardGuestShortcuts = (
+  guest: ElectronBrowserGuest,
+  platform: string,
+  isActive: () => boolean,
+): void => {
+  guest.on("focus", () => {
+    if (isActive()) focusShortcutGuest(guest.id);
+  });
+  guest.on("before-input-event", (event, input) => {
+    if (!isActive()) return;
+    if (routeGuestShortcut(guest.id, guest, event, input)) return;
+    if (input.type !== "keyDown" || !isReloadKey(input, platform)) return;
+    // The Reload menu items reload the OpenDucktor window, so a page with the keyboard focus
+    // takes its reload keys itself, as in a browser.
+    event.preventDefault();
+    if (input.shift) guest.reloadIgnoringCache();
+    else guest.reload();
+  });
+};
+
+/** Attaches the debugger of a guest page as one flat CDP connection. */
+export const attachGuestDebugger = (guest: ElectronBrowserGuest): ElectronDebuggerCdpConnection => {
+  guest.debugger.attach(CDP_PROTOCOL_VERSION);
+  return createElectronDebuggerCdpConnection(guest.debugger);
+};
+
 /**
  * Takes control of a guest page: JS dialogs go to CDP, the debugger attaches, page notifications
  * go to the engine, and the guest handlers start. The caller loads the page after this.
@@ -189,8 +217,7 @@ export const prepareBrowserGuest = async (
   platform: string,
 ): Promise<BrowserGuestBinding> => {
   removeRunDialogListener(guest);
-  guest.debugger.attach(CDP_PROTOCOL_VERSION);
-  const connection = createElectronDebuggerCdpConnection(guest.debugger);
+  const connection = attachGuestDebugger(guest);
   let active = true;
   const release = (): void => {
     active = false;
@@ -242,21 +269,7 @@ export const prepareBrowserGuest = async (
     guest.on("will-frame-navigate", refuseScheme);
     guest.on("will-redirect", refuseScheme);
 
-    if (events.forwardShortcuts) {
-      guest.on("focus", () => {
-        if (active) focusShortcutGuest(guest.id);
-      });
-      guest.on("before-input-event", (event, input) => {
-        if (!active) return;
-        if (routeGuestShortcut(guest.id, guest, event, input)) return;
-        if (input.type !== "keyDown" || !isReloadKey(input, platform)) return;
-        // The Reload menu items reload the OpenDucktor window, so a page with the keyboard focus
-        // takes its reload keys itself, as in a browser.
-        event.preventDefault();
-        if (input.shift) guest.reloadIgnoringCache();
-        else guest.reload();
-      });
-    }
+    if (events.forwardShortcuts) forwardGuestShortcuts(guest, platform, () => active);
 
     // Without `preventDefault()`, Electron keeps the page. The host then asks the user to leave.
     guest.on("will-prevent-unload", (event) => {
@@ -332,5 +345,7 @@ export const prepareBrowserGuest = async (
 };
 
 /** Opens one flat CDP session on the page of a binding. */
-export const openGuestCdpSession = (binding: BrowserGuestBinding) =>
-  attachCdpTargetSession(binding.connection, { targetId: binding.targetId, parentSessionId: "" });
+export const openGuestCdpSession = (
+  connection: BrowserGuestBinding["connection"],
+  targetId: string,
+) => attachCdpTargetSession(connection, { targetId, parentSessionId: "" });

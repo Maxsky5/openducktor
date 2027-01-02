@@ -94,7 +94,7 @@ export const pageReplacement = (
   return tab.error ? <LoadErrorView error={tab.error} reload={reload} /> : null;
 };
 
-function LoadErrorView({
+export function LoadErrorView({
   error,
   reload,
 }: {

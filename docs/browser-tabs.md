@@ -197,16 +197,19 @@ The web runner engine sets the size with `Emulation.setDeviceMetricsOverride` on
 
 ## Local previews
 
-A loopback link or dev port opens a local preview on mobile and in the desktop app for another runner. The browser on the device renders the page. A preview is separate from the shared tabs. Its page has no app bridge.
+A local preview shows a dev page of another runner on mobile and in the desktop app. The browser on the device renders the page. A preview is separate from the shared tabs. Its page has no app bridge.
 
 - On mobile, **Browser** groups open tabs by **This device** and **Workspace**. It lists dev addresses separately. The plus button in the list or on a page opens **New tab**. **This device** uses the device profile. Only loopback requests go to the runner. **Workspace** opens a live tab.
 - The chevron beside the address returns to the list. The arrows below the page move through the history of the tab. Each device tab keeps its own WebView until you close the tab or leave the browser. After a disconnect, the app opens the last loaded address in a new WebView with an empty history. The app does not save these tabs.
 - In a workspace tab for a dev page, select **Workspace**, then **Open on this device**. This opens a separate visit. The live stream stops until you select **This device**, then **Back to workspace**.
 - **Page size** changes the shared viewport of a workspace tab. On **This device**, it changes only the width of the WebView. The app scales a wide page to fit the screen.
-- For a remote runner, a new tab in Electron offers **This device** and **Runner**. The first choice opens loopback addresses in a separate local window without starting Chrome on the runner. Electron creates a runner tab only when you open a page on the runner. The choice applies to typed addresses and suggested pages. An agent tab, a shared tab or a page already on the runner continues to navigate on the runner.
+- In the desktop app, a loopback link or dev port of another runner opens a preview in a tab of the right panel. **This device** on a new tab and **Open local preview** on the toolbar of a live tab open one too.
+- The browser engine places a preview like any other native page view, so the page draws at the speed of the display and no video goes over the network. `device-preview.ts` starts the tunnel and drives the page. `device-tabs.ts` keeps these tabs in the window.
+- The host does not know a preview tab. Agents cannot use it, the saved tabs file does not have it, and it has no annotations or DevTools. It ends when the user closes it, when its task or session goes away, when the app reloads, or when the runner loses access.
+- For a remote runner, a new tab in Electron offers **This device** and **Runner**. The first choice opens loopback addresses in a preview in the same tab, without starting Chrome on the runner. Electron creates a runner tab only when you open a page on the runner. The choice applies to typed addresses and suggested pages. An agent tab, a shared tab or a page already on the runner continues to navigate on the runner.
 - The preview opens a SOCKS5 listener on a temporary port on `127.0.0.1`. Only applications on the device can reach it. Use a trusted device. Other local applications can use the listener while it is open.
 - Each browser connection to a loopback port opens one `port` stream through the server. The proxy checks the address before it opens the stream. An unavailable runner gives a connection error.
-- Electron uses a separate sandboxed window with an in-memory session. Android uses a WebView profile for each server, runner and workspace. Android tabs in the same profile share one proxy listener. The proxy rejects a different profile while it has open tabs.
+- Electron uses a sandboxed page view with its own in-memory session for each preview. Android uses a WebView profile for each server, runner and workspace. Android tabs in the same profile share one proxy listener. The proxy rejects a different profile while it has open tabs.
 - WebKit requires iOS 17 for a proxy. The page uses a temporary data store and a reserved host because iPhones bypass the proxy for loopback. Use a live tab for sites that require the exact host name.
 - Closing the last preview on a listener ends that listener and its active connections.
 

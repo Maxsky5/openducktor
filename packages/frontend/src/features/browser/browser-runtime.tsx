@@ -43,6 +43,8 @@ import { type BrowserClosingTabs, createBrowserClosingTabs } from "./browser-clo
 import { type BrowserOpeningTabs, createBrowserOpeningTabs } from "./browser-opening-tabs";
 import { type BrowserFocusRegistry, createBrowserFocusRegistry } from "./browser-focus-registry";
 import type { BrowserFrameControls } from "./browser-frame-display";
+import { useBrowserRecentPages } from "./browser-recent-pages";
+import { createDeviceTabs, DeviceTabsContext } from "./device-tabs";
 import { type BrowserPagePans, createBrowserPagePans } from "./browser-page-pans";
 
 type BrowserRuntimeBase = {
@@ -192,8 +194,17 @@ function useForwardCleanup(data: ReturnType<typeof useRunners>["data"]) {
 /** Owns the browser tab state and the browser channel for the whole app shell. */
 export function BrowserRuntimeProvider({ children }: { children: ReactNode }) {
   const { host, drafts } = useClientConnection();
-  const { browser } = useShellPlatform();
+  const { browser, devicePages } = useShellPlatform();
   const { data } = useRunners();
+  const recentPages = useBrowserRecentPages();
+  const deviceTabs = useMemo(
+    () => (devicePages ? createDeviceTabs(devicePages) : null),
+    [devicePages],
+  );
+  useEffect(
+    () => deviceTabs?.start((tab) => recentPages.record(tab, false)),
+    [deviceTabs, recentPages],
+  );
   useForwardCleanup(data);
   const registry = useMemo(() => {
     const runtimes = new Map<string, BrowserRuntime>();
@@ -226,7 +237,7 @@ export function BrowserRuntimeProvider({ children }: { children: ReactNode }) {
         <RunnerSync key={runner.runnerId} runtime={cache.get(runner.runnerId)!} runner={runner} />
       ))}
       <BrowserRuntimeContext.Provider value={local ?? null}>
-        {children}
+        <DeviceTabsContext.Provider value={deviceTabs}>{children}</DeviceTabsContext.Provider>
       </BrowserRuntimeContext.Provider>
     </BrowserRunners.Provider>
   );

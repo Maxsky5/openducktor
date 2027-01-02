@@ -11,8 +11,10 @@ import {
 } from "@/features/session-panels";
 import { useWorkspacePresence, useWorkspaceState } from "@/state/app-state-provider";
 import { useBrowserDevToolsStore } from "./browser-devtools-store";
+import { reportBrowserFailure } from "./browser-page-replacement";
 import { useBrowserRecentPages } from "./browser-recent-pages";
 import { useBrowserRunners, type BrowserRuntime } from "./browser-runtime";
+import { useDeviceTabs } from "./device-tabs";
 import { browserTabPanelOwner, placeBrowserTab } from "./browser-tab-placement";
 import { browserNoticeText } from "./components/browser-notice-text";
 
@@ -22,15 +24,21 @@ export function BrowserTabCoordinator() {
   const runtimes = useBrowserRunners();
   const layoutStore = useSessionPanelLayoutStore();
   const annotationStore = useBrowserAnnotationStore();
+  const deviceTabs = useDeviceTabs();
   useEffect(
     () =>
-      // The host closes the tabs of a deleted task or an archived chat. Annotations are client data.
+      // The host closes its tabs of a deleted task or an archived chat. Annotations and device tabs are
+      // client data.
       layoutStore.subscribePrunes((owners) => {
-        for (const owner of owners) {
-          annotationStore.getState().removeOwner(annotationOwner(owner));
+        for (const panelOwner of owners) {
+          const owner = browserOwner(panelOwner);
+          annotationStore.getState().removeOwner(owner);
+          void deviceTabs
+            ?.closeOwner(owner)
+            .catch(reportBrowserFailure("Could not close the browser tab"));
         }
       }),
-    [annotationStore, layoutStore],
+    [annotationStore, deviceTabs, layoutStore],
   );
 
   const catalog = useQuery(workflowCatalogQueryOptions());
@@ -131,8 +139,8 @@ function RunnerTabCoordinator({
   return null;
 }
 
-/** The annotation owner of the session panel layout that OpenDucktor pruned. */
-const annotationOwner = (owner: SessionPanelOwner) =>
+/** The browser tab owner of the session panel layout that OpenDucktor pruned. */
+const browserOwner = (owner: SessionPanelOwner) =>
   owner.kind === "task"
     ? { kind: "task" as const, workspaceId: owner.workspaceId, taskId: owner.taskId }
     : {
