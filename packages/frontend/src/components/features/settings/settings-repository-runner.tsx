@@ -126,16 +126,15 @@ function RunnerValueCaption({
   );
 }
 
-function useRunnerValueEdits({ runner, workspace, disabled, review }: RunnerValues) {
+function useRunnerValueEdits({ runner, disabled, review }: Omit<RunnerValues, "workspace">) {
   const online = runner.status === "online";
   const runnerName = useRunnerName(runner);
-  const { saveError, ...edits } = useCheckoutEdits({
+  const { values, saveError } = useCheckoutEdits({
     review,
-    workspace,
     runnerName,
     disabled: disabled || !online,
   });
-  return { ...edits, caption: { runnerName, online, error: saveError } };
+  return { values, caption: { runnerName, online, error: saveError } };
 }
 
 /** The actions that only the runner has, with the rows of the runner dialog. */
@@ -150,21 +149,14 @@ export function RunnerActions({
   /** Both lists share one default, so the Settings draft takes it too and cannot save an older one. */
   onDefaultChange: (actionId: string) => void;
 }): ReactElement {
-  const { values, caption, setDefault, giveToAllRunners, runnerOnly } = useRunnerValueEdits(props);
+  const { values, caption } = useRunnerValueEdits(props);
   return (
     <ActionOverrides
       {...values}
       actions={actions}
       defaultActionId={defaultActionId}
-      setDefault={(id) => {
-        onDefaultChange(id);
-        setDefault(id);
-      }}
-      giveToAllRunners={(action, asDefault) => {
-        if (asDefault) onDefaultChange(action.id);
-        giveToAllRunners(action, asDefault);
-      }}
-      runnerOnly={runnerOnly}
+      workspace={props.workspace}
+      onDefaultChange={onDefaultChange}
       caption={<RunnerValueCaption {...caption} />}
     />
   );

@@ -1,5 +1,4 @@
 import { expect, mock, test } from "bun:test";
-import { effectiveRepoConfigSchema } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
@@ -8,6 +7,8 @@ import {
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
   createRepoSettingsConfigFixture,
@@ -122,11 +123,7 @@ const workspaceReads = () => {
   const workspace = { ...createRepoSettingsConfigFixture("repo", "/repo"), actions };
   return {
     workspaceGetRepoConfig: async () =>
-      effectiveRepoConfigSchema.parse({
-        ...workspace,
-        actions: { items: [last], defaultActionId: "last" },
-        blockedSharedSettings: null,
-      }),
+      effectiveRepoConfigFixture({ actions: { items: [last], defaultActionId: "last" } }),
     workspaceGetSettingsSnapshot: async () =>
       createSettingsSnapshotFixture({ workspaces: { repo: workspace } }),
   } satisfies Partial<HostClient>;
@@ -292,18 +289,12 @@ test("a failed move keeps the action on the runner and tells what to do", async 
     // The workspace did not get the action, so the runner must not lose it.
     expect(save).toHaveBeenCalledTimes(1);
 
-    save.mockResolvedValueOnce({
-      type: "saved",
-      shared: "saved",
-      preferences: "unchanged",
-      workspaces: [],
-      runtimeApplications: [],
-    });
+    save.mockResolvedValueOnce(savedSettingsResult());
     save.mockRejectedValueOnce(new Error("The runner is offline."));
     await press("Use lint on all runners");
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toBe(
-        'All runners have "lint" now, but this runner also keeps its own copy. Delete or reset the copy. The runner is offline.',
+        'The workspace has "lint" now, but this runner also keeps its own copy. Delete or reset the copy. The runner is offline.',
       ),
     );
     expect(save).toHaveBeenCalledTimes(3);

@@ -1,9 +1,8 @@
 import { expect, mock, test } from "bun:test";
-import {
-  effectiveRepoConfigSchema,
-  type RepoAction,
-  type RepoSharedSettingsReview,
-  type SharedRepoSettingsSaveInput,
+import type {
+  RepoAction,
+  RepoSharedSettingsReview,
+  SharedRepoSettingsSaveInput,
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { sharedRepoFilesQueryKeys } from "@openducktor/frontend-core/queries/shared-repo-files";
@@ -15,6 +14,7 @@ import {
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import {
@@ -77,11 +77,7 @@ const renderUpgraded = (runners = testRunnersList()) => {
       workspaceGetSharedRepoSettings: async () => upgradedReview(),
       workspaceSaveSettingsSnapshot: save,
       workspaceGetRepoConfig: async () =>
-        effectiveRepoConfigSchema.parse({
-          ...workspace,
-          actions: { items: [lint], defaultActionId: "lint" },
-          blockedSharedSettings: null,
-        }),
+        effectiveRepoConfigFixture({ actions: { items: [lint], defaultActionId: "lint" } }),
       workspaceGetSettingsSnapshot: async () =>
         createSettingsSnapshotFixture({ workspaces: { repo: workspace } }),
     },

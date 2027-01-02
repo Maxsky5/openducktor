@@ -60,7 +60,9 @@ function VariableList({
           key={name}
           title={name}
           description={
-            target.kind === "runner" ? checkoutSource(target.review, "environment", name) : null
+            target.kind === "runner"
+              ? checkoutSource(target.review, { name: "environment", entry: name })
+              : null
           }
           detail={
             <Text variant="monoSmall" tone="tertiary" numberOfLines={2}>

@@ -68,24 +68,22 @@ export function useCheckoutListOverride(
   };
 }
 
-function sourceOf(
-  review: RepoSharedSettingsReview,
-  name: SharedSettingTarget["name"],
-  entry?: string,
-) {
+const entryOf = (target: SharedSettingTarget) => ("entry" in target ? target.entry : undefined);
+
+function sourceOf(review: RepoSharedSettingsReview, target: SharedSettingTarget) {
   return review.sources.find(
-    (row) => row.name === name && ("entry" in row ? row.entry === entry : entry === undefined),
+    (row) =>
+      row.name === target.name && ("entry" in row ? row.entry : undefined) === entryOf(target),
   )?.source;
 }
 
-export function checkoutSource(...setting: Parameters<typeof sourceOf>) {
-  const [review, name] = setting;
-  if (review.blocked?.names.includes(name)) return "Blocked";
-  // A value that an upgrade kept has the source `local`, as a value of the workspace has.
-  const kept =
-    (name === "beforeWorktreeRemoval" || name === "worktreeCopyPaths") &&
-    runnerKeeps(review, { name });
-  return kept ? labels.runner : labels[sourceOf(...setting) ?? "default"];
+/** The label of a value that only this runner has, or undefined for a value of the workspace. */
+export const runnerValueLabel = (review: RepoSharedSettingsReview, target: SharedSettingTarget) =>
+  runnerKeeps(review, target) ? labels.runner : undefined;
+
+export function checkoutSource(review: RepoSharedSettingsReview, target: SharedSettingTarget) {
+  if (review.blocked?.names.includes(target.name)) return "Blocked";
+  return runnerValueLabel(review, target) ?? labels[sourceOf(review, target) ?? "default"];
 }
 
 /** True when the trusted shared file has the action. */
@@ -136,7 +134,7 @@ export function runnerDefaultActionId({ effective, local, overrides }: RepoShare
  * override can have the source `local` too, so the kept values decide.
  */
 export function runnerKeeps(review: RepoSharedSettingsReview, target: SharedSettingTarget) {
-  const source = sourceOf(review, target.name, "entry" in target ? target.entry : undefined);
+  const source = sourceOf(review, target);
   if (source !== "local") return source === "runner";
   if (target.name === "actions")
     return !!review.local.actions?.some(({ action }) => action.id === target.entry);
@@ -153,25 +151,38 @@ export const runnerActionsOf = (review: RepoSharedSettingsReview): RepoAction[] 
   );
 
 /**
- * Tells which actions only this runner has. The default action belongs to the workspace, so such an
- * action moves there when it becomes the default, also for a runner that the user links later.
+ * The edits of an action that change more than its runner. The default action belongs to the
+ * workspace, so an action that only this runner has moves there when it becomes the default. It then
+ * also works on a runner that the user links later.
  */
-export function useRunnerOnlyActions(
+export function useWorkspaceActionEdits(
   review: RepoSharedSettingsReview,
   { checkouts }: Pick<WorkspaceRecord, "checkouts">,
+  edit: EditWorkspaceSetting,
 ) {
-  const hasOtherRunner = checkouts.length > 1;
-  const workspace = useQuery(repoConfigQueryOptions(review.workspaceId, null));
+  const { workspaceId } = review;
+  const workspace = useQuery(repoConfigQueryOptions(workspaceId, null));
   const items = workspace.data?.actions.items;
-  const isRunnerOnly = (id: string) =>
+  const isRunnerOnly = ({ id }: RepoAction) =>
     !!items && !items.some((action) => action.id === id) && !isFileAction(review, id);
   return {
-    /** True until the actions of the workspace are known. */
-    unknown: !items,
-    error: workspace.error,
-    isRunnerOnly,
-    /** True when another runner can get the action. */
-    canShare: (id: string) => hasOtherRunner && isRunnerOnly(id),
+    error: workspace.error?.message,
+    /** Null until the actions of the workspace are known. */
+    setDefault: items
+      ? (action: RepoAction, done?: () => void) =>
+          edit(
+            isRunnerOnly(action)
+              ? { workspaceId, move: { review, action, asDefault: true } }
+              : { workspaceId, defaultActionId: action.id },
+            done,
+          )
+      : null,
+    /** The move of an action that only this runner has, or null when no other runner needs it. */
+    giveToAllRunners: (action: RepoAction) =>
+      checkouts.length > 1 && isRunnerOnly(action)
+        ? (done?: () => void) =>
+            edit({ workspaceId, move: { review, action, asDefault: false } }, done)
+        : null,
   };
 }
 
@@ -196,16 +207,17 @@ type RunnerActionMove = {
 
 /**
  * Moves an action of a runner to the workspace with the same ID, so a default that names it stays
- * valid. The workspace gets the action first, so a failure never loses it.
+ * valid. One save with both parts commits the runner first, and a failure would lose the action. So
+ * the workspace gets the action in its own save.
  */
 async function moveActionToWorkspace(
   host: HostClient,
   save: (patch: WorkspaceSettingsPatch) => Promise<void>,
   { review, action, asDefault }: RunnerActionMove,
 ) {
-  const { runnerId, workspaceId, repoPath, local, effective } = review;
-  const snapshot = await host.workspaceGetSettingsSnapshot(runnerId);
-  const current = snapshot.workspaces[workspaceId]?.actions;
+  const { local, effective } = review;
+  const snapshot = await host.workspaceGetSettingsSnapshot(review.runnerId);
+  const current = snapshot.workspaces[review.workspaceId]?.actions;
   if (!current) throw new Error("The workspace is no longer open. Reopen it and try again.");
   const keptDefault = local.defaultActionId === action.id ? action.id : null;
   await save({
@@ -218,17 +230,17 @@ async function moveActionToWorkspace(
     actions: [{ type: "clear" as const, id: action.id }],
   };
   try {
-    await save({ checkout: { runnerId, expectedRepoPath: repoPath, overrides } });
+    await save(settingPatch({ scope: review, overrides }));
   } catch (cause) {
     throw new Error(
-      `All runners have "${action.name}" now, but this runner also keeps its own copy. Delete or reset the copy. ${checkoutSetupError(cause)}`,
+      `The workspace has "${action.name}" now, but this runner also keeps its own copy. Delete or reset the copy. ${checkoutSetupError(cause)}`,
       { cause },
     );
   }
 }
 
 type WorkspaceSetting =
-  | { scope: WorkspaceCheckoutRef; move: RunnerActionMove }
+  | { workspaceId: string; move: RunnerActionMove }
   | { scope: WorkspaceCheckoutRef; overrides: MachineEdits }
   | {
       scope: WorkspaceCheckoutRef;
@@ -236,6 +248,9 @@ type WorkspaceSetting =
     }
   | { workspaceId: string; environment: NonNullable<MachineEdits["environment"]> }
   | { workspaceId: string; defaultActionId: string };
+
+/** Saves one setting of a workspace, then calls `done` when the save succeeds. */
+export type EditWorkspaceSetting = (request: WorkspaceSetting, done?: () => void) => void;
 
 function settingPatch(request: Exclude<WorkspaceSetting, { move: RunnerActionMove }>) {
   if ("environment" in request) return { environment: request.environment };
@@ -282,7 +297,7 @@ export function useSaveWorkspaceSetting(mutationKey: MutationKey = checkoutMutat
         client.invalidateQueries({ queryKey: workspaceQueryKeys.repoConfig(workspaceId) }),
         client.invalidateQueries({
           queryKey:
-            "scope" in request && !("move" in request)
+            "scope" in request
               ? sharedRepoFilesQueryKeys.review(request.scope)
               : sharedRepoFilesQueryKeys.all,
         }),

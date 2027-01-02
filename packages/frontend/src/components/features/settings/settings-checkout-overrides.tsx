@@ -13,12 +13,13 @@ import {
   checkoutSource,
   checkoutValuesMutationKey,
   keptActionEdits,
-  runnerKeeps,
+  runnerValueLabel,
+  type EditWorkspaceSetting,
   type ListOverride,
   type SaveOverride,
   useCheckoutListOverride,
-  useRunnerOnlyActions,
   useSaveWorkspaceSetting,
+  useWorkspaceActionEdits,
 } from "@openducktor/frontend-core/queries/checkout-overrides";
 import { checkoutSetupError } from "@openducktor/frontend-core/workspaces/checkout-setup";
 import {
@@ -59,6 +60,7 @@ type Props = {
   /** True while a save runs. An edit waits for the end of the save. */
   saving: boolean;
   error: string | undefined;
+  editSetting: EditWorkspaceSetting;
   save: SaveOverride;
   /** Saves a value that the upgrade kept on this runner. Null when the file cannot take it. */
   share: ((target: SharedSettingTarget, value: SharedSettingValue) => void) | null;
@@ -101,17 +103,15 @@ function ActionRow({
   disabled,
   save,
   share,
-  defaultUnknown,
   onSetDefault,
   onGiveToAllRunners,
   onEdit,
 }: Pick<Props, "review" | "disabled" | "save" | "share"> & {
   action: RepoAction;
-  /** True while it is unknown if the other runners have the action. */
-  defaultUnknown: boolean;
   isDefault: boolean;
   source: string | undefined;
-  onSetDefault: () => void;
+  /** Null until the actions of the workspace are known. */
+  onSetDefault: (() => void) | null;
   /** Null when no other runner needs the action, or each one has it. */
   onGiveToAllRunners: (() => void) | null;
   onEdit: (button: HTMLButtonElement) => void;
@@ -150,15 +150,15 @@ function ActionRow({
         <DefaultActionButton
           name={name}
           isDefault={isDefault}
-          disabled={disabled || defaultUnknown}
-          onSelect={onSetDefault}
+          disabled={disabled || !onSetDefault}
+          onSelect={() => onSetDefault?.()}
         />
         {onGiveToAllRunners && (
           <RowButton
             label={`Use ${name} on all runners`}
             tooltip="Use on all runners"
             disabled={disabled}
-            onClick={onGiveToAllRunners}
+            onClick={() => onGiveToAllRunners()}
           >
             <Network />
           </RowButton>
@@ -211,9 +211,9 @@ function ActionRow({
 export function ActionOverrides({
   actions,
   defaultActionId,
-  setDefault,
-  giveToAllRunners,
-  runnerOnly,
+  workspace,
+  onDefaultChange,
+  editSetting,
   caption,
   review,
   save,
@@ -226,11 +226,12 @@ export function ActionOverrides({
 }: Props & {
   actions: readonly RepoAction[];
   defaultActionId: string | null;
-  setDefault: (id: string) => void;
-  /** Moves an action that only this runner has to the workspace. */
-  giveToAllRunners: (action: RepoAction, asDefault: boolean) => void;
-  runnerOnly: ReturnType<typeof useRunnerOnlyActions>;
+  workspace: Pick<WorkspaceRecord, "checkouts">;
+  /** Called with the new default before its save. */
+  onDefaultChange?: (actionId: string) => void;
 }) {
+  const workspaceActions = useWorkspaceActionEdits(review, workspace, editSetting);
+  const { setDefault, giveToAllRunners } = workspaceActions;
   const { trigger, onCloseAutoFocus } = useSettingsDialogFocus();
   const { editor, show, close } = useSettingsEditor<RepoAction | null>();
   const open = (button: HTMLButtonElement, action: RepoAction | null) => {
@@ -271,30 +272,31 @@ export function ActionOverrides({
                 action={action}
                 isDefault={action.id === defaultActionId}
                 source={
-                  !caption &&
-                  runnerName &&
-                  runnerKeeps(review, { name: "actions", entry: action.id })
-                    ? "This runner"
+                  !caption && runnerName
+                    ? runnerValueLabel(review, { name: "actions", entry: action.id })
                     : undefined
                 }
                 disabled={disabled}
                 save={save}
                 share={share}
-                defaultUnknown={runnerOnly.unknown}
-                // The default applies to every runner, so each one needs the action.
-                onSetDefault={() =>
-                  runnerOnly.isRunnerOnly(action.id)
-                    ? giveToAllRunners(action, true)
-                    : setDefault(action.id)
+                onSetDefault={
+                  setDefault &&
+                  (() => {
+                    onDefaultChange?.(action.id);
+                    setDefault(action);
+                  })
                 }
-                onGiveToAllRunners={
-                  runnerOnly.canShare(action.id) ? () => giveToAllRunners(action, false) : null
-                }
+                onGiveToAllRunners={giveToAllRunners(action)}
                 onEdit={(button) => open(button, action)}
               />
             ))}
           </ul>
         </TooltipProvider>
+      )}
+      {workspaceActions.error && (
+        <p role="alert" className="text-xs text-destructive">
+          {workspaceActions.error}
+        </p>
       )}
       {editor && (
         <RepoActionDialog
@@ -376,7 +378,7 @@ export function ListField({
             <>
               <h4 className="text-sm font-medium">{label}</h4>
               <p className="text-xs text-muted-foreground">
-                {list.value ? checkoutSource(review, name) : empty}
+                {list.value ? checkoutSource(review, { name }) : empty}
               </p>
             </>
           )}
@@ -468,18 +470,15 @@ export function ListField({
 /** The edits of the values that a runner keeps. Each edit saves at once, outside the Settings draft. */
 export function useCheckoutEdits({
   review,
-  workspace,
   runnerName,
   disabled,
   unavailable,
 }: {
   review: RepoSharedSettingsReview;
-  workspace: Pick<WorkspaceRecord, "checkouts">;
   runnerName: string | undefined;
   disabled: boolean;
   unavailable?: string | undefined;
 }) {
-  const runnerOnly = useRunnerOnlyActions(review, workspace);
   const edit = useSaveWorkspaceSetting(checkoutValuesMutationKey);
   const sharing = useShareKeptValue(review);
   const { runnerId, workspaceId, repoPath } = review;
@@ -488,29 +487,20 @@ export function useCheckoutEdits({
     ? checkoutSetupError(edit.error)
     : sharing.error
       ? errorMessage(sharing.error)
-      : (runnerOnly.error?.message ?? undefined);
-  const save: SaveOverride = (overrides, onSuccess) => {
+      : undefined;
+  const editSetting: EditWorkspaceSetting = (request, onSuccess) => {
     sharing.reset();
-    edit.mutate(
-      { scope: { runnerId, workspaceId, repoPath }, overrides },
-      onSuccess ? { onSuccess } : undefined,
-    );
+    edit.mutate(request, onSuccess ? { onSuccess } : undefined);
   };
+  const save: SaveOverride = (overrides, done) =>
+    editSetting({ scope: { runnerId, workspaceId, repoPath }, overrides }, done);
   return {
     saveError,
-    setDefault: (defaultActionId: string) => edit.mutate({ workspaceId, defaultActionId }),
-    giveToAllRunners: (action: RepoAction, asDefault: boolean) => {
-      sharing.reset();
-      edit.mutate({
-        scope: { runnerId, workspaceId, repoPath },
-        move: { review, action, asDefault },
-      });
-    },
-    runnerOnly,
     values: {
       review,
       disabled,
       saving,
+      editSetting,
       save,
       share: sharing.share,
       runnerName,
@@ -520,9 +510,12 @@ export function useCheckoutEdits({
   };
 }
 
-export function SettingsCheckoutOverrides(props: Parameters<typeof useCheckoutEdits>[0]) {
+export function SettingsCheckoutOverrides({
+  workspace,
+  ...props
+}: Parameters<typeof useCheckoutEdits>[0] & { workspace: Pick<WorkspaceRecord, "checkouts"> }) {
   const { review, runnerName, unavailable } = props;
-  const { saveError, setDefault, giveToAllRunners, runnerOnly, values } = useCheckoutEdits(props);
+  const { saveError, values } = useCheckoutEdits(props);
   const { actions } = review.effective;
   return (
     <section className="grid min-w-0 gap-1 border-t border-border pt-3">
@@ -536,9 +529,7 @@ export function SettingsCheckoutOverrides(props: Parameters<typeof useCheckoutEd
           {...values}
           actions={actions.items}
           defaultActionId={actions.defaultActionId}
-          setDefault={setDefault}
-          giveToAllRunners={giveToAllRunners}
-          runnerOnly={runnerOnly}
+          workspace={workspace}
         />
         <ListField {...values} name="beforeWorktreeRemoval" />
         <ListField {...values} name="worktreeCopyPaths" />
