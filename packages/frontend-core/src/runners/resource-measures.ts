@@ -164,18 +164,10 @@ export const fullResourceMeasures = (state: MeasuredResourcesState): ResourceMea
     ...unreadListMeasures(resources),
   ]);
 
-/** A short fact that limits the measures on the page of a runner. `reason` tells why. */
-export type ResourceNote = { text: string; reason?: string };
-
-export const resourceNotes = (state: MeasuredResourcesState): ResourceNote[] => {
-  const resources = knownResourcesOf(state);
-  if (!resources) return [];
-  const { wsl, memoryAlerts } = resources;
-  const notes: ResourceNote[] = [];
-  if (wsl) notes.push({ text: "CPU and memory of WSL" });
-  if (memoryAlerts.status === "unavailable")
-    notes.push({ text: "No memory alert", reason: memoryAlerts.reason });
-  return notes;
+/** Why the runner cannot warn about its memory, or null when it can or when nobody knows yet. */
+export const missingMemoryAlertReason = (state: MeasuredResourcesState): string | null => {
+  const memoryAlerts = knownResourcesOf(state)?.memoryAlerts;
+  return memoryAlerts?.status === "unavailable" ? memoryAlerts.reason : null;
 };
 
 /** Shows beside the name of the runner. */

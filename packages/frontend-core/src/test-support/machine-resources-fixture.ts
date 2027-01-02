@@ -8,7 +8,6 @@ export const machineResourcesFixture = (
   cpu: { status: "ok", value: { usedPercent: 62 } },
   memory: { status: "ok", value: { usedBytes: 21 * GIGABYTE, totalBytes: 32 * GIGABYTE } },
   memoryAlerts: { status: "available" },
-  wsl: false,
   disks: [machineDiskFixture("/", 48)],
   unreadLists: [],
   alerts: [],

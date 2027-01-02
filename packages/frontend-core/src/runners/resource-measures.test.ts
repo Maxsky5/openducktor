@@ -5,7 +5,11 @@ import {
   machineResourcesFixture,
   memoryAlertFixture,
 } from "../test-support/machine-resources-fixture";
-import { fullResourceMeasures, resourceNotes, shortResourceMeasures } from "./resource-measures";
+import {
+  fullResourceMeasures,
+  missingMemoryAlertReason,
+  shortResourceMeasures,
+} from "./resource-measures";
 
 const ready = (overrides: Partial<MachineResources> = {}) => ({
   kind: "ready" as const,
@@ -63,7 +67,6 @@ test("a folder list that the runner never read shows its name and its reason", (
 describe("without current values", () => {
   const alerts = [{ ...memoryAlertFixture(), freeBytes: null }];
   const last = machineResourcesFixture({
-    wsl: true,
     disks: [machineDiskFixture("C:", 200), machineDiskFixture("D:", 20)],
     alerts,
   });
@@ -81,7 +84,6 @@ describe("without current values", () => {
       measures.map((measure) => [measure.label, measure.content, measure.alert]);
     expect(rowsOf(shortResourceMeasures(state))).toEqual(["CPU", "Memory", "D:"].map(row));
     expect(rowsOf(fullResourceMeasures(state))).toEqual(["CPU", "Memory", "C:", "D:"].map(row));
-    expect(resourceNotes(state)).toHaveLength(1);
   });
 
   test("a machine that never gave its resources has the three basic rows", () => {
@@ -89,7 +91,6 @@ describe("without current values", () => {
     const rows = ["CPU unavailable", "Memory unavailable", "Disk unavailable"];
     expect(textOf(shortResourceMeasures(state))).toEqual(rows);
     expect(textOf(fullResourceMeasures(state))).toEqual(rows);
-    expect(resourceNotes(state)).toEqual([]);
   });
 });
 
@@ -126,14 +127,8 @@ test("a full CPU has no alert", () => {
   expect(cpu).toMatchObject({ content: { amount: "100%", usedShare: 1 }, alert: undefined });
 });
 
-test("tells what a WSL runner measures and why the memory alert is unavailable", () => {
-  expect(resourceNotes(ready())).toEqual([]);
-  expect(
-    resourceNotes(
-      ready({ wsl: true, memoryAlerts: { status: "unavailable", reason: "No pressure data." } }),
-    ),
-  ).toEqual([
-    { text: "CPU and memory of WSL" },
-    { text: "No memory alert", reason: "No pressure data." },
-  ]);
+test("tells why the memory alert is unavailable", () => {
+  expect(missingMemoryAlertReason(ready())).toBeNull();
+  const memoryAlerts = { status: "unavailable", reason: "No pressure data." } as const;
+  expect(missingMemoryAlertReason(ready({ memoryAlerts }))).toBe("No pressure data.");
 });

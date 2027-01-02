@@ -98,7 +98,6 @@ describe("local tool runner commands", () => {
       cpu: { status: "ok", value: { usedPercent: 25 } },
       memory: { status: "ok", value: { usedBytes: 60, totalBytes: 100 } },
       memoryAlerts: { status: "unavailable", reason: "No pressure data." },
-      wsl: false,
       disks: [
         {
           id: "root",

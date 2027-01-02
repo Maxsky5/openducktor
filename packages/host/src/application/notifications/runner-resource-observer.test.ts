@@ -33,7 +33,6 @@ const resources = (alerts: MachineAlert[]): MachineResources => ({
   cpu: { status: "ok", value: { usedPercent: 1 } },
   memory: { status: "ok", value: { usedBytes: 1, totalBytes: 2 } },
   memoryAlerts: { status: "available" },
-  wsl: false,
   disks: [],
   unreadLists: [],
   alerts,

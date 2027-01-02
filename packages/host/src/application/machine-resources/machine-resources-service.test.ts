@@ -100,7 +100,7 @@ describe("machine resources", () => {
           value: { usedBytes: 21 * GIGABYTE, totalBytes: 32 * GIGABYTE },
         });
         expect(resources.disks.map(({ id }) => id)).toEqual(["root", "data"]);
-        expect(resources).toMatchObject({ wsl: false, alerts: [] });
+        expect(resources).toMatchObject({ alerts: [] });
       }),
     ));
 
@@ -132,7 +132,6 @@ describe("machine resources", () => {
         facts.volumes.set("/mnt/d", Effect.succeed(volume("D:", 90)));
         facts.volumes.set("/mnt/d/repo", Effect.succeed(volume("D:", 90)));
         const resources = yield* read();
-        expect(resources.wsl).toBe(true);
         expect(resources.disks.map(({ id }) => id)).toEqual(["root", "D:", "C:"]);
       }),
     ));
@@ -182,7 +181,6 @@ describe("one failed source", () => {
         expect(problems(yield* read())).toEqual(["data", "C:"]);
         facts.failures = { drives: failed("No mounts."), checkouts: failed("No checkouts.") };
         const resources = yield* read();
-        expect(resources.wsl).toBe(true);
         expect(spaces(resources)).toEqual([
           ["root", "ok"],
           ["data", "No checkouts."],

@@ -6,7 +6,7 @@ import {
 import {
   fullResourceMeasures,
   type ResourceMeasure,
-  resourceNotes,
+  missingMemoryAlertReason,
   RUNNER_UPDATE_FOR_RESOURCES,
 } from "@openducktor/frontend-core/runners/resource-measures";
 import { useIsFocused } from "expo-router";
@@ -103,9 +103,9 @@ export function RunnerResources({ runner }: { runner: DisplayRunner }) {
   if (state.kind === "none") return null;
   if (state.kind === "runner_update_required")
     return <SettingsSection title="Resources" description={RUNNER_UPDATE_FOR_RESOURCES} />;
-  const notes = resourceNotes(state).map(({ text }) => text);
+  const noMemoryAlert = missingMemoryAlertReason(state) !== null;
   return (
-    <SettingsSection title="Resources" description={notes.join(" · ")}>
+    <SettingsSection title="Resources" description={noMemoryAlert ? "No memory alert" : undefined}>
       <DividedCard>
         {fullResourceMeasures(state).map((measure) => (
           <MeasureRow key={measure.key} measure={measure} runnerName={displayName} />

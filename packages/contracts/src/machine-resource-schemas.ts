@@ -59,8 +59,6 @@ export const machineResourcesSchema = z.object({
     z.object({ status: z.literal("available") }),
     unavailableSchema,
   ]),
-  /** True when the CPU and the memory are those of the WSL virtual machine. */
-  wsl: z.boolean(),
   disks: z.array(machineDiskSchema),
   unreadLists: z.array(unreadFolderListSchema),
   alerts: machineAlertsSchema,

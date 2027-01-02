@@ -47,7 +47,6 @@ export const createMachineResourcesService = ({
 
   const repositories = createFolderSource("repositories");
   const wslDisks = createFolderSource("windows_drives");
-  let wsl = false;
 
   const workFolders = Effect.flatMap(checkouts.list(), (records) =>
     Effect.try({
@@ -65,7 +64,6 @@ export const createMachineResourcesService = ({
     const [work, drives] = yield* Effect.all([factOf(workFolders), factOf(port.listWslDrives())], {
       concurrency: "unbounded",
     });
-    if (drives.value !== undefined) wsl = drives.value !== null;
     return joinFolders([
       { folders: [{ path: configRoot }], unreadLists: [] },
       repositories(work),
@@ -102,7 +100,6 @@ export const createMachineResourcesService = ({
         memoryCheck.unavailable === null
           ? { status: "available" }
           : { status: "unavailable", reason: memoryCheck.unavailable },
-      wsl,
       disks,
       unreadLists,
       alerts: alerts.update(memoryCheck, disks, yield* Clock.currentTimeMillis),
