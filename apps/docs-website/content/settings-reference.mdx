@@ -61,6 +61,7 @@ When the host rejects the save, **Failed to save workspace settings** gives the 
 These controls save on their own:
 
 - [Theme](#appearance-theme) saves when you select a value.
+- [Models](#models) saves each change.
 - [Remote control](#remote-control) applies its changes at once, with its own switch and buttons.
 - **Save and continue** in [Azure DevOps](#repository-git-azure-devops) saves the whole draft and keeps the dialog open. The sign-in and the personal access token use their own buttons.
 - Outside Settings, the session grouping button of the sidebar and the task card view control of the Kanban page save at once.
@@ -71,13 +72,13 @@ A save sends only the values that you changed. If another client of the host cha
 
 | Scope | Where the value applies | Sections |
 |---|---|---|
-| Host | Every desktop or browser client of the host. | Keyboard shortcuts, Appearance, Remote control, Git, Agent runtimes, System prompts, Reusable prompts, Custom agent roles, Sessions, Notifications, Kanban, Autopilot |
+| Host | Every desktop or browser client of the host. | Keyboard shortcuts, Appearance, Remote control, Git, Models, Agent runtimes, System prompts, Reusable prompts, Custom agent roles, Sessions, Notifications, Kanban, Autopilot |
 | Repository | Only the workspace that you select in **Repositories**. | Configuration, Scripts, Git, Agents, Repository prompts |
 | Device | Only the device that shows OpenDucktor. | The preferences of the mobile app |
 
 **System default** in [Theme](#appearance-theme) and [Horizontal scrollbars](#appearance-horizontal-scrollbars) follows the system of each device, not the system of the host.
 
-[Repository prompts](#repository-prompts) change the [System prompts](#system-prompts) for one workspace. No other workspace setting changes a host setting.
+[Repository prompts](#repository-prompts) change the [System prompts](#system-prompts) for one workspace. The models in [Agents](#repository-agents) replace the default models of the host for one workspace. No other workspace setting changes a host setting.
 
 ## Desktop, browser, and mobile [#clients]
 
@@ -271,6 +272,39 @@ This section sets the direct merge method and the cleanup when a task closes, fo
 - Each session has a **When PR merges** choice in its details. Its **Default** follows this setting and shows its value, for example **Default (Keep session)**.
 - The mobile app does not show this setting.
 
+## Models [#models]
+
+Sets the models and the default models for all [runners](#runners), with exceptions for one runner. Each change saves at once, without **Save settings**. See [Models](/models/).
+
+### Runner [#models-runner]
+
+- **All runners** sets the values that every runner uses, also a runner that you connect later. The page always opens on it.
+- Select one runner to change a value only there. The runner can be offline. Its exceptions apply when it connects.
+- A value that you set back to the value of all runners is not an exception anymore. The reset button beside the runner names the number of its exceptions and removes all of them.
+- An online runner lists its models also before you link a repository to it.
+- When you [forget a runner](#runner-access), OpenDucktor deletes its exceptions.
+
+### Default models [#models-defaults]
+
+- **Default model** is the model of new sessions and of the roles without their own model. Each workflow role can have its own model.
+- **Naming model** names sessions and branches. Without one, naming is off. See [Naming model](#repository-agents-naming-model).
+- **Roles** shows or hides the roles that use the default model. **Other roles** shows in its place when a role has its own model.
+- In the view of one runner, a gray model is the same as for all runners. **Exception** marks a model that the runner sets itself. A repository can use [other models](#repository-agents).
+- A line under a model tells you that it is off or not available. New sessions cannot start with it. On **All runners**, the line shows only when the model is off there, or when no runner has it. Select a runner to check that runner. **Turn it on** turns on the model in the level that you edit.
+- **Clear** removes a model of all runners. **Reset** removes the exception of a runner.
+- To change only the effort, agent, or speed of an inherited model, open its picker. The change saves a value for the level that you edit.
+
+### Available models [#models-list]
+
+- Each provider is one row that opens its models. Its switch turns all of its models on or off.
+- The switch of a model turns only that model on or off. The default is on, also for new models.
+- The star adds the model to the favorites of the model picker.
+- The models have the same order as in the model picker, which shows the favorites first.
+- Search by model name, ID, or provider. Filter by **On**, **Off**, **Favorites**, or **Exceptions**. A search or a filter opens the providers of its results.
+- **Actions** turns on or turns off every model that matches the search and the filter, and expands or collapses all providers. With a search or a filter, the switch of a provider also changes only the models that match.
+- A confirmation names the defaults that use a model before you turn it off. A reset and **Save again** show the same confirmation when they turn off such a model.
+- The choices apply to every [profile](#harnesses-runtime-profiles) of a harness.
+
 ## Agent runtimes [#harnesses]
 
 Sets up OpenCode, Codex, Claude Code, and Antigravity. Select a harness in the list to manage its profiles and permission policy. See [Harnesses](/harnesses/).
@@ -287,17 +321,7 @@ Sets up OpenCode, Codex, Claude Code, and Antigravity. Select a harness in the l
 - When you save the removal of a profile, a dialog asks you to confirm. The saved sessions of the profile stay in the lists with a **Removed** mark, and they cannot open again in OpenDucktor. The login folder and its history stay.
 - When you save a new login folder for a profile with saved sessions, a dialog asks you to confirm. These sessions can fail to open, because their history is in the earlier folder.
 - The harness permission policy applies to every profile of that harness.
-- Use [Models](#models) in the profile to choose the available models.
-
-### Models [#models]
-
-Each saved and enabled profile shows the number of enabled models below the connection settings. Select **Choose models** to see the switches. If the profile has more than one provider, each provider has its own count.
-
-Search by model name, ID, or provider. Select **Enabled** or **Disabled** to show only those models. **Hide models** closes the list and keeps your edits.
-
-Use the menu in a provider heading to change only that provider. Use **Bulk actions** to change the entire profile. Both menus include models that the filters hide.
-
-Select **Undo** to reverse the last bulk change before you make another model change or leave the profile. See [Choose the available models](/models/#model-availability).
+- To choose the available models, use [Models](#models).
 
 ### Enabled [#harnesses-enabled]
 
@@ -666,29 +690,29 @@ An invalid server address shows `Enter a valid HTTP or HTTPS server address.` An
 
 ### Agents [#repository-agents]
 
-Sets the models that new sessions in this workspace use. See [Models](/models/).
+Sets the models that new sessions in this workspace use in place of the [default models of the host](#models-defaults). A table shows each model and its source: **Repository**, **Shared file**, the name of a runner, **All runners**, **Default model**, or **Not set**. **Save in repository** writes the model to the shared file, also a model that the repository inherits. **Clear** removes the model of the repository.
 
-For the model that each new session uses, see [Which model a session uses](/models/#model-choice). A start that gets no model fails with a message such as `No model is configured for the build session.` The message names the role ID: `spec`, `planner`, `build`, or `qa`.
+For the model that each new session uses, see [Which model a session uses](/models/#model-choice). A start that gets no model fails with a message such as `No default model applies to the Builder session.`
 
 #### Default model [#repository-agents-default-model]
 
 - Sets the model of new workspace sessions and of the roles without a default. The options at the bottom of the model picker also set the **Effort**, the **Agent**, and the **Speed**. **Standard** saves no speed. For the harnesses that have each option, see [What each harness supports](/harnesses/#capabilities).
 - **Generate goal** in [Goal mode](/coding-sessions/goals/) also uses this model, with the [Goal Writer](/agent-prompts/#goal-writer) prompt. Without a default model, **Generate goal** is off.
-- The default is none, unless you set a model when you added the workspace.
+- The default is none, so the repository uses the default model of the host.
 
-#### Agent defaults by role [#repository-agents-role-defaults]
+#### Role models [#repository-agents-role-defaults]
 
 - Sets the model of each workflow role, such as **Spec**, **Planner**, **Builder**, and **QA**, with the same options as **Default model**.
-- The default is none, so the role uses the **Default model**. **Clear** sets the role back to the **Default model**.
+- The default is none. The role then uses the **Default model** of the repository. If the repository has none, it uses the role model or the default model of the host.
 - A default on a disabled harness shows a warning with the role ID, such as `build agent runtime "Codex" is disabled.`
-- If the saved model is not available, the session start fails with a message such as `The saved build default or repository Default Model is not available for runtime codex.` Choose another model.
+- If the model is not available on the runner, the session start fails with a message such as `The default model of the Builder session is not available for runtime codex.` Choose another model.
 
 #### Naming model [#repository-agents-naming-model]
 
 - Sets the model and the **Effort** of the model that names work in this workspace. It has no **Agent** and no **Speed**.
 - The model writes the title of a new workspace session or [side chat](/coding-sessions/subagents/#side-chat) from its first message. It also names the branch of a new task worktree, and the branch of a new workspace session worktree when you leave **Branch name** empty. See [Name work with a model](/workspace-sessions/#naming-model).
 - An Antigravity naming model saves each naming request as a conversation in your Antigravity history.
-- The default is none. Without a naming model, OpenDucktor makes no naming request. Titles and workspace session branches come from the first message. Task branches come from the task title. **Clear** removes the naming model.
+- The default is none, so the repository uses the naming model of the host. If no level has a naming model, OpenDucktor makes no naming request. Titles and workspace session branches come from the first message. Task branches come from the task title.
 - One naming request waits at most 15 seconds. After that time, OpenDucktor uses the names that it uses without a naming model.
 
 ### Repository prompts [#repository-prompts]
@@ -946,6 +970,6 @@ Sets which workflow action starts by itself after a task change. See [Autopilot]
 <Cards>
   <Card title="Actions, worktrees, and prompts" href="/customize-openducktor/">Follow the steps for actions, worktrees, and reusable prompts.</Card>
   <Card title="Harnesses" href="/harnesses/">Set up OpenCode, Codex, Claude Code, or Antigravity.</Card>
-  <Card title="Models" href="/models/">Choose the model of each role.</Card>
+  <Card title="Models" href="/models/">Choose the models and the default models.</Card>
   <Card title="Troubleshooting" href="/troubleshooting/">Fix harness, workspace, and browser problems.</Card>
 </Cards>

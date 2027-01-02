@@ -1,43 +1,55 @@
 ---
 icon: Sparkles
 title: Models
-description: Choose the default model of each agent role, and change the model, effort, or speed of one session.
+description: Choose the models and the default models for every computer, and change the model, effort, or speed of one session.
 ---
 
-Each agent role has a default model, and you can change the model, effort, or speed of one session. Each [harness](/harnesses/) lists the models that your harness account can use.
+You set up models once, for every computer that runs your agents. You can also change the model, effort, or speed of one session. Each [harness](/harnesses/) lists the models that your harness account can use.
 
 ## Choose the available models [#model-availability]
 
-On desktop or web, open **Settings** > **Agent runtimes**. Select a harness and its default or named profile. If the profile is new, enable it and save it first.
+Open **Settings** > **Models**. On mobile, open the **Host** tab, then **Models**. Each change saves immediately.
 
 <Steps>
-<Step>Below the connection settings, select **Choose models**. The list opens in the profile.</Step>
-<Step>Search by name, ID, or provider. You can combine words such as `OpenAI Luna` or filter the list by provider and status.</Step>
-<Step>Use a switch to change one model. To keep only a few models, select **Bulk actions** > **Disable all**, then enable the models you want.</Step>
-<Step>To change only one provider, open the three-dot menu in its heading. Select **Enable all** or **Disable all**. Both actions include models that the filters hide.</Step>
-<Step>Select <Action>Save settings</Action> to apply the changes or **Cancel** to discard them.</Step>
+<Step>Select a provider to show or hide its models. To find a model, search by name, ID, or provider, and combine words such as `OpenAI Luna`. You can also filter the list by status.</Step>
+<Step>Use the switch of a model to turn it on or off. On desktop, a click on the row does the same.</Step>
+<Step>Select the star of a model to add it to your favorites.</Step>
+<Step>To turn all models of a provider on or off, use the switch of the provider. It stands in the middle while only some of the models are on. To change the models of several providers, filter the list, then open **Actions**. These switches and actions change only the models that match the filter.</Step>
 </Steps>
 
-<Screenshot id="settings-models" alt="The OpenCode profile with the model list open. The profile and provider each show an enabled count. A switch turns each model on or off, and three models are off." />
+<Screenshot id="settings-models" alt="The Models page for all runners. The Default models card has the default model and the naming model, and one row for the roles that use the default model. Under it, each provider has a switch for all of its models. The open provider shows its models, each with a star and a switch." />
 
-All workspaces on the same runner use the choices for that profile. New models start enabled. A disabled model stays disabled if the provider removes it and adds it again.
+The list combines the models of all your online [runners](/settings-reference/#runners). A runner lists its models also before you link a repository to it. If only some runners have a model or a provider, the list names them. New models are on. A model that you turned off stays off if the provider removes it and adds it again.
 
-**Enable all** also enables unavailable models when they return. The menu shows how many saved choices this affects. To reverse a bulk change, select **Undo** before you change another model or leave the profile.
+The model picker, [model mentions](/coding-sessions/subagents/#delegate), and agent searches show only the models that are on. You can continue a session on its current model, including queued messages. To start a new session, fork, switch models, or delegate work, select a model that is on.
 
-A change to this list keeps the runtime running. The model picker, favorites, [model mentions](/coding-sessions/subagents/#delegate), and agent searches show only enabled models. Enable a model again to see its saved favorite.
+A row names the defaults that use its model. If you turn off such a model, OpenDucktor first shows the defaults that stop working. If a repository or its computer does not answer, the question tells you and lets you check again. If you leave **Models** before you answer, the question shows again when you open it. Select another model for them before you start new work.
 
-You can continue a session on its current model, including queued messages. To start a new session, fork, switch models, or delegate work, select an enabled model.
+## Make an exception for one runner [#runner-exceptions]
 
-If you disable a saved default, select the warning beside **Models** to see the affected workspaces. Enable the model again or change the default before you start new work with it.
+The page opens on **All runners**. These choices apply to every runner, also to a runner that you connect later.
+
+<Steps>
+<Step>At the top of the page, select the runner. It can be offline.</Step>
+<Step>Change a model, a star, or a default model. The change applies only to this runner and shows as an **Exception**.</Step>
+<Step>To remove an exception, set the value back to the value of all runners. The reset button beside the runner, such as **Reset 3 exceptions**, removes every exception of the runner. If this turns off the model of a default that stays, OpenDucktor first names that default.</Step>
+</Steps>
+
+On **All runners**, each row shows how many runners have an exception. Select the exception to open its runner. A change on **All runners** never removes an exception.
 
 ## Set the default models [#role-defaults]
 
 <Steps>
-<Step>Open [**Settings**](/settings-reference/#open-settings), then **Repositories**, your repository, and **Agents**.</Step>
-<Step>Under **Default model**, open the model picker and select a model. In the options at the bottom of the picker, set the **Effort**, the **Agent** for OpenCode, or the **Speed**.</Step>
-<Step>Optional: to give a role another model, select it under **Agent defaults by role**.</Step>
-<Step>Select <Action>Save settings</Action>.</Step>
+<Step>Open **Settings** > **Models**.</Step>
+<Step>Under **Default models**, open the picker of **Default model** and select a model. In the options at the bottom of the picker, set the **Effort**, the **Agent** for OpenCode, or the **Speed**.</Step>
+<Step>Optional: select a **Naming model**. To use another model for a role, select **Roles**, then the model of the role.</Step>
 </Steps>
+
+The defaults of **All runners** use the built-in profile of each harness. A default of one runner can use a [named profile](/harnesses/#runtime-profiles) of that runner.
+
+To use other models in one repository, open **Settings** > **Repositories**, your repository, then **Agents**. Select the models, then select <Action>Save settings</Action>. The table shows each model with its source: **Repository**, **Shared file**, the name of a runner, **All runners**, or **Default model**.
+
+To share a model with your team, select <Action>Save in repository</Action> beside it. This also works for a model that the repository takes from **Settings** > **Models**. See [Share with your team](/share-with-your-team/).
 
 A role can use a model of another harness. For example, Spec can use Claude Code while the Builder uses Codex.
 
@@ -49,12 +61,13 @@ A new task session uses the first model that is set.
 
 <Diagram name="modelChoice" />
 
-- For a fresh session, the start dialog shows the role default, or the **Default model** if the role has none. You can change the model before you start.
+- OpenDucktor reads the defaults of the repository first, then of the runner, then of all runners. At each level, the model of the role comes before the **Default model**.
+- For a fresh session, the start dialog shows this default. You can change the model before you start.
 - Under [**Session mode**](/coding-sessions/#start-a-session), **Fork existing** shows the model of the source session. You can change it. <Action>Generate Pull Request</Action> offers **Fork existing**, and forks a Builder session.
 - **Reuse existing** keeps the model of the session that you reuse. You cannot change it.
 - A new [workspace session](/workspace-sessions/) uses the **Default model**.
-- When [Autopilot](/autopilot/) starts a fresh session, it uses these defaults. Without a role default or a **Default model**, Autopilot cannot start the role.
-- If a saved model is no longer available, the start dialog shows no model, and Autopilot cannot start the role. Choose another model.
+- When [Autopilot](/autopilot/) starts a fresh session, it uses these defaults. If no level sets a model, Autopilot cannot start the role.
+- If the runner does not have the default model, or the model is off there, the start dialog names the model that is not available, and Autopilot cannot start the role. OpenDucktor does not select another model for you. To find the cause, select the runner in **Settings** > **Models**. If the model is off, select **Turn it on** under it.
 - Running sessions keep their model.
 
 ## Change the model of one session [#session-model]
@@ -72,13 +85,13 @@ A new task session uses the first model that is set.
     { at: "favorites", title: "Favorites", text: "The models that you starred, from all harnesses." },
     { at: "harnesses", title: "Harnesses", text: "One icon for each harness. Select one to see its models." },
     { at: "search-models", title: "Search models", text: "Searches the models of all harnesses." },
-    { at: "star", title: "Star", text: "Adds the model to Favorites at once, for all workspaces on the same runner." },
+    { at: "star", title: "Star", text: "Adds the model to Favorites at once, for all workspaces and runners." },
     { at: "effort", title: "Effort", text: "Drag the slider. With a higher effort, the model thinks longer before it answers." },
     { at: "speed", title: "Speed", text: "Standard or Fast. Only some models have it." },
   ]}
 />
 
-The start dialog, the composer, and Settings use the same picker. When you have favorites, the picker opens on them. Each [runner](/settings-reference/#runners) has its own favorites. In the composer, a model of another harness moves the session to that harness. See [Continue a session in another harness](#runtime-handoff).
+The start dialog, the composer, and Settings use the same picker. When you have favorites, the picker opens on them. All runners share your favorites, except for the [exceptions of a runner](#runner-exceptions). In the composer, a model of another harness moves the session to that harness. See [Continue a session in another harness](#runtime-handoff).
 
 <AnnotatedScreenshot
   id="session-composer-model"
