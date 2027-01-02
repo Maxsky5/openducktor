@@ -63,11 +63,9 @@ export function useRunnerDraftTools(runnerId: string | null | undefined) {
   );
 }
 
-// Work on the only machine in use needs no machine choice or status label.
-function isOnlyRunner(list: RunnersListResult | undefined, runnerId: string | null) {
-  const [only, ...others] = runnerCandidates(list?.runners ?? []);
-  return !others.length && only?.runnerId === runnerId && only.status === "online";
-}
+// Work on the only machine in use needs no machine name.
+const isOnlyRunner = (runners: readonly RunnerSummary[], runnerId: string | null) =>
+  runnerCandidates(runners).every((runner) => runner.runnerId === runnerId);
 
 function pendingStartReason(
   task: TaskPlacement | null | undefined,
@@ -95,7 +93,8 @@ export function useRunnerIdentity(
       problem: error?.message ?? "Check the connection under Runners.",
     };
   }
-  return runnerIdentity(runner, isOnlyRunner(data, runnerId), task);
+  const only = runner.status === "online" && isOnlyRunner(data.runners, runnerId);
+  return runnerIdentity(runner, only, task);
 }
 
 function runnerIdentity(runner: RunnerSummary, only: boolean, task?: TaskPlacement | null) {
@@ -122,6 +121,19 @@ function runnerIdentity(runner: RunnerSummary, only: boolean, task?: TaskPlaceme
 /** The name of a runner in a text. The only runner in use needs no name. */
 export const useRunnerName = (runner: Pick<RunnerSummary, "runnerId" | "displayName">) =>
   useRunnerIdentity(runner.runnerId) && runner.displayName;
+
+/** Gives the name of the runner of a task, without its state. The only runner needs no name. */
+export function useTaskRunnerNames() {
+  const runners = useRunners().data?.runners;
+  return useCallback(
+    (task: TaskPlacement) => {
+      const runnerId = task.runnerId ?? task.pendingRunnerId;
+      if (!runnerId || !runners || isOnlyRunner(runners, runnerId)) return undefined;
+      return runners.find((runner) => runner.runnerId === runnerId)?.displayName;
+    },
+    [runners],
+  );
+}
 
 export type RunnerIdentity = NonNullable<ReturnType<typeof useRunnerIdentity>>;
 
@@ -196,7 +208,7 @@ export const useRunnerSelection = (
       reason,
       ready: reason === null,
       isStarting,
-      showRunner: !isPending && (reason !== null || !isOnlyRunner(data, runnerId)),
+      showRunner: !isPending && (reason !== null || !isOnlyRunner(data?.runners ?? [], runnerId)),
       isPending,
       locked,
       options:

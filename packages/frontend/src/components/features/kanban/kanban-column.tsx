@@ -3,7 +3,15 @@ import type { KanbanTaskCardView } from "@openducktor/contracts";
 import { getRequiredTaskActivityState } from "@openducktor/frontend-core/tasks/board/kanban-board-sessions";
 import type { MixedBoard } from "@openducktor/frontend-core/tasks/board/use-kanban-board-data";
 import { Inbox } from "lucide-react";
-import { type ComponentProps, memo, type ReactElement, useEffect, useMemo, useRef } from "react";
+import {
+  type ComponentProps,
+  memo,
+  type ReactElement,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import {
   KANBAN_LANE_HEADER_HEIGHT_CLASS,
   KANBAN_LANE_WIDTH_CLASS,
@@ -13,12 +21,17 @@ import type {
   KanbanTaskActivityState,
   KanbanTaskSession,
 } from "@openducktor/frontend-core/tasks/board/kanban-task-activity";
-import { KanbanTaskCard } from "@/components/features/kanban/kanban-task-card";
+import {
+  type KanbanCardActions,
+  KanbanTaskCard,
+} from "@/components/features/kanban/kanban-task-card";
+import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { laneTheme } from "@/lib/task-status-presentation";
 import {
   getCardLayout,
   type WorkflowPendingState,
 } from "@openducktor/frontend-core/tasks/board/kanban-task-footer";
+import { useTaskRunnerNames } from "@openducktor/frontend-core/queries/runners";
 import { useKanbanVirtualization } from "@/components/features/kanban/use-kanban-virtualization";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -60,6 +73,8 @@ export function KanbanColumn({
   onOpenDetails,
 }: KanbanColumnProps): ReactElement {
   const theme = laneTheme(column.tone);
+  const runnerNameOf = useTaskRunnerNames();
+  const cardActions = useCardActions();
   const cardLayoutsByTaskId = useMemo(
     () =>
       new Map(
@@ -75,6 +90,7 @@ export function KanbanColumn({
             pendingState,
             mergedTarget: mergedTargetByTaskId.get(task.id),
             autoCloseFailure: autoCloseFailureByTaskId.get(task.id),
+            runnerName: runnerNameOf(task),
           };
           const layout = getCardLayout({ ...inputs, hasActiveSession: Boolean(context) });
           return [task.id, { inputs, ...layout }];
@@ -89,6 +105,7 @@ export function KanbanColumn({
       autoCloseFailureByTaskId,
       taskActivityStateByTaskId,
       pendingState,
+      runnerNameOf,
     ],
   );
   const {
@@ -105,7 +122,12 @@ export function KanbanColumn({
   const renderCard = (task: KanbanColumnData["tasks"][number]): ReactElement => {
     // The card gets the inputs that its layout revision describes.
     const { inputs, contentRevision } = cardLayoutsByTaskId.get(task.id)!;
-    const cardProps: CardProps = { ...inputs, taskCardView, onOpenDetails };
+    const cardProps: CardProps = {
+      ...inputs,
+      actions: cardActions,
+      taskCardView,
+      onOpenDetails,
+    };
     if (!isVirtualized) return <KanbanTaskCard key={task.id} {...cardProps} />;
     return (
       <MeasuredCard
@@ -155,6 +177,26 @@ export function KanbanColumn({
     </section>
   );
 }
+
+/**
+ * The workflow actions change with each task and session update. The cards get one object that calls
+ * the latest actions, so such an update renders only the cards that it changes.
+ */
+const useCardActions = (): KanbanCardActions => {
+  const actions = useRequiredTaskWorkflowActions();
+  const latest = useRef(actions);
+  useLayoutEffect(() => {
+    latest.current = actions;
+  }, [actions]);
+  return useMemo(
+    () => ({
+      runAction: (...args) => latest.current.runAction(...args),
+      onOpenSession: (...args) => latest.current.onOpenSession(...args),
+      onConfirmTaskAction: (...args) => latest.current.onConfirmTaskAction(...args),
+    }),
+    [],
+  );
+};
 
 const laneCountLabel = (count: number): string => (count === 1 ? "1 task" : `${count} tasks`);
 

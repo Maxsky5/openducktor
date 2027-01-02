@@ -1,28 +1,22 @@
-import { hasTaskCardStatus } from "@openducktor/frontend-core/tasks/board/use-task-card-status";
-import { TaskCardStatus } from "./task-card-status";
-import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
+import type { TaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import {
-  taskHasSessionPage,
   type TaskWorkflowAction,
   isReviewRejectedTask,
   type WorkflowRoleId as AgentRole,
   type ResolvedTaskCard as TaskCard,
-  taskIssueType,
   workflowRoleLabel,
 } from "@openducktor/workflows";
 import type { AgentSessionRecord, KanbanTaskCardView } from "@openducktor/contracts";
-import { GitMerge, PlayCircle, Tag } from "lucide-react";
-import { memo, type ReactElement, useId, useMemo } from "react";
+import { GitMerge, PlayCircle } from "lucide-react";
+import { memo, type ReactElement } from "react";
 import type {
   KanbanTaskActivityState,
   KanbanTaskSession,
 } from "@openducktor/frontend-core/tasks/board/kanban-task-activity";
-import { IssueTypeBadge } from "@/components/features/kanban/issue-type-badge";
-import { PriorityBadge } from "@/components/features/kanban/priority-badge";
 import { ReviewRejectedBadge } from "@/components/features/kanban/review-rejected-badge";
-import { resolveTaskLabelOverflow } from "@/components/features/kanban/kanban-task-label-overflow";
 import {
   getTaskFooter,
+  hasTaskFooterControls,
   kanbanCardSessionTone,
   type KanbanPrimarySessionState,
   type WorkflowPendingState,
@@ -33,12 +27,8 @@ import {
   type LeadingTaskAction,
   TaskWorkflowActionGroup,
 } from "@/components/features/kanban/task-workflow-action-group";
-import { PullRequestLink } from "@/components/features/pull-request-link";
-import { TaskSourceIssueLink } from "@/components/features/task-source-issue-link";
-import { TaskIdBadge } from "@/components/features/tasks/task-id-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { TaskLabelChip } from "@/components/ui/task-label-chip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { AGENT_SESSION_BACKGROUND_DESCRIPTION } from "@openducktor/frontend-core/lib/agent-session-activity-state";
@@ -48,14 +38,23 @@ import {
 } from "@/lib/agent-session-background-styles";
 import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import { cn } from "@/lib/utils";
-import { getPriorityStyle, taskIssueTypeStyle } from "./kanban-task-badge-model";
+import { CompactTaskHeader, TaskCardHeader } from "./task-card-header";
+import { CompactTaskContext, TaskRunnerAndLabels } from "./task-card-context";
 import { coreTaskActionIcon, coreTaskActionPrimaryVariant } from "./task-action-ui";
 import { WORKFLOW_ICONS } from "@/lib/agent-role-presentation";
 
 /** The icon of a link to a role session, as the Open buttons of the built-in workflow show it. */
 const OpenSessionIcon = WORKFLOW_ICONS.open;
 
+/** The workflow actions that a card runs. */
+export type KanbanCardActions = Pick<
+  TaskWorkflowActions,
+  "runAction" | "onOpenSession" | "onConfirmTaskAction"
+>;
+
 type CardProps = {
+  /** Keep the same object between renders, because a card with new actions renders again. */
+  actions: KanbanCardActions;
   task: TaskCard;
   taskCardView?: KanbanTaskCardView;
   taskSessions?: KanbanTaskSession[] | undefined;
@@ -68,6 +67,8 @@ type CardProps = {
   mergedTarget?: string | undefined;
   /** Why the pull request sync could not close the task. The card offers details and Close Task. */
   autoCloseFailure?: string | undefined;
+  /** The runner of the task, when the host has more than one. */
+  runnerName?: string | undefined;
 };
 
 export const KanbanTaskCard = memo(function KanbanTaskCard({
@@ -81,12 +82,15 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
   onOpenDetails,
   mergedTarget,
   autoCloseFailure,
+  runnerName,
+  actions,
 }: CardProps): ReactElement {
   const cardTone = kanbanCardSessionTone(taskActivityState, taskSessions);
   const cardActivityClassName = cardTone ? CARD_ACTIVITY_CLASSES[cardTone] : undefined;
   const isCompact = taskCardView === "compact";
 
-  const status = { task, taskSessions, autoCloseFailure };
+  const context = { task, runnerName, onOpenDetails };
+  const header = { task, taskSessions, autoCloseFailure, onOpenDetails };
   const focus = useCardFocus();
   return (
     <article
@@ -112,18 +116,21 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
         )}
       >
         {isCompact ? (
-          <>
-            <CompactTaskIdentity task={task} onOpenDetails={onOpenDetails} />
-            <TaskStatus task={task} mergedTarget={mergedTarget} compact />
-          </>
+          <CompactTaskHeader {...header} />
         ) : (
           <>
+            <TaskCardHeader {...header} />
             <NormalTaskIdentity task={task} onOpenDetails={onOpenDetails} />
-            <TaskMeta task={task} mergedTarget={mergedTarget} />
           </>
         )}
-        {hasTaskCardStatus(status) ? <TaskCardStatus {...status} /> : null}
+        <div
+          className={cn("flex flex-col empty:hidden", isCompact ? "mt-1 gap-1" : "mt-2 gap-1.5")}
+        >
+          <TaskVerdicts task={task} mergedTarget={mergedTarget} />
+          {isCompact ? <CompactTaskContext {...context} /> : <TaskRunnerAndLabels {...context} />}
+        </div>
         <TaskActions
+          actions={actions}
           task={task}
           taskSessions={taskSessions}
           historicalSessions={historicalSessions}
@@ -180,7 +187,7 @@ const sameTask = (left: TaskCard, right: TaskCard): boolean =>
   left.workflow.id === right.workflow.id &&
   left.workflow.revision === right.workflow.revision &&
   left.taskWorkflow === right.taskWorkflow &&
-  left.sharedState === right.sharedState &&
+  left.sharedState.id === right.sharedState.id &&
   sameItemsBy(
     left.workflowSteps,
     right.workflowSteps,
@@ -191,7 +198,8 @@ const sameTask = (left: TaskCard, right: TaskCard): boolean =>
       other.required === step.required,
   ) &&
   sameArtifactStates(left.artifactSummary, right.artifactSummary) &&
-  left.sourceIssue === right.sourceIssue &&
+  left.sourceIssue?.number === right.sourceIssue?.number &&
+  left.sourceIssue?.url === right.sourceIssue?.url &&
   left.priority === right.priority &&
   sameItems(left.labels, right.labels) &&
   left.pullRequest?.number === right.pullRequest?.number &&
@@ -225,7 +233,9 @@ function sameProps(previous: CardProps, next: CardProps): boolean {
     previous.pendingState?.requestingChangesTaskId === next.pendingState?.requestingChangesTaskId &&
     previous.onOpenDetails === next.onOpenDetails &&
     previous.mergedTarget === next.mergedTarget &&
-    previous.autoCloseFailure === next.autoCloseFailure
+    previous.autoCloseFailure === next.autoCloseFailure &&
+    previous.runnerName === next.runnerName &&
+    previous.actions === next.actions
   );
 }
 
@@ -258,153 +268,6 @@ const CARD_ACTIVITY_CLASSES = {
   background: "kanban-background-card border-pending-border hover:border-pending-border",
 } satisfies Record<SessionTone, string>;
 
-function TaskPrimaryMeta({ task }: { task: TaskCard }): ReactElement {
-  return (
-    <div className="flex min-w-0 items-center justify-between gap-2">
-      <div className="flex shrink-0 items-center gap-1.5">
-        <IssueTypeBadge issueType={taskIssueType(task)} />
-        <PriorityBadge priority={task.priority} />
-      </div>
-      <TaskIdBadge taskId={task.id} className="min-w-0" />
-    </div>
-  );
-}
-
-function TaskLabelOverflowIndicator({ hiddenLabels }: { hiddenLabels: string[] }): ReactElement {
-  const hiddenLabelsDescriptionId = useId();
-
-  return (
-    <>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            className="inline-flex h-6 shrink-0 items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={`Show ${hiddenLabels.length} more labels`}
-            aria-describedby={hiddenLabelsDescriptionId}
-            data-testid="kanban-task-label-overflow"
-          >
-            +{hiddenLabels.length}
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="top" className="max-w-64 px-2.5 py-2">
-          <div className="flex flex-col gap-1">
-            {hiddenLabels.map((label) => (
-              <div key={label} className="flex items-center gap-1.5">
-                <Tag className="size-3 shrink-0" />
-                <span>{label}</span>
-              </div>
-            ))}
-          </div>
-        </TooltipContent>
-      </Tooltip>
-      <span
-        id={hiddenLabelsDescriptionId}
-        className="sr-only"
-        data-testid="kanban-task-label-tooltip"
-      >
-        {hiddenLabels.join(", ")}
-      </span>
-    </>
-  );
-}
-
-function TaskLabelRow({ labels }: { labels: string[] }): ReactElement {
-  const { visibleLabels, hiddenLabels } = useMemo(() => resolveTaskLabelOverflow(labels), [labels]);
-
-  return (
-    <div className="relative min-w-0">
-      <div className="flex min-w-0 items-center gap-1.5" data-testid="kanban-task-label-row">
-        {visibleLabels.map((label) => (
-          <TaskLabelChip key={label} label={label} className="shrink-0" />
-        ))}
-        {hiddenLabels.length > 0 ? (
-          <TaskLabelOverflowIndicator hiddenLabels={hiddenLabels} />
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function TaskMeta({
-  task,
-  mergedTarget,
-}: {
-  task: TaskCard;
-  mergedTarget: string | undefined;
-}): ReactElement {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <TaskPrimaryMeta task={task} />
-      <TaskStatus task={task} mergedTarget={mergedTarget} />
-      {task.labels.length > 0 ? <TaskLabelRow labels={task.labels} /> : null}
-    </div>
-  );
-}
-
-function CompactTaskMeta({
-  task,
-  onOpenDetails,
-}: {
-  task: TaskCard;
-  onOpenDetails: (taskId: string) => void;
-}): ReactElement {
-  const issueTypeStyle = taskIssueTypeStyle(task);
-  const IssueTypeIcon = issueTypeStyle.icon;
-  const priorityStyle = getPriorityStyle(task.priority);
-
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <div className="flex shrink-0 items-center gap-1.5">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              data-kanban-control="type"
-              className={cn(
-                "inline-flex size-5 shrink-0 items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                issueTypeStyle.iconClassName,
-              )}
-              aria-label={`Issue type: ${issueTypeStyle.label}`}
-              onClick={() => onOpenDetails(task.id)}
-            >
-              <IssueTypeIcon className="size-4" aria-hidden="true" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="top">{issueTypeStyle.label}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              data-kanban-control="priority"
-              className={cn(
-                "size-2.5 shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                priorityStyle.dotClassName,
-              )}
-              aria-label={`Priority: ${priorityStyle.hint}`}
-              onClick={() => onOpenDetails(task.id)}
-            />
-          </TooltipTrigger>
-          <TooltipContent side="top">
-            {priorityStyle.label}: {priorityStyle.hint}
-          </TooltipContent>
-        </Tooltip>
-      </div>
-      <button
-        type="button"
-        data-kanban-control="details"
-        aria-label={`Open details for ${task.title}`}
-        className="min-w-0 flex-1 rounded-sm text-left text-sm font-medium text-foreground outline-none after:absolute after:-inset-px after:z-1 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
-        title={task.title}
-        onClick={() => onOpenDetails(task.id)}
-      >
-        <span className="block truncate">{task.title}</span>
-      </button>
-    </div>
-  );
-}
-
 function NormalTaskIdentity({
   task,
   onOpenDetails,
@@ -418,7 +281,7 @@ function NormalTaskIdentity({
       data-kanban-control="details"
       aria-label={`Open details for ${task.title}`}
       title={task.title}
-      className="mb-2 block w-full rounded-md text-left outline-none after:absolute after:-inset-px after:z-1 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+      className="block w-full rounded-md text-left outline-none after:absolute after:-inset-px after:z-1 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
       onClick={() => onOpenDetails(task.id)}
     >
       <span className="line-clamp-2 break-words text-sm font-semibold leading-tight text-foreground">
@@ -428,54 +291,18 @@ function NormalTaskIdentity({
   );
 }
 
-function CompactTaskIdentity({
-  task,
-  onOpenDetails,
-}: {
-  task: TaskCard;
-  onOpenDetails: (taskId: string) => void;
-}): ReactElement {
-  return (
-    <div className="flex min-w-0 items-center gap-1">
-      <div className="min-w-0 flex-1">
-        <CompactTaskMeta task={task} onOpenDetails={onOpenDetails} />
-      </div>
-      <TaskIdBadge taskId={task.id} iconOnly />
-    </div>
-  );
-}
-
-function TaskStatus({
+function TaskVerdicts({
   task,
   mergedTarget,
-  compact = false,
 }: {
   task: TaskCard;
   mergedTarget: string | undefined;
-  compact?: boolean;
 }): ReactElement | null {
-  const hasStatus =
-    Boolean(task.pullRequest) || Boolean(task.sourceIssue) || mergedTarget !== undefined;
-  if (!hasStatus && !isReviewRejectedTask(task)) {
-    return null;
-  }
-
+  if (mergedTarget === undefined && !isReviewRejectedTask(task)) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {mergedTarget !== undefined ? <MergedBadge target={mergedTarget} /> : null}
       <ReviewRejectedBadge task={task} />
-      {task.pullRequest ? (
-        <PullRequestLink
-          pullRequest={task.pullRequest}
-          className={compact ? "h-6 px-2 py-0 text-xs" : ""}
-        />
-      ) : null}
-      {task.sourceIssue ? (
-        <TaskSourceIssueLink
-          sourceIssue={task.sourceIssue}
-          className={compact ? "h-6 px-2 py-0 text-xs" : ""}
-        />
-      ) : null}
     </div>
   );
 }
@@ -486,7 +313,7 @@ function MergedBadge({ target }: { target: string }): ReactElement {
       <TooltipTrigger asChild>
         <Badge
           variant="success"
-          className="h-6 gap-1 rounded-full px-2 text-[11px]"
+          className="h-6 gap-1.5 rounded-full border-success-border px-2.5 text-[11px] font-semibold"
           data-testid="kanban-task-merged-badge"
         >
           <GitMerge className="size-3" aria-hidden="true" />
@@ -499,7 +326,7 @@ function MergedBadge({ target }: { target: string }): ReactElement {
 }
 
 const taskActionsContainerClassName = (compact: boolean): string =>
-  cn("flex flex-col gap-1", compact ? "mt-1.5" : "mt-2 border-t border-board-card-divider pt-2.5");
+  cn("flex flex-col", compact ? "mt-1.5 gap-1" : "mt-2.5 gap-1.5");
 
 const taskActionsGroupClassName = (compact: boolean): string =>
   compact ? "gap-1.5 [&_button]:h-7" : "";
@@ -528,7 +355,7 @@ const taskActionsPrimaryClassName = ({
 const taskActionSessionStatusClassName = (compact: boolean, sessionTone: SessionTone): string =>
   cn(compact ? "text-xs" : "text-[10px]", "font-medium", SESSION_STATUS_TEXT_CLASSES[sessionTone]);
 
-type TaskActionsProps = Omit<CardProps, "onOpenDetails" | "taskCardView"> & {
+type TaskActionsProps = Omit<CardProps, "onOpenDetails" | "taskCardView" | "runnerName"> & {
   taskSessions: KanbanTaskSession[];
   historicalSessions: AgentSessionRecord[];
   hasActiveSession: boolean;
@@ -564,51 +391,37 @@ function SessionChipContent({
 
 type TaskFooter = ReturnType<typeof getTaskFooter>;
 
-const hasTaskFooterControls = (footer: TaskFooter): boolean =>
-  footer.actions.allActions.length > 0 ||
-  footer.shortcuts.length > 0 ||
-  footer.leadingCoreAction !== null ||
-  footer.leadingActiveSession !== null;
-
 function TaskSessionShortcuts({
   taskId,
   shortcuts,
-  compact,
   onOpenSession,
 }: {
   taskId: string;
   shortcuts: TaskFooter["shortcuts"];
-  compact: boolean;
-  onOpenSession: ReturnType<typeof useRequiredTaskWorkflowActions>["onOpenSession"];
+  onOpenSession: KanbanCardActions["onOpenSession"];
 }): ReactElement | null {
   if (shortcuts.length === 0) return null;
   return (
     // The link height already spaces wrapped rows, so only the links in a row keep a gap.
-    <div className="flex flex-wrap items-center gap-x-2" data-kanban-session-shortcuts>
+    <div className="-ml-1 flex flex-wrap items-center gap-x-2" data-kanban-session-shortcuts>
       {shortcuts.map(({ role, label, options }) => (
-        <Tooltip key={role}>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className={cn(
-                "gap-1 px-1 text-muted-foreground hover:text-foreground [&_svg]:size-3",
-                compact ? "h-6" : "h-7",
-              )}
-              data-kanban-control={`session:${role}`}
-              aria-label={`Open ${label} session`}
-              onClick={(event) => {
-                event.stopPropagation();
-                onOpenSession(taskId, role, options);
-              }}
-            >
-              <span>{label}</span>
-              <OpenSessionIcon className="size-3.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Open {label} session</TooltipContent>
-        </Tooltip>
+        <Button
+          key={role}
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="gap-1 px-1 text-muted-foreground hover:text-foreground [&_svg]:size-3"
+          data-kanban-control={`session:${role}`}
+          aria-label={`Open ${label} session`}
+          title={`Open ${label} session`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenSession(taskId, role, options);
+          }}
+        >
+          <span className="trim-text">{label}</span>
+          <OpenSessionIcon className="size-3.5" />
+        </Button>
       ))}
     </div>
   );
@@ -623,7 +436,7 @@ const taskLeadingAction = ({
   task: TaskCard;
   footer: TaskFooter;
   compact: boolean;
-  workflowActions: ReturnType<typeof useRequiredTaskWorkflowActions>;
+  workflowActions: KanbanCardActions;
 }): LeadingTaskAction | undefined => {
   const { leadingCoreAction, leadingActiveSession, primarySessionState: sessionTone } = footer;
   if (leadingCoreAction) {
@@ -671,12 +484,8 @@ function TaskActions({
   taskActivityState,
   pendingState,
   compact = false,
+  actions: workflowActions,
 }: TaskActionsProps): ReactElement | null {
-  const workflowActions = useRequiredTaskWorkflowActions();
-  if (!taskHasSessionPage(task)) {
-    return null;
-  }
-
   const footer = getTaskFooter({
     task,
     taskSessions,
@@ -688,7 +497,7 @@ function TaskActions({
     mergedTarget,
     autoCloseFailure,
   });
-  if (!hasTaskFooterControls(footer)) return null;
+  if (!hasTaskFooterControls(task, footer)) return null;
 
   const { leadingActiveSession, primarySessionState: sessionTone } = footer;
   const showsSession = leadingActiveSession !== null;
@@ -702,13 +511,13 @@ function TaskActions({
     <div
       className={cn(
         taskActionsContainerClassName(compact),
-        footer.shortcuts.length > 0 && (compact ? "mt-0" : "pt-0"),
+        // The height of a link already spaces the row.
+        footer.shortcuts.length > 0 && "mt-1",
       )}
     >
       <TaskSessionShortcuts
         taskId={task.id}
         shortcuts={footer.shortcuts}
-        compact={compact}
         onOpenSession={workflowActions.onOpenSession}
       />
       <TaskWorkflowActionGroup

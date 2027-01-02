@@ -42,6 +42,9 @@ function TooltipProvider({
 /** False until the tooltip first opens; its content and portal mount only then. */
 const ContentMountedContext = createContext(true);
 
+/** Opens the tooltip of a trigger with `openOnClick`. */
+const OpenTooltipContext = createContext<(open: boolean) => void>(() => {});
+
 /**
  * A tooltip whose content mounts at its first open. A page has dozens of tooltips, and a closed
  * Radix content still mounts a portal and a presence for each one, which every hidden view then
@@ -62,18 +65,41 @@ function Tooltip({
   });
   return (
     <ContentMountedContext value={mounted}>
-      <TooltipPrimitive.Root
-        data-slot="tooltip"
-        open={isOpen}
-        onOpenChange={handleOpenChange}
-        {...props}
-      />
+      <OpenTooltipContext value={handleOpenChange}>
+        <TooltipPrimitive.Root
+          data-slot="tooltip"
+          open={isOpen}
+          onOpenChange={handleOpenChange}
+          {...props}
+        />
+      </OpenTooltipContext>
     </ContentMountedContext>
   );
 }
 
-function TooltipTrigger({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
+/**
+ * A click closes a tooltip by default. Set `openOnClick` on a trigger that has no other purpose than
+ * its tooltip, because a touch screen has no hover.
+ */
+function TooltipTrigger({
+  openOnClick = false,
+  onClick,
+  ...props
+}: React.ComponentProps<typeof TooltipPrimitive.Trigger> & { openOnClick?: boolean }) {
+  const setOpen = use(OpenTooltipContext);
+  return (
+    <TooltipPrimitive.Trigger
+      data-slot="tooltip-trigger"
+      onClick={(event) => {
+        onClick?.(event);
+        if (!openOnClick) return;
+        // Radix does not close the tooltip after a prevented click.
+        event.preventDefault();
+        setOpen(true);
+      }}
+      {...props}
+    />
+  );
 }
 
 function TooltipContent({

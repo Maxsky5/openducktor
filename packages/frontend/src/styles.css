@@ -211,7 +211,6 @@
   --color-board-card-hover: var(--board-card-hover);
   --color-board-card-border: var(--board-card-border);
   --color-board-card-border-hover: var(--board-card-border-hover);
-  --color-board-card-divider: var(--board-card-divider);
   --color-board-action: var(--board-action);
   --color-board-action-foreground: var(--board-action-foreground);
   --color-board-action-hover: var(--board-action-hover);
@@ -715,6 +714,13 @@ body:has([data-separator="active"]) [data-browser-surface] {
 .kanban-task-card-clickable a {
   position: relative;
   z-index: 2;
+}
+
+/* Text beside an icon: the text box is the height of its capitals, so `items-center` centers the
+   letters and not the line, in every font. The padding keeps the descenders of truncated text. */
+@utility trim-text {
+  padding-block: 0.25rem;
+  text-box: trim-both cap alphabetic;
 }
 
 /* Faint text, fills, and icons: a muted color at a strength from 0 to 100. The theme lifts it with

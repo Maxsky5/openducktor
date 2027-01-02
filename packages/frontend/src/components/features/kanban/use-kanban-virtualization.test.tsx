@@ -16,6 +16,7 @@ const createCardLayouts = (tasks: HookArgs["tasks"]): ProductionHookArgs["cardLa
       // it on each render makes these tests slow enough to time out on a busy runner.
       {
         contentRevision: JSON.stringify([task.updatedAt, task.title, task.status]),
+        hasFooter: true,
         hasSessionShortcuts: false,
       },
     ]),
@@ -197,24 +198,25 @@ describe("useKanbanVirtualization", () => {
       const changedLayouts = new Map(cardLayoutsByTaskId);
       changedLayouts.set("task-39", {
         contentRevision: "planner-session",
+        hasFooter: true,
         hasSessionShortcuts: true,
       });
       await harness.update({ tasks, cardLayoutsByTaskId: changedLayouts });
       expect(getVirtualizedRenderModel(harness.getLatest()).totalHeight).toBe(
-        originalHeight + 94 + 22,
+        originalHeight + 94 + 24,
       );
       await harness.run(() => oldReport("task-39", 500));
       expect(getVirtualizedRenderModel(harness.getLatest()).totalHeight).toBe(
-        originalHeight + 94 + 22,
+        originalHeight + 94 + 24,
       );
       const normalReport = harness.getLatest().onMeasuredHeight;
       await harness.update({ tasks, cardLayoutsByTaskId: changedLayouts, taskCardView: "compact" });
-      const compactEstimate = 40 * 116 + 39 * 12 + 22;
+      const compactEstimate = 40 * 100 + 39 * 12 + 26;
       expect(getVirtualizedRenderModel(harness.getLatest()).totalHeight).toBe(compactEstimate);
       await harness.run(() => normalReport("task-39", 500));
       expect(getVirtualizedRenderModel(harness.getLatest()).totalHeight).toBe(compactEstimate);
       await harness.run(() => harness.getLatest().onMeasuredHeight("task-39", 150));
-      expect(getVirtualizedRenderModel(harness.getLatest()).totalHeight).toBe(compactEstimate + 12);
+      expect(getVirtualizedRenderModel(harness.getLatest()).totalHeight).toBe(compactEstimate + 24);
     } finally {
       await harness.unmount();
     }
@@ -295,9 +297,9 @@ describe("useKanbanVirtualization", () => {
 
       const compactState = harness.getLatest();
       const compactRenderModel = getVirtualizedRenderModel(compactState);
-      expect(compactRenderTotals[0]).toBe(3828);
+      expect(compactRenderTotals[0]).toBe(3348);
       expect(compactState.measurementVersion).toBeGreaterThan(normalState.measurementVersion);
-      expect(compactRenderModel.totalHeight).toBe(3828);
+      expect(compactRenderModel.totalHeight).toBe(3348);
       expect(compactRenderModel.topSpacerHeight).not.toBe(normalRenderModel.topSpacerHeight);
       expect(compactRenderModel.bottomSpacerHeight).not.toBe(normalRenderModel.bottomSpacerHeight);
       expect(compactRenderModel.visibleTasks.map((task) => task.id)).not.toEqual(

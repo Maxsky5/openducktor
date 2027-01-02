@@ -1,6 +1,5 @@
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTaskWorkflowActionsFixture } from "@/test-utils/shared-test-fixtures";
-import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render } from "@testing-library/react";
 import type { AgentSessionRecord } from "@openducktor/contracts";
@@ -33,7 +32,7 @@ const session = (role: WorkflowRoleId): AgentSessionRecord & { role: WorkflowRol
   startedAt: "2026-10-01T10:00:00Z",
   selectedModel: null,
 });
-type CardTestProps = ComponentProps<typeof KanbanTaskCard> & {
+type CardTestProps = Omit<ComponentProps<typeof KanbanTaskCard>, "actions"> & {
   onLaunch: ReturnType<typeof mock>;
   onOpenSession: ReturnType<typeof mock>;
   onResetImplementation: ReturnType<typeof mock>;
@@ -56,14 +55,13 @@ function Card(props: CardTestProps) {
     <MemoryRouter>
       <QueryProvider>
         <TooltipProvider>
-          <TaskWorkflowActionsContext
-            value={createTaskWorkflowActionsFixture(
+          <KanbanTaskCard
+            {...props}
+            actions={createTaskWorkflowActionsFixture(
               { onLaunch: props.onLaunch, onOpenSession: props.onOpenSession },
               { onConfirm: (taskId) => props.onResetImplementation(taskId) },
             )}
-          >
-            <KanbanTaskCard {...props} />
-          </TaskWorkflowActionsContext>
+          />
         </TooltipProvider>
       </QueryProvider>
     </MemoryRouter>
@@ -91,12 +89,14 @@ describe("Kanban card session shortcuts", () => {
     try {
       expect(view.container.textContent).not.toContain(close);
       expect(view.container.textContent).not.toContain(reason);
-      fireEvent.click(view.getByRole("button", { name: "Show task issues" }));
-      expect(view.getByText(close)).toBeDefined();
-      expect(view.getAllByText(reason)).toHaveLength(1);
+      // A touch screen has no hover, so a click opens the details.
+      fireEvent.click(view.getByRole("button", { name: /^Task issues/ }));
+      const details = view.getByRole("tooltip").textContent;
+      expect(details).toContain(close);
+      expect(details?.split(reason)).toHaveLength(2);
       expect(props.onOpenDetails).not.toHaveBeenCalled();
       view.rerender(<Card {...props} taskCardView="compact" />);
-      expect(view.queryByRole("button", { name: "Show task issues" })).toBeNull();
+      expect(view.queryByRole("button", { name: /^Task issues/ })).toBeNull();
       expect(view.queryByText(close)).toBeNull();
     } finally {
       view.unmount();
@@ -117,17 +117,13 @@ describe("Kanban card session shortcuts", () => {
     const view = render(<Card {...props} taskSessions={[unavailable]} />);
     try {
       expect(view.queryByText(unavailable.statusUnavailableReason)).toBeNull();
-      fireEvent.click(view.getByRole("button", { name: "Show task issues" }));
-      expect(view.getByRole("dialog", { name: "Task issues" }).textContent).toContain(
-        unavailable.statusUnavailableReason,
-      );
+      fireEvent.focus(view.getByRole("button", { name: /^Task issues/ }));
+      expect(view.getByRole("tooltip").textContent).toContain(unavailable.statusUnavailableReason);
       expect(view.queryByText("Running")).toBeNull();
       expect(view.container.querySelector(".kanban-running-beam")).toBeNull();
       const next = { ...unavailable, statusUnavailableReason: "Update Claude Code." };
       view.rerender(<Card {...props} taskSessions={[next]} />);
-      expect(view.getByRole("dialog", { name: "Task issues" }).textContent).toContain(
-        next.statusUnavailableReason,
-      );
+      expect(view.getByRole("tooltip").textContent).toContain(next.statusUnavailableReason);
       expect(view.queryByText(/Reconnect the Claude runtime/)).toBeNull();
       view.rerender(
         <Card
@@ -138,9 +134,7 @@ describe("Kanban card session shortcuts", () => {
         />,
       );
       expect(view.getByRole("button", { name: "Builder Waiting input" })).toBeDefined();
-      expect(view.getByRole("dialog", { name: "Task issues" }).textContent).toContain(
-        next.statusUnavailableReason,
-      );
+      expect(view.getByRole("tooltip").textContent).toContain(next.statusUnavailableReason);
       const confirmed = {
         ...unavailable,
         externalSessionId: "confirmed-build",
@@ -159,13 +153,9 @@ describe("Kanban card session shortcuts", () => {
       expect(props.onOpenSession).toHaveBeenLastCalledWith(props.task.id, "build", {
         session: confirmed,
       });
-      expect(view.getByRole("dialog", { name: "Task issues" }).textContent).toContain(
-        next.statusUnavailableReason,
-      );
+      expect(view.getByRole("tooltip").textContent).toContain(next.statusUnavailableReason);
       view.rerender(<Card {...props} taskSessions={[{ ...next, activityState: "error" }]} />);
-      expect(view.getByRole("dialog", { name: "Task issues" }).textContent).toContain(
-        "Builder error",
-      );
+      expect(view.getByRole("tooltip").textContent).toContain("Builder error");
       expect(view.container.querySelector(".kanban-running-beam")).toBeNull();
     } finally {
       view.unmount();

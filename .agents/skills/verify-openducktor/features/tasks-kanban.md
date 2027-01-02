@@ -6,7 +6,7 @@ The user creates a task, sees it as a card in a lane, finds it, and opens its de
 
 - Create task dialog: step 1 picks the type (`Feature`, `Bug`, `Task`). A workspace with more than one workflow then shows the step `Workflow` (radio group `Workflows`, default `Spec, Plan, Build`, button `Continue`). The details step sets `Title *`, `Priority *`, `Remove worktree on close`, the description (`Visual` or `Markdown` editor), and labels.
 - Board: one lane region for each status of the workflow, such as `Backlog lane` and `Done lane`. When `kanban.emptyColumnDisplay` is `hidden` (Settings, `Kanban`), empty lanes do not show. A new task goes to `Backlog lane` with status `open`.
-- Card: an `article` with the title, type, priority, and task ID, plus `Open details for <title>`, `Copy task ID`, and `Open workflow actions menu`. Other buttons depend on the task state, for example `Start <role>`, `Open <role> session`, `PR #<n>`, or `Approve Task`.
+- Card: an `article` with the title, the runner, and the labels. Its top line has the type icon, the short task ID, the pull request, the source issue, and the priority bars. The card has the buttons `Issue type: <type>` and `Priority: <priority>`, plus `Open details for <title>`, `Copy task ID`, and `Open workflow actions menu`. Other buttons depend on the task state, for example `Start <role>`, `Open <role> session`, `PR #<n>`, or `Approve Task`.
 - Search and filters: the `Search tasks` box, the `Labels`, `Type`, and `Priority` menus, the `Task card view` choice (`Normal`, `Compact`), and `Refresh Tasks`. The journey `kanban-label-filter` covers the `Labels` menu and `Clear`. No journey covers the search box and the `Type` and `Priority` menus yet. The card view is a global app setting: the `Kanban` section of Settings and the command palette actions `Task cards: Normal` and `Task cards: Compact` change it too.
 - Task details sheet: the workflow, `DESCRIPTION`, `ARTIFACTS`, `Add artifact`, `Edit`, `Start <role>`, and `More`.
 - Live update: a task that another client creates (MCP, a second browser) shows without a reload.
@@ -29,8 +29,8 @@ Evidence of `tasks-kanban` goes to `evidence/tasks-kanban/`. A new task writes o
 
 Run `$V journey <run> task-card-view` (`scripts/journeys/task-card-view.sh`) for the `Task card view` choice. It uses the same seeded workspace and `W`. It sets Compact and then Normal with the board toggle, sets Compact with the `Kanban` section of Settings, and sets Normal with the command palette action `Task cards: Normal`. It checks:
 
-- Compact: every card has an `Issue type: <type>` button, and the average card height drops by more than 10%.
-- Normal: no card has that button, and the average card height comes back within 2%.
+- Compact: no card shows its short task ID, and the average card height drops by more than 10%.
+- Normal: every card shows its short task ID, and the average card height comes back within 2%.
 - `kanban.taskCardView` in `<CONFIG_DIR>/config.json` has the choice after each save, and the board shows Compact after a reload.
 - Settings saves only on `Save settings`.
 

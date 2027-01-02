@@ -1,26 +1,26 @@
 import { QueryProvider } from "@/test-utils/query-provider";
-import { createElement, type ComponentProps } from "react";
+import type { ComponentProps } from "react";
 import { createTaskWorkflowActionsFixture } from "@/test-utils/shared-test-fixtures";
-import {
-  TaskWorkflowActionsContext,
-  type TaskWorkflowActions,
-} from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
+import type { TaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render } from "@testing-library/react";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { KanbanTaskCard as ProductionKanbanTaskCard } from "./kanban-task-card";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const workflowActions = createTaskWorkflowActionsFixture();
-const KanbanTaskCard = ({
-  actions = workflowActions,
-  ...props
-}: ComponentProps<typeof ProductionKanbanTaskCard> & { actions?: TaskWorkflowActions }) =>
-  createElement(
-    TaskWorkflowActionsContext,
-    { value: actions },
-    createElement(QueryProvider, null, createElement(ProductionKanbanTaskCard, props)),
-  );
+const KanbanTaskCard = (
+  props: Omit<ComponentProps<typeof ProductionKanbanTaskCard>, "actions"> & {
+    actions?: TaskWorkflowActions;
+  },
+) => (
+  <QueryProvider>
+    <TooltipProvider>
+      <ProductionKanbanTaskCard actions={workflowActions} {...props} />
+    </TooltipProvider>
+  </QueryProvider>
+);
 
 const noop = (): void => {};
 
@@ -30,7 +30,7 @@ describe("KanbanTaskCard rerender behavior", () => {
     const props = { task, taskActivityState: "idle", onOpenDetails: noop } as const;
     const view = render(<KanbanTaskCard {...props} />);
     view.rerender(<KanbanTaskCard {...props} task={{ ...task, startUnconfirmed: true }} />);
-    expect(view.getByRole("button", { name: /Start unconfirmed/ })).toBeTruthy();
+    expect(view.getByRole("button", { name: /Task start/ })).toBeTruthy();
   });
 
   test("updates rendered actions when task workflow actions change", () => {

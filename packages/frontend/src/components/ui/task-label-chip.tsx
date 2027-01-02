@@ -26,7 +26,9 @@ export function TaskLabelChip({
       title={label}
     >
       <Tag className="size-3 shrink-0 text-muted-foreground dark:text-indigo-400" />
-      <span className={truncateLabel ? "min-w-0 truncate" : "whitespace-nowrap"}>{label}</span>
+      <span className={cn("trim-text", truncateLabel ? "min-w-0 truncate" : "whitespace-nowrap")}>
+        {label}
+      </span>
       {endAdornment}
     </Badge>
   );

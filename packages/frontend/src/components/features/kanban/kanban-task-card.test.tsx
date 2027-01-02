@@ -1,25 +1,20 @@
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTaskWorkflowActionsFixture } from "@/test-utils/shared-test-fixtures";
-import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { describe, expect, test } from "bun:test";
-import { type ComponentProps, createElement } from "react";
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { KanbanTaskCard } from "./kanban-task-card";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
-const renderCardMarkup = (props: ComponentProps<typeof KanbanTaskCard>): string =>
+const renderCardMarkup = (props: Omit<ComponentProps<typeof KanbanTaskCard>, "actions">): string =>
   renderToStaticMarkup(
-    createElement(
-      TaskWorkflowActionsContext,
-      { value: createTaskWorkflowActionsFixture() },
-      createElement(
-        QueryProvider,
-        null,
-        createElement(TooltipProvider, null, createElement(KanbanTaskCard, props)),
-      ),
-    ),
+    <QueryProvider>
+      <TooltipProvider>
+        <KanbanTaskCard {...props} actions={createTaskWorkflowActionsFixture()} />
+      </TooltipProvider>
+    </QueryProvider>,
   );
 
 const noop = (): void => {};
@@ -177,15 +172,21 @@ describe("KanbanTaskCard active sessions", () => {
     expect(html).toContain("frontend");
     expect(html).toContain("ux");
     expect(html).toContain("phase:open");
-    expect(html).toContain("TASK-8");
-    expect(html).toContain("Feature");
-    expect(html).toContain("P1");
+    expect(html).toContain('aria-label="Issue type: Feature"');
+    expect(html).toContain('aria-label="Priority: High"');
     expect(html).not.toContain(">Open<");
   });
 
-  test("renders a pull request link badge when the task is linked to a PR", () => {
+  test("shows the short ID, then the pull request, the source issue, and the priority", () => {
     const task = createTaskCardFixture({
-      id: "TASK-4",
+      id: "openduckto-wdqjc",
+      sourceIssue: {
+        providerId: "github",
+        scope: "openai/openducktor",
+        sourceId: "812",
+        number: "812",
+        url: "https://github.com/openai/openducktor/issues/812",
+      },
       title: "Ship approval flow",
       pullRequest: {
         providerId: "github",
@@ -207,7 +208,17 @@ describe("KanbanTaskCard active sessions", () => {
       onOpenDetails: noop,
     });
 
-    expect(html).toContain("PR #110");
+    expect(html).not.toContain(">openduckto-wdqjc<");
+    const positions = [
+      'aria-label="Issue type: ',
+      ">wdqjc<",
+      'aria-label="PR #110"',
+      'aria-label="GitHub #812"',
+      'aria-label="Priority: ',
+      "Ship approval flow",
+    ].map((text) => html.indexOf(text));
+    expect(positions).not.toContain(-1);
+    expect(positions).toEqual(positions.toSorted((left, right) => left - right));
   });
 
   test("renders compact task identity without labels or visible task id", () => {
@@ -279,7 +290,7 @@ describe("KanbanTaskCard merged task branch", () => {
       onOpenDetails: noop,
     });
 
-    expect(html).toContain("Show task issues");
+    expect(html).toContain("Task issues: Automatic close failed");
     expect(html).not.toContain("Pull request merged, but the task did not close. A chat needs it.");
     expect(html).toMatch(/<button[^>]*>.*Close Task<\/button>/s);
   });

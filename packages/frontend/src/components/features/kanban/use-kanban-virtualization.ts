@@ -11,8 +11,11 @@ import {
 import type { CardLayout } from "@openducktor/frontend-core/tasks/board/kanban-task-footer";
 
 const VIRTUALIZATION_MIN_TASK_COUNT = 30;
-const VIRTUAL_CARD_ESTIMATED_HEIGHT_PX = 156;
-const VIRTUAL_COMPACT_CARD_ESTIMATED_HEIGHT_PX = 116;
+/** The heights of the parts of a card, until the card is measured. */
+const ESTIMATED_CARD_HEIGHTS_PX = {
+  normal: { card: 114, footer: 42, shortcuts: 24 },
+  compact: { card: 66, footer: 34, shortcuts: 26 },
+} satisfies Record<KanbanTaskCardView, { card: number; footer: number; shortcuts: number }>;
 const VIRTUAL_CARD_GAP_PX = 12;
 const VIRTUAL_OVERSCAN_PX = 360;
 
@@ -59,13 +62,9 @@ export function useKanbanVirtualization({
     }
 
     const canUseMeasuredHeights = heightCache.taskCardView === taskCardView;
-    const estimatedCardHeight =
-      taskCardView === "compact"
-        ? VIRTUAL_COMPACT_CARD_ESTIMATED_HEIGHT_PX
-        : VIRTUAL_CARD_ESTIMATED_HEIGHT_PX;
-    // The row replaces 10 px of normal padding or 6 px of compact margin.
-    const estimatedShortcutRowHeight = 22;
+    const estimate = ESTIMATED_CARD_HEIGHTS_PX[taskCardView];
     return tasks.map((task) => {
+      const { hasFooter, hasSessionShortcuts } = cardLayoutsByTaskId.get(task.id)!;
       const measuredHeight =
         canUseMeasuredHeights &&
         heightCache.contentRevisionsByTaskId[task.id] === contentRevisionsByTaskId[task.id]
@@ -73,8 +72,9 @@ export function useKanbanVirtualization({
           : undefined;
       return (
         measuredHeight ??
-        estimatedCardHeight +
-          (cardLayoutsByTaskId.get(task.id)!.hasSessionShortcuts ? estimatedShortcutRowHeight : 0)
+        estimate.card +
+          (hasFooter ? estimate.footer : 0) +
+          (hasSessionShortcuts ? estimate.shortcuts : 0)
       );
     });
   }, [
