@@ -4,6 +4,7 @@ import { useClientConnection } from "@openducktor/frontend-core/connection/clien
 import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
 import type { StartupAttempt } from "@openducktor/frontend-core/sessions/startup/startup-attempt-store";
 import { canOpenStartupSession } from "@openducktor/frontend-core/sessions/startup/startup-navigation";
+import { findSessionWorkspace } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspace-preview-transition-guard";
 import { buildSessionNavigationHref } from "@/features/session-navigation/sessions-route";
@@ -22,7 +23,7 @@ export function useOpenStartupSession(attempt: StartupAttempt | null) {
     const requestedAttempt = connection.startupAttempts.getAttempt(attempt.id);
     if (!canOpenStartupSession(requestedAttempt)) return Promise.resolve(false);
     const target = requestedAttempt.navigationTarget;
-    const workspace = workspaces.find((entry) => entry.workspaceId === target.workspaceId);
+    const workspace = findSessionWorkspace(workspaces, target.workspaceId);
     if (!workspace) {
       setOpenError("The originating workspace is no longer available.");
       return Promise.resolve(false);

@@ -32,7 +32,11 @@ const trigger = (kind: ComposerTrigger["kind"], query: string): ComposerTrigger 
   rangeEnd: query.length + 1,
 });
 
-const setup = (first: ComposerTrigger, commands: AgentSlashCommand[] = []) => {
+const setup = (
+  first: ComposerTrigger,
+  commands: AgentSlashCommand[] = [],
+  fileMentionsUnavailableReason: string | null = null,
+) => {
   const searchFiles = mock(async (query: string) => [file(`${query || "all"}.ts`)]);
   const promptInput = (slashCommands: AgentSlashCommand[]): SessionPromptInput => ({
     slashCommands: {
@@ -56,13 +60,14 @@ const setup = (first: ComposerTrigger, commands: AgentSlashCommand[] = []) => {
       retrySubagents: null,
     },
     searchFiles,
+    fileMentionsUnavailableReason,
     goals: null,
     refreshCatalogIfStale: () => {},
     support: {
       runtimeSupportsSlashCommands: true,
       supportsAttachments: true,
       supportsSkillReferences: true,
-      supportsFileSearch: true,
+      supportsFileSearch: fileMentionsUnavailableReason === null,
       supportsSubagentReferences: true,
     },
   });
@@ -91,6 +96,8 @@ const setup = (first: ComposerTrigger, commands: AgentSlashCommand[] = []) => {
     { wrapper, initialProps: initial },
   );
   return {
+    searchFiles,
+    notice: () => view.result.current.notice,
     ids: () => view.result.current.items.map(({ id }) => id),
     update: (current: ComposerTrigger, next: AgentSlashCommand[] = commands) =>
       view.rerender({ current, input: promptInput(next) }),
@@ -108,6 +115,19 @@ test("the `@` menu shows its rows while the user types, with a session mention s
     for (const query of ["r", "re", "rev"]) menu.update(trigger("reference", query));
     await waitFor(() => expect(menu.ids().join()).toContain("rev.ts"));
     expect(menu.ids().join()).toContain("reviewer");
+  } finally {
+    menu.close();
+  }
+});
+
+test("the `@` menu of a draft without a folder says why it has no files", async () => {
+  const menu = setup(trigger("reference", "rev"), [], "Files come later.");
+  try {
+    await waitFor(() => expect(menu.ids().join()).toContain("reviewer"));
+    expect(menu.notice()).toBe("Files come later.");
+    expect(menu.searchFiles).not.toHaveBeenCalled();
+    menu.update(trigger("slash", ""));
+    expect(menu.notice()).toBeNull();
   } finally {
     menu.close();
   }

@@ -59,6 +59,7 @@ import {
 } from "./claude-agent-sdk-context-usage";
 import { loadClaudeDetachedSessionContextUsage } from "./claude-agent-sdk-detached-context";
 import { claudeLiveHistoryContext } from "./claude-agent-sdk-history-loader";
+import { prepareClaudeResume } from "./claude-agent-sdk-service-resume";
 import { forkClaudeReply } from "./claude-agent-sdk-service-fork";
 import {
   prepareClaudeApprovalReply,
@@ -73,7 +74,6 @@ import {
   freshClaudeSessionLaunch,
   importedClaudeSessionLaunch,
   requireClaudeSessionScope,
-  resumedClaudeSessionLaunch,
 } from "./claude-agent-sdk-session-policy";
 import { assertClaudeSessionRef } from "./claude-agent-sdk-session-shape";
 import {
@@ -173,10 +173,8 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
             }),
           );
         }
-        return this.createSession(
-          input,
-          runtimeId,
-          resumedClaudeSessionLaunch(scope, input.externalSessionId),
+        return prepareClaudeResume(input, scope, this.input.processEnv ?? process.env).pipe(
+          Effect.flatMap((resume) => this.createSession(resume.input, runtimeId, resume.launch)),
         );
       }),
     );

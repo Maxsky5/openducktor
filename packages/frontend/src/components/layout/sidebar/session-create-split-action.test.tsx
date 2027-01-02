@@ -32,6 +32,7 @@ import type { ChecksStateContextValue } from "@/types/state-slices";
 import { workspaceSessionQueryKeys } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { issueImportListQueryOptions } from "@openducktor/frontend-core/tasks/issue-import/issue-import-model";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { SessionCreateSplitAction } from "./session-create-split-action";
 import {
   TEST_RUNNER_ID,
@@ -144,6 +145,19 @@ describe("SessionCreateSplitAction", () => {
     fireEvent.click(screen.getByRole("button", { name: "New task in openducktor" }));
 
     expect(onCreateTask).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([false, true])("No project offers only sessions, compact=%s", async (compact) => {
+    renderSplitAction({ provider: null, active: UNUSED_NO_PROJECT_WORKSPACE, compact });
+    if (!compact)
+      expect(screen.getByRole("button", { name: "New session in No project" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "More actions for No project" }));
+    const menu = await screen.findByRole("dialog");
+    expect(
+      within(menu)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(compact ? ["New session", "Archived sessions"] : ["Archived sessions"]);
   });
 
   test.each(["online", "offline"])(

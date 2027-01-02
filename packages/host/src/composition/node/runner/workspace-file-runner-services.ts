@@ -4,6 +4,7 @@ import {
   type RunnerLocalCheckouts,
 } from "../../../adapters/runner-link/runner-side/server-reads";
 import { createWorkspaceFilesService } from "../../../application/filesystem/workspace-files-service";
+import type { MachineSessionFoldersPort } from "../../../ports/session-folders-port";
 import type { WorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import {
   createWorkspaceSessionFileAccess,
@@ -25,16 +26,18 @@ export const createWorkspaceFileRunnerServices = (
   machine: RunnerLocalCheckouts & {
     git: MachineGitPort;
     filesystem: FilesystemPort;
+    sessionFolders: MachineSessionFoldersPort;
     worktreeFiles: Pick<WorktreeFilePort, "resolveWorktreeRemovalPath">;
   },
   worktreeGates: Pick<WorktreeGates, "runWorktreeRead">,
 ) => {
   const files = scopeFilesToChats(
-    createWorkspaceFilesService(machine.filesystem, machine.git),
+    createWorkspaceFilesService(machine.filesystem, machine.git, machine.sessionFolders),
     createWorkspaceSessionFileAccess({
       settings: createServerWorkspaceSettingsReads(server, machine),
       store: createServerWorkspaceSessionReads(server),
       git: machine.git,
+      sessionFolders: machine.sessionFolders,
       filesystem: machine.filesystem,
       worktreeFiles: machine.worktreeFiles,
       lifecycle: worktreeGates,

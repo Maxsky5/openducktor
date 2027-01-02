@@ -1,3 +1,4 @@
+import { useBoardWorkspaces } from "@/state/use-board-workspaces";
 import type { RepositoryGitProviderContext } from "@openducktor/contracts";
 import { useQueries } from "@tanstack/react-query";
 import { FolderGit2, Folders, RefreshCcw } from "lucide-react";
@@ -17,7 +18,6 @@ import {
   gitProviderReadError,
   pullRequestHealthError,
 } from "@openducktor/frontend-core/review/git-provider-health";
-import { useWorkspaceState } from "@/state/app-state-provider";
 import { useManualPullRequestSyncState } from "@/state/providers/manual-pull-request-sync-provider";
 import { repositoryGitProviderContextQueryOptions } from "@openducktor/frontend-core/queries/git-provider-context";
 import { workspaceScopeDetail, type WorkspaceScopeTarget } from "@/types/workspace-scope";
@@ -29,7 +29,7 @@ export function PullRequestSyncDialog({
   onClose,
   onCloseAutoFocus,
 }: PullRequestSyncDialogProps): ReactElement {
-  const { workspaces } = useWorkspaceState();
+  const workspaces = useBoardWorkspaces();
   const { pendingScope, sync } = useManualPullRequestSyncState();
   const workspaceHintId = useId();
   const checks = useSyncChecks(open, workspaces);

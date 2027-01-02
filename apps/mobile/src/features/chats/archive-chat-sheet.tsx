@@ -13,7 +13,10 @@ import {
 } from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
 import {
   ARCHIVE_CHAT_TEXT,
-  isWorktreeChat,
+  isSessionFolderChat,
+  needsArchivePreview,
+  type SessionFolderArchivePlan,
+  sessionFolderArchivePlan,
 } from "@openducktor/frontend-core/workspace-sessions/workspace-session-archive-plan";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigation } from "expo-router";
@@ -141,23 +144,99 @@ function WorktreeChoice({
   );
 }
 
-/** Worktree check failures and warnings. */
+/** What happens to the files of a No project session. */
+function SessionFolderNotices({ plan }: { plan: SessionFolderArchivePlan }): ReactElement {
+  return (
+    <View style={styles.footer}>
+      <Text variant="footnote" tone="secondary">
+        {plan.notice}
+      </Text>
+      {plan.archivedNotice && !plan.deletes ? (
+        <Text variant="footnote" tone="secondary">
+          {plan.archivedNotice}
+        </Text>
+      ) : null}
+      {plan.archivedNotice && plan.deletes ? (
+        <ArchiveWarning text={plan.archivedNotice} marked />
+      ) : null}
+    </View>
+  );
+}
+
+/** The folder switch of a No project session. */
+function SessionFolderChoice({
+  plan,
+  deletion,
+  disabled,
+  onChange,
+}: {
+  plan: SessionFolderArchivePlan;
+  /** The plan with the switch on. Its text keeps its place, so the switch does not move the sheet. */
+  deletion: SessionFolderArchivePlan | null;
+  disabled: boolean;
+  onChange: (deletesFolder: boolean) => void;
+}): ReactElement {
+  return (
+    <View style={styles.worktree}>
+      <SwitchCard
+        label={ARCHIVE_CHAT_TEXT.deleteSessionFolder}
+        value={plan.deletes}
+        onValueChange={onChange}
+        disabled={disabled || !plan.canDelete}
+      />
+      {plan.canDelete && !plan.deletes && deletion ? (
+        <View>
+          <View
+            style={styles.reserved}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <SessionFolderNotices plan={deletion} />
+          </View>
+          <View style={styles.overReserved}>
+            <SessionFolderNotices plan={plan} />
+          </View>
+        </View>
+      ) : (
+        <SessionFolderNotices plan={plan} />
+      )}
+    </View>
+  );
+}
+
+/** One warning about data that the archive deletes. */
+function ArchiveWarning({ text, marked }: { text: string; marked: boolean }): ReactElement {
+  const theme = useAppTheme();
+  return (
+    <View style={styles.warning} accessible accessibilityRole="alert">
+      {marked ? (
+        <Icon name="triangle-alert" size={16} colorValue={theme.desktop.destructiveMuted} />
+      ) : null}
+      <Text variant="footnote" style={styles.warningText}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+/** Failures of the worktree or folder check, and the worktree warnings. */
 function ArchiveProblems({
+  title,
   checkError,
   onCheckAgain,
   warnings,
 }: {
+  title: string;
   checkError: unknown;
   onCheckAgain: () => void;
   warnings: ArchiveChatFormModel["warnings"];
 }): ReactElement {
-  const theme = useAppTheme();
   return (
     <>
       {checkError ? (
         <Callout
           tone="destructive"
-          title="Worktree check failed"
+          title={title}
           message={errorMessage(checkError)}
           action={
             <Button
@@ -170,16 +249,13 @@ function ArchiveProblems({
           }
         />
       ) : null}
+      {/* As on desktop, only the local changes warning has the alert mark. */}
       {warnings.map((warning) => (
-        <View key={warning.kind} style={styles.warning} accessible accessibilityRole="alert">
-          {/* As on desktop, only the local changes warning has the alert mark. */}
-          {warning.kind === "local_changes" ? (
-            <Icon name="triangle-alert" size={16} colorValue={theme.desktop.destructiveMuted} />
-          ) : null}
-          <Text variant="footnote" style={styles.warningText}>
-            {warning.text}
-          </Text>
-        </View>
+        <ArchiveWarning
+          key={warning.kind}
+          text={warning.text}
+          marked={warning.kind === "local_changes"}
+        />
       ))}
     </>
   );
@@ -199,21 +275,23 @@ function ArchiveChatForm({
   const navigation = useNavigation();
   const fontScale = useFontScale();
   const enlarged = fontScale > 1.3;
-  // Worktree removal starts turned on, as on desktop.
-  const [wantsWorktreeRemoval, setWantsWorktreeRemoval] = useState(true);
+  // As on desktop, worktree removal starts turned on. The files of a session folder have no other
+  // copy, so their deletion starts turned off.
+  const [wantsRemoval, setWantsRemoval] = useState(() => !isSessionFolderChat(record));
+  const needsPreview = needsArchivePreview(record);
   const preview = useQuery({
     ...workspaceSessionArchivePreviewQueryOptions(workspace.workspaceId, record.id),
-    enabled: isWorktreeChat(record),
+    enabled: needsPreview,
   });
   const form = archiveChatForm({
     record,
-    wantsWorktreeRemoval,
+    wantsRemoval,
     preview,
     isArchiving: archive.isPending,
   });
+  const { sessionFolder } = form;
   const confirm = () => {
-    if (form.canArchive)
-      onConfirm(archiveChatInput({ workspace, record, wantsWorktreeRemoval, preview }));
+    if (form.canArchive) onConfirm(archiveChatInput({ workspace, record, wantsRemoval, preview }));
   };
   return (
     <SheetFrame
@@ -221,10 +299,7 @@ function ArchiveChatForm({
       subtitle={ARCHIVE_CHAT_TEXT.description}
       closable={!archive.isPending}
       loading={
-        isWorktreeChat(record) &&
-        preview.data === undefined &&
-        preview.isFetching &&
-        !archive.isPending
+        needsPreview && preview.data === undefined && preview.isFetching && !archive.isPending
       }
     >
       <View style={styles.body}>
@@ -232,15 +307,26 @@ function ArchiveChatForm({
         <Text variant="footnote" style={styles.muted}>
           {sideChats ? ARCHIVE_CHAT_TEXT.stopsWorkAndSideChats : ARCHIVE_CHAT_TEXT.stopsWork}
         </Text>
-        <WorktreeChoice
-          form={form}
-          checking={preview.isFetching}
-          disabled={archive.isPending}
-          onChange={setWantsWorktreeRemoval}
-        />
+        {sessionFolder ? (
+          <SessionFolderChoice
+            plan={sessionFolder}
+            deletion={sessionFolderArchivePlan(record, true, preview)}
+            disabled={archive.isPending}
+            onChange={setWantsRemoval}
+          />
+        ) : (
+          <WorktreeChoice
+            form={form}
+            checking={preview.isFetching}
+            disabled={archive.isPending}
+            onChange={setWantsRemoval}
+          />
+        )}
         <ArchiveProblems
-          // An archive that keeps the worktree does not need the check.
-          checkError={form.removeWorktree ? preview.error : null}
+          title={sessionFolder ? "Folder check failed" : "Worktree check failed"}
+          // An archive that keeps the worktree does not need the check. A folder cannot be deleted
+          // without it, so its failure always shows.
+          checkError={sessionFolder || form.removeWorktree ? preview.error : null}
           onCheckAgain={() => {
             void preview.refetch();
           }}
@@ -300,7 +386,8 @@ function ArchiveChatRead({ params }: { params: ChatSheetParams }): ReactElement 
 }
 
 /**
- * Archives a chat with the desktop rules: it stops the chat's work and can remove its worktree.
+ * Archives a chat with the desktop rules: it stops the chat's work and can remove its worktree or
+ * its session folder.
  * Null params show a bad link.
  */
 export function ArchiveChatSheet({ params }: { params: ChatSheetParams | null }): ReactElement {
@@ -342,12 +429,15 @@ const styles = StyleSheet.create((theme) => ({
   muted: { color: theme.desktop.mutedForeground },
   worktree: { gap: theme.space.sm },
   footer: { gap: theme.space.sm },
+  reserved: { opacity: 0 },
+  overReserved: { position: "absolute", top: 0, left: 0, right: 0 },
   checking: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
   checkingText: { color: theme.desktop.mutedForeground },
   warning: { flexDirection: "row", gap: theme.space.sm, alignItems: "flex-start" },
   warningText: { flex: 1, color: theme.desktop.destructiveMuted },
   actions: { flexDirection: "row", gap: theme.space.md },
   stackedActions: { flexDirection: "column" },
-  action: { flex: 1, flexBasis: 0, minWidth: 0 },
-  stackedAction: { flex: 0, flexBasis: "auto" },
+  // Each button starts from the width of its label, so the longer label stays on one line.
+  action: { flexGrow: 1, flexShrink: 1, flexBasis: "auto", minWidth: 0 },
+  stackedAction: { flexGrow: 0, flexShrink: 0 },
 }));

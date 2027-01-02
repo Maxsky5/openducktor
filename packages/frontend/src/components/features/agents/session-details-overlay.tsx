@@ -18,7 +18,7 @@ import {
   buildContextUsagePresentation,
   type ContextUsageSeverity,
 } from "@openducktor/frontend-core/sessions/composer/context-usage/context-usage-presentation";
-import { readableCheckout } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { readableWorkspace } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { SubagentTreeRoot } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -133,7 +133,7 @@ const prefetchSessionMcp = (
     }
     return;
   }
-  const workspace = readableCheckout(mcp.workspace);
+  const workspace = readableWorkspace(mcp.workspace);
   const { runtimeKind, target } = mcp;
   if (workspace && runtimeKind && target) {
     void queryClient.prefetchQuery(

@@ -1,4 +1,5 @@
 import { createMediaPreviews } from "./media-preview";
+import { canContainNoProject, hideNoProject, isNoProjectInput } from "./no-project-projection";
 import { MAX_NEGOTIATION_BYTES, NegotiationBodyTooLarge, readLimitedJson } from "./limited-json";
 import { WebHostRequestError } from "./effect/web-errors";
 import {
@@ -14,6 +15,7 @@ import {
   REMOTE_RUNNER_CAPABILITIES,
   runnerSecretSchema,
   runnerRegistrationSchema,
+  REMOTE_NO_PROJECT_CAPABILITY,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   compactTaskList,
   REMOTE_HISTORY_SUBAGENTS_CAPABILITY,
@@ -156,6 +158,7 @@ const HOST_CAPABILITIES: readonly string[] = [
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
   REMOTE_BRANCH_AUTO_UPDATE_CAPABILITY,
   REMOTE_THEME_READ_CAPABILITY,
+  REMOTE_NO_PROJECT_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
   FILE_DOWNLOAD_CAPABILITY,
   EXTERNAL_FILE_STREAMS_CAPABILITY,
@@ -402,6 +405,13 @@ export const createRemoteWorkInterface = (
         `This command requires ${capability}.`,
         "Update the remote client and reconnect.",
       );
+    const showsNoProject = granted.has(REMOTE_NO_PROJECT_CAPABILITY);
+    if (!showsNoProject && isNoProjectInput(args))
+      return refused(
+        "function_unavailable",
+        "This client does not support sessions without a project.",
+        "Update the remote client and reconnect.",
+      );
     if (command === "system_list_open_in_tools") {
       if (!systemListOpenInToolsRequestSchema.safeParse(args).success)
         return refused(
@@ -426,6 +436,15 @@ export const createRemoteWorkInterface = (
             "Set one favorite at a time.",
             "Update the remote client and reload Settings.",
           );
+      }
+      if (!showsNoProject && canContainNoProject(command)) {
+        const result = await Effect.runPromise(services.dispatch(command, args), { signal });
+        return { result: hideNoProject(command, result) };
+      }
+      if (!showsNoProject && command === "session_directory_list") {
+        // The host leaves the sessions out before it makes the page, the total, and the cursor.
+        const search = services.dispatch(command, { ...args, hideNoProject: true });
+        return { result: await Effect.runPromise(search, { signal }) };
       }
       return { result: await Effect.runPromise(services.dispatch(command, args), { signal }) };
     } catch (cause) {
@@ -643,6 +662,7 @@ export const createRemoteWorkInterface = (
                     initialEvents,
                     hostEvents: services.eventBus.stream(),
                     notifications: services.notificationStream,
+                    hidesNoProject: !connection.capabilities.has(REMOTE_NO_PROJECT_CAPABILITY),
                     leases: connection.leases,
                     maxLeases: MAX_LEASES_PER_CONNECTION,
                     probeEnabled: connection.capabilities.has(REMOTE_HOST_CHANNEL_PROBE_CAPABILITY),

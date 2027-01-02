@@ -64,7 +64,8 @@ export const preparationEventSchema = <Prepared extends z.ZodType>(prepared: Pre
 export const CHECKOUT_READ_OPERATIONS = {
   "checkoutReads.validateSessionTarget": {
     input: z.strictObject({
-      repoPath: z.string(),
+      /** Null only for a `session_folder` target. */
+      repoPath: z.string().nullable(),
       target: workspaceSessionExecutionTargetSchema,
       readContext,
     }),

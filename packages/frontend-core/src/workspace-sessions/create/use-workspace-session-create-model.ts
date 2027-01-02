@@ -1,5 +1,5 @@
 import { checkoutRuntimeRef } from "../../sessions/agent-orchestrator/support/session-runtime-ref";
-import { readableCheckout, type WorkspaceRunnerRef } from "../../workspaces/workspace-runner";
+import { readableWorkspace, type WorkspaceRunnerRef } from "../../workspaces/workspace-runner";
 import {
   resolveRuntimeProfileId,
   RUNTIME_DESCRIPTORS_BY_KIND,
@@ -170,7 +170,7 @@ export function useWorkspaceSessionCreateModel(
   },
 ) {
   const { feedback } = useClientConnection();
-  const checkout = readableCheckout(target);
+  const checkout = readableWorkspace(target);
   const workspaceId = target?.workspaceId ?? null;
   const runnerId = target?.runnerId ?? null;
   const {

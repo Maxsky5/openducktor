@@ -1,3 +1,4 @@
+import { requireOutsideSessionFolders } from "../../ports/session-folders-port";
 import { createWorkspaceSessionDiscovery } from "./workspace-session-discovery";
 import {
   CurrentRunner,
@@ -34,6 +35,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
     runtime,
     git,
     checkoutReads,
+    sessionFolders,
     registry,
     publishUpdated,
     lifecycle,
@@ -307,6 +309,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
                     scope.repoPath,
                     input.workingDirectory,
                   );
+                  yield* requireOutsideSessionFolders(sessionFolders, target.workingDirectory);
                   const now = yield* Clock.currentTimeMillis;
                   // The claim checks that the catalog revision of this scope is still current.
                   const saved = yield* store.importSession({

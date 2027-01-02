@@ -3,6 +3,8 @@ import {
   SessionViewShownContext,
   useOnSessionViewHide,
 } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
+import { sessionFolderExecutionTarget } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { expect, mock, spyOn, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
@@ -68,7 +70,7 @@ import {
 import { sessionPanelOwnerKey } from "@/features/session-panels";
 import { fileEntryId } from "@/features/session-panels/session-panel-layout";
 import { sessionWorkFolder } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
-import { requireWorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { workspaceAccessRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 function mockTools(
   renderTools: (props: Parameters<typeof toolsModule.useWorkspaceSessionTools>[0]) => ReactElement,
@@ -117,9 +119,10 @@ const worktreeRecord: WorkspaceSession = {
 };
 
 const sessionProps = (owner: ActiveWorkspace, sessionRecord: WorkspaceSession) => {
-  const runner = requireWorkspaceCheckoutRef(owner, sessionRecord.runnerId);
+  const runner = workspaceAccessRef(owner, sessionRecord.runnerId);
+  if (!runner) throw new Error("The workspace needs a checkout.");
   const subject = { kind: "session" as const, record: sessionRecord };
-  return { runner, subject, folder: sessionWorkFolder(subject, runner.repoPath) };
+  return { runner, subject, folder: sessionWorkFolder(subject, runner.repoPath ?? "") };
 };
 
 function DraftPreview() {
@@ -143,8 +146,9 @@ function renderClosedSession(
     relativePath: "file.ts",
   },
   panelOpen = false,
+  initialWorkspace: ActiveWorkspace = workspace,
 ) {
-  let currentWorkspace: ActiveWorkspace = workspace;
+  let currentWorkspace = initialWorkspace;
   let currentRecord = sessionRecord;
   let currentFile = selectedFile;
   let visible = true;
@@ -709,6 +713,30 @@ test("the branch control of a repository session shows the runner of that sessio
     queryClient.clear();
     tools.mockRestore();
     chat.mockRestore();
+  }
+});
+
+test("a file of a No project session opens without a branch", async () => {
+  const preview = mockFilePreview(DraftPreview);
+  const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(() => <div />);
+  const queryClient = newQueryClient();
+  const view = renderClosedSession(
+    queryClient,
+    undefined,
+    undefined,
+    { ...record, executionTarget: sessionFolderExecutionTarget() },
+    undefined,
+    false,
+    UNUSED_NO_PROJECT_WORKSPACE,
+  );
+  try {
+    expect(screen.getByRole("textbox", { name: "File draft" })).toBeDefined();
+    expect(preview.mock.calls.at(-1)?.[0]).toMatchObject({ branch: null, requireBranch: false });
+  } finally {
+    view.unmount();
+    queryClient.clear();
+    chat.mockRestore();
+    preview.mockRestore();
   }
 });
 

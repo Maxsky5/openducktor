@@ -1,99 +1,28 @@
 import {
+  runnerSupportsWorkspace,
   RUNNER_TRANSFER_CAPABILITY,
-  effectiveWorkspaceSessionTargetBranch,
-  UPSTREAM_TARGET_BRANCH,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeDescriptor,
   type RuntimeKind,
-  type TransferWorktree,
-  type TransferOwner,
   transferOwnerKey,
   type TransferReview,
   type TransferReviewInput,
   type TransferModel,
-  type TransferProblem,
   type AgentRuntimeCatalog,
 } from "@openducktor/contracts";
-import {
-  RUNNER_STREAMS,
-  RUNNER_DURABLE_JOURNAL,
-  type TransferNative,
-} from "@openducktor/contracts/runner-link";
-import { describeWorktreeOwners, compareRuntimeVersion, findCatalogModel } from "@openducktor/core";
+import { RUNNER_STREAMS, RUNNER_DURABLE_JOURNAL } from "@openducktor/contracts/runner-link";
+import { compareRuntimeVersion, findCatalogModel } from "@openducktor/core";
 import { Effect } from "effect";
-import { requireShared } from "../workspaces/shared-repo-settings-reads";
-import { readWorktreePathOwners } from "../workspaces/workspace-session-worktree-owners";
-import { cleanTaskBranchPrefix } from "../../domain/task/task-branch-policy";
-import { requireCheckout } from "../../domain/workspace-checkout";
-import { HostValidationError, toHostOperationError } from "../../effect/host-errors";
-import { withRunner, type RunnerConnection } from "../../ports/runner-registry-port";
+import { toHostOperationError } from "../../effect/host-errors";
+import { withRunner } from "../../ports/runner-registry-port";
 import { transferModelProblem } from "../agent-sessions/transferred-launch";
 import type { TransferDependencies } from "./transfer-dependencies";
-
-export const invalid = (message: string) => new HostValidationError({ message });
-export const problem = (
-  subject: string,
-  cause: string,
-  action = "Correct the problem and review the move again.",
-): TransferProblem => ({ subject, cause, action });
-export const nativeOf = ({ id, kind, profileId, parentId }: TransferNative) => ({
-  id,
-  kind,
-  profileId,
-  parentId,
-});
+import { nativeOf } from "./transfer-place";
+import { invalid, problem } from "./transfer-problem";
+import { openFolderPlace } from "./transfer-folder";
+import { openWorktreePlace } from "./transfer-worktree";
 
 const runtimes: Record<RuntimeKind, RuntimeDescriptor> = RUNTIME_DESCRIPTORS_BY_KIND;
-
-function worktreeSource(
-  owner: TransferOwner,
-  checkout: boolean,
-  shared: boolean,
-): TransferWorktree["source"] {
-  if (owner.kind === "task") return "task";
-  if (checkout) return "checkout";
-  return shared ? "shared" : "worktree";
-}
-
-export const settings = (
-  services: TransferDependencies,
-  connection: RunnerConnection,
-  workspaceId: string,
-) =>
-  withRunner(
-    connection,
-    Effect.gen(function* () {
-      const config = yield* requireShared(yield* services.settings.readRepoSettings(workspaceId), [
-        "branchPrefix",
-        "actions",
-        "worktreeCopyPaths",
-        "environment",
-        "beforeWorktreeRemoval",
-        "defaultTargetBranch",
-      ] as const);
-      const checkout = yield* requireCheckout(config, connection.authority.runnerId);
-      return { ...config, repoPath: checkout.repoPath };
-    }),
-  );
-export const otherWorktreeOwners = (
-  services: TransferDependencies,
-  connection: RunnerConnection,
-  owner: TransferOwner,
-  directory: string,
-  excludeFamily: boolean,
-) => {
-  const taskIds = excludeFamily && owner.kind === "task" ? [owner.taskId] : [];
-  return withRunner(
-    connection,
-    readWorktreePathOwners(services.ownerReads, owner, [directory], {
-      source:
-        excludeFamily && owner.kind === "workspace_session"
-          ? { kind: "chat", sessionId: owner.sessionId }
-          : { kind: "tasks", taskIds },
-      history: "required",
-    }),
-  ).pipe(Effect.map(({ owners }) => describeWorktreeOwners(owners).length > 0));
-};
 
 export const reviewTransfer = (
   services: TransferDependencies,
@@ -128,7 +57,8 @@ export const reviewTransfer = (
       if (
         ![RUNNER_TRANSFER_CAPABILITY, RUNNER_STREAMS, RUNNER_DURABLE_JOURNAL].every((c) =>
           row.capabilities.includes(c),
-        )
+        ) ||
+        !runnerSupportsWorkspace(row, workspaceId)
       )
         return [
           problem(label, "Runner cannot move sessions.", "Update OpenDucktor on this runner."),
@@ -183,8 +113,10 @@ export const reviewTransfer = (
       { runnerId: targetId, workspaceId },
       RUNNER_TRANSFER_CAPABILITY,
     );
-    const targetConfig = yield* settings(services, target, workspaceId);
-    const sourceConfig = yield* settings(services, source, workspaceId);
+    const openPlace =
+      family.sourceTarget?.kind === "session_folder" ? openFolderPlace : openWorktreePlace;
+    const targetLabel = runners.find((r) => r.runnerId === targetId)?.displayName ?? targetId;
+    const place = yield* openPlace(services, { family, source, target, targetLabel });
     const targetProfiles = family.members.length
       ? yield* target.link.runner.invoke("runtimeProfiles.listActive", {})
       : [];
@@ -198,7 +130,6 @@ export const reviewTransfer = (
       replacements.size !== (input.replacements?.length ?? 0)
     )
       return yield* invalid("Remove duplicate profile and model choices.");
-    const protectedBranch = family.comparison?.branch ?? sourceConfig.defaultTargetBranch.branch;
     const members = family.members.map((m) => ({ ...m }));
     const sessions = members.filter((m) => !m.draft).map(nativeOf);
     const inspection = yield* source.link.runner.invoke("transfer.inspect", {
@@ -208,8 +139,7 @@ export const reviewTransfer = (
       profileIds: [...new Set(sessions.map((m) => m.profileId))],
       branch: null,
       childIds: family.ids.slice(1),
-      branchPrefix: sourceConfig.branchPrefix,
-      protectedBranch,
+      ...place.sourceInspection,
       ...(family.sourceTarget && { sourceTarget: family.sourceTarget }),
     });
     review.terminals = inspection.terminals;
@@ -263,78 +193,7 @@ export const reviewTransfer = (
           ),
         );
     }
-    const shared = yield* otherWorktreeOwners(services, source, owner, inspection.directory, true);
-    if (owner.kind === "task" && shared)
-      review.blockers.push(
-        problem(title, "Other work uses the task folder.", "Close that work before moving."),
-      );
-    const checkout = family.sourceTarget?.kind === "local_repo_root";
-    const branch = inspection.branch?.name ?? null;
-    const removeSourceWorktree =
-      !checkout &&
-      !shared &&
-      inspection.managed &&
-      (owner.kind === "task" || family.origin === "created_for_session") &&
-      (!branch || branch !== sourceConfig.defaultTargetBranch.branch);
-    let destinationBranch = inspection.attached ? branch : null;
-    const needsNewBranch =
-      !!destinationBranch && !removeSourceWorktree && owner.kind === "workspace_session";
-    const destination = yield* target.link.runner.invoke("transfer.inspect", {
-      ...owner,
-      side: "target",
-      sessions: [],
-      profileIds: [],
-      branch: inspection.branch,
-      prepared: !!prepared,
-      ...(needsNewBranch && { branchPrefix: cleanTaskBranchPrefix(targetConfig.branchPrefix) }),
-      plannedBranch: prepared || needsNewBranch ? null : branch,
-    });
-    if (
-      destination.branch &&
-      inspection.branch &&
-      destination.branch.tip !== inspection.branch.tip
-    ) {
-      yield* source.link.runner.invoke("transfer.inspect", {
-        ...owner,
-        side: "source",
-        branch: destination.branch,
-        branchPrefix: sourceConfig.branchPrefix,
-        protectedBranch,
-        profileIds: [],
-        sessions: [],
-      });
-    }
-    if (needsNewBranch) {
-      const occupied = new Set([...inspection.branchNames, ...destination.branchNames]);
-      const base = cleanTaskBranchPrefix(targetConfig.branchPrefix) + "/move-" + owner.sessionId;
-      destinationBranch = base;
-      for (let i = 2; occupied.has(destinationBranch); i++) destinationBranch = base + "-" + i;
-    }
-    if (prepared) destination.directory = prepared;
-    const comparison = checkout
-      ? effectiveWorkspaceSessionTargetBranch(
-          "local_repo_root",
-          family.comparison,
-          sourceConfig.defaultTargetBranch,
-        )
-      : family.comparison;
-    review.worktree = {
-      source: worktreeSource(owner, checkout, shared),
-      sourceDirectory: inspection.directory,
-      sourceBranch: branch,
-      removeSourceWorktree,
-      targetDirectory: destination.directory,
-      destinationBranch,
-      comparison: comparison?.branch === UPSTREAM_TARGET_BRANCH ? inspection.upstream : comparison,
-    };
-    if (!removeSourceWorktree)
-      review.warnings.push(
-        problem(
-          "This move includes changes from other work",
-          "All changes that Git does not ignore will be copied.",
-          "The source folder and branch stay in place.",
-        ),
-      );
+    const { destination, copy } = yield* place.review({ review, inspection, prepared });
     const catalogs = new Map<string, AgentRuntimeCatalog["models"]>();
     const versions = new Map<string, string | null>();
     for (const member of members) {
@@ -399,7 +258,7 @@ export const reviewTransfer = (
             runnerId: targetId,
             runtimeKind: kind,
             runtimeProfileId: selectedId,
-            workingDirectory: prepared ? destination.directory : targetConfig.repoPath,
+            workingDirectory: prepared ? destination.directory : place.catalogDirectory,
             modelsOnly: true,
           }),
         );
@@ -471,11 +330,7 @@ export const reviewTransfer = (
           targetId,
           source.instanceId,
           target.instanceId,
-          targetConfig.actions,
-          targetConfig.worktreeCopyPaths,
-          targetConfig.environment,
-          sourceConfig.hooks.beforeWorktreeRemoval,
-          sourceConfig.environment,
+          place.settingsKey,
           inspection.sessions.map(nativeOf),
           destination.branch,
         ]),
@@ -483,7 +338,13 @@ export const reviewTransfer = (
     return {
       review,
       family,
-      ready: { source, target, inspection, destination, config: targetConfig, members },
+      ready: {
+        source,
+        target,
+        inspection,
+        copy,
+        members,
+      },
     };
   }).pipe(Effect.mapError((e) => toHostOperationError(e, "transfer.review")));
 

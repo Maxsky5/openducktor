@@ -7,10 +7,9 @@ import {
   type AgentRuntimeCatalog,
   coerceVisibleSelectionToCatalog,
   disabledSelectionMessage,
-  type RuntimeWorkingDirectoryRef,
   STANDARD_SPEED,
 } from "@openducktor/core";
-import { resolveRuntimeCatalogSurface } from "../queries/runtime-catalog";
+import { resolveRuntimeCatalogSurface, type RuntimeCatalogRef } from "../queries/runtime-catalog";
 import { findRuntimeDefinition } from "../lib/agent-runtime";
 import { errorMessage } from "../lib/errors";
 import {
@@ -95,7 +94,7 @@ export const resolveRequiredDefaultSessionSelection = async ({
   repoSettings: RepoSettingsInput | null;
   /** The checkout of the workspace. The catalog is read in its repository folder. */
   checkout: WorkspaceCheckoutRef;
-  loadRepoRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadRepoRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
 }): Promise<RuntimeBoundModelSelection> => {
   const savedDefaultSelection = defaultSessionSelectionFor(repoSettings, role);
   if (!savedDefaultSelection) {

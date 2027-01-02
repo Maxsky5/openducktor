@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { afterEach, describe, expect, test } from "bun:test";
 import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -46,6 +47,7 @@ const createHarness = async () => {
 
   const store = createNodeSessionHtmlPreviewStore({ configDir });
   const service = createSessionHtmlPreviewService({
+    sessionFolders: createSessionFoldersTestDouble(),
     store,
     filePort: createNodeHtmlPreviewFilePort({ blockedRoots: [configDir] }),
     workspaceSettingsService: {

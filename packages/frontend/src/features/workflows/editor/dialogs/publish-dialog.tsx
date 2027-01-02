@@ -9,6 +9,7 @@ import { workflowLibraryQueryOptions } from "@openducktor/frontend-core/queries/
 import { useQuery } from "@tanstack/react-query";
 import { Columns3, Globe, Upload } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
+import { hasTaskBoard } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { useWorkspaceState } from "@/state";
 import { availabilitySummary, availableTo } from "../../library/workflow-availability";
 import { ProblemMarker } from "../panels/problem-marker";
@@ -178,6 +179,7 @@ export function PublishDialog({
           usableHere:
             entry !== undefined &&
             activeWorkspace !== null &&
+            hasTaskBoard(activeWorkspace) &&
             availableTo(entry.availability, activeWorkspace.workspaceId),
         })
       }

@@ -8,6 +8,7 @@ import {
   scopeSessionNavigationModel,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation/use-session-snooze";
+import { hasTaskBoard } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { workspaceCatalogQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useTerminalTransport } from "@openducktor/frontend-core/terminals/use-terminal-transport";
@@ -51,6 +52,7 @@ import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { useOpenNewChat, useOpenWorkspaceChat } from "@/features/new-chat/use-open-workspace-chat";
 import { useTerminalBridge } from "@/features/terminals/use-terminal-bridge";
 import { NoOpenWorkspaceState } from "@/features/workspaces/no-open-workspace";
+import { WorkspaceHeaderTitle } from "@/features/workspaces/workspace-header-title";
 import { useCommandGate, useIsDemo } from "@/host-session/active-session-context";
 import { ConnectionBanner } from "@/host-session/connection-banner";
 import { HostConnectionState, useHostUnavailable } from "@/host-session/host-connection-state";
@@ -454,6 +456,23 @@ function SessionsListHeader({
   );
 }
 
+/** The saved scope of the list, and its change. */
+function useSessionScope(
+  workspaceId: string | null,
+  entryCount: number,
+): [SessionScope, (next: SessionScope) => void] {
+  const { storage, feedback } = useClientConnection();
+  const [saved, setSaved] = useState(() => readSessionScope(storage));
+  const change = useCallback(
+    (next: SessionScope) => {
+      if (saveSessionScope(storage, feedback, next)) setSaved(next);
+    },
+    [feedback, storage],
+  );
+  // Without an open workspace, the list can hold only the draft of an unused No project.
+  return [workspaceId === null && entryCount > 0 ? "all" : saved, change];
+}
+
 /**
  * The first screen: the session list of the desktop sidebar. Needs you, Running, Recent, and
  * Snoozed hold the task sessions and chats of the selected workspace or of every open workspace.
@@ -464,14 +483,6 @@ export function SessionsScreen(): ReactElement {
   const router = useRouter();
   const tabBarSpace = useTabBarSpace({ automaticInsets: true });
   const { selectedWorkspace, error, refreshWorkspaces } = useMobileWorkspaces();
-  const { storage, feedback } = useClientConnection();
-  const [scope, setScope] = useState(() => readSessionScope(storage));
-  const changeScope = useCallback(
-    (next: SessionScope) => {
-      if (saveSessionScope(storage, feedback, next)) setScope(next);
-    },
-    [feedback, storage],
-  );
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState(SESSION_NAVIGATION_GROUPS_FOLDED_AT_START);
   // The model renders at background priority, so the screen state reads the workspace list that
@@ -486,6 +497,7 @@ export function SessionsScreen(): ReactElement {
   } = useAllSessionNavigation();
   const grouping = useSessionListGrouping();
   const workspaceId = selectedWorkspace?.workspaceId ?? null;
+  const [scope, changeScope] = useSessionScope(workspaceId, everyModel.entryCount);
   // A pull reads the session sources of the workspaces that the list shows again.
   const refreshScope = useCallback(
     () => refresh(scope === "all" ? null : workspaceId),
@@ -641,11 +653,17 @@ export function SessionsScreen(): ReactElement {
   );
   const searchOptions = useHeaderSearchOptions();
   const demo = useIsDemo();
+  // The Tasks tab holds the workspace picker. It is hidden for No project, so Sessions shows it.
+  const showsPicker =
+    selectedWorkspace !== null && !hasTaskBoard(selectedWorkspace) && workspaceCount > 1;
   const options = useMemo(
     (): NativeStackNavigationOptions => ({
       title: "Sessions",
       ...rootScreenOptions(demo),
       headerTransparent: false,
+      // The navigator merges options, so the title without the picker is explicit.
+      headerTitle: showsPicker ? () => <WorkspaceHeaderTitle /> : "Sessions",
+      ...(showsPicker && { headerLargeTitleEnabled: false }),
       headerRight: () => (
         <SessionsHeaderActions
           workspace={selectedWorkspace}
@@ -665,7 +683,15 @@ export function SessionsScreen(): ReactElement {
         } satisfies NativeStackNavigationOptions["headerSearchBarOptions"],
       }),
     }),
-    [changeGrouping, demo, grouped, groupingDisabled, searchOptions, selectedWorkspace],
+    [
+      changeGrouping,
+      demo,
+      grouped,
+      groupingDisabled,
+      searchOptions,
+      selectedWorkspace,
+      showsPicker,
+    ],
   );
 
   const header = useMemo(
@@ -675,13 +701,16 @@ export function SessionsScreen(): ReactElement {
 
   const hostUnavailable = useHostUnavailable();
   const state = sessionsScreenState({ hostUnavailable, loaded, workspaceCount, model });
-  const sessionsReady =
-    connected && workspaceId !== null && (state === "list" || state === "no_sessions");
+  const showsBoardNext =
+    connected &&
+    selectedWorkspace !== null &&
+    hasTaskBoard(selectedWorkspace) &&
+    (state === "list" || state === "no_sessions");
   const { skeletonShows, markListDrawn } = useSkeletonCover(state);
   const searching = query.trim().length > 0;
   return (
     <Screen background="sidebar" banner={false}>
-      <PreloadTaskBoard ready={sessionsReady} />
+      <PreloadTaskBoard ready={showsBoardNext} />
       <Stack.Screen options={options} />
       {/* A wide window, such as a phone in landscape, keeps the rows at a readable width. */}
       <View style={styles.column}>
@@ -807,6 +836,7 @@ function NoSessionsState({
 }): ReactElement {
   const router = useRouter();
   const openNewChat = useOpenNewChat();
+  const createsTasks = workspaceId !== null && hasTaskBoard({ workspaceId });
   return (
     <ScrollView
       contentContainerStyle={styles.grow}
@@ -817,19 +847,21 @@ function NoSessionsState({
       <EmptyState
         icon="messages-square"
         title="No Sessions Yet"
-        message="Start with New Task or New Session. Sessions that run, wait for you, or finished recently show here."
+        message={`Start with ${createsTasks ? "New Task or New Session" : "New Session"}. Sessions that run, wait for you, or finished recently show here.`}
         action={
           workspaceId ? (
             <>
-              <Button
-                label="New Task"
-                icon="plus"
-                onPress={() => router.push(routes.newTask(workspaceId))}
-              />
+              {createsTasks ? (
+                <Button
+                  label="New Task"
+                  icon="plus"
+                  onPress={() => router.push(routes.newTask(workspaceId))}
+                />
+              ) : null}
               <Button
                 label="New Session"
                 icon="message-circle-plus"
-                variant="outline"
+                variant={createsTasks ? "outline" : "filled"}
                 onPress={() => openNewChat(workspaceId)}
               />
             </>

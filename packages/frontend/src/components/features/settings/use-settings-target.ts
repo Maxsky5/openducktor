@@ -1,7 +1,8 @@
 import type { RunnerWorkspaceRef, WorkspaceRecord } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useRunners, useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
-import { useSelectedCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { useSelectedWorkspaceAccess } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { readableCheckout } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useState } from "react";
 import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-selection";
 import {
@@ -72,7 +73,7 @@ export function useSettingsTarget({ open, workspaces, policy, readFiles }: Setti
   );
   const selectedWorkspace =
     workspaces.find((row) => row.workspaceId === snapshotState.selectedWorkspaceId) ?? null;
-  const selectedCheckout = useSelectedCheckout(selectedWorkspace, machine);
+  const selectedAccess = useSelectedWorkspaceAccess(selectedWorkspace, machine);
   const select = (id: string) => {
     if (repository) setSource({ workspaceId: repository.workspaceId, runnerId: id });
     else machine.select(id);
@@ -87,6 +88,7 @@ export function useSettingsTarget({ open, workspaces, policy, readFiles }: Setti
     forgotten,
     snapshotState,
     selectedWorkspace,
-    selectedCheckout,
+    selectedAccess,
+    selectedCheckout: readableCheckout(selectedAccess),
   };
 }

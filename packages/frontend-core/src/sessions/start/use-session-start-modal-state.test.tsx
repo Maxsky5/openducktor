@@ -9,8 +9,8 @@ import type {
   AgentModelSelection,
   AgentRuntimeCatalog,
   AgentSessionStartMode,
-  RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
+import type { RuntimeCatalogRef } from "../../queries/runtime-catalog";
 import { QueryClient } from "@tanstack/react-query";
 import { runtimeCatalogQueryKeys } from "../../queries/runtime-catalog";
 import {
@@ -44,7 +44,7 @@ function useStartState(args: HookArgs) {
 }
 type HookHarnessArgs = HookArgs & {
   runtimeDefinitions: RuntimeDescriptor[];
-  loadCatalog?: (ref: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadCatalog?: (ref: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
 };
 
 const CATALOG: AgentModelCatalog = {
@@ -507,7 +507,7 @@ describe("useSessionStartModalState", () => {
   });
 
   test("loads a ready runtime catalog while the selected runtime starts", async () => {
-    const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) =>
+    const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) =>
       runtimeCatalogFor(runtimeRef.runtimeKind === "claude" ? CLAUDE_CATALOG : CATALOG),
     );
     const hostRuntimeStatusContextRef = {
@@ -822,7 +822,7 @@ describe("useSessionStartModalState", () => {
 
   test("clears previous runtime model while switching to a runtime with a loading catalog", async () => {
     const catalogDeferred = Promise.withResolvers<AgentRuntimeCatalog>();
-    const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) => {
+    const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) => {
       if (runtimeRef.runtimeKind === "claude") {
         return catalogDeferred.promise;
       }
@@ -881,7 +881,7 @@ describe("useSessionStartModalState", () => {
   });
 
   test("clears stale model selection and exposes catalog errors when runtime catalog loading fails", async () => {
-    const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) => {
+    const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) => {
       if (runtimeRef.runtimeKind === "claude") {
         throw new Error("Claude auth failed");
       }
@@ -1161,7 +1161,7 @@ describe("useSessionStartModalState", () => {
   });
 
   test("selects an exact runtime, provider, and model pair in one action", async () => {
-    const loadCatalog = mock(async ({ runtimeKind }: RuntimeWorkingDirectoryRef) => {
+    const loadCatalog = mock(async ({ runtimeKind }: RuntimeCatalogRef) => {
       return runtimeCatalogFor(runtimeKind === "codex" ? CODEX_CATALOG : CATALOG);
     });
     const harness = createHookHarness(
@@ -1217,7 +1217,7 @@ describe("useSessionStartModalState", () => {
       catalogKeyFor("claude"),
       createRuntimeCatalogFixture({ models: staleClaudeCatalog }),
     );
-    const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) => {
+    const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) => {
       return runtimeCatalogFor(runtimeRef.runtimeKind === "claude" ? CLAUDE_CATALOG : CATALOG);
     });
     const harness = createHookHarness(
@@ -1607,7 +1607,7 @@ describe("useSessionStartModalState", () => {
   });
 
   test("filters picker runtimes by the selected start mode without selecting fallbacks", async () => {
-    const loadCatalog = mock(async ({ runtimeKind }: RuntimeWorkingDirectoryRef) =>
+    const loadCatalog = mock(async ({ runtimeKind }: RuntimeCatalogRef) =>
       runtimeCatalogFor({
         ...CATALOG,
         runtime:
@@ -1778,7 +1778,7 @@ describe("useSessionStartModalState", () => {
   });
 
   test("uses the source runtime when forking a session without a persisted model", async () => {
-    const loadCatalog = mock(async ({ runtimeKind }: RuntimeWorkingDirectoryRef) =>
+    const loadCatalog = mock(async ({ runtimeKind }: RuntimeCatalogRef) =>
       runtimeCatalogFor(runtimeKind === "claude" ? CLAUDE_CATALOG : CATALOG),
     );
     const harness = createHookHarness(
@@ -2048,7 +2048,7 @@ describe("useSessionStartModalState runner switch", () => {
   test("keeps the chosen model when available on the new runner while resetting branch and directory", async () => {
     const remoteCatalogDeferred = Promise.withResolvers<AgentRuntimeCatalog>();
     const baseProps = createBaseProps({
-      loadCatalog: mock(async (ref: RuntimeWorkingDirectoryRef) => {
+      loadCatalog: mock(async (ref: RuntimeCatalogRef) => {
         if (ref.runnerId === TEST_RUNNER_ID) {
           return runtimeCatalogFor(ref.runtimeKind === "codex" ? CODEX_CATALOG : CATALOG);
         }
@@ -2100,7 +2100,7 @@ describe("useSessionStartModalState runner switch", () => {
         })
       : localStatus;
     const baseProps = createBaseProps({
-      loadCatalog: mock(async (ref: RuntimeWorkingDirectoryRef) => {
+      loadCatalog: mock(async (ref: RuntimeCatalogRef) => {
         if (ref.runtimeKind === "codex") {
           return runtimeCatalogFor(
             ref.runnerId === TEST_RUNNER_ID || disableRemoteCodex
@@ -2139,7 +2139,7 @@ describe("useSessionStartModalState runner switch", () => {
 
   test("adopts the new runner default when untouched, but keeps an explicit intent model", async () => {
     const localProps = createBaseProps({
-      loadCatalog: mock(async (ref: RuntimeWorkingDirectoryRef) =>
+      loadCatalog: mock(async (ref: RuntimeCatalogRef) =>
         runtimeCatalogFor(ref.runtimeKind === "codex" ? CODEX_CATALOG : CATALOG),
       ),
       runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
@@ -2227,7 +2227,7 @@ describe("useSessionStartModalState runner switch", () => {
       statusByKind: {},
     });
     const baseProps = createBaseProps({
-      loadCatalog: mock(async (ref: RuntimeWorkingDirectoryRef) =>
+      loadCatalog: mock(async (ref: RuntimeCatalogRef) =>
         runtimeCatalogFor(ref.runtimeKind === "codex" ? CODEX_CATALOG : CATALOG),
       ),
       runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],

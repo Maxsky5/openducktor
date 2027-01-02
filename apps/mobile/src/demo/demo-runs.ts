@@ -1,3 +1,4 @@
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import type { DemoDocumentCode, DemoTask, DemoWorkspace } from "./demo-world";
 import type { DemoCheckout, DemoFile, DemoRepository } from "./demo-repository";
 import {
@@ -153,11 +154,70 @@ export type DemoRunContext = {
   outcomes: DemoRoleOutcomes;
 };
 
+/** Adds the prompt to a notes file after the user approved the edit. */
+const notesEdit = (
+  { workspace: { repository }, checkout }: DemoRunContext,
+  path: string,
+  line: string,
+): DemoRunStep[] => [
+  { kind: "permission", title: `Edit ${path}`, paths: [path] },
+  {
+    kind: "tool",
+    tool: "edit",
+    toolType: "file_edit",
+    title: `Edit ${path}`,
+    input: { file_path: `${checkout.workingDirectory}/${path}` },
+    output: "The file was updated.",
+    needsApproval: true,
+    edit: () => {
+      const current = repository.readFile(checkout, path);
+      const body = current?.kind === "text" ? current.text : "# Agent notes\n\n";
+      return repository.commit(checkout, new Map([[path, text(`${body}- ${line}\n`)]]), line);
+    },
+  },
+];
+
+const rejectedEditText = (line: string): string =>
+  `I did not change any files for "${line}", because you rejected the edit. Tell me what to change, and I will try again.`;
+
+/** The scripted answer in a session folder of No project, which has no code to read. */
+const noProjectRun = (context: DemoRunContext, prompt: string, line: string): DemoRunScript => {
+  const reasoning: DemoRunStep = {
+    kind: "reasoning",
+    text: `The request is "${line}". It concerns no repository, so I work in the folder of this session.`,
+  };
+  if (!asksForChange(prompt)) {
+    return {
+      steps: [
+        reasoning,
+        {
+          kind: "text",
+          text: `About "${line}": this session has no project, so I answer without code. Ask me to write a file, and I save it in the folder of this session.`,
+        },
+      ],
+      nextPrompt: "Write a summary of this answer to a file",
+    };
+  }
+  const path = "notes.md";
+  return {
+    steps: [
+      reasoning,
+      ...notesEdit(context, path, line),
+      {
+        kind: "text",
+        text: `Done: "${line}". I updated \`${path}\` in the folder of this session. Open Files to read it.`,
+      },
+    ],
+    rejectedText: rejectedEditText(line),
+  };
+};
+
 /** The scripted answer to a prompt. A prompt that asks for a change edits one file after approval. */
 export const promptRun = (context: DemoRunContext, prompt: string): DemoRunScript => {
   const { workspace, checkout } = context;
   const { repository } = workspace;
   const line = firstLine(prompt) || "your message";
+  if (!hasRepository(workspace.record)) return noProjectRun(context, prompt, line);
   const canEdit = checkout.workingDirectory !== repository.repoPath && asksForChange(prompt);
   const steps: DemoRunStep[] = [
     { kind: "reasoning", text: `The request is "${line}". I will read the notebook code first.` },
@@ -188,21 +248,7 @@ export const promptRun = (context: DemoRunContext, prompt: string): DemoRunScrip
   }
   const path = "docs/agent-notes.md";
   steps.push(
-    { kind: "permission", title: `Edit ${path}`, paths: [path] },
-    {
-      kind: "tool",
-      tool: "edit",
-      toolType: "file_edit",
-      title: `Edit ${path}`,
-      input: { file_path: `${checkout.workingDirectory}/${path}` },
-      output: "The file was updated.",
-      needsApproval: true,
-      edit: () => {
-        const current = repository.readFile(checkout, path);
-        const body = current?.kind === "text" ? current.text : "# Agent notes\n\n";
-        return repository.commit(checkout, new Map([[path, text(`${body}- ${line}\n`)]]), line);
-      },
-    },
+    ...notesEdit(context, path, line),
     { ...bunTestStep, needsApproval: true },
     {
       kind: "text",
@@ -212,7 +258,7 @@ export const promptRun = (context: DemoRunContext, prompt: string): DemoRunScrip
   return {
     steps,
     nextPrompt: `Review the diff of ${path} and open a pull request`,
-    rejectedText: `I did not change any files for "${line}", because you rejected the edit. Tell me what to change, and I will try again.`,
+    rejectedText: rejectedEditText(line),
   };
 };
 

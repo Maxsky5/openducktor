@@ -1,3 +1,4 @@
+import { useBoardWorkspaces } from "@/state/use-board-workspaces";
 import type { WorkflowLibraryEntry } from "@openducktor/contracts";
 import { workflowDocumentQueryOptions } from "@openducktor/frontend-core/queries/workflow-library";
 import { useQueryClient } from "@tanstack/react-query";
@@ -17,7 +18,6 @@ import {
 import { memo, type ReactElement, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { cn } from "@/lib/utils";
-import { useWorkspaceState } from "@/state";
 import { ActionMenu, type MenuCommand } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
 import { workflowPath } from "../workflow-routes";
@@ -172,7 +172,7 @@ function AvailabilityCell({
   entry: WorkflowLibraryEntry;
   commands: WorkflowRowCommands;
 }): ReactElement {
-  const { workspaces } = useWorkspaceState();
+  const workspaces = useBoardWorkspaces();
   const summary = availabilitySummary(entry.availability, workspaces);
   const nowhere = availableNowhere(entry.availability, workspaces);
   const Icon = AVAILABILITY_ICONS[entry.availability.mode];

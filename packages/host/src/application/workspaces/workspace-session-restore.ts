@@ -8,6 +8,7 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { errorMessage, HostOperationError, HostValidationError } from "../../effect/host-errors";
+import type { SessionFoldersPort } from "../../ports/session-folders-port";
 import type {
   WorkspaceSessionStorePort,
   WorkspaceSessionStoreRef,
@@ -21,6 +22,7 @@ import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-se
 import type { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
 import {
   createWorkspaceSessionRecordReader,
+  requireRepoPath,
   type WorkspaceSessionRecordReaderDependencies,
 } from "./workspace-session-record-reader";
 import { type WorkspaceSessionTargetDependencies } from "./workspace-session-target";
@@ -34,6 +36,7 @@ export type WorkspaceSessionRestoreDependencies = WorkspaceSessionTargetDependen
     gitProviderResolver: WorkspacePullRequestPassDependencies["gitProviderResolver"];
     lifecycle: Pick<TaskSessionLifecycleCoordinator, "acquireWorktreeLifecycle">;
     operationGate: Pick<ReturnType<typeof createWorkspaceSessionOperationGate>, "run">;
+    sessionFolders: Pick<SessionFoldersPort, "recreate">;
   };
 
 export const createWorkspaceSessionRestore = (
@@ -86,6 +89,17 @@ export const createWorkspaceSessionRestore = (
             }),
           };
           const target = session.executionTarget;
+          if (target.kind === "session_folder") {
+            yield* dependencies.lifecycle.acquireWorktreeLifecycle([target.workingDirectory]);
+            yield* dependencies.sessionFolders.recreate({
+              workingDirectory: target.workingDirectory,
+            });
+            return yield* store.restore({
+              ...restored,
+              executionTarget: { ...target, folderState: "present" },
+            });
+          }
+          const { repoPath } = yield* requireRepoPath(ref);
           const canonicalPath = yield* dependencies.worktreeFiles.resolveWorktreeRemovalPath(
             target.workingDirectory,
           );
@@ -115,7 +129,7 @@ export const createWorkspaceSessionRestore = (
             return yield* withRestoredWorkspaceSessionWorktree(
               dependencies,
               input,
-              { ...config, repoPath: ref.repoPath },
+              { ...config, repoPath },
               target,
               targetBranch,
               (executionTarget) =>
@@ -127,7 +141,7 @@ export const createWorkspaceSessionRestore = (
               session.runnerId,
             );
           }
-          yield* dependencies.checkoutReads.validateSessionTarget(ref.repoPath, target);
+          yield* dependencies.checkoutReads.validateSessionTarget(repoPath, target);
           if (target.kind === "local_worktree" && target.worktreeState === "removed") {
             return yield* store.restore({
               ...restored,

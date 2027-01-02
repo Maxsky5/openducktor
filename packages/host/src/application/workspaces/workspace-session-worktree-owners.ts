@@ -5,6 +5,7 @@ import {
   type WorkspaceSession,
   type WorkspaceSessionArchivePreview,
   type TaskWorktreeOwners,
+  type WorktreeChatOwner,
   type WorktreeOwners,
 } from "@openducktor/contracts";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
@@ -45,7 +46,8 @@ type OwnerReadSource =
   | { kind: "chat"; sessionId: string }
   | { kind: "tasks"; taskIds: readonly string[] };
 
-function outsideChatFamily(
+/** The chats that are not the source chat, one of its side chats, or one of their children. */
+export function outsideChatFamily(
   sessions: WorktreeOwnershipChat[],
   workspaceId: string,
   sourceId: string,
@@ -295,10 +297,11 @@ type ChatCandidate = {
   executionPath: string | null;
 };
 
-const chatOwner = ({ session }: ChatCandidate) => ({
-  workspaceId: session.workspaceId,
-  sessionId: session.id,
-  title: displayTitle(session),
+/** A saved chat as the client shows it in a list of owners. */
+export const chatOwner = (chat: WorktreeOwnershipChat): WorktreeChatOwner => ({
+  workspaceId: chat.workspaceId,
+  sessionId: chat.id,
+  title: displayTitle(chat),
 });
 
 /**
@@ -326,7 +329,7 @@ const readChatOwners = (
       candidate.session.archivedAt === null &&
       candidate.executionPath !== null &&
       sourcePaths.has(candidate.executionPath);
-    const chats = candidates.filter(worksThere).map(chatOwner);
+    const chats = candidates.filter(worksThere).map(({ session }) => chatOwner(session));
     const claudeChats =
       history === "none"
         ? []
@@ -362,7 +365,7 @@ const readChatOwners = (
       return [
         new HostOperationError({
           operation: "worktreeOwners.historyDependency",
-          message: `Cannot check the native history of saved session “${chatOwner(candidate).title}” in workspace ${candidate.workspaceName}. ${read.error.message}`,
+          message: `Cannot check the native history of saved session “${displayTitle(candidate.session)}” in workspace ${candidate.workspaceName}. ${read.error.message}`,
           cause: read.error,
           details: { workspaceId: candidate.session.workspaceId, sessionId: candidate.session.id },
         }),
@@ -397,7 +400,7 @@ const readChatOwners = (
     });
     return {
       chats,
-      historyChats: historyChats.map(({ candidate }) => chatOwner(candidate)),
+      historyChats: historyChats.map(({ candidate }) => chatOwner(candidate.session)),
       historyReadErrors: failures.map((failure) => failure.message),
     };
   });

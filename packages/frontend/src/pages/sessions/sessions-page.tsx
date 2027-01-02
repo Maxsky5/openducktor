@@ -52,7 +52,9 @@ export function SessionsPage(): ReactElement {
       : null;
 
   if (!activeWorkspace) {
-    return (
+    return workspaceMatch.kind === "pending" ? (
+      <SessionsStatus>Opening workspace…</SessionsStatus>
+    ) : (
       <div className="flex h-full min-h-0 items-center justify-center bg-panel p-6 text-sm text-muted-foreground">
         No workspace is selected. Select a workspace in the workspace list to see its sessions.
       </div>

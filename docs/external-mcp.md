@@ -158,7 +158,9 @@ External clients do not get [subagent tools](#subagent-tools), the `odt_browser_
 
 Every managed session gets the four session tools, whatever its role. Custom roles and chats get them too. External clients also get them. No role definition stores them: `ODT_ROLE_TOOL_NAMES` lists the tools that a role can list, and `ODT_WORKFLOW_AGENT_TOOL_NAMES` adds the session tools to it.
 
-Every session also gets `odt_list_workspaces`, which lists the workspaces of the host: one repository each. A session can then reach the sessions of another repository, such as the backend of its frontend.
+A No project session gets the workspace, session, subagent, browser, and HTML preview tools. It gets no task tool, because No project has no task board.
+
+Every session also gets `odt_list_workspaces`, which lists the workspaces of the host: one repository each, and No project after its first use. A session can then reach the sessions of another repository, such as the backend of its frontend.
 
 The tools act on task sessions, chats and side chats in each workspace. You can read sessions of closed tasks. Native subagents stay private to their sessions.
 
@@ -286,7 +288,7 @@ Browser tools have no MCP `outputSchema` or `structuredContent`. The result has 
 
 ## List workspaces
 
-Call `odt_list_workspaces` when the process has no default workspace or when the client needs canonical workspace IDs. The tool takes no input. It returns the `workspaceId` and the `name` of each workspace. A folder path belongs to the checkout of a runner, so entries have none.
+Call `odt_list_workspaces` when the process has no default workspace or when the client needs canonical workspace IDs. The tool takes no input. It returns the `workspaceId` and the `name` of each workspace. A folder path belongs to the checkout of a runner, so entries have none. The name `No project (no task board)` marks the workspace for sessions without a repository. Each task tool refuses its ID.
 
 ```json
 {

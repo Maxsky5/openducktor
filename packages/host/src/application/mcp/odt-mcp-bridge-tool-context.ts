@@ -1,9 +1,10 @@
 import type { TaskWorkflowResolver, WorkspaceWorkflowPort } from "../../ports/task-workflow-port";
-import type {
-  OdtBrowserToolName,
-  OdtSessionToolName,
-  OdtSubagentToolName,
-  WorkspaceScopedOdtToolName,
+import {
+  isNoProjectWorkspace,
+  type OdtBrowserToolName,
+  type OdtSessionToolName,
+  type OdtSubagentToolName,
+  type WorkspaceScopedOdtToolName,
 } from "@openducktor/contracts";
 import type {
   OdtCallerChain,
@@ -118,8 +119,15 @@ export const createOdtMcpToolContext = ({
   taskService,
   workspaceSettingsService,
 }: CreateOdtMcpToolContextInput) => {
+  /** The task board of a workspace. Every task tool takes its scope from here. */
   const workspaceScopeForWorkspace = (workspaceId: string) =>
     Effect.gen(function* () {
+      if (isNoProjectWorkspace(workspaceId))
+        return yield* new HostValidationError({
+          field: "workspaceId",
+          message:
+            "No project has no task board. Select a repository workspace for this task. odt_list_workspaces gives their IDs.",
+        });
       const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(workspaceId);
       return { workspaceId: repoConfig.workspaceId };
     });

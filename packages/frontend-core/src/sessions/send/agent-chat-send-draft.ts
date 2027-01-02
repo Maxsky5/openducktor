@@ -138,8 +138,8 @@ export const draftToShownParts = ({
 };
 
 type SubmissionScope =
-  | (RunnerWorkspaceRef & { workingDirectory: string })
-  | { runnerId: string | null };
+  /** A No project draft has no folder yet. */
+  (RunnerWorkspaceRef & { workingDirectory: string | undefined }) | { runnerId: string | null };
 
 export function submissionScope(
   runnerId: string | null,
@@ -150,7 +150,7 @@ export function submissionScope(
   return {
     runnerId,
     workspaceId: checkout.workspaceId,
-    workingDirectory: mentions.workingDirectory ?? checkout.repoPath,
+    workingDirectory: mentions.workingDirectory ?? checkout.repoPath ?? undefined,
   };
 }
 

@@ -165,6 +165,15 @@ export const composeRuntimeHandoff = (deps: {
             const requireWritable = Effect.gen(function* () {
               if (record.archivedAt !== null) return yield* noOwner();
               if (
+                record.executionTarget.kind === "session_folder" &&
+                record.executionTarget.folderState === "removed"
+              )
+                return yield* new HostValidationError({
+                  field: "workingDirectory",
+                  message:
+                    "The session folder was deleted. Archive and restore the session before switching runtimes.",
+                });
+              if (
                 record.executionTarget.kind === "local_worktree" &&
                 record.executionTarget.worktreeState === "removed"
               )

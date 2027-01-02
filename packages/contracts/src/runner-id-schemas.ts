@@ -29,6 +29,8 @@ export const RUNNER_MODEL_SELECTION_CAPABILITY = "runtime.model_selection.v1";
 export const RUNNER_MODEL_CHOICES_CAPABILITY = "models.server_choices.v1";
 /** The runner runs the tools of Workspace Session drafts and serves their release. */
 export const RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY = "session.draft_tools.v1";
+/** The runner creates, checks, moves, and deletes the folders of No project sessions. */
+export const RUNNER_SESSION_FOLDERS_CAPABILITY = "session.folders.v1";
 
 export const runnerSummarySchema = runnerRefSchema.extend({
   kind: runnerKindSchema,

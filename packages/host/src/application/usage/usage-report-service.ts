@@ -4,6 +4,7 @@ import {
   type RuntimeProfileSettings,
   type UsageReport,
   checkoutForRunner,
+  isNoProjectWorkspace,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
@@ -23,6 +24,10 @@ import {
 } from "../../effect/host-errors";
 import type { RuntimeProfileService } from "../runtimes/runtime-profile-service";
 import type { CheckoutSettingsReads, SettingsConfigError } from "../../ports/settings-config-port";
+import type {
+  MachineSessionFoldersPort,
+  SessionFolderError,
+} from "../../ports/session-folders-port";
 import type { TaskOwnershipReader, TaskStoreError } from "../../ports/task-repository-ports";
 import type { WorktreeBasesPort } from "../../ports/worktree-bases-port";
 import {
@@ -37,6 +42,7 @@ export type UsageReportServiceDependencies = {
   settingsConfig: Pick<CheckoutSettingsReads, "readWorkspaceCatalogSnapshot">;
   /** The worktree folders of the runner. */
   worktreeBases: Pick<WorktreeBasesPort, "managedBase" | "taskWorktree">;
+  sessionFolders: Pick<MachineSessionFoldersPort, "root">;
   runtimeProfileService: Pick<RuntimeProfileService, "listActiveProfiles">;
   /** The tasks of workspaces in any state. They own their worktrees in a shared folder. */
   taskOwnership: Pick<TaskOwnershipReader, "listTaskDirectoriesForWorktreeOwnership">;
@@ -48,9 +54,10 @@ const workspaceFoldersOf = ({
   settingsConfig,
   worktreeBases,
   taskOwnership,
+  sessionFolders,
 }: UsageReportServiceDependencies): Effect.Effect<
   UsageWorkspaceFolders,
-  SettingsConfigError | TaskStoreError
+  SettingsConfigError | TaskStoreError | SessionFolderError
 > =>
   Effect.gen(function* () {
     const catalog = yield* settingsConfig.readWorkspaceCatalogSnapshot();
@@ -77,7 +84,24 @@ const workspaceFoldersOf = ({
       sharing.length === 0
         ? []
         : yield* taskOwnership.listTaskDirectoriesForWorktreeOwnership({ workspaces: sharing });
-    return usageWorkspaceFolders(workspaces, tasks, worktreeBases.taskWorktree);
+    const folders = usageWorkspaceFolders(workspaces, tasks, worktreeBases.taskWorktree);
+    const noProject = catalog.workspaces.find((row) => isNoProjectWorkspace(row.workspaceId));
+    if (!noProject) return folders;
+    // All sessions count as one project. Without this root, each folder would be a project.
+    const root = yield* sessionFolders.root();
+    return {
+      ...folders,
+      workspaces: [
+        ...folders.workspaces,
+        {
+          workspaceId: noProject.workspaceId,
+          name: noProject.workspaceName,
+          repoPath: root,
+          roots: [root],
+          ownsNestedRepositories: true,
+        },
+      ],
+    };
   });
 
 type UsageReadRequest = RunnerOperationInput<"usage.read">;

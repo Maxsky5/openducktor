@@ -1,6 +1,6 @@
 import { viewOnlineRunner } from "../../../application/runners/observe-online-runner";
 import { workspaceNotConfigured } from "../../../application/workspaces/shared-repo-settings-reads";
-import { checkoutCandidates, withRunner } from "../../../ports/runner-registry-port";
+import { onlineCheckouts, withRunner } from "../../../ports/runner-registry-port";
 import { randomUUID } from "node:crypto";
 import type {
   AgentMessageQueueSnapshot,
@@ -76,10 +76,10 @@ export const createNodeSessionDirectory = (services: ServerServices) => {
   const { registry, taskSessions, live, filesystem } = services;
   const { taskService, agentRuntimeQueries, agentSessionCommandService } = taskSessions;
   const liveSnapshots = (workspaceId: string) =>
-    checkoutCandidates(registry, workspaceId).pipe(
+    onlineCheckouts(registry, workspaceId).pipe(
       Effect.flatMap((runners) =>
         Effect.forEach(
-          runners.filter(({ status }) => status === "online"),
+          runners,
           ({ runnerId, kind }) => {
             const scope = { runnerId, workspaceId };
             return viewOnlineRunner(registry, { ...scope, kind }, live.list(scope));

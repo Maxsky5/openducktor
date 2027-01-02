@@ -3,11 +3,8 @@ import type {
   RuntimeProfileEntry,
   RuntimeProfileId,
 } from "@openducktor/contracts";
-import type {
-  AgentModelCatalog,
-  AgentRuntimeCatalog,
-  RuntimeWorkingDirectoryRef,
-} from "@openducktor/core";
+import type { AgentModelCatalog, AgentRuntimeCatalog } from "@openducktor/core";
+import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
 import type { QueryClient } from "@tanstack/react-query";
 import { retryRuntimeCatalog } from "@openducktor/frontend-core/queries/runtime-catalog";
 import type {
@@ -50,7 +47,7 @@ export const buildAgentStudioModelPickerRuntimes = ({
   catalogError: string | null;
   workspaceId: string | null;
   queryClient: QueryClient;
-  loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
 }): ModelPickerRuntime[] => {
   const availableKinds = new Set(availableRuntimeDefinitions.map((runtime) => runtime.kind));
   if (!hasSessionTarget) {

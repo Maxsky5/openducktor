@@ -16,6 +16,7 @@ import {
   useStartupAttempt,
   useStartupAttemptsSelector,
 } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import {
   type NativeStackNavigationOptions,
   Stack,
@@ -403,7 +404,11 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
             <View style={styles.fill} />
           ) : (
             <NewChatHeroView
-              workspaceName={workspace.workspaceName}
+              title={
+                hasRepository(workspace)
+                  ? `Start a new session in ${workspace.workspaceName}`
+                  : "Start a new session without a project"
+              }
               preSaveError={ui.preSaveError}
               hostValidationError={ui.hostValidationError}
             />

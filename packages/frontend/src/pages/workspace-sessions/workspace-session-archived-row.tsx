@@ -13,6 +13,7 @@ import { canonicalTargetBranch } from "@openducktor/frontend-core/lib/target-bra
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import {
   ARCHIVED_CHATS_TEXT,
+  isArchivedSessionFolderDeleted,
   isArchivedWorktreeRemoved,
 } from "@openducktor/frontend-core/workspace-sessions/archived-workspace-sessions";
 import { worktreeFolderName } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-worktree-rules";
@@ -110,7 +111,7 @@ export const ArchivedSessionRow = memo(function ArchivedSessionRow({
   );
 });
 
-/** The age, the worktree, and the role in one line. The title keeps the full path. */
+/** The age, the worktree or the deleted folder, and the role in one line. The title keeps the full path. */
 function ArchivedSessionSummary({
   record,
   worktreeSource,
@@ -123,7 +124,8 @@ function ArchivedSessionSummary({
   const age = useMinuteClockLabel((now) =>
     archivedAt === null ? null : formatElapsedAgo(now - archivedAt),
   );
-  const worktree = (): string | null => {
+  const folder = (): string | null => {
+    if (isArchivedSessionFolderDeleted(record)) return ARCHIVED_CHATS_TEXT.sessionFolderDeleted;
     if (worktreeSource) return `New worktree from ${canonicalTargetBranch(worktreeSource)}`;
     if (isArchivedWorktreeRemoved(record)) return "New worktree";
     if (executionTarget.kind !== "local_worktree") return null;
@@ -134,7 +136,7 @@ function ArchivedSessionSummary({
       className="truncate text-xs leading-5 text-muted-foreground"
       title={executionTarget.workingDirectory}
     >
-      {[age, worktree(), roleSnapshot?.name].filter(Boolean).join(" · ")}
+      {[age, folder(), roleSnapshot?.name].filter(Boolean).join(" · ")}
     </p>
   );
 }

@@ -26,6 +26,7 @@ import {
   runIssueImport,
   toIssueImportState,
 } from "@openducktor/frontend-core/tasks/issue-import/issue-import-provider";
+import { hasTaskBoard } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { isKanbanTaskCreationDisabled } from "@openducktor/frontend-core/tasks/board/task-creation-availability";
 import { useActiveWorkspace, useChecksState } from "@/state/app-state-provider";
 import type { ActiveWorkspace } from "@/types/state-slices";
@@ -98,6 +99,15 @@ function SessionCreateMenuItems({
   onOpenDialog: (dialog: WorkspaceDialogRequest) => void;
   onOpenGitSettings: () => void;
 }): ReactElement {
+  const archivedSessions = (
+    <MenuItem
+      shortcutId="archived-chats"
+      icon={<Archive />}
+      label="Archived sessions"
+      onSelect={() => onOpenDialog({ kind: "archived_chats", workspace })}
+    />
+  );
+  if (!hasTaskBoard(workspace)) return archivedSessions;
   return (
     <>
       <MenuItem
@@ -119,12 +129,7 @@ function SessionCreateMenuItems({
           })
         }
       />
-      <MenuItem
-        shortcutId="archived-chats"
-        icon={<Archive />}
-        label="Archived sessions"
-        onSelect={() => onOpenDialog({ kind: "archived_chats", workspace })}
-      />
+      {archivedSessions}
       <MenuItem
         shortcutId="import-chat"
         icon={<Import />}
@@ -136,7 +141,8 @@ function SessionCreateMenuItems({
 }
 
 /**
- * Expanded mode keeps New task as the main action. Compact mode puts it in the menu.
+ * Expanded mode keeps New task as the main action, or New session in a workspace without a task
+ * board. Compact mode puts the main action in the menu.
  *
  * Every action targets the active workspace, also while the list shows all workspaces.
  */
@@ -154,7 +160,24 @@ export function SessionCreateSplitAction({ compact = false }: { compact?: boolea
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const isTaskCreationDisabled = isKanbanTaskCreationDisabled(workspace, taskStoreCheck);
   const layout = SPLIT_LAYOUT[compact ? "compact" : "regular"];
-  const mainLabel = workspace ? `New task in ${workspace.workspaceName}` : "New task";
+  const sessionWorkspace = workspace && !hasTaskBoard(workspace) ? workspace : null;
+  const main = sessionWorkspace
+    ? {
+        shortcutId: "new-chat" as const,
+        icon: MessageCirclePlus,
+        label: "New session",
+        disabled: false,
+        run: () => openNewWorkspaceSession(sessionWorkspace.workspaceId),
+      }
+    : {
+        shortcutId: "new-task" as const,
+        icon: Plus,
+        label: "New task",
+        disabled: isTaskCreationDisabled,
+        run: () => onCreateTask(),
+      };
+  const MainIcon = main.icon;
+  const mainLabel = workspace ? `${main.label} in ${workspace.workspaceName}` : main.label;
   const menuLabel = workspace
     ? `More actions for ${workspace.workspaceName}`
     : "More create actions";
@@ -168,16 +191,16 @@ export function SessionCreateSplitAction({ compact = false }: { compact?: boolea
     <div className={layout.root}>
       {compact ? null : (
         <ShortcutButton
-          shortcutId="new-task"
+          shortcutId={main.shortcutId}
           type="button"
           className="h-9 flex-1 justify-start gap-2 rounded-r-none px-3 shadow-none"
           aria-label={mainLabel}
           title={mainLabel}
-          disabled={isTaskCreationDisabled}
-          onClick={() => onCreateTask()}
+          disabled={main.disabled}
+          onClick={main.run}
         >
-          <Plus data-icon="inline-start" aria-hidden="true" />
-          New task
+          <MainIcon data-icon="inline-start" aria-hidden="true" />
+          {main.label}
         </ShortcutButton>
       )}
       <Popover open={menuOpen} onOpenChange={setMenuOpen}>
@@ -202,15 +225,15 @@ export function SessionCreateSplitAction({ compact = false }: { compact?: boolea
             <>
               {compact ? (
                 <MenuItem
-                  shortcutId="new-task"
-                  icon={<Plus />}
-                  label="New task"
-                  disabled={isTaskCreationDisabled}
+                  shortcutId={main.shortcutId}
+                  icon={<MainIcon />}
+                  label={main.label}
+                  disabled={main.disabled}
                   onSelect={() => {
                     setMenuOpen(false);
                     // The menu item unmounts before the task dialog restores focus.
                     menuTriggerRef.current?.focus();
-                    onCreateTask();
+                    main.run();
                   }}
                 />
               ) : null}

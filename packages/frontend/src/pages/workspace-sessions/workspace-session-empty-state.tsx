@@ -4,10 +4,15 @@ import { Button } from "@/components/ui/button";
 
 type Props = {
   hasSessions: boolean;
+  withRepository: boolean;
   onCreate: () => void;
 };
 
-export function WorkspaceSessionEmptyState({ hasSessions, onCreate }: Props): ReactElement {
+export function WorkspaceSessionEmptyState({
+  hasSessions,
+  withRepository,
+  onCreate,
+}: Props): ReactElement {
   return (
     <section className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 bg-panel p-6 text-center">
       <MessageCirclePlus className="size-8 text-muted-foreground" aria-hidden="true" />
@@ -16,7 +21,9 @@ export function WorkspaceSessionEmptyState({ hasSessions, onCreate }: Props): Re
         {hasSessions ? "Select a session in the sidebar." : "No active sessions."}
       </p>
       <p className="max-w-sm text-sm text-muted-foreground">
-        Work with an agent outside a task. Choose a repository or worktree and start a conversation.
+        {withRepository
+          ? "Work with an agent outside a task. Choose a repository or worktree and start a conversation."
+          : "Work with an agent without a repository. Each session has its own folder."}
       </p>
       <Button onClick={onCreate}>
         <MessageCirclePlus />

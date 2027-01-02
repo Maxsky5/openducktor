@@ -1,4 +1,5 @@
 import {
+  runnerSupportsWorkspace,
   runnerIdSchema,
   type RunnerWorkspaceRef,
   type RunnerSummary,
@@ -9,11 +10,17 @@ import { z } from "zod";
 import type { ClientStorage } from "../platform/client-storage";
 import type { ClientFeedback } from "../platform/client-feedback";
 import { errorMessage } from "../lib/errors";
+import { hasRepository } from "../workspaces/workspace-functions";
 
 export type RunnerScope = {
   workspaceId: string;
   checkouts: readonly { runnerId: string; checkout: object | null }[];
 };
+/** The checkouts that limit the runners of a workspace. Each registered runner serves No project. */
+export const runnerScopeCheckouts = (
+  workspace: RunnerScope | null | undefined,
+): RunnerScope["checkouts"] | undefined =>
+  workspace && hasRepository(workspace) ? workspace.checkouts : undefined;
 export type TaskPlacement = {
   runnerId: string | null;
   pendingRunnerId?: string | null | undefined;
@@ -109,12 +116,13 @@ export const runnerBlockReason = (
   workspace?: RunnerScope | null,
 ): string | null => {
   if (!list) return "Loading runners…";
+  const checkouts = runnerScopeCheckouts(workspace);
   if (!runnerId) {
     if (list.runners.length === 0) return "Register a runner under Runners to start work.";
-    if (workspace?.checkouts.length === 0)
+    if (checkouts?.length === 0)
       return "Open Runners, choose a computer and set up this repository.";
-    if (runnerCandidates(list.runners, workspace?.checkouts).length === 0)
-      return workspace
+    if (runnerCandidates(list.runners, checkouts).length === 0)
+      return checkouts
         ? "In Runners, reconnect with a recovery token or set up this repository on another computer."
         : "In Runners, reconnect with a recovery token or connect a new computer.";
     return selectionRequired;
@@ -123,7 +131,9 @@ export const runnerBlockReason = (
   if (!runner) return "This runner is no longer registered. Select another runner.";
   const unavailable = runnerUnavailable(runner);
   if (unavailable) return unavailable;
-  if (workspace && !workspace.checkouts.some((row) => row.runnerId === runnerId && row.checkout))
+  if (workspace && !runnerSupportsWorkspace(runner, workspace.workspaceId))
+    return `Update OpenDucktor on ${runner.displayName} to use No project there.`;
+  if (checkouts && !checkouts.some((row) => row.runnerId === runnerId && row.checkout))
     return `Check the repository folder on ${runner.displayName} under Runners.`;
   return null;
 };
@@ -162,11 +172,11 @@ export const createRunnerSelection = (preferences: ClientStorage, feedback: Clie
     if (choice && (!list || list.runners.some((row) => row.runnerId === choice))) return choice;
     if (workspace && list?.serverId) {
       const remembered = last(list.serverId, workspace.workspaceId);
-      if (remembered && workspace.checkouts.some((item) => item.runnerId === remembered))
-        return remembered;
+      const runners = runnerScopeCheckouts(workspace) ?? list.runners;
+      if (remembered && runners.some((item) => item.runnerId === remembered)) return remembered;
     }
     if (!list) return workspace?.checkouts.length === 1 ? workspace.checkouts[0]!.runnerId : null;
-    const candidates = runnerCandidates(list.runners, workspace?.checkouts);
+    const candidates = runnerCandidates(list.runners, runnerScopeCheckouts(workspace));
     const online = candidates.filter((row) => row.status === "online");
     const initial = embeddedRunner({ runners: online }) ?? online[0] ?? candidates[0];
     return initial?.runnerId ?? null;

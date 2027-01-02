@@ -12,6 +12,7 @@ import type { HostConnection } from "../connection/host-connection";
 import { errorMessage } from "../lib/errors";
 import { createListeners } from "../lib/listeners";
 import type { BackgroundOperationAction } from "./background-operation-presentation";
+import { workspaceIdLabel } from "../workspaces/workspace-functions";
 
 export type ArchiveFileDraft = {
   fileId: string;
@@ -82,7 +83,7 @@ export const backgroundAttemptOrigin = ({
   target,
   targetLabel,
 }: BackgroundAttempt) =>
-  `${workspaceLabel ?? workspace.workspaceId} · ${targetLabel ?? (target.kind === "task" ? target.taskId : target.sessionId)}`;
+  `${workspaceLabel ?? workspaceIdLabel(workspace)} · ${targetLabel ?? (target.kind === "task" ? target.taskId : target.sessionId)}`;
 
 export const BACKGROUND_UNKNOWN_MESSAGE =
   "The connection closed before the host replied. Check the result before you try again.";

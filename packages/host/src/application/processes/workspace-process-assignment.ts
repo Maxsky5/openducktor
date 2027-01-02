@@ -57,7 +57,9 @@ export const createProcessAssigner = (dependencies: AssignmentDependencies) => {
       const root = findCheckoutRoot(coverage, key);
       // A root without a checkout is a boundary, and a checkout below it is never covered.
       if (!root?.checkout) return { kind: "outside" };
-      if (root.key === key) return { kind: "checkout", checkout: root.checkout };
+      // A repository that the user or the agent created in a session folder belongs to the session.
+      if (root.key === key || root.checkout.kind === "session_folder")
+        return { kind: "checkout", checkout: root.checkout };
       const nested = yield* walk(directory, root.key);
       if (nested === "unknown") return { kind: "unknown" };
       return nested ? { kind: "outside" } : { kind: "checkout", checkout: root.checkout };

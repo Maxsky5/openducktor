@@ -11,6 +11,7 @@ import {
 import {
   ODT_MCP_TOOL_NAMES,
   isOdtSubagentToolName,
+  NO_PROJECT_WORKSPACE_ID,
   type TaskCard,
   ODT_MCP_BRIDGE_VERSION,
 } from "@openducktor/contracts";
@@ -79,6 +80,9 @@ type TestOdtMcpBridgeServiceInput = Omit<
 > & {
   taskService: OdtTaskService;
   taskAssetReadService?: TaskAssetReadService;
+  workspaceSettingsService?: Parameters<
+    typeof createOdtMcpBridgeService
+  >[0]["workspaceSettingsService"];
   workspaceWorkflows?: Parameters<typeof createOdtMcpBridgeService>[0]["workspaceWorkflows"];
   sessionHtmlPreviews?: Parameters<typeof createOdtMcpBridgeService>[0]["sessionHtmlPreviews"];
 };
@@ -144,6 +148,36 @@ describe("createOdtMcpBridgeService", () => {
     await expect(Effect.runPromise(service.listWorkspaces({}))).resolves.toMatchObject({
       workspaces: [{ workspaceId: "repo", name: "Repo" }],
     });
+  });
+  test("refuses the task tools for No project, and its list entry says so", async () => {
+    const service = createOdtMcpBridgeServiceForTest({
+      taskService: createTaskServiceTestDouble({}),
+      workspaceSettingsService: {
+        ...workspaceSettingsService,
+        listWorkspaces: () =>
+          Effect.succeed([
+            workspaceRecordFixture({
+              workspaceId: NO_PROJECT_WORKSPACE_ID,
+              workspaceName: "No project",
+              checkouts: [],
+            }),
+          ]),
+      },
+    });
+    expect((await Effect.runPromise(service.listWorkspaces({}))).workspaces).toEqual([
+      { workspaceId: NO_PROJECT_WORKSPACE_ID, name: "No project (no task board)" },
+    ]);
+    const workspaceId = NO_PROJECT_WORKSPACE_ID;
+    for (const call of [
+      service.invoke("odt_search_tasks", { workspaceId, limit: 10 }),
+      service.invoke("odt_create_task", {
+        workspaceId,
+        title: "Task",
+        issueType: "task",
+        priority: 2,
+      }),
+    ])
+      await expect(Effect.runPromise(call)).rejects.toThrow("No project has no task board");
   });
   test("reports the active states of the versions that tasks still use", async () => {
     const base = testWorkspaceWorkflows(builtinTaskWorkflows);

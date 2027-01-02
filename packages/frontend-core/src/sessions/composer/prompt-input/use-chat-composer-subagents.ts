@@ -1,10 +1,7 @@
-import type {
-  AgentRuntimeCatalog,
-  AgentSubagentCatalog,
-  RuntimeWorkingDirectoryRef,
-} from "@openducktor/core";
+import type { AgentRuntimeCatalog, AgentSubagentCatalog } from "@openducktor/core";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
 import { useMemo } from "react";
+import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import { useChatComposerCatalogSurface } from "./use-chat-composer-catalog-surface";
 
 const EMPTY_SUBAGENT_CATALOG: AgentSubagentCatalog = { subagents: [] };
@@ -12,7 +9,7 @@ const EMPTY_SUBAGENT_CATALOG: AgentSubagentCatalog = { subagents: [] };
 type UseChatComposerSubagentsArgs = {
   promptInputRuntime: ChatComposerPromptInputRuntime;
   supportsSubagentReferences: boolean;
-  loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
 };
 
 export const useChatComposerSubagents = ({

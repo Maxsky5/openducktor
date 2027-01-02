@@ -100,7 +100,7 @@ export function ChatFileLinkProvider({
       }
       let root = workingDirectory;
       if (isWorkspace) {
-        if (!repoPath || !root) throw new Error("The workspace directory is unavailable.");
+        if (!root) throw new Error("The workspace directory is unavailable.");
       } else {
         if (!workspaceId || !repoPath || !taskId)
           throw new Error("The Task's Build Worktree is unavailable.");

@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "./session-folders";
 import type { RepoConfig } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
@@ -29,6 +30,8 @@ export type LocalRuntimeQueryServiceDependencies = Omit<
     gitPort: Partial<MachineGitPort>;
     filesystem: Pick<FilesystemPort, "canonicalize">;
     paths: Partial<MachinePathsPort>;
+    /** The session folders of No project. */
+    folders?: Parameters<typeof createSessionFoldersTestDouble>[0];
   };
 
 /**
@@ -44,6 +47,7 @@ export const createLocalRuntimeQueryService = ({
   gitPort,
   filesystem,
   paths: machinePaths,
+  folders,
   publishLive = () => {},
   readModelPreferences = (_, id) => Effect.succeed({ name: id }),
   ...server
@@ -65,6 +69,7 @@ export const createLocalRuntimeQueryService = ({
           : null,
       ),
   };
+  const sessionFolders = createSessionFoldersTestDouble(folders);
   return createAgentRuntimeQueryService({
     ...server,
     settingsConfig: { readRepoConfig: () => Effect.succeed(saved) },
@@ -77,7 +82,9 @@ export const createLocalRuntimeQueryService = ({
         filesystem: machineFilesystem,
         worktreeBases,
         checkouts,
+        sessionFolders,
       }),
+      sessionFolders,
       worktreeGates,
       runtimeRegistry,
       adapters,

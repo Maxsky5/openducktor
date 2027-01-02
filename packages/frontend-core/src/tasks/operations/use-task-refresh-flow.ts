@@ -6,6 +6,7 @@ import {
   type TaskRefreshController,
   type TaskToastDedupeRef,
 } from "./task-refresh-controller";
+import { hasTaskBoard } from "../../workspaces/workspace-functions";
 import type { UseTaskReadFlowResult } from "./use-task-read-flow";
 
 type UseTaskRefreshFlowArgs = {
@@ -41,7 +42,7 @@ export function useTaskRefreshFlow({
 
   const refreshTasksWithOptions = useCallback(
     async (options?: TaskRefreshOptions): Promise<void> => {
-      if (!activeWorkspaceId) {
+      if (!activeWorkspaceId || !hasTaskBoard({ workspaceId: activeWorkspaceId })) {
         return;
       }
 

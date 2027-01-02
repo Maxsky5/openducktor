@@ -1,4 +1,5 @@
 import type { TerminalContext } from "@openducktor/contracts";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { decodeBase64 } from "@openducktor/frontend-core/lib/base64";
 import type { DemoSessionAdapter } from "@/host-session/host-session-owner";
 import type { SessionResource } from "@/host-session/session-resources";
@@ -6,6 +7,7 @@ import { createDemoClock, type DemoTimers } from "./demo-clock";
 import { createDemoHostClient, type DemoHandlers } from "./demo-host-client";
 import { createDemoHostConnection } from "./demo-host-connection";
 import { createDemoLaunches } from "./demo-launches";
+import { createDemoNoProject } from "./demo-no-project";
 import { createDemoSessionEngine } from "./demo-sessions";
 import { createDemoTaskStore } from "./demo-tasks";
 import { createDemoTerminals } from "./demo-terminals";
@@ -40,6 +42,7 @@ export const createDemoSessionAdapter = (
     clock,
     events,
     workspaces: new Map(),
+    noProject: createDemoNoProject(),
     resources: new Map(),
     customRoles: [
       {
@@ -98,7 +101,7 @@ export const createDemoSessionAdapter = (
       },
       gitStatus: (workingDir) => {
         const found = checkoutAt(workingDir);
-        return found
+        return found && hasRepository(found.workspace.record)
           ? found.workspace.repository.statusLines(found.checkout)
           : ["fatal: not a git repository"];
       },

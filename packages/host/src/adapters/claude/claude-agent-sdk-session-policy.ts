@@ -51,6 +51,8 @@ export type ClaudeSessionLaunchInput = {
    * read runs while Claude starts.
    */
   restoreGoal?: boolean;
+  /** Opens a saved session that Claude did not save. This must not move its activity time. */
+  reopens?: boolean;
   startedMessage: string;
   title?: string;
 };
@@ -96,6 +98,15 @@ export const freshClaudeSessionLaunch = (
   externalSessionId,
   ...sessionPresentation("Started", scope),
   options: { sessionId: externalSessionId },
+});
+
+/** Claude saves a session at its first message, so a session without one starts with its old ID. */
+export const reopenedClaudeSessionLaunch = (
+  scope: RuntimeSessionScope,
+  externalSessionId: string,
+): ClaudeSessionLaunchInput => ({
+  ...freshClaudeSessionLaunch(scope, externalSessionId),
+  reopens: true,
 });
 
 export const resumedClaudeSessionLaunch = (

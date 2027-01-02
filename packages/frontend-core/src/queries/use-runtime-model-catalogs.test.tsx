@@ -7,11 +7,7 @@ import {
   OPENCODE_RUNTIME_DESCRIPTOR,
   type RuntimeKind,
 } from "@openducktor/contracts";
-import type {
-  AgentModelCatalog,
-  AgentRuntimeCatalog,
-  RuntimeWorkingDirectoryRef,
-} from "@openducktor/core";
+import type { AgentModelCatalog, AgentRuntimeCatalog } from "@openducktor/core";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { PropsWithChildren, ReactElement } from "react";
 import { createClientQueryClient } from "../connection/client-query-client";
@@ -35,6 +31,8 @@ import {
   useRuntimeModelCatalogs,
   deriveActiveRuntimeProfileTargets,
 } from "./use-runtime-model-catalogs";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "../workspaces/workspace-functions";
+import { workspaceAccessRef } from "../workspaces/workspace-runner";
 import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../test-support/runner-fixture";
 
 const CHECKOUT = testWorkspaceCheckout("/repo");
@@ -82,7 +80,7 @@ describe("useRuntimeModelCatalogs", () => {
   test("skips each runtime separately without duplicate query warnings when no repository is selected", async () => {
     const client = createClientQueryClient();
     const runtimeKinds = ["opencode", "codex", "claude"] as const;
-    const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) =>
+    const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) =>
       runtimeCatalogFor(runtimeRef.runtimeKind),
     );
     const harness = createHookHarness(
@@ -134,7 +132,7 @@ describe("useRuntimeModelCatalogs", () => {
   test("keeps cached catalog data without a loading state during a background refetch", async () => {
     const refetch = Promise.withResolvers<AgentRuntimeCatalog>();
     let loadAttempt = 0;
-    const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) => {
+    const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) => {
       loadAttempt += 1;
       if (loadAttempt === 2) {
         return refetch.promise;
@@ -171,7 +169,7 @@ describe("useRuntimeModelCatalogs", () => {
   });
 
   test("waits for a starting runtime before it reads the catalog", async () => {
-    const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) =>
+    const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) =>
       runtimeCatalogFor(runtimeRef.runtimeKind),
     );
     const props = {
@@ -202,7 +200,7 @@ describe("useRuntimeModelCatalogs", () => {
   });
 
   test("keeps each runtime loading and error state independent", async () => {
-    const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) => {
+    const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) => {
       if (runtimeRef.runtimeKind === "codex") {
         throw new Error("Codex catalog failed");
       }
@@ -242,7 +240,7 @@ describe("useRuntimeModelCatalogs", () => {
 
   test("loads only enabled runtimes and supports a user retry", async () => {
     let codexAttempts = 0;
-    const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) => {
+    const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) => {
       if (runtimeRef.runtimeKind === "codex") {
         codexAttempts += 1;
         if (codexAttempts === 1) {
@@ -282,7 +280,7 @@ describe("useRuntimeModelCatalogs", () => {
 
   test("keeps cached catalog data next to the error after a failed refetch", async () => {
     let readShouldFail = false;
-    const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) => {
+    const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) => {
       if (readShouldFail) {
         throw new Error("OpenCode catalog refetch failed");
       }
@@ -323,7 +321,7 @@ describe("useRuntimeModelCatalogs", () => {
   });
 
   test("explains a runtime that cannot serve its catalog without reading it", async () => {
-    const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) =>
+    const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) =>
       runtimeCatalogFor(runtimeRef.runtimeKind),
     );
     runtimeStatusRef.current = createHostRuntimeStatusContextValue({
@@ -455,7 +453,7 @@ describe("useRuntimeModelCatalogs", () => {
       defaultModelsByProvider: { worktree: "model" },
     };
     const worktreeRead = Promise.withResolvers<AgentRuntimeCatalog>();
-    const loadCatalog = mock((runtimeRef: RuntimeWorkingDirectoryRef) =>
+    const loadCatalog = mock((runtimeRef: RuntimeCatalogRef) =>
       runtimeRef.workingDirectory === "/repo"
         ? Promise.resolve(createRuntimeCatalogFixture({ models: rootCatalog }))
         : worktreeRead.promise,
@@ -531,7 +529,7 @@ describe("useRuntimeModelCatalogs", () => {
   });
 
   test("shows one runtime directory as loading while its runtime starts", async () => {
-    const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) =>
+    const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) =>
       runtimeCatalogFor(runtimeRef.runtimeKind),
     );
     const props = {
@@ -591,7 +589,7 @@ describe("useRuntimeModelCatalogs", () => {
         if (stale) await client.invalidateQueries({ queryKey, refetchType: "none" });
       }
       const ownCatalog = catalogWith({ models: [entry("Own name")] });
-      const loadCatalog = mock(async (_ref: RuntimeWorkingDirectoryRef) => {
+      const loadCatalog = mock(async (_ref: RuntimeCatalogRef) => {
         if (ownError) throw ownError;
         return createRuntimeCatalogFixture({ models: ownCatalog });
       });
@@ -839,4 +837,31 @@ describe("deriveActiveRuntimeProfileTargets", () => {
       ),
     ).toEqual([{ runtimeKind: "opencode", runtimeProfileId: "opencode" }]);
   });
+});
+
+test("No project reads the models of a draft without a folder", async () => {
+  const loadCatalog = mock(async (runtimeRef: RuntimeCatalogRef) =>
+    runtimeCatalogFor(runtimeRef.runtimeKind),
+  );
+  const harness = createHookHarness(
+    useRuntimeModelCatalogs,
+    {
+      checkout: workspaceAccessRef(UNUSED_NO_PROJECT_WORKSPACE, TEST_RUNNER_ID),
+      runtimeKinds: ["codex"] as const,
+      loadRuntimeCatalog: loadCatalog,
+    },
+    { wrapper },
+  );
+  await harness.mount();
+  await harness.waitFor(({ resources }) => resources[0]?.catalog != null);
+  expect(loadCatalog.mock.calls).toEqual([
+    [
+      {
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: UNUSED_NO_PROJECT_WORKSPACE.workspaceId,
+        runtimeKind: "codex",
+      },
+    ],
+  ]);
+  await harness.unmount();
 });

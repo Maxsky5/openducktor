@@ -60,6 +60,8 @@ export const MODEL_PROBLEM_TEXT = {
 export const ROLES_TEXT = { all: "Roles", some: "Other roles", model: "Same as default model" };
 
 export const NAMING_MODEL_DETAIL = "Names chats and branches.";
+/** The detail for No project, which has no branches. */
+export const NAMING_MODEL_SESSIONS_DETAIL = "Names sessions.";
 
 export const MODELS_UNSUPPORTED_TEXT = "Update OpenDucktor on the host to manage its models here.";
 

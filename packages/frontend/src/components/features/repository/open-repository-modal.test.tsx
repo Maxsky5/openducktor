@@ -13,6 +13,7 @@ import {
   type AzureDevOpsRepository,
   CLAUDE_RUNTIME_DESCRIPTOR,
   GITLAB_ACCOUNT_REFUSED_REASON,
+  NO_PROJECT_WORKSPACE_ID,
   type GitlabAccount,
   type RunnersListResult,
   type RuntimeDescriptor,
@@ -26,6 +27,8 @@ import {
   useWorkspacePreviewTransitionGuard,
   WorkspacePreviewTransitionGuardProvider,
 } from "@/components/layout/workspace-preview-transition-guard";
+import { MemoryRouter, useLocation } from "react-router";
+import { VisibleSessionTargetProvider } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
 import { DirtyFileTabs } from "@/test-utils/dirty-file-tabs";
 import { mockDialogExitMotion } from "@/test-utils/dialog-exit-motion";
 import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
@@ -121,6 +124,11 @@ const createModalConnection = (
   return connection;
 };
 
+function CurrentAddress() {
+  const { pathname, search } = useLocation();
+  return <output aria-label="Address">{`${pathname}${search}`}</output>;
+}
+
 function ModalProviders({
   connection,
   state,
@@ -139,7 +147,14 @@ function ModalProviders({
     <ClientConnectionProvider connection={connection}>
       <RuntimeDefinitionsContext.Provider value={definitions}>
         <HostRuntimeStatusContext value={runtimeStatus}>
-          <WorkspaceStateContext.Provider value={state}>{children}</WorkspaceStateContext.Provider>
+          <WorkspaceStateContext.Provider value={state}>
+            <MemoryRouter>
+              <WorkspacePreviewTransitionGuardProvider>
+                <VisibleSessionTargetProvider>{children}</VisibleSessionTargetProvider>
+              </WorkspacePreviewTransitionGuardProvider>
+              <CurrentAddress />
+            </MemoryRouter>
+          </WorkspaceStateContext.Provider>
         </HostRuntimeStatusContext>
       </RuntimeDefinitionsContext.Provider>
     </ClientConnectionProvider>
@@ -193,10 +208,8 @@ function GuardedModal() {
 const renderGuardedModal = (state: WorkspaceStateContextValue) => {
   return render(
     <ModalProviders connection={createModalConnection()} state={state}>
-      <WorkspacePreviewTransitionGuardProvider>
-        <GuardedModal />
-        <DirtyFileTabs rootPath="/repo" />
-      </WorkspacePreviewTransitionGuardProvider>
+      <GuardedModal />
+      <DirtyFileTabs rootPath="/repo" />
     </ModalProviders>,
   );
 };
@@ -328,6 +341,46 @@ const openAzureSearch = async () => {
 };
 
 describe("OpenRepositoryModal", () => {
+  test.each([{ closed: false }, { closed: true }])(
+    "starts a No project draft without an open workspace, closed workspaces=$closed",
+    async ({ closed }) => {
+      const selectWorkspace = mock<WorkspaceStateContextValue["selectWorkspace"]>(
+        async (_workspaceId, onSelected) => onSelected?.(),
+      );
+      const closedWorkspace = record({
+        workspaceId: "old",
+        workspaceName: "Old",
+        repoPath: "/old",
+      });
+      const onOpenChange = mock((_open: boolean) => {});
+      renderModal({
+        state: workspaceState({
+          selectWorkspace,
+          closedWorkspaces: closed ? [closedWorkspace] : [],
+        }),
+        onOpenChange,
+      });
+      await act(async () =>
+        fireEvent.click(screen.getByRole("button", { name: "Continue without a project" })),
+      );
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+      expect(selectWorkspace.mock.calls[0]?.[0]).toBe(NO_PROJECT_WORKSPACE_ID);
+      expect(screen.getByLabelText("Address").textContent).toStartWith(
+        `/sessions?workspace=${NO_PROJECT_WORKSPACE_ID}&kind=workspace&draft=`,
+      );
+    },
+  );
+
+  test("offers only repositories beside an open workspace", async () => {
+    renderModal({
+      state: workspaceState({
+        workspaces: [record({ workspaceId: "repo", workspaceName: "Repo", repoPath: "/repo" })],
+      }),
+    });
+    await screen.findByRole("button", { name: "Close" });
+    expect(screen.queryByRole("button", { name: "Continue without a project" })).toBeNull();
+  });
+
   test("searches with the sole GitLab account and uses the selected SSH address", async () => {
     const alice = gitlabAccount("alice");
     const sshUrl = "git@gitlab.com:engineering/north/star.git";

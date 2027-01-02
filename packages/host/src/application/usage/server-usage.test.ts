@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { describe, expect, test } from "bun:test";
 import type { RuntimeKind, UsageGranularity, UsageRangeInput } from "@openducktor/contracts";
 import {
@@ -105,6 +106,7 @@ const sourceOf = (runtimeKind: "claude" | "codex"): UsageSourceLocation =>
 const runnerWith = (activity: Partial<Record<"claude" | "codex", string[]>>): ReadUsage => {
   const kinds = (["claude", "codex"] as const).filter((kind) => activity[kind]);
   const service = createUsageReportService({
+    sessionFolders: createSessionFoldersTestDouble(),
     index: {
       resolveSources: () => Effect.succeed(kinds.map(sourceOf)),
       setEnabledRuntimes: () => Effect.void,
@@ -221,7 +223,7 @@ describe("All time", () => {
     const result = await report({ kind: "all_time" });
     expect(result).toMatchObject({ contributors: [ids[0]], incomplete: true });
     expect(result.missing).toMatchObject([
-      { runnerId: ids[1], message: expect.stringContaining("Update the runner") },
+      { runnerId: ids[1], message: expect.stringContaining("Update OpenDucktor on this runner") },
     ]);
     expect(result.report?.range.start).toBe("2026-11-10");
     expect(reads[1]).toEqual([]);

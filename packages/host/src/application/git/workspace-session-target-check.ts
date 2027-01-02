@@ -1,22 +1,55 @@
-import type { GitReadContext, WorkspaceSessionExecutionTarget } from "@openducktor/contracts";
+import type {
+  GitReadContext,
+  WorkspaceSessionExecutionTarget,
+  WorkspaceSessionFolderTarget,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { MachineGitPort } from "../../ports/git-port";
+import {
+  type MachineSessionFoldersPort,
+  requireOutsideSessionFolders,
+} from "../../ports/session-folders-port";
 import { invalidTargetField } from "../workspaces/workspace-session-target-planning";
 import { classifyWorkspaceCheckout, type WorkspaceCheckoutGitPort } from "./workspace-checkout";
 
+type CheckoutTarget = Exclude<WorkspaceSessionExecutionTarget, WorkspaceSessionFolderTarget>;
+type CheckoutTargetGitPort = Pick<MachineGitPort, "canonicalizePath"> & WorkspaceCheckoutGitPort;
+
 /** The machine ports of the check of a saved target. */
 export type WorkspaceSessionTargetCheckPorts = {
-  git: Pick<MachineGitPort, "canonicalizePath"> & WorkspaceCheckoutGitPort;
+  git: CheckoutTargetGitPort;
+  sessionFolders: Pick<MachineSessionFoldersPort, "requireFolder" | "findInside">;
 };
 
 /**
- * Checks that a saved target is still its checkout of the workspace, and returns its real path.
- * It runs on the machine of the checkout. The server calls `CheckoutReadPort.validateSessionTarget`.
+ * Checks that a saved target is still its checkout of the workspace, or an existing session folder,
+ * and returns its real path. It refuses a checkout in the session folders. Only a session folder has
+ * no `repoPath`, and its check runs no Git. It runs on the machine of the folder. The server calls
+ * `CheckoutReadPort.validateSessionTarget`.
  */
 export const validateWorkspaceSessionTarget = (
-  { git }: WorkspaceSessionTargetCheckPorts,
-  repoPath: string,
+  { git, sessionFolders }: WorkspaceSessionTargetCheckPorts,
+  repoPath: string | null,
   target: WorkspaceSessionExecutionTarget,
+  readContext?: GitReadContext,
+) => {
+  if (target.kind === "session_folder" && repoPath === null)
+    return sessionFolders.requireFolder(target.workingDirectory);
+  if (target.kind === "session_folder" || repoPath === null)
+    return invalidTargetField(
+      "workingDirectory",
+      `The saved folder of this session does not match its workspace: ${target.workingDirectory}. Archive this session and start a new one.`,
+    );
+  return requireOutsideSessionFolders(sessionFolders, target.workingDirectory).pipe(
+    Effect.andThen(validateCheckoutTarget(git, repoPath, target, readContext)),
+  );
+};
+
+/** Checks that a saved target is still its checkout of the repository, and returns its real path. */
+export const validateCheckoutTarget = (
+  git: CheckoutTargetGitPort,
+  repoPath: string,
+  target: CheckoutTarget,
   readContext?: GitReadContext,
 ) =>
   Effect.gen(function* () {

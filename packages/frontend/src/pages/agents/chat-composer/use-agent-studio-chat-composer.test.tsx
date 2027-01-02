@@ -16,8 +16,8 @@ import type {
   AgentRuntimeCatalog,
   AgentSlashCommandCatalog,
   AgentSubagentCatalog,
-  RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
+import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
 import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { RuntimeDefinitionsContextValue } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
@@ -1510,17 +1510,15 @@ describe("useAgentStudioChatComposer", () => {
   test("invalidates the composer catalog, ignores stale repo loads, and drops a default absent from the new catalog", async () => {
     const repoALoad = Promise.withResolvers<AgentRuntimeCatalog>();
     const repoBLoad = Promise.withResolvers<AgentRuntimeCatalog>();
-    const loadCatalog = mock(
-      ({ workspaceId }: RuntimeWorkingDirectoryRef): Promise<AgentRuntimeCatalog> => {
-        if (workspaceId === "workspace-a") {
-          return repoALoad.promise;
-        }
-        if (workspaceId === "workspace-b") {
-          return repoBLoad.promise;
-        }
-        return Promise.reject(new Error(`Unexpected workspace: ${workspaceId}`));
-      },
-    );
+    const loadCatalog = mock(({ workspaceId }: RuntimeCatalogRef): Promise<AgentRuntimeCatalog> => {
+      if (workspaceId === "workspace-a") {
+        return repoALoad.promise;
+      }
+      if (workspaceId === "workspace-b") {
+        return repoBLoad.promise;
+      }
+      return Promise.reject(new Error(`Unexpected workspace: ${workspaceId}`));
+    });
 
     const harness = createHookHarness(
       createBaseProps({
@@ -1611,7 +1609,7 @@ describe("useAgentStudioChatComposer", () => {
 
   test("uses defaults from the newly selected repository after switching repos", async () => {
     const loadCatalog = mock(
-      async ({ workspaceId }: RuntimeWorkingDirectoryRef): Promise<AgentRuntimeCatalog> => {
+      async ({ workspaceId }: RuntimeCatalogRef): Promise<AgentRuntimeCatalog> => {
         if (workspaceId === "workspace-a") {
           return runtimeCatalog({ models: CATALOG });
         }
@@ -1974,11 +1972,10 @@ describe("useAgentStudioChatComposer", () => {
       models: CATALOG.models.filter((entry) => entry.modelId !== "claude-sonnet"),
     };
     const harness = createHookHarness(createBaseProps(), {
-      loadCatalog: mock(
-        async ({ runnerId }: RuntimeWorkingDirectoryRef): Promise<AgentRuntimeCatalog> =>
-          runtimeCatalog({
-            models: runnerId === remoteRunnerMissing ? catalogWithoutSonnet : CATALOG,
-          }),
+      loadCatalog: mock(async ({ runnerId }: RuntimeCatalogRef): Promise<AgentRuntimeCatalog> =>
+        runtimeCatalog({
+          models: runnerId === remoteRunnerMissing ? catalogWithoutSonnet : CATALOG,
+        }),
       ),
       runtimeStatus: createHostRuntimeStatusContextValue({
         forRunner: (id) => (id === remoteRunnerKeep ? keepStatus : localStatus),

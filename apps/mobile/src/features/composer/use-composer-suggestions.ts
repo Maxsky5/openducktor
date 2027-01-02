@@ -189,6 +189,7 @@ export function useComposerSuggestions(
   sessionMentionScope: SessionMentionScope | null,
 ): ComposerSuggestions {
   const { slashCommands, skills, subagents, searchFiles, support } = promptInput;
+  const { fileMentionsUnavailableReason } = promptInput;
   const { supportsFileSearch, supportsSubagentReferences } = support;
   const referenceQuery = trigger?.kind === "reference" ? trigger.query : null;
   const current = useDebouncedSearch<AgentFileSearchResult>(
@@ -240,11 +241,13 @@ export function useComposerSuggestions(
 
   if (!trigger || trigger.kind === "pull_request") return NONE;
   const status = triggerStatus(trigger, promptInput, { files: current, sessions, models });
+  const filesNotice = trigger.kind === "reference" ? fileMentionsUnavailableReason : null;
+  const emptyNotice = !items.length && !status.isLoading && !status.error ? models.notice : null;
   return {
     ...NONE,
     items,
     loadsLateRows: isCatalogMenu && slashCommands.isMcpPromptsLoading,
-    notice: !items.length && !status.isLoading && !status.error ? models.notice : null,
+    notice: filesNotice ?? emptyNotice,
     ...status,
   };
 }

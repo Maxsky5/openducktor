@@ -12,7 +12,7 @@ import type { RuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtim
 import type { useRuntimeTranscriptSessionHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-session-history";
 import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { WorkspaceAccessRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { createContext, type PropsWithChildren, type ReactElement, use, useMemo } from "react";
 import type { WorkOwnerParams } from "@/navigation/routes";
 
@@ -26,8 +26,8 @@ export type SessionOwner =
 export type SessionTarget = {
   workspace: WorkspaceRecord;
   worktreeUnavailable?: SessionWorktreeIssue;
-  /** The checkout of the workspace, or null when the workspace has no repository folder. */
-  checkout: WorkspaceCheckoutRef | null;
+  /** The workspace on the runner of the session, or null while the runner cannot work for it. */
+  checkout: WorkspaceAccessRef | null;
   /** A stable identity object. Pass it to store hooks as it is. */
   identity: AgentSessionIdentity;
   runtimeProfileId?: RuntimeProfileId | undefined;
@@ -56,6 +56,11 @@ export type SessionInteraction = {
   reasonShown: boolean;
   /** True while the session only attaches to its runtime, for a moment on each open. */
   settling: boolean;
+  /**
+   * True for a chat without a message until its attach ends. A runtime can save nothing for it
+   * before that, so the reads of the session wait.
+   */
+  awaitsReopen: boolean;
 };
 
 export type SessionScreenValue = {
@@ -75,10 +80,11 @@ type SessionScreenRoute = Pick<
 >;
 
 // The interaction changes while the session prepares and when the connection changes. A separate
-// context renders only its readers again, not every view of the screen. The runtime readiness has
-// its own context, because most readers of the runtime need nothing else of the interaction.
+// context renders only its readers again, not every view of the screen. The runtime readiness and the
+// reopen have their own contexts, because the reads of the session need nothing else of it.
 const SessionRouteContext = createContext<SessionScreenRoute | null>(null);
 const SessionRuntimeReadinessContext = createContext<RuntimeReadiness | null>(null);
+const SessionAwaitsReopenContext = createContext(false);
 const SessionInteractionContext = createContext<SessionInteraction | null>(null);
 
 export function SessionScreenProvider({
@@ -97,11 +103,13 @@ export function SessionScreenProvider({
   return (
     <SessionRouteContext value={route}>
       <SessionRuntimeReadinessContext value={interaction.runtimeReadiness}>
-        <SessionInteractionContext value={interaction}>
-          <LocalImageRunnerContext value={target.identity.runnerId}>
-            {children}
-          </LocalImageRunnerContext>
-        </SessionInteractionContext>
+        <SessionAwaitsReopenContext value={interaction.awaitsReopen}>
+          <SessionInteractionContext value={interaction}>
+            <LocalImageRunnerContext value={target.identity.runnerId}>
+              {children}
+            </LocalImageRunnerContext>
+          </SessionInteractionContext>
+        </SessionAwaitsReopenContext>
       </SessionRuntimeReadinessContext>
     </SessionRouteContext>
   );
@@ -127,6 +135,9 @@ export const useSessionRuntimeReadiness = (): RuntimeReadiness => {
   if (!readiness) throw new Error("Session views need the session screen of a session route.");
   return readiness;
 };
+
+/** `awaitsReopen` alone. Only the open of a chat without a message renders its readers again. */
+export const useSessionAwaitsReopen = (): boolean => use(SessionAwaitsReopenContext);
 
 /** The session target alone. Its readers do not render again when the interaction changes. */
 export const useSessionTarget = (): SessionTarget => useSessionRoute().target;

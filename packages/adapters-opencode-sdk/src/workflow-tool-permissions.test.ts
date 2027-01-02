@@ -20,7 +20,7 @@ const findFinalExactAction = (rules: PermissionRule[], permission: string) =>
 
 describe("workflow-tool-permissions", () => {
   test("allows the complete trusted ODT catalog for repository scope without approval", () => {
-    const rules = buildRepositoryScopedPermissionRules();
+    const rules = buildRepositoryScopedPermissionRules({ workspaceId: "repo" });
 
     expect(rules).toContainEqual({ permission: "openducktor_*", pattern: "*", action: "deny" });
     expect(rules).toContainEqual({
@@ -50,7 +50,7 @@ describe("workflow-tool-permissions", () => {
   test("allows every browser tool, with its aliases, for every role and repository scope", () => {
     const scopes = [
       ...BUILTIN_ROLE_IDS.map((role) => buildRoleScopedPermissionRules(rolePolicy(role))),
-      buildRepositoryScopedPermissionRules(),
+      buildRepositoryScopedPermissionRules({ workspaceId: "repo" }),
     ];
     for (const rules of scopes) {
       for (const toolName of ODT_BROWSER_TOOL_NAMES) {

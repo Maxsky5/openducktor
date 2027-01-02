@@ -12,7 +12,7 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import {
   ARCHIVED_CHATS_TEXT,
-  isArchivedWorktreeRemoved,
+  archivedSessionFilesNotice,
   workspaceSessionRoleName,
 } from "@openducktor/frontend-core/workspace-sessions/archived-workspace-sessions";
 import { memo, type ReactElement, useCallback } from "react";
@@ -26,7 +26,7 @@ import { Text } from "@/ui/text";
 
 /**
  * One archived chat as the desktop archived chat card: the title, the role and folder, a note when
- * the archive removed the worktree, and Restore.
+ * the archive removed the worktree or the session folder, and Restore.
  */
 export const ArchivedChatRow = memo(function ArchivedChatRow({
   record,
@@ -46,6 +46,7 @@ export const ArchivedChatRow = memo(function ArchivedChatRow({
 }): ReactElement {
   const owner = useRunnerSelection(undefined, record);
   const title = workspaceSessionTitle(record);
+  const filesNotice = archivedSessionFilesNotice(record);
   const router = useRouter();
   const route = workspaceSessionRoute(workspaceId, record);
   const unknown = failure !== null && isOutcomeUnknown(failure);
@@ -73,9 +74,7 @@ export const ArchivedChatRow = memo(function ArchivedChatRow({
               {workspaceSessionRoleName(record)} · {record.executionTarget.workingDirectory}
             </Text>
           </View>
-          {isArchivedWorktreeRemoved(record) ? (
-            <Text style={styles.detailText}>{ARCHIVED_CHATS_TEXT.worktreeRemoved}</Text>
-          ) : null}
+          {filesNotice ? <Text style={styles.detailText}>{filesNotice}</Text> : null}
         </Touchable>
         <Button
           label={ARCHIVED_CHATS_TEXT.restore}

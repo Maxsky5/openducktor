@@ -420,6 +420,60 @@ describe("createClaudeAgentSdkService", () => {
     }
   });
 
+  test.each([
+    { saved: "no conversation", hasNoMessages: true, transcript: false, starts: "again" },
+    { saved: "a conversation", hasNoMessages: true, transcript: true, starts: "resumed" },
+    {
+      saved: "a lost conversation",
+      hasNoMessages: undefined,
+      transcript: false,
+      starts: "resumed",
+    },
+  ] as const)("opens a session with $saved", async ({ hasNoMessages, transcript, starts }) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "openducktor-claude-reopen-")));
+    const externalSessionId = randomUUID();
+    const project = join(root, "projects", "repo");
+    await mkdir(project, { recursive: true });
+    if (transcript) await writeFile(join(project, `${externalSessionId}.jsonl`), "{}\n");
+    const launch = spyOn(sessionFactory, "createClaudeAgentSdkSession").mockResolvedValue(
+      createSession().summary,
+    );
+    const loadTodos = spyOn(todos, "loadClaudeTodos").mockReturnValue(Effect.succeed([]));
+    const service = createService(null, undefined, undefined, {
+      ...bridgeConnection,
+      processEnv: { CLAUDE_CONFIG_DIR: root },
+    });
+    try {
+      await Effect.runPromise(
+        service.resumeSession(
+          { ...repositoryRequest, externalSessionId, hasNoMessages },
+          "runtime-claude",
+        ),
+      );
+      expect(launch.mock.calls.map(([input]) => input.sessionInput.options)).toEqual([
+        starts === "again" ? { sessionId: externalSessionId } : { resume: externalSessionId },
+      ]);
+    } finally {
+      launch.mockRestore();
+      loadTodos.mockRestore();
+      await Effect.runPromise(service.dispose());
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a reopened session without a message has an empty history", async () => {
+    const service = createService(
+      createSession({
+        input: { ...repositoryRequest, hasNoMessages: true },
+        summary: repositorySummary,
+      }),
+    );
+    await expect(Effect.runPromise(service.loadSessionHistory(repositoryRequest))).resolves.toEqual(
+      [],
+    );
+    await Effect.runPromise(service.dispose());
+  });
+
   test("rejects retained Claude session scope drift", async () => {
     const service = createService(
       createSession({

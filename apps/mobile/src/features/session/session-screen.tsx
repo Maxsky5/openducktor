@@ -17,7 +17,8 @@ import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/us
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { useWorkspaceSessionClosing } from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
 import { AgentStudioWorkspaceScope } from "@openducktor/frontend-core/app-state/providers/agent-studio-state-provider";
-import { useSelectedCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { useSessionWorkspaceChoices } from "@openducktor/frontend-core/workspaces/use-no-project";
+import { useSelectedWorkspaceAccess } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
   useAgentSessionReadModelStateContext,
   useAgentSessionsContext,
@@ -28,7 +29,12 @@ import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-o
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import type { NativeStackNavigationProp } from "expo-router/native-stack";
-import { useFocusEffect, useNavigation, useRoute } from "expo-router/react-navigation";
+import {
+  StackActions,
+  useFocusEffect,
+  useNavigation,
+  useRoute,
+} from "expo-router/react-navigation";
 import {
   createContext,
   type PropsWithChildren,
@@ -43,7 +49,7 @@ import { Platform } from "react-native";
 import { runAfterTransition } from "@/navigation/after-transition";
 import { ScreenSettledProvider } from "@/navigation/screen-settled";
 import { InlineStackHeader } from "@/navigation/inline-stack-header";
-import { routes, switchedSessionParams } from "@/navigation/routes";
+import { switchedSessionParams } from "@/navigation/routes";
 import {
   projectAcceptedWorkspaceChat,
   subscribeHandoffCommit,
@@ -156,9 +162,12 @@ export function SessionScreen({ params }: { params: RawRouteParams }): ReactElem
 function SessionWorkspaceGate({ route }: { route: SessionRoute }): ReactElement {
   const { workspaces, selectedWorkspace, selectWorkspace, isLoading, error, refreshWorkspaces } =
     useMobileWorkspaces();
-  const workspace = workspaces.find((entry) => entry.workspaceId === route.workspaceId) ?? null;
   const { workspaceId } = route;
-  const workspaceOpen = workspace !== null;
+  // The first session of No project can open before the app reads its workspace from the host.
+  const workspace =
+    useSessionWorkspaceChoices(workspaces).find((entry) => entry.workspaceId === workspaceId) ??
+    null;
+  const workspaceOpen = workspaces.some((entry) => entry.workspaceId === workspaceId);
   const navigation = useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList>>();
   useFocusEffect(
     useCallback(() => {
@@ -274,7 +283,7 @@ const useResolvedWorkOwner = (
 };
 
 function useChatClosing(workspaceId: string, chat: WorkspaceSession | null): boolean {
-  const router = useRouter();
+  const navigation = useNavigation();
   const chatId = chat?.id ?? null;
   const archivedAt = chat?.archivedAt ?? null;
   const lastActiveChat = useRef<{ workspaceId: string; chatId: string } | null>(null);
@@ -288,9 +297,9 @@ function useChatClosing(workspaceId: string, chat: WorkspaceSession | null): boo
         lastActiveChat.current.chatId === chatId
       ) {
         lastActiveChat.current = null;
-        router.replace(routes.sessions());
+        navigation.dispatchSync(StackActions.popTo("(tabs)", { screen: "(sessions)" }));
       }
-    }, [archivedAt, chatId, router, workspaceId]),
+    }, [archivedAt, chatId, navigation, workspaceId]),
   );
   return useWorkspaceSessionClosing(workspaceId, archivedAt === null ? chatId : null);
 }
@@ -380,7 +389,7 @@ function SessionTargetResolver({
   if (!identity) throw new Error("The session route always names a session identity.");
   const { readOnly, transcriptScope } = route;
   const runner = useRunnerSelection(workspace, identity);
-  const checkout = useSelectedCheckout(workspace, runner);
+  const checkout = useSelectedWorkspaceAccess(workspace, runner);
   const { resolution, retry } = useSessionOwnerResolution({
     identity,
     readOnly,

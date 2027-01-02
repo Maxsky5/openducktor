@@ -8,7 +8,7 @@ import { sessionLaunchResultSchema } from "./session-launch-schemas";
 import { agentSessionModelSelectionSchema } from "./session-schemas";
 import { sessionMcpServerOverridesSchema } from "./session-mcp-schemas";
 import { startupOperationContextSchema } from "./session-startup-context-schemas";
-import { workspaceIdSchema } from "./workspace-id-schemas";
+import { isNoProjectWorkspace, workspaceIdSchema } from "./workspace-id-schemas";
 import {
   WORKSPACE_SESSION_UPSTREAM_TARGET_MESSAGE,
   workspaceSessionAllowsTargetBranch,
@@ -45,34 +45,54 @@ const workspaceSessionLaunchBaseFields = {
   runtimeProfileId: runtimeProfileIdSchema.optional(),
   selectedModel: agentSessionModelSelectionSchema.nullable(),
   customAgentRoleId: z.string().min(1).nullable(),
-  targetBranch: gitTargetBranchSchema,
   parts: agentSessionControlSendInputSchema.shape.parts,
   mcpServerOverrides: sessionMcpServerOverridesSchema.optional(),
+};
+const repositoryLaunchFields = {
+  ...workspaceSessionLaunchBaseFields,
+  targetBranch: gitTargetBranchSchema,
 };
 
 export const workspaceSessionLaunchRequestSchema = z
   .discriminatedUnion("location", [
     z.strictObject({
-      ...workspaceSessionLaunchBaseFields,
+      ...repositoryLaunchFields,
       location: z.literal("local_repo_root"),
     }),
     z.strictObject({
-      ...workspaceSessionLaunchBaseFields,
+      ...repositoryLaunchFields,
       location: z.literal("local_worktree"),
       worktree: workspaceSessionWorktreeInputSchema,
     }),
     z.strictObject({
-      ...workspaceSessionLaunchBaseFields,
+      ...repositoryLaunchFields,
       location: z.literal("existing_worktree"),
       existingWorktree: z.strictObject({
         workingDirectory: workspaceSessionWorkingDirectorySchema,
       }),
     }),
+    /** A No project session. The runner creates its folder. */
+    z.strictObject({
+      ...workspaceSessionLaunchBaseFields,
+      location: z.literal("session_folder"),
+    }),
   ])
-  .refine((input) => workspaceSessionAllowsTargetBranch(input.location, input.targetBranch), {
-    path: ["targetBranch"],
-    message: WORKSPACE_SESSION_UPSTREAM_TARGET_MESSAGE,
-  })
+  .refine(
+    (input) => (input.location === "session_folder") === isNoProjectWorkspace(input.workspaceId),
+    {
+      path: ["location"],
+      message: "Only a No project session works in a session folder.",
+    },
+  )
+  .refine(
+    (input) =>
+      input.location === "session_folder" ||
+      workspaceSessionAllowsTargetBranch(input.location, input.targetBranch),
+    {
+      path: ["targetBranch"],
+      message: WORKSPACE_SESSION_UPSTREAM_TARGET_MESSAGE,
+    },
+  )
   .refine(
     (input) =>
       input.selectedModel === null || input.selectedModel.runtimeKind === input.runtimeKind,

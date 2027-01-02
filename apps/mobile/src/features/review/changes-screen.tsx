@@ -93,7 +93,7 @@ export function ChangesScreen(): ReactElement {
   const { scope, file } = useLocalSearchParams<{ scope?: string; file?: string }>();
   const focus = useMemo(() => readChangesFocus(scope, file), [file, scope]);
   return (
-    <WorkOwnerScreen title="Changes" diffs needsCheckout>
+    <WorkOwnerScreen title="Changes" diffs needs="repository">
       {(owner) => (
         <ChangesContent key={JSON.stringify([owner.key, focus])} owner={owner} focus={focus} />
       )}

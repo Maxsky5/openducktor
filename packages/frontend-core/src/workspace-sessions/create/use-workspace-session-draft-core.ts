@@ -1,5 +1,6 @@
 import { sessionDraftWorkFolder, workFolderDirectory } from "../session-work-folder";
-import { readableCheckout, type WorkspaceRunnerRef } from "../../workspaces/workspace-runner";
+import { hasRepository } from "../../workspaces/workspace-functions";
+import { readableWorkspace, type WorkspaceRunnerRef } from "../../workspaces/workspace-runner";
 import {
   type AgentSessionModelSelection,
   type CustomAgentRole,
@@ -368,7 +369,7 @@ function useDraftStartupState(draftId: string | null): WorkspaceSessionDraftStar
 function useDraftRepoConfig(workspaceId: string, target: WorkspaceRunnerRef | null) {
   const queryClient = useQueryClient();
   const runnerId = target?.runnerId ?? null;
-  const isOffline = target !== null && readableCheckout(target) === null;
+  const isOffline = target !== null && readableWorkspace(target) === null;
   const isKnown =
     queryClient.getQueryData(workspaceQueryKeys.repoConfig(workspaceId, runnerId)) !== undefined;
   return useQuery({
@@ -399,7 +400,7 @@ const draftConnection = ({
   runtimeReadiness,
 }: {
   isHostConnected: boolean;
-  /** False without a runner, or while the runner cannot read its folder. */
+  /** False without a runner, or while the runner cannot work for the workspace. */
   hasCheckout: boolean;
   hasRuntime: boolean;
   runnerBlockedReason: string | null | undefined;
@@ -477,13 +478,20 @@ export function useNewSessionDraftLaunch({
   const connection = useClientConnection();
   const sessions = useAgentSessionsContext();
   const { options } = choices;
-  const checkout = readableCheckout(target);
+  const checkout = readableWorkspace(target);
   const runnerId = target?.runnerId ?? null;
   // A new session has no session yet, so every session of the workspace can be mentioned.
-  const workingDirectory = checkout
-    ? (workFolderDirectory(sessionDraftWorkFolder(options, checkout.repoPath)) ?? checkout.repoPath)
-    : "";
-  const sessionMentionScope = useSessionMentionScope(workspaceId, null, workingDirectory, runnerId);
+  const repoPath = checkout ? checkout.repoPath : "";
+  // A No project draft has no folder before its first message.
+  const workingDirectory =
+    repoPath &&
+    (workFolderDirectory(sessionDraftWorkFolder({ workspaceId, options }, repoPath)) ?? repoPath);
+  const sessionMentionScope = useSessionMentionScope(
+    workspaceId,
+    null,
+    workingDirectory ?? undefined,
+    runnerId,
+  );
 
   const { preSaveError, setPreSaveError } = useWorkspacePreSaveError(workspaceId);
   const startup = useDraftStartupState(draftId);
@@ -792,11 +800,12 @@ export function useWorkspaceSessionDraftCore({
 
   const roles = useQuery(customAgentRolesQueryOptions());
   // An offline runner keeps the last branches and worktrees that the client read.
-  const isReadable = readableCheckout(target) !== null;
-  const branches = useQuery({ ...repoBranchesQueryOptions(target), enabled: isReadable });
+  const isReadable = readableWorkspace(target) !== null;
+  const readsRepository = isReadable && hasRepository({ workspaceId });
+  const branches = useQuery({ ...repoBranchesQueryOptions(target), enabled: readsRepository });
   const worktrees = useQuery({
     ...workspaceSessionWorktreesQueryOptions(target),
-    enabled: isReadable && options.location === "existing_worktree",
+    enabled: readsRepository && options.location === "existing_worktree",
   });
   const rolesState = useDraftQueryReadState(roles);
   const branchesState = useDraftQueryReadState(branches);

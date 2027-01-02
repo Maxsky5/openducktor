@@ -4,7 +4,14 @@ import type {
   WorkspaceSessionArchivePreview,
 } from "@openducktor/contracts";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { Archive, ChevronDown, FolderGit2, LoaderCircle } from "lucide-react";
+import {
+  Archive,
+  ChevronDown,
+  Folder,
+  FolderGit2,
+  LoaderCircle,
+  TriangleAlert,
+} from "lucide-react";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { Button } from "@/components/ui/button";
@@ -25,23 +32,29 @@ import {
   ARCHIVE_CHAT_TEXT,
   canArchiveWorkspaceSession,
   effectiveWorktreeRemoval,
+  isSessionFolderChat,
   isWorktreeChat,
+  type SessionFolderArchivePlan,
+  sessionFolderArchivePlan,
   sharedWorktreeNotice,
   taskWorktreeNotice,
   worktreeArchiveConfirmation,
   worktreeArchiveNotice,
 } from "@openducktor/frontend-core/workspace-sessions/workspace-session-archive-plan";
-import { WorktreeArchivePreview } from "./worktree-archive-preview";
+import { ArchivePreviewError, WorktreeArchivePreview } from "./worktree-archive-preview";
+
+/** What the user chose to do with the files of the session. */
+export type ArchiveSessionFiles = Pick<
+  WorkspaceSessionArchiveInput,
+  "removeWorktree" | "worktreeConfirmation" | "removeSessionFolder"
+>;
 
 type Props = {
   open: boolean;
   workspaceId: string;
   record: WorkspaceSession;
   isArchiving: boolean;
-  onArchive: (
-    removeWorktree: boolean,
-    confirmation?: WorkspaceSessionArchiveInput["worktreeConfirmation"],
-  ) => void;
+  onArchive: (files: ArchiveSessionFiles) => void;
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 };
@@ -50,11 +63,14 @@ export function WorkspaceSessionArchiveDialog({ record, ...props }: Props): Reac
   if (isWorktreeChat(record)) {
     return <WorktreeArchiveDialog record={record} {...props} />;
   }
+  if (isSessionFolderChat(record)) {
+    return <SessionFolderArchiveDialog record={record} {...props} />;
+  }
   return (
     <ArchiveDialog
       {...props}
       record={record}
-      onConfirm={() => props.onArchive(false)}
+      onConfirm={() => props.onArchive({ removeWorktree: false })}
       canArchive={!props.isArchiving}
     >
       <p className="text-sm text-muted-foreground">{ARCHIVE_CHAT_TEXT.repositoryFilesStay}</p>
@@ -84,12 +100,12 @@ function WorktreeArchiveDialog({ workspaceId, record, ...props }: Props): ReactE
       record={record}
       canArchive={canArchive}
       loading={isChecking && preview.data === undefined && !props.isArchiving}
-      removeWorktree={removeWorktree}
+      deletesFiles={removeWorktree}
       onConfirm={() =>
-        props.onArchive(
+        props.onArchive({
           removeWorktree,
-          worktreeArchiveConfirmation(record, removeWorktree, preview),
-        )
+          worktreeConfirmation: worktreeArchiveConfirmation(record, removeWorktree, preview),
+        })
       }
     >
       <SwitchCard
@@ -108,6 +124,72 @@ function WorktreeArchiveDialog({ workspaceId, record, ...props }: Props): ReactE
   );
 }
 
+function SessionFolderArchiveDialog({ workspaceId, record, ...props }: Props): ReactElement | null {
+  const [wantsDeletion, setWantsDeletion] = useState(false);
+  const preview = useQuery({
+    ...workspaceSessionArchivePreviewQueryOptions(workspaceId, record.id),
+    enabled: props.open,
+  });
+  const plan = sessionFolderArchivePlan(record, wantsDeletion, preview);
+  const deletion = sessionFolderArchivePlan(record, true, preview);
+  if (plan === null) return null;
+  const { removeSessionFolder } = plan;
+  return (
+    <ArchiveDialog
+      {...props}
+      record={record}
+      canArchive={canArchiveWorkspaceSession({
+        record,
+        removeWorktree: false,
+        deletesSessionFolder: plan.deletes,
+        preview,
+        isArchiving: props.isArchiving,
+      })}
+      loading={preview.isFetching && preview.data === undefined && !props.isArchiving}
+      loadingLabel={ARCHIVE_CHAT_TEXT.checkingSessionFolder}
+      showsFolder
+      deletesFiles={plan.deletes}
+      onConfirm={() => props.onArchive({ removeWorktree: false, removeSessionFolder })}
+    >
+      <SwitchCard
+        icon={Folder}
+        label={ARCHIVE_CHAT_TEXT.deleteSessionFolder}
+        checked={plan.deletes}
+        onCheckedChange={setWantsDeletion}
+        disabled={props.isArchiving || !plan.canDelete}
+      >
+        {/* The text of the deletion keeps its place, so the switch does not move the dialog. */}
+        <div className="grid *:[grid-area:1/1]">
+          <SessionFolderNotices plan={plan} />
+          {plan.canDelete && !plan.deletes && deletion && (
+            <div className="invisible" aria-hidden="true">
+              <SessionFolderNotices plan={deletion} />
+            </div>
+          )}
+        </div>
+        <ArchivePreviewError preview={preview} />
+      </SwitchCard>
+    </ArchiveDialog>
+  );
+}
+
+function SessionFolderNotices({ plan }: { plan: SessionFolderArchivePlan }): ReactElement {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm text-muted-foreground">{plan.notice}</p>
+      {plan.archivedNotice && !plan.deletes && (
+        <p className="text-sm text-muted-foreground">{plan.archivedNotice}</p>
+      )}
+      {plan.archivedNotice && plan.deletes && (
+        <p role="alert" className="flex items-start gap-2 text-sm text-destructive-muted">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {plan.archivedNotice}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ArchiveDialog({
   open,
   record,
@@ -116,14 +198,19 @@ function ArchiveDialog({
   onCloseAutoFocus,
   onConfirm,
   canArchive,
-  removeWorktree = false,
+  deletesFiles = false,
+  showsFolder = false,
   loading = false,
+  loadingLabel = ARCHIVE_CHAT_TEXT.checkingWorktree,
   children,
 }: Omit<Props, "workspaceId" | "onArchive"> & {
   onConfirm: () => void;
   canArchive: boolean;
-  removeWorktree?: boolean;
+  deletesFiles?: boolean;
+  /** Opens the working folder section, because the option of the dialog is about this folder. */
+  showsFolder?: boolean;
   loading?: boolean;
+  loadingLabel?: string;
   children: ReactNode;
 }): ReactElement {
   return (
@@ -135,7 +222,7 @@ function ArchiveDialog({
     >
       <DialogContent
         loading={loading}
-        loadingLabel={ARCHIVE_CHAT_TEXT.checkingWorktree}
+        loadingLabel={loadingLabel}
         className="p-0 sm:max-w-lg"
         closeButton={isArchiving ? null : undefined}
         onCloseAutoFocus={onCloseAutoFocus}
@@ -157,7 +244,7 @@ function ArchiveDialog({
           </DialogHeader>
           <fieldset disabled={isArchiving} className="flex min-h-0 flex-1 flex-col border-0 p-0">
             <DialogBody className="flex flex-col gap-4 px-5 py-4">
-              <Collapsible>
+              <Collapsible defaultOpen={showsFolder}>
                 <CollapsibleTrigger asChild>
                   <Button type="button" variant="ghost" size="sm" className="group -ml-2 gap-1.5">
                     <ChevronDown
@@ -184,7 +271,7 @@ function ArchiveDialog({
               </Button>
               <Button
                 type="submit"
-                variant={removeWorktree ? "destructive" : "default"}
+                variant={deletesFiles ? "destructive" : "default"}
                 disabled={!canArchive}
                 aria-busy={isArchiving}
               >

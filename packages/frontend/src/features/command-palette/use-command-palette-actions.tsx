@@ -52,6 +52,7 @@ import {
   runIssueImport,
   toIssueImportState,
 } from "@openducktor/frontend-core/tasks/issue-import/issue-import-provider";
+import { hasTaskBoard } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { taskCreationBlockedReason } from "@openducktor/frontend-core/tasks/board/task-creation-availability";
 import { WORKFLOWS_ROUTE } from "@/features/workflows/workflow-routes";
 import { AGENT_ASSETS_PATH, USAGE_PATH } from "@/pages";
@@ -111,7 +112,7 @@ export type ActionArgs = {
 
 export type CommandPaletteActions = {
   actions: PaletteAction[];
-  /** `New task “<query>”`, or null for an empty query or when no workspace is open. */
+  /** `New task “<query>”`, or null for an empty query or without a task board. */
   createFromQuery: PaletteAction | null;
 };
 
@@ -147,10 +148,14 @@ export function useCommandPaletteActions({
 }: ActionArgs): CommandPaletteActions {
   const { workspaces, activeWorkspace, closedWorkspaces } = useWorkspaceState();
   const target = scopeWorkspace ?? activeWorkspace;
+  // A target without a task board offers no task, board, import, or pull request action.
+  const offersTasks = target === null || hasTaskBoard(target);
+  const boardTarget = offersTasks ? target : null;
   const syncTarget = workspaces.find((entry) => entry.workspaceId === target?.workspaceId) ?? null;
   const { pendingScope } = useManualPullRequestSyncState();
+  const boardWorkspaceCount = workspaces.filter(hasTaskBoard).length;
   let syncDisabledReason: string | null = null;
-  if (workspaces.length === 0) syncDisabledReason = "Open a workspace to sync pull requests.";
+  if (boardWorkspaceCount === 0) syncDisabledReason = "Open a workspace to sync pull requests.";
   if (pendingScope) syncDisabledReason = `Pull request sync is running for ${pendingScope.label}.`;
   const { themePreference, setThemePreference } = useTheme();
   const { taskCardView, changeTaskCardView } = useKanbanTaskCardView();
@@ -164,15 +169,15 @@ export function useCommandPaletteActions({
   const openNewWorkspaceSession = useOpenNewWorkspaceSession();
   const targetWorkspaceId = target?.workspaceId ?? null;
   const taskStoreCheck = useQuery({
-    ...taskStoreCheckQueryOptionsOrSkip(target),
-    enabled: !cachedReadiness && target !== null,
+    ...taskStoreCheckQueryOptionsOrSkip(boardTarget),
+    enabled: !cachedReadiness && boardTarget !== null,
   });
   const providerScope = useServerProviderScope(target);
   const gitProvider = useQuery({
     ...repositoryGitProviderContextQueryOptionsOrSkip(providerScope),
     enabled: !cachedReadiness && providerScope !== null,
   });
-  const mergeCheckDisabledReason = useMergeCheckDisabledReason(workspaces.length);
+  const mergeCheckDisabledReason = useMergeCheckDisabledReason(boardWorkspaceCount);
 
   return useMemo(() => {
     const appAction = (
@@ -236,75 +241,79 @@ export function useCommandPaletteActions({
         workspaceName: target.workspaceName,
       });
 
-      workspaceActions.push(
-        workspaceAction(
-          "new-task",
-          icon(Plus),
-          ["create task", "add task", "issue", "ticket"],
-          ({ workflow }) => workflow.onCreateTask(),
-          { suggested: true, disabledReason: blockedReason },
-        ),
-        workspaceAction(
-          "new-chat",
-          icon(MessageCirclePlus),
-          ["create session", "chat", "conversation", "ask"],
-          () => {
-            openNewWorkspaceSession(target.workspaceId, { guard: false });
-          },
-          { suggested: true },
-        ),
-        workspaceAction(
-          "import-tasks",
-          icon(Download),
-          ["import issues", "github", "gitlab", "azure devops", "work items", "provider"],
-          () =>
-            runIssueImport(importState, {
-              openImport: (provider) =>
-                openWorkspaceDialog(
-                  { kind: "import_tasks", workspace: target, provider },
-                  previousFocus(),
-                ),
-              openGitSettings: () =>
-                openSettings({
-                  deepLink: { kind: "repository-git", workspaceId: target.workspaceId },
-                }),
-            }),
-          {
-            suggested: true,
-            disabledReason: blockedReason ?? issueImportBlockedReason(importState),
-            label: issueImportActionLabel(importState),
-          },
-        ),
-        workspaceAction(
-          "import-chat",
-          icon(Import),
-          ["import session", "external session", "claude", "codex", "opencode", "antigravity"],
-          () => openWorkspaceDialog({ kind: "import_chat", workspace: target }, previousFocus()),
-          { suggested: true },
-        ),
-        workspaceAction(
-          "archived-chats",
-          icon(Archive),
-          ["archive", "history", "old sessions", "restore session", "chat"],
-          () => openWorkspaceDialog({ kind: "archived_chats", workspace: target }, previousFocus()),
-        ),
-        workspaceAction(
-          "refresh-tasks",
-          icon(RefreshCcw),
-          ["reload", "sync", "update tasks"],
-          ({ refreshTasks }) => void refreshTasks(),
-        ),
-        workspaceAction(
-          "kanban",
-          icon(Columns3),
-          ["board", "tasks", "home", "open kanban"],
-          ({ navigate }) => navigate(KANBAN_PATH),
-          { suggested: true },
-        ),
+      const newSession = workspaceAction(
+        "new-chat",
+        icon(MessageCirclePlus),
+        ["create session", "chat", "conversation", "ask"],
+        () => {
+          openNewWorkspaceSession(target.workspaceId, { guard: false });
+        },
+        { suggested: true },
       );
+      const archivedSessions = workspaceAction(
+        "archived-chats",
+        icon(Archive),
+        ["archive", "history", "old sessions", "restore session", "chat"],
+        () => openWorkspaceDialog({ kind: "archived_chats", workspace: target }, previousFocus()),
+      );
+      if (!offersTasks) workspaceActions.push(newSession, archivedSessions);
+      else
+        workspaceActions.push(
+          workspaceAction(
+            "new-task",
+            icon(Plus),
+            ["create task", "add task", "issue", "ticket"],
+            ({ workflow }) => workflow.onCreateTask(),
+            { suggested: true, disabledReason: blockedReason },
+          ),
+          newSession,
+          workspaceAction(
+            "import-tasks",
+            icon(Download),
+            ["import issues", "github", "gitlab", "azure devops", "work items", "provider"],
+            () =>
+              runIssueImport(importState, {
+                openImport: (provider) =>
+                  openWorkspaceDialog(
+                    { kind: "import_tasks", workspace: target, provider },
+                    previousFocus(),
+                  ),
+                openGitSettings: () =>
+                  openSettings({
+                    deepLink: { kind: "repository-git", workspaceId: target.workspaceId },
+                  }),
+              }),
+            {
+              suggested: true,
+              disabledReason: blockedReason ?? issueImportBlockedReason(importState),
+              label: issueImportActionLabel(importState),
+            },
+          ),
+          workspaceAction(
+            "import-chat",
+            icon(Import),
+            ["import session", "external session", "claude", "codex", "opencode", "antigravity"],
+            () => openWorkspaceDialog({ kind: "import_chat", workspace: target }, previousFocus()),
+            { suggested: true },
+          ),
+          archivedSessions,
+          workspaceAction(
+            "refresh-tasks",
+            icon(RefreshCcw),
+            ["reload", "sync", "update tasks"],
+            ({ refreshTasks }) => void refreshTasks(),
+          ),
+          workspaceAction(
+            "kanban",
+            icon(Columns3),
+            ["board", "tasks", "home", "open kanban"],
+            ({ navigate }) => navigate(KANBAN_PATH),
+            { suggested: true },
+          ),
+        );
 
       const title = query.trim();
-      if (title) {
+      if (title && offersTasks) {
         createFromQuery = workspaceAction(
           "new-task-from-query",
           icon(Plus),
@@ -377,8 +386,7 @@ export function useCommandPaletteActions({
       ),
     );
 
-    const actions = [
-      ...workspaceActions,
+    const taskActions = [
       appAction(
         "sync-pull-requests",
         icon(RefreshCcw),
@@ -393,6 +401,11 @@ export function useCommandPaletteActions({
         () => openScopeChoice("merge_check", syncTarget),
         { disabledReason: mergeCheckDisabledReason },
       ),
+    ];
+
+    const actions = [
+      ...workspaceActions,
+      ...(offersTasks ? taskActions : []),
       appAction("settings", icon(Settings), ["preferences", "configure"], () => openSettings(), {
         suggested: true,
       }),
@@ -450,7 +463,7 @@ export function useCommandPaletteActions({
           ]
         : []),
       ...themeActions,
-      ...taskCardViewActions,
+      ...(offersTasks ? taskCardViewActions : []),
       appAction(
         "sidebar",
         icon(shell.isSidebarOpen ? PanelLeftClose : PanelLeftOpen),
@@ -474,6 +487,7 @@ export function useCommandPaletteActions({
   }, [
     cachedReadiness,
     target,
+    offersTasks,
     syncTarget,
     syncDisabledReason,
     themePreference,

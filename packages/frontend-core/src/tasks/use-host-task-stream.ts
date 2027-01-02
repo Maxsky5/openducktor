@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useHostConnection } from "../connection/client-connection-react";
 import { useOpenWorkspaceTaskLists } from "../queries/use-open-workspace-task-lists";
 import { useAgentSessionsContext } from "../sessions/session-contexts";
+import { hasTaskBoard } from "../workspaces/workspace-functions";
 import {
   createHostTaskStreamController,
   type HostTaskStreamInput,
@@ -67,7 +68,7 @@ const describeWorkspaceFailures = (
  * Runs the task stream of the host connection. Task changes from this client, other clients, and
  * agents then reach the cached task lists, documents, and session lists of the open workspaces.
  * The task lists of all open workspaces stay cached, so a workspace switch shows its list at once.
- * A workspace that closes drops its cached task data. The events read their latest callbacks, so
+ * No project has no tasks, so the stream leaves it out. A workspace that closes drops its cached task data. The events read their latest callbacks, so
  * a new callback does not restart the stream. Returns the identities of the open workspaces.
  */
 export function useHostTaskStream({
@@ -88,16 +89,21 @@ export function useHostTaskStream({
   });
   const openWorkspaceRefsRef = useRef(openWorkspaceRefs);
   const openWorkspacesRef = useRef(openWorkspaces);
-  const activeWorkspaceRef = useRef<WorkspaceRef | null>(
-    activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null,
+  const activeScope = useMemo<WorkspaceRef | null>(
+    () =>
+      activeWorkspaceId && hasTaskBoard({ workspaceId: activeWorkspaceId })
+        ? { workspaceId: activeWorkspaceId }
+        : null,
+    [activeWorkspaceId],
   );
+  const activeWorkspaceRef = useRef(activeScope);
   const eventsRef = useRef(events);
   useLayoutEffect(() => {
     openWorkspaceRefsRef.current = openWorkspaceRefs;
     openWorkspacesRef.current = openWorkspaces;
-    activeWorkspaceRef.current = activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null;
+    activeWorkspaceRef.current = activeScope;
     eventsRef.current = events;
-  }, [activeWorkspaceId, events, openWorkspaceRefs, openWorkspaces]);
+  }, [activeScope, events, openWorkspaceRefs, openWorkspaces]);
 
   const controllerRef = useRef<TaskStreamController | null>(null);
   const previousOpenWorkspaceRefsRef = useRef<readonly WorkspaceRef[]>([]);

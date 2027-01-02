@@ -2,23 +2,56 @@ import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { Effect } from "effect";
 import type { RunnerStreamHandler } from "../../../ports/runner-stream-port";
-import type { CleanupPlan } from "../../../ports/transfer-cleanup";
+import {
+  planDirectory,
+  type CleanupPlan,
+  type SharedCleanupEntry,
+} from "../../../ports/transfer-cleanup";
+import type { TransferFolderPort } from "../../../ports/transfer-folder-port";
 import { transferGit as git } from "../../../adapters/git/transfer-git";
 import {
   invalid,
   ref,
   type TransferResources,
 } from "../../../application/runner-steps/transfers/runner-transfer-resources";
-export function createTransferStream({
-  localDigest,
-  files,
-  checkout,
-  destination,
-  native,
-  reservation,
-  begin,
-  store,
-}: TransferResources) {
+/** The prepared folder of a move, which can take the sessions and the files. */
+const ownsFolder = (plan: CleanupPlan) =>
+  plan.pending.some(
+    (p) => (p.item.kind === "worktree" || p.item.kind === "folder") && p.state === "owned",
+  );
+
+/**
+ * Runs the write of an item. Settlement waits for its outcome, also when the relay is cancelled,
+ * because it removes what the write created.
+ */
+const trackImport = async (
+  current: { importing?: Promise<void> },
+  work: () => Promise<void>,
+): Promise<void> => {
+  const importing = work();
+  current.importing = Promise.allSettled([importing]).then(() => undefined);
+  try {
+    await importing;
+  } finally {
+    delete current.importing;
+  }
+};
+
+export function createTransferStream(
+  {
+    localDigest,
+    files,
+    checkout,
+    destination,
+    native,
+    reservation,
+    gitReservation,
+    folderReservation,
+    begin,
+    store,
+  }: TransferResources,
+  folder: TransferFolderPort,
+) {
   const stream: RunnerStreamHandler = async (resource, channel, signal) => {
     if (resource.purpose !== "runner_transfer") throw invalid("Expected a transfer stream.");
     const s = resource,
@@ -44,17 +77,21 @@ export function createTransferStream({
     }
     let attachmentPath: string | undefined;
     if (s.direction === "read" && s.side === "source") {
-      const r = await run(reservation(s));
       if (item.kind === "pack") {
-        if (item.git.fingerprint !== r.plan.git?.fingerprint)
-          throw invalid("Unknown Git snapshot.");
-        await git.send(r.plan.worktreePath, r.plan.git, r.tips, write, signal);
+        const { r, plan } = await run(gitReservation(s));
+        if (item.git.fingerprint !== plan.git?.fingerprint) throw invalid("Unknown Git snapshot.");
+        await git.send(plan.worktreePath, plan.git, r.tips, write, signal);
+      } else if (item.kind === "folder") {
+        const { plan } = await run(folderReservation(s));
+        if (item.fingerprint !== plan.fingerprint) throw invalid("Unknown session folder.");
+        await folder.send(plan.folderPath, write, signal);
       } else {
+        const r = await run(reservation(s));
         if (!r.items.some((entry) => isDeepStrictEqual(entry, item)))
           throw invalid("This transfer does not include that item.");
         if (item.kind === "native") {
           const port = await run(native(s, item.session));
-          const result = await port.exportSession(ref(r.plan.worktreePath, item.session));
+          const result = await port.exportSession(ref(planDirectory(r.plan), item.session));
           if (result.content.digest !== item.digest)
             throw invalid("Session changed during capture.");
           for await (const bytes of result.bytes) await write(bytes);
@@ -72,21 +109,14 @@ export function createTransferStream({
         await git.receive(repo, s.moveId, item.git, incoming(), signal);
         r.plan.git = item.git;
         await run(store.transfers.save(s, r.plan));
+      } else if (item.kind === "folder") {
+        const { r: current, plan } = await run(folderReservation(s));
+        if (!ownsFolder(plan)) throw invalid("Prepare the target folder first.");
+        await trackImport(current, () => folder.receive(plan.folderPath, incoming(), signal));
       } else {
         const current = await run(reservation(s));
         const { plan, profiles } = current;
-        if (!plan.pending.some((p) => p.item.kind === "worktree" && p.state === "owned"))
-          throw invalid("Prepare the target folder first.");
-        // Settlement must observe the outcome even if the relay is cancelled.
-        const importItem = async (work: () => Promise<void>) => {
-          const importing = work();
-          current.importing = Promise.allSettled([importing]).then(() => undefined);
-          try {
-            await importing;
-          } finally {
-            delete current.importing;
-          }
-        };
+        if (!ownsFolder(plan)) throw invalid("Prepare the target folder first.");
         if (item.kind === "native") {
           const mapped = profiles.find(
             (p) => p.kind === item.session.kind && p.sourceProfileId === item.session.profileId,
@@ -94,16 +124,16 @@ export function createTransferStream({
           if (!mapped) throw invalid("Select a target profile for " + item.session.id);
           const session = { ...item.session, profileId: mapped.targetProfileId };
           const port = await run(native(s, session));
-          const target = ref(plan.worktreePath, session);
+          const target = ref(planDirectory(plan), session);
           if ((await port.sessionDirectory(target)) !== null)
             throw invalid("The target already has session " + session.id);
           signal.throwIfAborted();
-          const entry: CleanupPlan["pending"][number] = {
+          const entry: SharedCleanupEntry = {
             state: "intent",
             item: { kind: "session", session, digest: item.digest },
           };
           plan.pending.unshift(entry);
-          await importItem(async () => {
+          await trackImport(current, async () => {
             await run(store.transfers.save(s, plan));
             signal.throwIfAborted();
             const content = await port.importSession(target, incoming(), item.replacement);
@@ -122,7 +152,7 @@ export function createTransferStream({
           const old = await run(target.read(key));
           if (old && !bytes.equals(old)) throw invalid("File collision at " + localName);
           if (!old) {
-            const entry: CleanupPlan["pending"][number] = {
+            const entry: SharedCleanupEntry = {
               state: "intent",
               item: {
                 kind: "file",
@@ -132,7 +162,7 @@ export function createTransferStream({
               },
             };
             plan.pending.unshift(entry);
-            await importItem(async () => {
+            await trackImport(current, async () => {
               await run(store.transfers.save(s, plan));
               signal.throwIfAborted();
               await Effect.runPromise(target.write(key, bytes));

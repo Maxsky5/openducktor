@@ -6,6 +6,7 @@ import { deriveWorkspaceInitials } from "@openducktor/frontend-core/workspaces/w
 import { WorkspaceTileColorPicker } from "./settings-workspace-tile-color-picker";
 
 type WorkspaceTileFieldsProps = {
+  workspaceId: string;
   workspaceName: string;
   abbreviation: string | null;
   tileColor: string | null;
@@ -19,6 +20,7 @@ type WorkspaceTileFieldsProps = {
 
 /** The letters and the color of the workspace tile, side by side. */
 export const WorkspaceTileFields = memo(function WorkspaceTileFields({
+  workspaceId,
   workspaceName,
   abbreviation,
   tileColor,
@@ -56,6 +58,7 @@ export const WorkspaceTileFields = memo(function WorkspaceTileFields({
         <Label id="repo-tile-color-label">Tile color</Label>
         <WorkspaceTileColorPicker
           pickedColor={tileColor}
+          workspaceId={workspaceId}
           workspaceName={workspaceName}
           abbreviation={abbreviation}
           isDisabled={isDisabled}

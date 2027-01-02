@@ -9,7 +9,7 @@ import {
 } from "../queries/runtime-catalog";
 import { useSessionDirectoryEntry } from "../queries/session-directory";
 import { workspaceListQueryOptions } from "../queries/workspace";
-import { workspaceCheckoutRef } from "../workspaces/workspace-runner";
+import { workspaceAccessRef } from "../workspaces/workspace-runner";
 import { checkoutRuntimeRef } from "./agent-orchestrator/support/session-runtime-ref";
 
 /** The agent of a session: its runtime, and the name of its model when its record names one. */
@@ -29,7 +29,7 @@ export const useSessionAgent = (address: SessionKey | null): SessionAgent | null
   const workspace = workspaces.data?.find(
     (candidate) => candidate.workspaceId === address?.workspaceId,
   );
-  const checkout = workspace && entry ? workspaceCheckoutRef(workspace, entry.runnerId) : null;
+  const checkout = workspace && entry ? workspaceAccessRef(workspace, entry.runnerId) : null;
   const { data } = useQuery({
     ...(entry && checkout
       ? runtimeCatalogQueryOptions(

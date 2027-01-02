@@ -1,4 +1,5 @@
 import {
+  SIDE_CHAT_TITLE,
   resolveRuntimeProfileId,
   type AgentMessageTarget,
   type SideChatStart,
@@ -157,7 +158,7 @@ export function createSideChatLauncher(
         runtimeKind: active.runtimeKind,
         runtimeProfileId,
         workingDirectory: active.workingDirectory,
-        sessionScope: scope.kind === "repository" ? { ...scope, title: "Side chat" } : scope,
+        sessionScope: scope.kind === "repository" ? { ...scope, title: SIDE_CHAT_TITLE } : scope,
         systemPrompt,
         model,
         mcpPlan: mcp?.plan,

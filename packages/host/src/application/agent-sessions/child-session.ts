@@ -1,4 +1,4 @@
-import { checkoutForRunner } from "@openducktor/contracts";
+import { SIDE_CHAT_TITLE, checkoutForRunner, isNoProjectWorkspace } from "@openducktor/contracts";
 import type {
   AgentChatRef,
   AgentSessionControlSummary,
@@ -27,11 +27,11 @@ export const resolveChildOwnershipScope = (
       catalog.openWorkspaces.find((item) => item.workspaceId === workspaceId),
       runnerId,
     );
-    if (!checkout) return yield* stale();
+    if (!checkout && !isNoProjectWorkspace(workspaceId)) return yield* stale();
     return yield* resolveRuntimeOwnershipScopeInCatalog(deps.checkoutReads, catalog, {
       workspaceId,
       runnerId,
-      repoPath: checkout.repoPath,
+      repoPath: checkout?.repoPath ?? null,
     });
   });
 
@@ -78,7 +78,7 @@ export function childSessionOwner(input: ChildSessionInput) {
           executionTarget: record.executionTarget,
           targetBranch: record.targetBranch,
           manualTitle: delegated ? input.subagentTitle : null,
-          generatedTitle: delegated ? null : "Side chat",
+          generatedTitle: delegated ? null : SIDE_CHAT_TITLE,
           createdAt: now,
           updatedAt: now,
           archivedAt: null,

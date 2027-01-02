@@ -1,12 +1,13 @@
 import type { WorkspaceRecord, WorkspaceRef } from "@openducktor/contracts";
 import { useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { hasTaskBoard } from "../workspaces/workspace-functions";
 import { repoTaskDataQueryOptions } from "./tasks";
 
 /**
  * Keeps the task list of every open workspace cached, so a workspace switch shows it at once.
  * The task stream keeps these lists current. Returns the identities of the open workspaces
- * for the task stream.
+ * for the task stream. No project has no task board, so the stream leaves it out.
  */
 export function useOpenWorkspaceTaskLists({
   openWorkspaces,
@@ -24,7 +25,7 @@ export function useOpenWorkspaceTaskLists({
       ]),
     );
     if (activeWorkspaceId) scopes.set(activeWorkspaceId, { workspaceId: activeWorkspaceId });
-    return [...scopes.values()];
+    return [...scopes.values()].filter(hasTaskBoard);
   }, [activeWorkspaceId, openWorkspaces]);
 
   // Disabled observers do not read, so they do not join the reads of the active queries.

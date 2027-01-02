@@ -12,6 +12,7 @@ import {
   readSavedCheckout,
 } from "../../../application/workspaces/shared-repo-settings-reads";
 import { createRepoActionCommandHandlers } from "../../../interface/commands/repo-action-command-handlers";
+import type { MachineSessionFoldersPort } from "../../../ports/session-folders-port";
 import type { RepoSettingsReader } from "../../../application/workspaces/workspace-settings-model";
 import type { RepositoryFilesPort } from "../../../ports/repository-files-port";
 import { createLocalAttachmentService } from "../../../application/attachments/local-attachment-service";
@@ -52,6 +53,7 @@ export const createWorkspaceToolRunnerServices = (
     git: MachineGitPort;
     filesystem: FilesystemPort;
     worktreeBases: RunnerLocalCheckouts["worktreeBases"];
+    sessionFolders: MachineSessionFoldersPort;
     store: { checkouts: RunnerWorkspaceCheckoutsPort };
     locations: Pick<WorktreeLocations, "requireTaskWorktree">;
     repositoryFiles: RepositoryFilesPort;
@@ -79,6 +81,7 @@ export const createWorkspaceToolRunnerServices = (
       processStartAdmission,
       filesystem: machine.filesystem,
       git: machine.git,
+      sessionFolders: machine.sessionFolders,
       taskWorktrees: createTaskWorktreeService({
         savedRepoConfigs: createServerRepoConfigReads(link.server),
         worktreeReads: createLocalTaskWorktreeReads(machine.filesystem, machine.locations),

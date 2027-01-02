@@ -1,3 +1,4 @@
+import type { SessionFoldersPort } from "../../../ports/session-folders-port";
 import { Effect } from "effect";
 import { createWorkspaceSessionImportService } from "../../../application/workspaces/workspace-session-import-service";
 import { createWorkspaceSessionService } from "../../../application/workspaces/workspace-session-service";
@@ -35,6 +36,8 @@ type Input = Omit<
     resolveParts: Parameters<typeof createWorkspaceSessionLaunchService>[0]["resolveParts"];
     runtime: Parameters<typeof createWorkspaceSessionLaunchService>[0]["runtime"];
     settingsConfig: WorkspaceSessionPullRequestSyncDependencies["settingsConfig"];
+    settings: Parameters<typeof createWorkspaceSessionLaunchService>[0]["settings"];
+    sessionFolders: SessionFoldersPort;
     notifications: Pick<
       NotificationService,
       "acceptSessionAutoArchived" | "acceptSessionAutoArchiveBlocked"

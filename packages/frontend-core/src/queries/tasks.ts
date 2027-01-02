@@ -5,12 +5,16 @@ import { resolveTaskCards } from "./workflows";
 import type { HostClient } from "@openducktor/host-client";
 import { connectionHost } from "../connection/client-connection";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { hasTaskBoard } from "../workspaces/workspace-functions";
 
 const TASK_DATA_STALE_TIME_MS = 30_000;
 
 export type RepoTaskData = {
   tasks: TaskCard[];
 };
+
+/** No project has no task board, so its task reads give no tasks and do not reach the host. */
+const NO_TASKS: RepoTaskData = { tasks: [] };
 
 export const taskQueryKeys = {
   all: ["tasks"] as const,
@@ -30,6 +34,7 @@ export const repoTaskDataQueryOptions = (scope: WorkspaceRef) =>
   queryOptions<RepoTaskData, Error, RepoTaskData, QueryKey>({
     queryKey: taskQueryKeys.repoData(scope),
     queryFn: async ({ client, signal }): Promise<RepoTaskData> => {
+      if (!hasTaskBoard(scope)) return NO_TASKS;
       const tasks = await resolveTaskCards(
         client,
         scope,
@@ -38,6 +43,8 @@ export const repoTaskDataQueryOptions = (scope: WorkspaceRef) =>
       signal.throwIfAborted();
       return { tasks };
     },
+    // The first render of No project is complete, so its lists do not wait for tasks.
+    ...(!hasTaskBoard(scope) && { initialData: NO_TASKS }),
     staleTime: TASK_DATA_STALE_TIME_MS,
   });
 
@@ -45,6 +52,7 @@ export const unfilteredRepoTaskDataQueryOptions = (scope: WorkspaceRef) =>
   queryOptions<RepoTaskData, Error, RepoTaskData, QueryKey>({
     queryKey: taskQueryKeys.unfilteredRepoData(scope),
     queryFn: async ({ client, signal }): Promise<RepoTaskData> => {
+      if (!hasTaskBoard(scope)) return NO_TASKS;
       const tasks = await resolveTaskCards(
         client,
         scope,
@@ -63,8 +71,8 @@ export const repoTaskIdsQueryOptions = (
 ) =>
   queryOptions({
     queryKey: taskQueryKeys.ids(scope),
-    queryFn: ({ client }): Promise<string[]> =>
-      (readPort ?? connectionHost(client)).taskIdsList(scope),
+    queryFn: async ({ client }): Promise<string[]> =>
+      hasTaskBoard(scope) ? (readPort ?? connectionHost(client)).taskIdsList(scope) : [],
     staleTime: TASK_DATA_STALE_TIME_MS,
   });
 

@@ -2,6 +2,7 @@ import type { WorkspaceRecord, WorkspaceRef } from "@openducktor/contracts";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useDeferredValue, useMemo } from "react";
+import { hasTaskBoard } from "../../workspaces/workspace-functions";
 import {
   useActiveWorkspaceContext,
   useRequiredContext,
@@ -104,7 +105,8 @@ export function useTaskEditorWorkspace({
   workspacePick: RetainedTaskWorkspace | null;
 }) {
   const { activeWorkspace } = useActiveWorkspaceContext();
-  const { workspaces } = useRequiredContext(WorkspaceScopeContext, "useTaskCreateModalController");
+  const scope = useRequiredContext(WorkspaceScopeContext, "useTaskCreateModalController");
+  const workspaces = useMemo(() => scope.workspaces.filter(hasTaskBoard), [scope.workspaces]);
   const resolved = task
     ? resolveEditWorkspace(task, destination, activeWorkspace)
     : resolveCreateWorkspace(destination, workspacePick, workspaces);

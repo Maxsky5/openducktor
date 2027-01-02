@@ -1,4 +1,7 @@
-import type { OdtWorkflowDesignerGroupToolName } from "@openducktor/contracts";
+import {
+  isNoProjectWorkspace,
+  type OdtWorkflowDesignerGroupToolName,
+} from "@openducktor/contracts";
 import {
   promptSummary,
   simulateWorkflowTask,
@@ -32,10 +35,10 @@ export const createWorkflowToolHandlers = ({
           workflowIds,
         })),
         defaultWorkflowId,
-        workspaces: workspaces.map(({ workspaceId, workspaceName }) => ({
-          workspaceId,
-          name: workspaceName,
-        })),
+        // No project has no task board, so no workflow applies to it.
+        workspaces: workspaces
+          .filter(({ workspaceId }) => !isNoProjectWorkspace(workspaceId))
+          .map(({ workspaceId, workspaceName }) => ({ workspaceId, name: workspaceName })),
       };
     }),
 

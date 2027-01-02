@@ -1,7 +1,7 @@
 import { CheckoutTrustPrompt } from "@/components/features/settings/repository-sharing/checkout-trust-prompt";
 import {
   useCheckoutToReview,
-  useWorkspaceCheckout,
+  useWorkspaceAccess,
 } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { DiagnosticsTrigger } from "@/components/features/diagnostics";
 import { ChartSpline } from "lucide-react";
@@ -18,7 +18,18 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
+import type { WorkspaceRef } from "@openducktor/contracts";
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import {
+  hasRepository,
+  hasTaskBoard,
+} from "@openducktor/frontend-core/workspaces/workspace-functions";
+import {
+  buildSessionNavigationHref,
+  SESSIONS_QUERY_KEYS,
+} from "@/features/session-navigation/sessions-route";
+import { KANBAN_PATH } from "@/pages/kanban/kanban-task-link";
 import { KeptPageOutlet } from "@/components/layout/kept-page-outlet";
 import type { OpenRepositoryModalView } from "@/components/features/repository/open-repository-modal";
 import { preloadLinkWorkspaceDialog } from "@/components/features/repository/link-workspace-dialog-loader";
@@ -109,7 +120,7 @@ const persistLeftSidebarPreference = (preference: AppShellSidebarPreference): vo
 // whole shell again.
 function ActiveRepoConfigQuery(): null {
   const activeWorkspace = useActiveWorkspace();
-  const target = useWorkspaceCheckout(activeWorkspace);
+  const target = useWorkspaceAccess(activeWorkspace);
   useQuery(repoConfigQueryOptionsOrSkip(target?.workspaceId ?? null, target?.runnerId));
   return null;
 }
@@ -148,7 +159,12 @@ function SessionDraftCleanup(): ReactElement {
 }
 
 function OpenRepositoryModalWhenEmpty({ onEmpty }: { onEmpty: () => void }): null {
-  const isEmpty = useWorkspaceState().workspaces.length === 0;
+  const { workspaces, activeWorkspace } = useWorkspaceState();
+  const [params] = useSearchParams();
+  // The address can name No project before its first use, such as after a reload on its draft.
+  const workspaceId = activeWorkspace?.workspaceId ?? params.get(SESSIONS_QUERY_KEYS.workspace);
+  const showsNoProject = workspaceId !== null && !hasRepository({ workspaceId });
+  const isEmpty = workspaces.length === 0 && !showsNoProject;
   const open = useEffectEvent(onEmpty);
   useEffect(() => {
     if (isEmpty) open();
@@ -310,11 +326,23 @@ export const AppShell = memo(function AppShell(): ReactElement {
     }
   }, [hasWorkspaces, isLoadingWorkspaces, isOnboardingRoute, workspaceLoadError]);
 
-  const completeOnboarding = useCallback((): void => {
-    navigate("/kanban", { replace: true, flushSync: true });
-    // The Kanban board shows first. The onboarding page is gone, so the tour has no return target.
-    openFeatureTour(null);
-  }, [navigate, openFeatureTour]);
+  const { newWorkspaceSessions: drafts } = useClientConnection().drafts;
+  const completeOnboarding = useCallback(
+    ({ workspaceId }: WorkspaceRef): void => {
+      // A workspace without a board starts with a new session.
+      const href = hasTaskBoard({ workspaceId })
+        ? KANBAN_PATH
+        : buildSessionNavigationHref({
+            kind: "workspace_session_draft",
+            workspaceId,
+            draftId: drafts.ensureDraftForNewSession(workspaceId, null).id,
+          });
+      navigate(href, { replace: true, flushSync: true });
+      // The page shows first. The onboarding page is gone, so the tour has no return target.
+      openFeatureTour(null);
+    },
+    [drafts, navigate, openFeatureTour],
+  );
 
   const retryWorkspaceLoad = useCallback((): void => {
     void retryWorkspaces().catch(() => undefined);

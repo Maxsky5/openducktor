@@ -1,5 +1,5 @@
 import type { WorkspaceProcessGroup, WorkspaceProcessRow } from "@openducktor/contracts";
-import { ChevronRight, FolderGit2, GitBranch } from "lucide-react";
+import { ChevronRight, Folder, FolderGit2, GitBranch, type LucideIcon } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import { CssPresenceList, useCssPresence } from "@/components/ui/css-presence";
 import { CssPresenceReveal } from "@/components/ui/css-presence-reveal";
@@ -7,6 +7,12 @@ import { cn } from "@/lib/utils";
 import { ProcessAppRow, ProcessCommandRow } from "./process-command-row";
 import { countLabel, groupSubtitle, groupTitle } from "./processes-labels";
 import { linkOf, type ProcessGroupView, processTotals } from "./processes-view";
+
+const GROUP_ICONS = {
+  repository: FolderGit2,
+  worktree: GitBranch,
+  session_folder: Folder,
+} satisfies Record<WorkspaceProcessGroup["kind"], LucideIcon>;
 
 type ProcessGroupSectionProps = {
   view: ProcessGroupView;
@@ -47,7 +53,7 @@ export function ProcessGroupSection({
   // A filter opens every checkout, so each match shows.
   const open = filter.trim() !== "" || unfolded;
   const { group, commands, apps } = view;
-  const GroupIcon = group.kind === "repository" ? FolderGit2 : GitBranch;
+  const GroupIcon = GROUP_ICONS[group.kind];
   const title = groupTitle(group);
   const subtitle = groupSubtitle(group);
   const ports = [...commands, ...apps].flatMap((entry) => entry.listeners);

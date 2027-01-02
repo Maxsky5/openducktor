@@ -1,3 +1,7 @@
+import {
+  requireOutsideSessionFolders,
+  type SessionFoldersPort,
+} from "../../ports/session-folders-port";
 import type {
   GitTargetBranch,
   RepoConfig,
@@ -45,6 +49,7 @@ export type WorkspaceSessionTargetValidationDependencies = {
 };
 
 export type WorkspaceSessionTargetCreationDependencies = ExistingWorktreeDependencies & {
+  sessionFolders: Pick<SessionFoldersPort, "findInside">;
   worktreeFiles: Pick<WorktreeFilePort, "resolveWorktreeRemovalPath">;
   lifecycle: Pick<
     TaskSessionLifecycleCoordinator,
@@ -127,6 +132,7 @@ export const withWorkspaceSessionTarget = <A, E>(
           yield* worktreeFiles.resolveWorktreeRemovalPath(workingDirectory),
         ]);
         const target = yield* readExistingWorktreeTarget(dependencies, repoPath, workingDirectory);
+        yield* requireOutsideSessionFolders(dependencies.sessionFolders, target.workingDirectory);
         yield* updateStartup((progress) =>
           progress.step({
             id: "checkout",

@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, realpath, symlink } from "node:fs/promises";
@@ -199,6 +200,7 @@ test("Git requests and chat file reads of one refresh share their Git reads", as
         },
         store: { get: () => Effect.succeed(session) },
         git: counted,
+        sessionFolders: createSessionFoldersTestDouble(),
         filesystem: { exists: () => Effect.succeed(true) },
         worktreeFiles: { resolveWorktreeRemovalPath: (value) => Effect.succeed(value) },
         lifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),

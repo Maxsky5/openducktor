@@ -26,6 +26,14 @@ export const workspaceSessionWorkingDirectorySchema = z
     message: "Execution Target must have an absolute working directory.",
   });
 
+/** The folder of a No project session on its runner. */
+export const workspaceSessionFolderTargetSchema = z.strictObject({
+  kind: z.literal("session_folder"),
+  workingDirectory: workspaceSessionWorkingDirectorySchema,
+  folderState: z.enum(["present", "removed"]),
+});
+export type WorkspaceSessionFolderTarget = z.infer<typeof workspaceSessionFolderTargetSchema>;
+
 export const workspaceSessionExecutionTargetSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("local_repo_root"),
@@ -42,14 +50,16 @@ export const workspaceSessionExecutionTargetSchema = z.discriminatedUnion("kind"
       message: "A removed worktree must retain its branch name.",
       path: ["branchName"],
     }),
+  workspaceSessionFolderTargetSchema,
 ]);
 export type WorkspaceSessionExecutionTarget = z.infer<typeof workspaceSessionExecutionTargetSchema>;
 
-const worktreeChatOwnerSchema = z.strictObject({
+export const worktreeChatOwnerSchema = z.strictObject({
   workspaceId: identitySchema,
   sessionId: identitySchema,
   title: identitySchema,
 });
+export type WorktreeChatOwner = z.infer<typeof worktreeChatOwnerSchema>;
 const worktreeTaskOwnerSchema = z.strictObject({
   workspaceId: identitySchema,
   taskId: identitySchema,
@@ -66,7 +76,10 @@ export const workspaceSessionArchivePreviewSchema = z.strictObject({
    * `LEFTOVER_FILE_COUNT_LIMIT`. Omitted when Git tracks the folder.
    */
   leftoverFileCount: z.number().int().nonnegative().optional(),
+  /** The sessions that protect the worktree or the session folder from a removal. */
   sharedWith: z.array(worktreeChatOwnerSchema),
+  /** The archived sessions that lose their files with a removed session folder. */
+  archivedWith: z.array(worktreeChatOwnerSchema).optional(),
   taskOwners: z.array(worktreeTaskOwnerSchema),
 });
 export type WorkspaceSessionArchivePreview = z.infer<typeof workspaceSessionArchivePreviewSchema>;
@@ -161,6 +174,33 @@ export const workspaceSessionSchema = z
     },
   );
 export type WorkspaceSession = z.infer<typeof workspaceSessionSchema>;
+
+/**
+ * The folder for the catalog and MCP reads of a session. A failed first start removes the folder of
+ * a No project session, so such a session has none until it starts.
+ */
+export const workspaceSessionReadDirectory = ({
+  executionTarget,
+  externalSessionId,
+}: Pick<WorkspaceSession, "executionTarget" | "externalSessionId">): string | null =>
+  executionTarget.kind === "session_folder" && externalSessionId === null
+    ? null
+    : executionTarget.workingDirectory;
+
+/** The title of a side chat until its first message names it. */
+export const SIDE_CHAT_TITLE = "Side chat";
+
+/**
+ * Whether a started session took no message and has no messages of another conversation. Each
+ * accepted message moves `updatedAt`. A fork, a subagent, and an import have a manual title, and a
+ * side chat has its own first title. A session that the user renamed counts as used.
+ */
+export const isUnusedWorkspaceSession = (session: WorkspaceSession): boolean =>
+  session.externalSessionId !== null &&
+  session.updatedAt === session.createdAt &&
+  session.handoff === undefined &&
+  session.manualTitle === null &&
+  session.generatedTitle !== SIDE_CHAT_TITLE;
 
 /** The branch of a session that works in a worktree. Null in the repository root or detached. */
 export const workspaceSessionWorktreeBranch = ({

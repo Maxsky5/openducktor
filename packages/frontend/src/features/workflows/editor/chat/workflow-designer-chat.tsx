@@ -3,10 +3,11 @@ import type { AgentUserMessagePart } from "@openducktor/core";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { useSelectedWorkspaceAccess } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
-  workspaceCheckoutMissingMessage,
-  type WorkspaceCheckoutRef,
+  missingCheckoutMessage,
+  type WorkspaceAccessRef,
 } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, CircleAlert, MessageCirclePlus, Workflow } from "lucide-react";
@@ -24,6 +25,7 @@ import { usePanelShownSession } from "@/features/notifications/panel-shown-sessi
 import { DraftStartupTranscript } from "@/features/session-startup/draft-startup-transcript";
 import { buildSessionNavigationHref } from "@/features/session-navigation/sessions-route";
 import { WorkspaceSessionChatPane } from "@/pages/workspace-sessions/workspace-session-chat-pane";
+import { useSessionListGate } from "@openducktor/frontend-core/queries/session-list-gate";
 import { useActiveWorkspace } from "@/state/app-state-provider";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { decorateWithOpenWorkflow, useEditorChatStore } from "./editor-chat-store";
@@ -136,7 +138,7 @@ function DesignerNewChat({
   checkout,
   decorateParts,
 }: {
-  checkout: WorkspaceCheckoutRef;
+  checkout: WorkspaceAccessRef;
   decorateParts: (parts: AgentUserMessagePart[]) => AgentUserMessagePart[];
 }): ReactElement {
   const chat = useDesignerNewChat({ checkout, decorateParts });
@@ -193,11 +195,15 @@ function WorkspaceDesignerChat({
   toolbarSlot: HTMLElement | null;
 }): ReactElement {
   const { workspaceId } = workspace;
-  const checkout = useWorkspaceCheckout(workspace);
+  const runner = useRunnerSelection(workspace);
+  const checkout = useSelectedWorkspaceAccess(workspace, runner);
   const navigate = useNavigate();
   const store = useEditorChatStore();
   const chatSession = useDesignerChatSession(workspaceId);
-  const sessionsQuery = useQuery(workspaceSessionListQueryOptions(workspaceId));
+  const sessionsQuery = useQuery({
+    ...workspaceSessionListQueryOptions(workspaceId),
+    ...useSessionListGate(workspace),
+  });
   const designerSessions = useMemo(
     () =>
       (sessionsQuery.data ?? []).filter(
@@ -274,9 +280,9 @@ function WorkspaceDesignerChat({
         ) : checkout ? (
           <DesignerNewChat checkout={checkout} decorateParts={decorateParts} />
         ) : (
-          // A new chat starts at the repository root, which this computer does not have.
+          // A new chat needs a runner that can work for the workspace.
           <p role="alert" className="p-4 text-sm text-destructive">
-            {workspaceCheckoutMissingMessage(workspace.workspaceName)}
+            {missingCheckoutMessage(workspace) ?? runner.reason}
           </p>
         )}
       </div>

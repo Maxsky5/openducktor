@@ -10,7 +10,7 @@ OpenDucktor stores shared workspace data and settings in `<config-root>/database
 | `runner.sqlite` | Runner identity and server binding, checkouts, trust, worktree settings, branch claims, runner overrides, runtime profiles, journal counter and pending facts. |
 | `config.json` | Theme, appearance, chat, Kanban, general UI, notifications with `notifications.snoozeEnded` and `notifications.runnerResourcesLow`, reusable prompts, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
 | `usage-index.sqlite` | A disposable cache of the native runtime history and the last downloaded API rates for the Usage page. Deleting it costs one rebuild. See [Usage](usage.md#index). |
-| Existing external files | Asset bytes and owner markers, worktrees, browser permissions and saved tabs, MCP discovery, logs, Electron profiles, and keychain secrets. |
+| Existing external files | Asset bytes and owner markers, worktrees, session folders in `<config-root>/session-folders` of each runner, browser permissions and saved tabs, MCP discovery, logs, Electron profiles, and keychain secrets. |
 | Files of a registered checkout | The shared settings in `.openducktor.json` and the shared workflows in `.openducktor/workflows`. The team edits them through Git. See [Shared repository files](#shared-repository-files). |
 
 The settings adapter composes reads from both stores. Saves contain edited fields. Shared edits commit first; preference edits follow. A preference failure after a shared commit reports the saved shared fields and retains the failed preference edits.
@@ -26,6 +26,14 @@ The server records one undecided move per workspace and task or root chat in `ru
 The runner keeps a `transfer_cleanup_plans` row in `runner.sqlite` until it settles the move. An intent records a planned change. Only a verified item can enter removal. The plan includes the prior branch tip and claim so that a failed move can restore them. Cleanup clears an unconfirmed branch change only if the ref matches its previous state. It clears an unconfirmed worktree creation only if the folder and Git registration are both absent.
 
 The column `workspace_sessions.worktree_origin` distinguishes a worktree that OpenDucktor created for this chat from one that it reused. A null value gives no permission to delete the worktree. A move keeps shared worktrees and the main checkout.
+
+The cleanup plan of a No project session has `kind: "folder"` with the folder path and the fingerprint of its files. A plan without `kind` is a Git plan. The target removes only a folder that it created for the move. The source plan contains its folder only when the review lets the move remove it. The source then removes the folder after the commit, unless an active session uses it since the review.
+
+### No project
+
+[No project](adr/0016-run-sessions-without-a-repository-in-no-project.md) is the row `openducktor-no-project` in `workspaces`. The first selection creates it, or the first launch, in the same transaction as its session. Its `branch_prefix` and `default_target_branch` hold defaults that no code reads. It has no row in `workspace_runners`.
+
+A session of No project has the `execution_kind` value `session_folder`. Its `branch_name` is null, and `worktree_state` tells if the folder is `present` or `removed`. All records with the same runner and folder share this state.
 
 ### Runner registration and replay
 
@@ -231,6 +239,8 @@ To downgrade across `0020_remote_runners`, restore the complete pre-upgrade set.
 A binary from before the host database import cannot use it and rejects preferences version 5. To run an older version, stop all hosts and restore `config.json.backup` as `config.json`. The original task-store databases are still in `task-stores`. Changes made after the upgrade are only in `database.sqlite`, so the older version does not show them.
 
 Migration `0015_runner_split` copies the machine-local data to `runner.sqlite` in the transaction of the migration, with the runner store attached. Both files use rollback journal mode, so they commit together or roll back together.
+
+Migration `0024_no_project_sessions` rebuilds `workspace_sessions` to accept the `session_folder` target. An older version cannot open the database after this migration. Restore the complete backup set to use an older version.
 
 A version before migration `0015_runner_split` rejects a database that has this migration. To run such a version:
 

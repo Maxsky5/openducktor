@@ -7,6 +7,7 @@ import {
   type StartupPreparedHandoff,
   type RunnerWorkspaceRef,
   type RuntimeProfileId,
+  isNoProjectWorkspace,
   runnerIdSchema,
   type RunnersListResult,
 } from "@openducktor/contracts";
@@ -14,6 +15,7 @@ import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import type { QueryClient } from "@tanstack/react-query";
 import type { WorkspaceSessionLiveSource } from "../../workspace-activity/workspace-session-live-source";
 import { runtimeProfilesOfSnapshot } from "../../lib/runtime-profile-labels";
+import { isNoProjectListed } from "../../queries/workspace";
 import { hostRuntimeStatusQueryKeys } from "../../queries/host-runtime-status";
 import type { HostStatusSnapshot } from "../../types/diagnostics";
 
@@ -78,7 +80,11 @@ export function registerStartupLiveSource(
   };
 }
 
-/** Observe the existing repository source before dispatch. This sends no native session command. */
+/**
+ * Observe the existing repository source before dispatch. This sends no native session command. The
+ * first launch of No project creates the workspace, and its stream opens after that. So this launch
+ * does not wait for the stream, and the adoption of its session does.
+ */
 export async function observeStartupPreparation(
   queryClient: QueryClient,
   scope: RunnerWorkspaceRef,
@@ -117,14 +123,18 @@ export async function observeStartupPreparation(
     baselineGapSequence: -1,
   };
   if (!existing) owner.attempts.set(startupAttemptId, attempt);
-  try {
-    await evidence.ready;
-  } catch (cause) {
+  const ready = evidence.ready.catch((cause: unknown) => {
     evidence.closed = true;
     if (owner.repositories.get(scopeKey) === evidence) owner.repositories.delete(scopeKey);
     if (owner.attempts.get(startupAttemptId) === attempt) owner.attempts.delete(startupAttemptId);
     throw cause;
+  });
+  if (isNoProjectWorkspace(scope.workspaceId) && !isNoProjectListed(queryClient)) {
+    // The adoption then reports that the app lost track of the start.
+    void ready.catch(() => notify(owner));
+    return;
   }
+  await ready;
   if (owner.released || evidence.closed || owner.attempts.get(startupAttemptId) !== attempt)
     throw new Error(
       "The app lost track of the session start. Check the session before you start it again.",

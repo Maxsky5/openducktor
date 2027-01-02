@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceSessionArchivePreview } from "@openducktor/contracts";
 import {
+  sessionFolderExecutionTarget,
   workspaceSessionRecord,
   worktreeExecutionTarget,
 } from "../test-support/workspace-session-fixtures";
@@ -8,6 +9,7 @@ import {
   canArchiveWorkspaceSession,
   isWorktreeChat,
   effectiveWorktreeRemoval,
+  sessionFolderArchivePlan,
   sharedWorktreeNotice,
   taskWorktreeNotice,
   type WorkspaceSessionArchivePreviewRead,
@@ -198,5 +200,35 @@ test("a missing worktree with a branch restores from the default branch", () => 
   expect(worktreeArchiveNotice(false, settled({ worktreeExists: false }))).toEqual({
     kind: "keep",
     text: "The worktree is missing. Restoring this session creates a new worktree from its target branch.",
+  });
+});
+
+describe("sessionFolderArchivePlan", () => {
+  const folderChat = workspaceSessionRecord("folder", {
+    executionTarget: sessionFolderExecutionTarget(),
+  });
+
+  test.each([
+    ["the folder is missing", settled({ worktreeExists: false })],
+    ["the check still runs", pending],
+  ])("does not delete while %s", (_case, preview) => {
+    expect(sessionFolderArchivePlan(folderChat, true, preview)).toMatchObject({
+      canDelete: false,
+      deletes: false,
+      removeSessionFolder: undefined,
+    });
+  });
+
+  test("waits for a running check only before a deletion", () => {
+    const decide = (deletesSessionFolder: boolean) =>
+      canArchiveWorkspaceSession({
+        record: folderChat,
+        removeWorktree: false,
+        deletesSessionFolder,
+        preview: { ...settled(), isFetching: true },
+        isArchiving: false,
+      });
+    expect(decide(true)).toBe(false);
+    expect(decide(false)).toBe(true);
   });
 });

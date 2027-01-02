@@ -1,4 +1,5 @@
-import { isCancelledError } from "@tanstack/react-query";
+import { NO_PROJECT_WORKSPACE_ID } from "@openducktor/contracts";
+import { isCancelledError, QueryObserver } from "@tanstack/react-query";
 import { createHostClient } from "@openducktor/host-client";
 import { builtinWorkspaceWorkflowFixture } from "../test-support/workflow-fixtures";
 import { describe, expect, mock, test } from "bun:test";
@@ -8,6 +9,7 @@ import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
 import {
   invalidateRepoTaskQueries,
   repoTaskDataQueryOptions,
+  repoTaskIdsQueryOptions,
   unfilteredRepoTaskDataQueryOptions,
   taskQueryKeys,
 } from "./tasks";
@@ -100,4 +102,19 @@ describe("tasks query options", () => {
       await connection.dispose();
     }
   });
+});
+
+test("No project has no tasks in its first render, and its task reads do not reach the host", async () => {
+  const connection = createTestClientConnection();
+  const { queryClient } = connection;
+  const scope = { workspaceId: NO_PROJECT_WORKSPACE_ID };
+  const observer = new QueryObserver(queryClient, repoTaskDataQueryOptions(scope));
+  expect(observer.getCurrentResult()).toMatchObject({ status: "success", data: { tasks: [] } });
+  // The test host fails each command without a handler.
+  expect((await observer.refetch()).error).toBeNull();
+  expect(await queryClient.fetchQuery(unfilteredRepoTaskDataQueryOptions(scope))).toEqual({
+    tasks: [],
+  });
+  expect(await queryClient.fetchQuery(repoTaskIdsQueryOptions(scope))).toEqual([]);
+  await connection.dispose();
 });

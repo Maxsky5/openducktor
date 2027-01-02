@@ -1,3 +1,4 @@
+import { isUnusedWorkspaceSession } from "@openducktor/contracts";
 import { runtimeReadinessTargetForRuntime } from "@openducktor/frontend-core/lib/runtime-readiness";
 import { useRuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import { useAgentSessionReadModelStateContext } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -82,9 +83,17 @@ export function SessionInteractionProvider({
     faultMessage,
     preparation,
   });
+  const awaitsReopen =
+    !preparation.ready &&
+    preparation.error === null &&
+    !target.readOnly &&
+    !target.worktreeUnavailable &&
+    target.owner.kind === "chat" &&
+    !archived &&
+    isUnusedWorkspaceSession(target.owner.record);
   const interaction = useMemo<SessionInteraction>(
-    () => ({ canInteract, blockedReason, reasonShown, settling, runtimeReadiness }),
-    [blockedReason, canInteract, reasonShown, runtimeReadiness, settling],
+    () => ({ canInteract, blockedReason, reasonShown, settling, awaitsReopen, runtimeReadiness }),
+    [awaitsReopen, blockedReason, canInteract, reasonShown, runtimeReadiness, settling],
   );
   const Provider = archived ? ArchivedChatProvider : SessionScreenProvider;
   return (

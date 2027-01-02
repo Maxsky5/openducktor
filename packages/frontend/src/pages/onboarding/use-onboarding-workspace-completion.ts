@@ -10,7 +10,7 @@ export const useOnboardingWorkspaceCompletion = ({
   onComplete,
 }: {
   settingsSnapshot: SettingsSnapshot | undefined;
-  onComplete: () => void;
+  onComplete: (scope: WorkspaceRef) => void;
 }) => {
   const queryClient = useQueryClient();
   const [completionWorkspaceId, setCompletionWorkspaceId] = useState<string | null>(null);
@@ -32,7 +32,7 @@ export const useOnboardingWorkspaceCompletion = ({
     }
     // Query keeps failed reads as errors for Kanban to report after the workspace already exists.
     await Promise.allSettled(destinationQueries);
-    onComplete();
+    onComplete(scope);
   };
 
   return {

@@ -10,6 +10,7 @@ import {
   runnerActionsOf,
   runnerDefaultActionId,
 } from "@openducktor/frontend-core/queries/checkout-overrides";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseHookLines } from "@/state/read-models/settings-read-model";
@@ -89,6 +90,7 @@ export function RepositoryScriptsSection({
       : null;
   const runnerActions = review ? runnerActionsOf(review) : [];
   const defaultActionId = shownDefaultActionId(actions, runnerActions, review);
+  const withWorktrees = hasRepository(selectedRepoConfig);
 
   return (
     <div className="grid gap-4 p-4">
@@ -100,6 +102,7 @@ export function RepositoryScriptsSection({
           actions={actions}
           defaultActionId={defaultActionId}
           isDisabled={isDisabled}
+          withWorktrees={withWorktrees}
           onUpdateActions={updateActions}
           runnerActions={
             runnerValues && runnerActions.length > 0 ? (
@@ -117,19 +120,23 @@ export function RepositoryScriptsSection({
         />
       </div>
 
-      <RepositoryBeforeWorktreeRemovalScriptSection
-        isDisabled={isDisabled}
-        beforeWorktreeRemovalHooks={selectedRepoConfig.hooks.beforeWorktreeRemoval}
-        runnerValues={runnerValues}
-        onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
-      />
+      {withWorktrees && (
+        <>
+          <RepositoryBeforeWorktreeRemovalScriptSection
+            isDisabled={isDisabled}
+            beforeWorktreeRemovalHooks={selectedRepoConfig.hooks.beforeWorktreeRemoval}
+            runnerValues={runnerValues}
+            onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
+          />
 
-      <RepositoryWorktreeCopyPathsSection
-        isDisabled={isDisabled}
-        worktreeCopyPaths={selectedRepoConfig.worktreeCopyPaths}
-        runnerValues={runnerValues}
-        onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
-      />
+          <RepositoryWorktreeCopyPathsSection
+            isDisabled={isDisabled}
+            worktreeCopyPaths={selectedRepoConfig.worktreeCopyPaths}
+            runnerValues={runnerValues}
+            onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
+          />
+        </>
+      )}
     </div>
   );
 }

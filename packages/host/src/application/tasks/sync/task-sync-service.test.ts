@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { WorkspaceRecord } from "@openducktor/contracts";
+import { NO_PROJECT_WORKSPACE_ID, type WorkspaceRecord } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { HostOperationError } from "../../../effect/host-errors";
@@ -430,7 +430,7 @@ describe("task mutation gate and pull request sync", () => {
     ]);
   });
 
-  test("syncs all open workspaces", async () => {
+  test("syncs all open workspaces that have a task board", async () => {
     const { eventBus, events } = createEventBus();
     const calls: unknown[] = [];
     const service = createTaskSyncServiceForTest({
@@ -445,7 +445,12 @@ describe("task mutation gate and pull request sync", () => {
       },
       workspaceSettingsService: {
         listWorkspaces() {
-          return Effect.succeed([workspace("/first"), workspace("/repo"), workspace("/last")]);
+          return Effect.succeed([
+            workspace("/first"),
+            { ...workspace("/"), workspaceId: NO_PROJECT_WORKSPACE_ID, checkouts: [] },
+            workspace("/repo"),
+            workspace("/last"),
+          ]);
         },
       },
     });

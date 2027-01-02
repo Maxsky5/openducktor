@@ -175,6 +175,7 @@ describe("worktree target fetch integration (real Git)", () => {
           worktreeFiles: env.worktreeFiles,
           lifecycle: env.lifecycle,
           worktreeStart: env.worktreeStart,
+          sessionFolders: env.sessionFolders,
           runners: env.runners.registry,
         },
         {
@@ -400,6 +401,7 @@ describe("worktree target fetch integration (real Git)", () => {
             worktreeFiles: env.worktreeFiles,
             lifecycle: env.lifecycle,
             worktreeStart: env.worktreeStart,
+            sessionFolders: env.sessionFolders,
             runners: env.runners.registry,
           },
           {
@@ -474,6 +476,7 @@ describe("worktree target fetch integration (real Git)", () => {
             worktreeFiles: env.worktreeFiles,
             lifecycle: env.lifecycle,
             worktreeStart: env.worktreeStart,
+            sessionFolders: env.sessionFolders,
             runners: env.runners.registry,
           },
           {
@@ -561,6 +564,7 @@ describe("worktree target fetch integration (real Git)", () => {
           worktreeFiles: env.worktreeFiles,
           lifecycle: env.lifecycle,
           worktreeStart: env.worktreeStart,
+          sessionFolders: env.sessionFolders,
           runners: env.runners.registry,
         },
         {
@@ -592,6 +596,7 @@ describe("worktree target fetch integration (real Git)", () => {
           worktreeFiles: env.worktreeFiles,
           lifecycle: env.lifecycle,
           worktreeStart: env.worktreeStart,
+          sessionFolders: env.sessionFolders,
           runners: env.runners.registry,
         },
         {
@@ -623,6 +628,7 @@ describe("worktree target fetch integration (real Git)", () => {
           worktreeFiles: env.worktreeFiles,
           lifecycle: env.lifecycle,
           worktreeStart: env.worktreeStart,
+          sessionFolders: env.sessionFolders,
           runners: env.runners.registry,
         },
         {

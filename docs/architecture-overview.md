@@ -37,6 +37,8 @@ The server owns saved work and assignments. A workspace can have one checkout on
 
 The runner owns the paths of its machine. `application/runner-steps/worktrees/worktree-locations.ts` holds the only rule of the managed worktree base, the task worktree, and the Workspace Session folder. The runner applies the rule with its own checkout records and its `MachinePathsPort` (`ports/machine-paths-port.ts`), and its other services get the rule through `WorktreeBasesPort` (`ports/worktree-bases-port.ts`). A runner operation names a worktree by its workspace ID and its task ID. The server gets a worktree path only in the result of a runner operation, and it keeps that value, for example as the working directory of a session record. `runnerSettings.readValues` reports the default and the effective worktree base of each checkout, and the workspace records show these values.
 
+[No project](adr/0016-run-sessions-without-a-repository-in-no-project.md) is a workspace without a checkout. Its sessions run in folders that `SessionFoldersPort` (`ports/session-folders-port.ts`) creates below the data folder of the runner. `isNoProjectWorkspace` is the only rule that identifies it. Code that runs Git gets a repository path through `requireCheckout` or `requireRepoPath`, and both refuse No project.
+
 ## Shell startup
 
 `packages/frontend` exports `bootstrapOpenDucktorShell(...)` and the `ShellBridge` contract. The bootstrap creates one `ClientConnection` for the selected host, reads settings for the theme, selects browser or hash routing, and renders the app under `ClientConnectionProvider`. A host change from a local host first saves drafts and stays on the page when a save fails. A remote host keeps its drafts in page memory, so its host change does not wait for them. Its UI layout, such as the session panels, uses `ClientConnection.layoutStorage`. That is device storage with a key prefix for each remote host, so the layout stays after a reload and does not mix with other hosts. Then the host change unmounts the app, disposes the connection, and reloads the document. See [the frontend core](#frontend-core).
@@ -160,7 +162,7 @@ Session rules:
 
 The command router maps a held command to the session, model, directory, and attachments that can move. The server coordinator in `packages/host/src/application/transfers` holds new work and decides when to switch ownership. The SQLite adapter checks the queue revision and updates the owner in one transaction through `TransferStorePort`.
 
-The runner steps in `packages/host/src/application/runner-steps/transfers` check the source, prepare the destination, and clean up verified items. Git and file adapters perform the local operations. The runner link carries the data through the server.
+The runner steps in `packages/host/src/application/runner-steps/transfers` check the source, prepare the destination, and clean up verified items. Git and file adapters perform the local operations. A No project session moves its folder as a tar stream through `TransferFolderPort` instead of Git. The runner link carries the data through the server.
 
 After the decision, the coordinator releases held work to the selected owner even if the progress event fails. The server keeps session recovery warnings in memory until the next move of the same owner or a server restart.
 

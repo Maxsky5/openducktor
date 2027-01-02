@@ -87,7 +87,7 @@ const WorkspaceOption = memo(function WorkspaceOption({
       ]
         .filter(Boolean)
         .join(", ")}
-      accessibilityHint="Shows this workspace in Sessions and Tasks on this device."
+      accessibilityHint="Shows this workspace on this device."
     />
   );
 });
@@ -197,7 +197,7 @@ function WorkspaceOptions(): ReactElement {
         </Text>
       ) : null}
       {workspaces.length === 0 ? (
-        <NoOpenWorkspaceState />
+        <NoOpenWorkspaceState onLeave={() => closeScreen(navigation)} />
       ) : (
         <ListSection title="Open workspaces" footer={LIST_FOOTER}>
           {shown.map((workspace) => (

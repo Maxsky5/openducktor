@@ -1,7 +1,9 @@
 import { Blocks, ChartSpline, Columns3, type LucideIcon, Workflow } from "lucide-react";
 import { type MouseEvent, type ReactElement, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
+import { hasTaskBoard } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { cn } from "@/lib/utils";
+import { useActiveWorkspace } from "@/state/app-state-provider";
 import { useShortcutTitle } from "@/features/shortcuts/shortcut-controls";
 import { WORKFLOWS_ROUTE } from "@/features/workflows/workflow-routes";
 import { AGENT_ASSETS_PATH, agentAssetsPageLoader, USAGE_PATH, usagePageLoader } from "@/pages";
@@ -125,12 +127,17 @@ function SidebarPageLinks({
   );
 }
 
-/** The Kanban link. Sessions have their own list, so the sidebar keeps no page links for them. */
+/**
+ * The Kanban link of a workspace with a task board. Sessions have their own list, so the sidebar
+ * keeps no page links for them.
+ */
 export function SidebarNavigation({
   compact = false,
   onBeforeNavigate,
-}: SidebarNavigationProps): ReactElement {
+}: SidebarNavigationProps): ReactElement | null {
+  const workspace = useActiveWorkspace();
   const kanbanTitle = useShortcutTitle("kanban", "Kanban");
+  if (workspace && !hasTaskBoard(workspace)) return null;
   return (
     <SidebarPageLinks
       label="Pages"

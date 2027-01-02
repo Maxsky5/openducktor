@@ -18,7 +18,12 @@ import {
   projectWorkspaceSessionChatState,
 } from "@openducktor/frontend-core/workspace-sessions/chat/workspace-session-chat-state";
 import { useSessionPromptInput } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-session-prompt-input";
-import type { ChatSettings, ReusablePrompt, WorkspaceSession } from "@openducktor/contracts";
+import {
+  type ChatSettings,
+  type ReusablePrompt,
+  type WorkspaceSession,
+  workspaceSessionReadDirectory,
+} from "@openducktor/contracts";
 import type { AgentUserMessagePart } from "@openducktor/core";
 import { type ReactElement, useMemo, useRef } from "react";
 import { useStartedSessionNextModel } from "@openducktor/frontend-core/sessions/startup/use-chat-start";
@@ -47,7 +52,8 @@ import { useSessionRuntimeData } from "@openducktor/frontend-core/sessions/agent
 import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import type { ActiveWorkspace } from "@/types/state-slices";
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { useWorkspaceAccess } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { readableCheckout } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import {
   useWorkspaceConflictChatActions,
   type WorkspaceConflictChatActions,
@@ -129,7 +135,8 @@ function useWorkspaceSessionChatSurface({
   decorateOutgoingParts,
 }: WorkspaceSessionChatProps) {
   const { record, handoff } = useWorkspaceChatHandoff(workspace, savedRecord);
-  const checkout = useWorkspaceCheckout(workspace, record.runnerId);
+  const access = useWorkspaceAccess(workspace, record.runnerId);
+  const checkout = readableCheckout(access);
   const pullRequestSource = useMemo(
     () =>
       checkout && {
@@ -166,7 +173,7 @@ function useWorkspaceSessionChatSurface({
     canPrepare,
     isActive,
   );
-  const { isStarting, isStartupPending, pendingFirstMessage } = actions;
+  const { isStarting, awaitsReopen, isStartupPending, pendingFirstMessage } = actions;
   const recordsError = readModel.workspaceSessionRecordsError;
   const fault = readModel.getSessionFault(identity);
   const chatState = useMemo(
@@ -193,7 +200,7 @@ function useWorkspaceSessionChatSurface({
   const runtimeData = useSessionRuntimeData({
     workspaceId: workspace.workspaceId,
     selectedSession:
-      identity && !isStarting
+      identity && !isStarting && !awaitsReopen
         ? {
             identity,
             runtimeProfileId: record.runtimeProfileId,
@@ -226,11 +233,11 @@ function useWorkspaceSessionChatSurface({
   });
   const { catalog: modelCatalog, error: catalogError } = modelTarget;
   useSelectedSessionHistoryLoad({
-    session: activeSession,
+    session: awaitsReopen ? null : activeSession,
     runtimeReadinessState: runtimeReadiness.state,
   });
   const contextError = useSelectedSessionContextLoad({
-    session: isStarting ? null : activeSession,
+    session: isStarting || awaitsReopen ? null : activeSession,
     runtimeReadinessState: runtimeReadiness.state,
   });
   const picker = useWorkspaceSessionModelPicker(workspace.workspaceId, modelTarget);
@@ -243,11 +250,11 @@ function useWorkspaceSessionChatSurface({
     [runtime.allRuntimeDefinitions, record.runtimeKind],
   );
   const promptInput = useSessionPromptInput({
-    checkout,
+    checkout: access,
     enabled: isActive,
     runtimeKind: record.runtimeKind,
     runtimeProfileId: record.runtimeProfileId,
-    workingDirectory: record.executionTarget.workingDirectory,
+    workingDirectory: workspaceSessionReadDirectory(record),
     identity,
     runtimeReadinessState: runtimeReadiness.state,
     reusablePrompts,
@@ -339,7 +346,7 @@ function useWorkspaceSessionChatSurface({
   const { messageDelivery, handoffModelPicker, pendingSendContext } =
     useWorkspaceSessionChatDelivery({
       workspace,
-      checkout,
+      checkout: access,
       record,
       modelPicker: picker.modelPicker,
       handoff,

@@ -5,7 +5,8 @@ import {
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
   type ReusablePrompt,
 } from "@openducktor/contracts";
-import type { AgentSlashCommand, LoadAgentRuntimeCatalogInput } from "@openducktor/core";
+import type { AgentSlashCommand } from "@openducktor/core";
+import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import { IsolatedRuntimeQueryWrapper } from "../../../test-support/isolated-runtime-query-wrapper";
 import { createHookHarness } from "../../../test-support/react-hook-harness";
 import { enableReactActEnvironment } from "../../../test-support/react-act-environment";
@@ -299,7 +300,7 @@ describe("useChatComposerSlashCommands", () => {
       hints: [],
     };
     let attempts = 0;
-    const loadRuntimeCatalog = mock(async (_input: LoadAgentRuntimeCatalogInput) => {
+    const loadRuntimeCatalog = mock(async (_input: RuntimeCatalogRef) => {
       attempts += 1;
       return attempts === 1
         ? { slashCommands: { status: "failed" as const, message: "Slash command list offline." } }

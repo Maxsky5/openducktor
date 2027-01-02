@@ -7,6 +7,7 @@ import type {
   AgentSessionGoalCommand,
   AgentSessionMcpLaunchPlan,
   AgentWorkStartOptions,
+  ResumeAgentSessionInput,
   WithRuntimeSessionScope,
 } from "@openducktor/core";
 import type {
@@ -279,6 +280,8 @@ export type AgentSessionMcpStartOptions = {
   readonly mcpPlan?: AgentSessionMcpLaunchPlan | undefined;
 };
 
+export type AgentSessionResumeOptions = Pick<ResumeAgentSessionInput, "hasNoMessages">;
+
 export type AgentSessionControlLaunchSummary = AgentSessionControlSummary & {
   readonly mcpNotices?: ReadonlyArray<SessionMcpNotice> | undefined;
 };
@@ -294,6 +297,7 @@ export type AgentSessionControlAdapterPort = {
   ) => Effect.Effect<AgentSessionControlLaunchSummary, HostError>;
   readonly resumeSession: (
     input: WithRuntimeSessionScope<AgentSessionControlResumeInput> &
+      AgentSessionResumeOptions &
       AgentWorkStartOptions &
       AgentSessionMcpStartOptions,
   ) => Effect.Effect<AgentSessionControlLaunchSummary, HostError>;

@@ -131,7 +131,7 @@ export function createSubagentActivations(deps: {
         scope,
         Boolean(role?.readOnly || saved?.rolePolicy.readOnly),
       );
-      const binding = inheritedPolicy(role, target, saved);
+      const binding = inheritedPolicy(scope, role, target, saved);
       return {
         scope: scope.subagent ? { ...scope, subagent: { ...scope.subagent, binding } } : scope,
         binding,
@@ -210,7 +210,7 @@ export function createSubagentActivations(deps: {
         sessionScope,
         Boolean(role?.readOnly || parent?.rolePolicy.readOnly || current?.rolePolicy.readOnly),
       );
-      const binding = inheritedPolicy(effectiveRole, target, parent, current);
+      const binding = inheritedPolicy(sessionScope, effectiveRole, target, parent, current);
       const scope = request
         ? { ...sessionScope, subagent: { subagentId: request.subagentId, binding } }
         : sessionScope;

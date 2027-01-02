@@ -8,7 +8,7 @@ import type { WorkspacePickerWorkspace } from "@/components/features/workspace-p
 import { WorkspaceTile } from "@/components/layout/workspace-tile";
 import { Button } from "@/components/ui/button";
 import type { RepositorySectionId, SettingsSectionId } from "./settings-modal-constants";
-import { REPOSITORY_SECTIONS, SETTINGS_SECTIONS } from "./settings-modal-constants";
+import { repositorySectionsOf, SETTINGS_SECTIONS } from "./settings-modal-constants";
 import { useShellPlatform } from "@/lib/shell-platform";
 import { SettingsPicker } from "./settings-picker";
 
@@ -132,7 +132,7 @@ export function RepositorySidebar({
     workspaces.length === 1 && workspaces[0]?.workspaceId === selectedWorkspaceId
       ? workspaces[0]
       : null;
-  const sections = REPOSITORY_SECTIONS.map(({ id, label }) => ({
+  const sections = repositorySectionsOf(selectedWorkspaceId).map(({ id, label }) => ({
     id,
     label,
     errorTitle:

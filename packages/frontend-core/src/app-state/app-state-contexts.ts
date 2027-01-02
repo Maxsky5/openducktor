@@ -26,6 +26,7 @@ import {
   use,
   useMemo,
 } from "react";
+import type { RuntimeCatalogRef } from "../queries/runtime-catalog";
 import type { ActiveWorkspace } from "../types/session-slices";
 import type { DocumentStateContextValue, TasksStateContextValue } from "../types/state-slices";
 
@@ -65,7 +66,7 @@ export type RuntimeDefinitionsContextValue = {
   runtimeSettingsError: string | null;
   hasRuntimeSettingsSnapshot: boolean;
   refreshRuntimeSettings: () => Promise<RuntimeSettings | void>;
-  loadRepoRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadRepoRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
   loadRepoRuntimeFileSearch: (
     runtimeRef: RuntimeWorkingDirectoryRef,
     query: string,

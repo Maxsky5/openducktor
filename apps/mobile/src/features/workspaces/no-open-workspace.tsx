@@ -1,26 +1,56 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
+import { useOffersNoProject } from "@openducktor/frontend-core/workspaces/use-no-project";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { useRouter } from "expo-router";
 import type { ReactElement, ReactNode } from "react";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
+import { useOpenNewChat } from "@/features/new-chat/use-open-workspace-chat";
 import { HostConnectionState, useHostUnavailable } from "@/host-session/host-connection-state";
 import { routes } from "@/navigation/routes";
 import { Button } from "@/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
+import { NO_PROJECT_ICON } from "./workspace-tile";
 
-export function NoOpenWorkspaceState(): ReactElement {
+/** A host without an open workspace. The user can set one up, or start a No project session. */
+export function NoOpenWorkspaceState({
+  onLeave,
+}: {
+  /** Closes the sheet that shows this state, before the new session opens. */
+  onLeave?: () => void;
+}): ReactElement {
   const router = useRouter();
+  const openNewChat = useOpenNewChat();
+  const offersNoProject = useOffersNoProject();
   return (
     <EmptyState
       icon="folder-open"
       title="No Open Workspace"
-      message="Open a Git folder or clone a repository."
+      message={
+        offersNoProject
+          ? "Open a Git folder, clone a repository, or continue without a project."
+          : "Open a Git folder or clone a repository."
+      }
       action={
-        <Button
-          label="Open Runners"
-          icon="server"
-          variant="tinted"
-          onPress={() => router.push(routes.runners())}
-        />
+        <>
+          <Button
+            label="Open Runners"
+            icon="server"
+            variant="tinted"
+            onPress={() => router.push(routes.runners())}
+          />
+          {offersNoProject ? (
+            <Button
+              label="Continue Without a Project"
+              icon={NO_PROJECT_ICON}
+              variant="outline"
+              accessibilityHint="Opens a new session."
+              onPress={() => {
+                onLeave?.();
+                openNewChat(UNUSED_NO_PROJECT_WORKSPACE.workspaceId);
+              }}
+            />
+          ) : null}
+        </>
       }
     />
   );

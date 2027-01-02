@@ -1,6 +1,6 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { useFocusEffect } from "expo-router/react-navigation";
-import { memo, type ReactElement, useCallback, useMemo } from "react";
+import { memo, type ReactElement, useCallback, useLayoutEffect, useMemo } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useKeyboardContext } from "react-native-keyboard-controller";
 import Animated, {
@@ -11,10 +11,12 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { StyleSheet } from "react-native-unistyles";
+import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { useCompactHeight } from "@/ui/window-metrics";
 import { CreateButton } from "./create-button";
 import { CreateFan } from "./create-fan";
+import { replacementOfHiddenTab } from "./hidden-tabs";
 import { NavigationRail } from "./navigation-rail";
 import {
   CRADLE_DEPTH,
@@ -65,9 +67,16 @@ const TabBarSurface = memo(function TabBarSurface({
 /**
  * The tabs: a bar on the bottom edge, or a rail on the left edge of a low window, such as a phone
  * in landscape, so the screens keep their height. The tabs layout sets the matching
- * `tabBarPosition`.
+ * `tabBarPosition`. When the selected workspace has no Tasks tab, Sessions takes its place in the
+ * same frame.
  */
 export function AppTabBar(props: BottomTabBarProps): ReactElement {
+  const { state, navigateToTab } = props;
+  const { selectedWorkspace } = useMobileWorkspaces();
+  const replacement = replacementOfHiddenTab(state, selectedWorkspace);
+  useLayoutEffect(() => {
+    if (replacement) navigateToTab(replacement);
+  }, [navigateToTab, replacement]);
   return useCompactHeight() ? <NavigationRail {...props} /> : <BottomTabBar {...props} />;
 }
 
@@ -75,7 +84,8 @@ export function AppTabBar(props: BottomTabBarProps): ReactElement {
  * The bottom bar: a full-width surface on the bottom edge, with Sessions and Tasks on the left,
  * Host and Settings on the right, and the create button in a cradle in the middle. The surface
  * goes under the Android navigation buttons. The create button opens New Task, New Session, and
- * Import on an arc over the screen. The bar hides while the keyboard of a tab shows.
+ * Import on an arc over the screen. No project has no Tasks tab, and its create button opens a new
+ * session. The bar hides while the keyboard of a tab shows.
  */
 function BottomTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
   const theme = useAppTheme();
@@ -103,7 +113,7 @@ function BottomTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabB
     },
   );
   const visibility = useAnimatedStyle(() => ({ display: hidden.get() ? "none" : "flex" }));
-  const { progress, open, menuMounted, close, toggle } = useCreateFan();
+  const { progress, open, menuMounted, createsSession, close, toggle } = useCreateFan();
 
   const pressTab = useTabPress({ state, emitter, navigateToTab }, { open, close });
 
@@ -139,6 +149,7 @@ function BottomTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabB
         <View pointerEvents="box-none" style={styles.createAnchor}>
           <CreateButton
             open={open}
+            createsSession={createsSession}
             progress={progress}
             hitSlop={CREATE_HIT_SLOP}
             onPress={toggle}

@@ -130,7 +130,8 @@ const sessionMcpResolveFields = {
   workspaceId: workspaceIdSchema,
   runtimeKind: runtimeKindSchema,
   runtimeProfileId: runtimeProfileIdSchema.optional(),
-  sessionDirectory: z.string().min(1),
+  /** Null for a No project session that did not start, because its folder can be missing. */
+  sessionDirectory: z.string().min(1).nullable(),
   overrides: sessionMcpServerOverridesSchema.optional(),
 };
 

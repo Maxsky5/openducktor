@@ -20,6 +20,7 @@ import { TaskExecutionFileExplorerPanel } from "./task-execution-file-explorer-p
 import { WorkspaceSessionGitTools } from "./workspace-session-git-tools";
 import type { SessionFileContext } from "@/features/file-tabs/session-file-tabs-context";
 import type { SessionWorkFolder } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 type WorkspaceSessionToolsProps = {
@@ -98,7 +99,7 @@ export function useWorkspaceSessionTools({
   const control = useSessionComparisonControl({
     checkout,
     target,
-    editable: isPanelVisible && !isTargetReadOnly,
+    editable: isPanelVisible && !isTargetReadOnly && hasRepository(checkout),
     allowUpstream,
     applyTarget,
     helpText: "This choice applies only to this session. The session saves it.",

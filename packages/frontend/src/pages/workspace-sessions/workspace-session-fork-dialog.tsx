@@ -9,6 +9,8 @@ import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/
 import { compactSessionMcpOverrides } from "@openducktor/frontend-core/session-mcp/session-mcp-overrides";
 import { SessionMcpAccordionField } from "@/components/features/agents/session-mcp/session-mcp-accordion-field";
 import {
+  canForkToNewWorktree,
+  forkDescription,
   FORK_CHAT_TEXT,
   forkSourceFolder,
   initialForkWorktree,
@@ -36,7 +38,7 @@ import { forkWorkspaceSession } from "@openducktor/frontend-core/sessions/sessio
 import { useAgentSessionsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { ActiveWorkspace } from "@/types/state-slices";
-import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { workspaceAccessRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { workspaceSessionValidationError } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-worktree-rules";
 import { NewWorktreeBranchFields, WorktreeNameField } from "./workspace-session-worktree-inputs";
 import { WorkspaceSessionWorkLocationField } from "./workspace-session-work-location-field";
@@ -147,6 +149,7 @@ export function WorkspaceSessionForkDialog({
   const [startupAttemptId, setStartupAttemptId] = useState<string | null>(null);
   const startup = useStartupDialogAttempt(startupAttemptId);
   const { attempt } = startup;
+  const description = forkDescription(record);
   const showingProgress = startupShowsProgress(attempt);
   const observeHandoff = useWorkspaceForkHandoff({
     workspace,
@@ -210,9 +213,7 @@ export function WorkspaceSessionForkDialog({
       onClose={close}
       onCloseAutoFocus={onCloseAutoFocus}
       title={FORK_CHAT_TEXT.title}
-      description={
-        showingProgress ? "See progress as the session starts." : FORK_CHAT_TEXT.description
-      }
+      description={showingProgress ? "See progress as the session starts." : description}
     >
       {startupAttemptId && showingProgress ? (
         <StartupDialogProgress
@@ -247,7 +248,7 @@ export function WorkspaceSessionForkDialog({
               />
               {supportsSessionMcp ? (
                 <SessionMcpAccordionField
-                  workspace={workspaceCheckoutRef(workspace, record.runnerId)}
+                  workspace={workspaceAccessRef(workspace, record.runnerId)}
                   runtimeKind={record.runtimeKind}
                   runtimeProfileId={record.runtimeProfileId}
                   target={mcpTarget}
@@ -297,26 +298,28 @@ function ForkLocationFields({
   const { name: folderName, directory } = forkSourceFolder(record);
   return (
     <>
-      <WorkspaceSessionWorkLocationField
-        value={destination}
-        onValueChange={onDestinationChange}
-        disabled={disabled}
-        ariaLabel={FORK_CHAT_TEXT.locationLabel}
-        options={[
-          {
-            value: "same_folder",
-            label: FORK_CHAT_TEXT.sameFolder,
-            description: FORK_CHAT_TEXT.sameFolderDescription,
-            icon: Folder,
-          },
-          {
-            value: "new_worktree",
-            label: FORK_CHAT_TEXT.newWorktree,
-            description: FORK_CHAT_TEXT.newWorktreeDescription,
-            icon: GitBranch,
-          },
-        ]}
-      />
+      {canForkToNewWorktree(record) && (
+        <WorkspaceSessionWorkLocationField
+          value={destination}
+          onValueChange={onDestinationChange}
+          disabled={disabled}
+          ariaLabel={FORK_CHAT_TEXT.locationLabel}
+          options={[
+            {
+              value: "same_folder",
+              label: FORK_CHAT_TEXT.sameFolder,
+              description: FORK_CHAT_TEXT.sameFolderDescription,
+              icon: Folder,
+            },
+            {
+              value: "new_worktree",
+              label: FORK_CHAT_TEXT.newWorktree,
+              description: FORK_CHAT_TEXT.newWorktreeDescription,
+              icon: GitBranch,
+            },
+          ]}
+        />
+      )}
       <div className="min-w-0 rounded-md border border-border bg-muted/30 p-3">
         <p className="text-xs font-medium text-muted-foreground">{FORK_CHAT_TEXT.sourceFolder}</p>
         <div className="mt-1.5 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

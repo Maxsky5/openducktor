@@ -6,6 +6,7 @@ import { afterFactCommit } from "./session-fact-commit";
 import { acceptanceFact, type AcceptanceFact } from "./agent-session-turn-recorder";
 import { prepareSideChatAcceptance } from "./side-chat-acceptance";
 import {
+  SIDE_CHAT_TITLE,
   isAcceptedUserMessage,
   textAfterLeadingGoalCommand,
   type AgentSessionLiveEnvelope,
@@ -75,17 +76,13 @@ export function createSideChatDelivery(
       const title = shortenWorkspaceSessionTitle(text);
       if (!title) return;
       const ref = { workspaceId: row.workspaceId, id: row.id, action: "automatic" as const };
-      yield* store.setTitle({ ...ref, title, expectedTitle: "Side chat" });
+      yield* store.setTitle({ ...ref, title, expectedTitle: SIDE_CHAT_TITLE });
       const connection = yield* CurrentRunner;
       yield* afterFactCommit(
         Effect.sync(() =>
           deps.runBackground(
             Effect.gen(function* () {
-              const outcome = yield* generateChatTitle(
-                deps.naming,
-                row.workspaceId,
-                Effect.succeed(text),
-              );
+              const outcome = yield* generateChatTitle(deps.naming, target, Effect.succeed(text));
               if (outcome.status === "failed")
                 return yield* report(
                   target,

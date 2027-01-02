@@ -1,6 +1,6 @@
 import {
   ODT_MCP_SERVER_MODE_ENV,
-  ODT_MCP_TOOL_NAMES,
+  odtToolNamesForRepositoryScope,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeKind,
 } from "@openducktor/contracts";
@@ -89,6 +89,6 @@ export const buildOpenDucktorMcpBridgeEnvironment = (
     ODT_HOST_URL: requireBridgeValue(bridge.hostUrl, "hostUrl", runtimeKind),
     ODT_HOST_TOKEN: requireBridgeValue(bridge.hostToken, "hostToken", runtimeKind),
     ODT_FORBID_WORKSPACE_ID_INPUT: "true",
-    ODT_ALLOWED_TOOLS: ODT_MCP_TOOL_NAMES.join(","),
+    ODT_ALLOWED_TOOLS: odtToolNamesForRepositoryScope(bridge).join(","),
     ODT_RUNTIME_KIND: runtimeKind,
   }) satisfies OpenDucktorMcpBridgeEnvironment;

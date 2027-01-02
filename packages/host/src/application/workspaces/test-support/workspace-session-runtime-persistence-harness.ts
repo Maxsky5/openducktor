@@ -1,3 +1,5 @@
+import type { WorkspaceSettingsService } from "../workspace-settings-model";
+import type { SessionFoldersPort } from "../../../ports/session-folders-port";
 import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import {
   mergeActionSettingsConfig,
@@ -37,10 +39,11 @@ import type {
 import { randomUUID } from "node:crypto";
 import type { RuntimeRegistryPort } from "../../../ports/runtime-registry-port";
 import { assertAgentWorkStartCurrent } from "@openducktor/core";
-import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
+import { isNoProjectWorkspace, RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
 import { Effect } from "effect";
 import type { SqliteTaskStoreTestHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
+import { createMachinePaths } from "../../../adapters/filesystem/machine-paths-adapter";
 import { createSqliteWorkspaceSessionStore } from "../../../adapters/sqlite/sqlite-workspace-session-store";
 import {
   type HostError,
@@ -75,7 +78,10 @@ type LaunchDependencies = Parameters<typeof createWorkspaceSessionLaunchService>
 /** The ports that a test replaces. The runner ports also use the machine ports and the paths. */
 type WorkspaceServiceOverrides = Partial<
   Pick<Parameters<typeof createTestRunnerPorts>[0], "paths"> &
-    Pick<WorkspaceSessionServiceDependencies, "checkoutSettings" | "live" | "store"> &
+    Pick<
+      WorkspaceSessionServiceDependencies,
+      "checkoutSettings" | "live" | "sessionMcp" | "store"
+    > &
     Pick<RuntimeRegistryPort, "requireReady"> & {
       git: ReturnType<typeof createGitPortTestDouble>;
       filesystem: ReturnType<typeof createFilesystemPortTestDouble>;
@@ -113,31 +119,38 @@ export const createPersistenceHarness = async (
   },
   runtimeProfileId: string = runtimeKind,
 ) => {
+  const { workspaceId } = database;
   const ref: AgentSessionLiveRef = {
     runnerId: TEST_RUNNER_ID,
-    workspaceId: "fairnest",
+    workspaceId,
     runtimeKind,
     externalSessionId: runtimeKind === "claude" ? randomUUID() : "native",
     workingDirectory: `${database.repoPath}/session-worktree`,
   };
   const storeRef = {
-    workspaceId: "fairnest",
+    workspaceId,
     sessionId: "session-1",
-    ownershipScope: workspaceSessionOwnership({ workspaceId: "fairnest" }),
+    ownershipScope: workspaceSessionOwnership({ workspaceId }),
   };
-  const catalog = workspaceCheckoutCatalog("fairnest", database.repoPath);
+  const catalog = workspaceCheckoutCatalog(workspaceId, database.repoPath);
   const record: WorkspaceSession = {
     id: "session-1",
     runnerId: TEST_RUNNER_ID,
     runtimeKind,
     runtimeProfileId,
     externalSessionId: draft ? null : ref.externalSessionId,
-    executionTarget: {
-      kind: "local_worktree",
-      workingDirectory: ref.workingDirectory,
-      branchName: "feature/session",
-      worktreeState: "present",
-    },
+    executionTarget: isNoProjectWorkspace(workspaceId)
+      ? {
+          kind: "session_folder",
+          workingDirectory: ref.workingDirectory,
+          folderState: "present",
+        }
+      : {
+          kind: "local_worktree",
+          workingDirectory: ref.workingDirectory,
+          branchName: "feature/session",
+          worktreeState: "present",
+        },
     roleSnapshot,
     selectedModel: {
       runtimeKind,
@@ -198,6 +211,7 @@ export const createPersistenceHarness = async (
     beforeTitleSave: Effect.void,
     onGateRequest: () => {},
     active: false,
+    createsNoProject: false,
   };
   const renameFailures: string[] = [];
   const failure = (message: string) =>
@@ -279,7 +293,8 @@ export const createPersistenceHarness = async (
     },
     readOpenWorkspace: () => Effect.succeed(database.scope),
     settings: savedRepoSettingsReads(() => config),
-    checkoutReads: createTestRunnerPorts({ git }).checkoutReads,
+    checkoutReads: createTestRunnerPorts({ git, paths: createMachinePaths(database.configDir) })
+      .checkoutReads,
     publishUpdated: (workspaceId, session) =>
       Effect.suspend(() =>
         state.failPublish
@@ -357,11 +372,12 @@ export const createPersistenceHarness = async (
             Effect.sync(() => {
               nativeAttached = true;
               starts.push(input);
+              ref.workingDirectory = input.workingDirectory;
               return {
                 runnerId: input.runnerId,
                 runtimeKind,
                 externalSessionId: ref.externalSessionId,
-                workingDirectory: ref.workingDirectory,
+                workingDirectory: input.workingDirectory,
                 startedAt: "2026-09-07T10:00:00Z",
                 status: "idle" as const,
               };
@@ -476,13 +492,13 @@ export const createPersistenceHarness = async (
           ),
         ),
     );
-  const sessionScope = { kind: "repository" as const, workspaceId: "fairnest" };
+  const sessionScope = { kind: "repository" as const, workspaceId };
   const updateModel = (model: AgentSessionControlUpdateModelInput["model"]) =>
     commands.updateSessionModel({ ...ref, sessionScope, model });
   const resume = () => commands.resumeSession({ resumeMode: "reattach", ...ref, sessionScope });
   const get = () => Effect.runPromise(store.get(storeRef));
   const config = repoConfigFixture({
-    workspaceId: "fairnest",
+    workspaceId,
     workspaceName: "Fairnest",
     checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
   });
@@ -507,6 +523,8 @@ export const createPersistenceHarness = async (
   }: WorkspaceServiceOverrides = {}): WorkspaceSessionServiceDependencies & {
     runnerId: string;
     runtime: Pick<RuntimeRegistryPort, "status">;
+    settings: Pick<WorkspaceSettingsService, "ensureNoProjectWorkspace">;
+    sessionFolders: SessionFoldersPort;
   } => {
     const machine = {
       git: overrides.git ?? git,
@@ -523,6 +541,7 @@ export const createPersistenceHarness = async (
       checkoutReads: runner.checkoutReads,
       worktreeStart: runner.worktreeStart,
       sessionWorktrees: runner.sessionWorktrees,
+      sessionFolders: runner.sessionFolders,
       ownerPaths: runner.taskCleanup,
       runnerId: TEST_RUNNER_ID,
       sessionMcp: passthroughSessionMcpService(),
@@ -550,6 +569,11 @@ export const createPersistenceHarness = async (
         ...savedRepoSettingsReads(config),
         getWorkspaceCatalog: () => Effect.succeed(catalog),
         listCustomAgentRoles: () => Effect.succeed([]),
+        ensureNoProjectWorkspace: () =>
+          Effect.sync(() => {
+            state.createsNoProject = true;
+            return { created: false };
+          }),
       },
       runtime: {
         requireReady,

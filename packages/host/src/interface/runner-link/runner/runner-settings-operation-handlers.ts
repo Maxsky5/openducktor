@@ -6,8 +6,10 @@ import type { RUNNER_SETTINGS_OPERATIONS } from "@openducktor/contracts/runner-l
 import { Effect } from "effect";
 import type { ServerRunnerSettingsPort } from "../../../application/workspaces/runner-settings-commit";
 import type { OperationHandlers } from "../runner-link-operations";
+import type { MachineSessionFoldersPort } from "../../../ports/session-folders-port";
 import type { RunnerSettingsPort } from "../../../ports/runner-settings-port";
 import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
+import { requireCheckoutsOutsideSessionFolders } from "../../../application/runner-steps/worktrees/checkout-session-folders";
 import { reportedCheckouts } from "../../../application/runner-steps/worktrees/worktree-locations";
 import type { UsageIndexPort } from "../../../ports/usage-index-port";
 import type { NodeRunnerSessionAutomation } from "./session-automation-operation-handlers";
@@ -20,6 +22,7 @@ export const createRunnerSettingsOperationHandlers = ({
   runnerSettings,
   commit,
   worktreeBases,
+  sessionFolders,
   usageIndex,
   autoResume,
   composerPredictions,
@@ -29,6 +32,7 @@ export const createRunnerSettingsOperationHandlers = ({
   commit: Pick<ServerRunnerSettingsPort, "commitReviewed">;
   /** The worktree bases of the runner, which the read reports with each checkout. */
   worktreeBases: Pick<WorktreeBasesPort, "managedBase">;
+  sessionFolders: Pick<MachineSessionFoldersPort, "findInside">;
   usageIndex: Pick<UsageIndexPort, "setEnabledRuntimes">;
   autoResume: Pick<NodeRunnerSessionAutomation["autoResume"], "setEnabled">;
   composerPredictions: Pick<NodeRunnerSessionAutomation["composerPredictions"], "setEnabled">;
@@ -47,7 +51,10 @@ export const createRunnerSettingsOperationHandlers = ({
         })),
       })),
     ),
-  "runnerSettings.commitReviewed": (input) => commit.commitReviewed(input),
+  "runnerSettings.commitReviewed": (input) =>
+    requireCheckoutsOutsideSessionFolders({ sessionFolders, worktreeBases }, input.checkouts).pipe(
+      Effect.andThen(commit.commitReviewed(input)),
+    ),
   "runnerSettings.apply": ({ autoResumeAfterUsageLimits, composerPredictions: predictions }) =>
     Effect.gen(function* () {
       // The runner keeps the runtime machine settings, so it reads the enabled runtimes itself.

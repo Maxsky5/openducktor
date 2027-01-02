@@ -26,6 +26,10 @@ import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/se
 import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { runnerUnavailable } from "@openducktor/frontend-core/connection/runner-selection";
 import { SettingsMachine } from "./settings-machine";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
+import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
+import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
+import type { RepositorySectionId } from "./settings-modal-constants";
 import { SettingsModalContent } from "./settings-modal-content";
 import { EMPTY_PROMPT_VALIDATION_STATE } from "./settings-modal-controller.types";
 import {
@@ -78,6 +82,7 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   requiredWorkspaceSelectionUnresolved: false,
   requiredWorkspaceId: null,
   selectedWorkspace: null,
+  selectedAccess: null,
   selectedCheckout: null,
   selectedRepoBranches: [],
   isLoadingSelectedRepoBranches: false,
@@ -299,6 +304,61 @@ describe("settings modal content", () => {
     expect(configurationHtml).not.toContain("Actions are repository commands");
     expect(configurationHtml).not.toContain("Before worktree removal script");
     expect(configurationHtml).not.toContain("Files copied to worktrees");
+  });
+
+  test("No project shows only the settings that need no repository", () => {
+    const noProject = { ...UNUSED_NO_PROJECT_WORKSPACE, isActive: true };
+    const { workspaceId } = noProject;
+    const snapshot = createSettingsSnapshotFixture();
+    snapshot.workspaces[workspaceId] = {
+      ...createRepoSettingsConfigFixture(workspaceId, "/unused"),
+      workspaceName: noProject.workspaceName,
+      checkouts: [],
+    };
+    const controller = {
+      ...createMockController(snapshot),
+      workspaces: [noProject],
+      workspaceIds: [workspaceId],
+      selectedWorkspaceId: workspaceId,
+      selectedWorkspace: noProject,
+      selectedRepoConfig: snapshot.workspaces[workspaceId],
+    };
+    const connection = createTestClientConnection();
+    connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
+    const textOf = (repositorySection: RepositorySectionId) =>
+      renderToStaticMarkup(
+        createElement(
+          QueryProvider,
+          { connection },
+          createElement(SettingsModalContent, {
+            ...contentProps,
+            section: "repositories",
+            repositorySection,
+            controller,
+          }),
+        ),
+      );
+
+    const configuration = textOf("configuration");
+    expect(configuration).toContain(`value="${workspaceId}"`);
+    for (const absent of ["Tile letters", "Branch prefix", ">Git<", 'id="repo-workspace-name"'])
+      expect(configuration).not.toContain(absent);
+    // The Git section does not exist here, also after a switch from a repository that showed it.
+    expect(textOf("git")).toBe(configuration);
+
+    const scripts = textOf("scripts");
+    expect(scripts).toContain("Add action");
+    expect(scripts).toContain("Environment variables");
+    expect(scripts).not.toContain("orktree");
+
+    const agents = textOf("agents");
+    expect(agents).toContain("Naming model");
+    expect(agents).not.toContain("Agent defaults by role");
+
+    const prompts = textOf("prompts");
+    expect(prompts).toContain("Workspace session title");
+    for (const absent of ["Branch name", "Agent roles", "Spec, Plan, Build"])
+      expect(prompts).not.toContain(absent);
   });
 
   test("does not show saved provider health for an unsaved repository", () => {

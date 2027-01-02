@@ -1,3 +1,4 @@
+import { useSessionListWorkspaces } from "@openducktor/frontend-core/workspaces/use-no-project";
 import { useWatchSessionBlockers } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import {
   type SessionGrouping,
@@ -24,7 +25,7 @@ import { isSessionsFirstLoadComplete, sessionsNeedsYouCount } from "./session-li
 export type SessionNavigation = SessionNavigationModelResult & {
   /** True after the first load (`isSessionsFirstLoadComplete`), for the whole connection. */
   loaded: boolean;
-  /** The number of workspaces that built the model. */
+  /** The number of open workspaces. The model can also have the drafts of an unused No project. */
   workspaceCount: number;
   /** The grouping of these rows. The switch can already show the next value. */
   listGrouping: SessionGrouping["grouping"];
@@ -50,9 +51,11 @@ export function SessionNavigationProvider({ children }: PropsWithChildren): Reac
   // The grouping switch shows a change at once. The model that it groups builds again with the
   // list, at background priority.
   const listGrouping = useDeferredValue(grouping.grouping);
-  const { model, retrySource, refresh } = useSessionNavigationModel(workspaces, listGrouping, {
-    deferTaskSessionResults: true,
-  });
+  const { model, retrySource, refresh } = useSessionNavigationModel(
+    useSessionListWorkspaces(workspaces),
+    listGrouping,
+    { deferTaskSessionResults: true },
+  );
   useWatchSessionBlockers(model);
   const loaded = useOpenedOnce(
     isSessionsFirstLoadComplete({ workspacesLoading, grouping, listGrouping, model }),

@@ -1,4 +1,5 @@
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { routes, type WorkOwnerParams } from "@/navigation/routes";
 import { buildTerminalRouteParams } from "@/navigation/terminal-route-params";
 import type { IconName } from "@/ui/icon";
@@ -24,17 +25,24 @@ export type WorkViewLinkSessionContext = {
 };
 
 /**
- * The work views of a session owner. Only tasks have Artifacts and CI Checks.
+ * The work views of a session owner. Only tasks have Artifacts and CI Checks, and No project has no
+ * Changes.
  */
 export const buildWorkViewLinks = (
   owner: WorkOwnerParams | null,
   sessionContext?: WorkViewLinkSessionContext,
 ): WorkViewLink[] => {
   if (!owner) return [];
-  const links: WorkViewLink[] = [
-    { key: "changes", label: "Changes", icon: "file-diff", route: routes.changes(owner) },
-    { key: "files", label: "Files", icon: "folder", route: routes.files(owner) },
-  ];
+  const links: WorkViewLink[] = [];
+  if (hasRepository(owner)) {
+    links.push({
+      key: "changes",
+      label: "Changes",
+      icon: "file-diff",
+      route: routes.changes(owner),
+    });
+  }
+  links.push({ key: "files", label: "Files", icon: "folder", route: routes.files(owner) });
   if ("taskId" in owner) {
     links.push(
       {

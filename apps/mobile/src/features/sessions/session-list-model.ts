@@ -93,7 +93,8 @@ export const sessionsScreenState = ({
   const empty = model.entryCount === 0;
   if (hostUnavailable && (workspaceCount === 0 || empty)) return "host_unavailable";
   if (!loaded || isSessionNavigationLoading(model)) return "loading";
-  if (workspaceCount === 0) return "no_workspace";
+  // A host without an open workspace can still have a draft of an unused No project.
+  if (workspaceCount === 0 && empty) return "no_workspace";
   return empty && model.issues.length === 0 ? "no_sessions" : "list";
 };
 

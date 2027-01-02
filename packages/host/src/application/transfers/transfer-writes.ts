@@ -4,7 +4,9 @@ import { normalizePathForComparison } from "../../domain/path-comparison";
 import { withRunner, type RunnerConnection } from "../../ports/runner-registry-port";
 
 import { toHostOperationError } from "../../effect/host-errors";
-import { invalid, settings } from "./transfer-review";
+import { invalid } from "./transfer-problem";
+import { sourceDirectoryOf } from "./transfer-place";
+import { settings } from "./transfer-worktree";
 import type { TransferDependencies } from "./transfer-dependencies";
 import type { Active } from "./transfer-admission";
 
@@ -33,10 +35,13 @@ export function createTransferWrites(services: TransferDependencies, running: Ma
           : review.family.ids.includes(scope.sessionId ?? ""))
       )
         return true;
-      const tree = review.review.worktree!;
-      if (!path || tree.source === "checkout" || tree.source === "shared") return false;
+      const { worktree, folder } = review.review;
+      const shared = folder
+        ? folder.activeSessions.length > 0
+        : worktree?.source === "checkout" || worktree?.source === "shared";
+      if (!path || shared) return false;
       const runner = review.ready.source;
-      const root = yield* canonical(runner, tree.sourceDirectory);
+      const root = yield* canonical(runner, sourceDirectoryOf(review.review));
       const candidate = yield* canonical(runner, path);
       return (
         candidate === root || candidate.startsWith(root + "/") || candidate.startsWith(root + "\\")

@@ -169,6 +169,13 @@
       "when": 1798852254322,
       "tag": "0023_model_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798887460514,
+      "tag": "0024_no_project_sessions",
+      "breakpoints": true
     }
   ]
 }

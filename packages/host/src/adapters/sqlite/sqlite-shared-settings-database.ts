@@ -1,3 +1,4 @@
+import { NO_PROJECT_WORKSPACE_ID } from "@openducktor/contracts";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { serverRepoConfigSchema } from "../../config/server-settings";
@@ -16,6 +17,7 @@ import {
   readHostGlobalConfig,
   readHostRepoConfig,
 } from "./sqlite-host-settings-store-reads";
+import { insertWorkspaceSession } from "./sqlite-workspace-session-record-changes";
 import { hostSettingsError, validateHostSettings } from "./sqlite-host-settings-store-validation";
 import type { SqliteHostDatabaseManager } from "./sqlite-task-repository-context";
 import { hostMetadata, type HostDatabaseSession } from "./sqlite-host-database-schema";
@@ -114,7 +116,7 @@ export const createSqliteSharedSettingsDatabase = (
           readHostSharedConfig(transaction, workspaceIds),
         ),
       ),
-    updateConfig: (change, workspaceIds, bind) =>
+    updateConfig: (change, workspaceIds, { binding, firstSession } = {}) =>
       withDatabase(
         (session) =>
           session.transaction(operation, (transaction) =>
@@ -131,16 +133,16 @@ export const createSqliteSharedSettingsDatabase = (
                 catch: settingsError,
               });
               const edits = yield* applyHostSharedConfigEdits(transaction, current, next);
-              if (bind) {
+              if (binding) {
                 const [owner] = yield* transaction.execute(
-                  (db) => db.select().from(runners).where(eq(runners.runnerId, bind.runnerId)),
+                  (db) => db.select().from(runners).where(eq(runners.runnerId, binding.runnerId)),
                   operation,
                 );
                 if (
                   !owner ||
                   owner.revokedAtMs !== null ||
-                  !next.workspaces[bind.workspaceId] ||
-                  next.workspaces[bind.workspaceId]?.removal
+                  !next.workspaces[binding.workspaceId] ||
+                  next.workspaces[binding.workspaceId]?.removal
                 )
                   return yield* new HostValidationError({
                     field: "runnerId",
@@ -148,12 +150,17 @@ export const createSqliteSharedSettingsDatabase = (
                       "Cannot attach this checkout. Check the workspace and runner registration.",
                   });
                 yield* transaction.execute(
-                  (db) => db.insert(workspaceRunners).values(bind).onConflictDoNothing(),
+                  (db) => db.insert(workspaceRunners).values(binding).onConflictDoNothing(),
                   operation,
                 );
               }
-              if (edits.membershipChanged || bind) yield* bumpCatalogRevision(transaction);
-              return { current, next, changed: edits.changed || !!bind };
+              if (firstSession)
+                yield* insertWorkspaceSession(transaction, {
+                  workspaceId: NO_PROJECT_WORKSPACE_ID,
+                  session: firstSession,
+                });
+              if (edits.membershipChanged || binding) yield* bumpCatalogRevision(transaction);
+              return { current, next, changed: edits.changed || !!binding };
             }),
           ),
         operation,

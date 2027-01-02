@@ -1,8 +1,10 @@
 import { noModelSettings } from "../../test-support/model-settings-test-doubles";
 import { createRepositoryFilesAdapter } from "../filesystem/repository-files-adapter";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
-import { withConfigCommit } from "../config/config-commit";
-import { settingsSnapshotSaveInputSchema } from "@openducktor/contracts";
+import { withTaskWorkflowSettings } from "../../application/workspaces/task-workflow-settings";
+import { withConfigCommit, withGlobalConfigCommit } from "../config/config-commit";
+import { createSqliteWorkspaceSessionStore } from "../sqlite/sqlite-workspace-session-store";
+import { NO_PROJECT_WORKSPACE_ID, settingsSnapshotSaveInputSchema } from "@openducktor/contracts";
 import { saveSettingsSnapshot } from "../../test-support/save-settings-snapshot";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
 import { createTestRunnerProfileSettings } from "../../test-support/runtime-profile-test-support";
@@ -28,6 +30,7 @@ import { createFilesystemAdapter } from "../filesystem/filesystem-adapter";
 import { createSettingsConfigAdapter } from "./settings-config-adapter";
 import { loadLegacySettingsConfig, readSettingsConfigFile } from "./settings-config-file";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { serviceOnTestRunner } from "../../test-support/test-runner";
 
@@ -66,6 +69,56 @@ const withTempConfig = async (run: (configPath: string) => Promise<void>): Promi
 };
 
 describe("settings config files", () => {
+  test("No project and its first session save together, and a refused session saves neither", async () => {
+    await withTempConfig(async (configPath) => {
+      const fixture = await createSharedSettingsFixture({ configPath });
+      try {
+        // The server wraps the settings in these layers, and each one must pass the session on.
+        const settingsConfig = withConfigCommit(
+          withTaskWorkflowSettings(
+            withGlobalConfigCommit(fixture.settingsConfig, () => Effect.void),
+            testWorkflowSettings(),
+          ),
+          () => Effect.void,
+        );
+        const service = settingsServiceOf(settingsConfig, fixture);
+        const run = Effect.runPromise;
+        const sessions = createSqliteWorkspaceSessionStore({
+          contextProvider: fixture.manager.withDatabase,
+          workspacesProvider: fixture.manager.readWorkspaces,
+        });
+        const names = async () =>
+          (await run(service.listWorkspaces())).map(({ workspaceId }) => workspaceId);
+        const before = await names();
+        const session = workspaceSessionRecord("first", {
+          externalSessionId: null,
+          executionTarget: {
+            kind: "session_folder",
+            workingDirectory: "/data/session-folders/first",
+            folderState: "present",
+          },
+        });
+        const refused = {
+          ...session,
+          executionTarget: { kind: "local_repo_root" as const, workingDirectory: "/repo" },
+        };
+        await expect(run(service.ensureNoProjectWorkspace(refused))).rejects.toThrow(
+          "session folder",
+        );
+        expect(await names()).toEqual(before);
+
+        expect(await run(service.ensureNoProjectWorkspace(session))).toEqual({ created: true });
+        expect(await names()).toEqual([...before, NO_PROJECT_WORKSPACE_ID]);
+        expect(await run(sessions.listIds({ workspaceId: NO_PROJECT_WORKSPACE_ID }))).toEqual([
+          "first",
+        ]);
+        expect(await run(service.ensureNoProjectWorkspace(session))).toEqual({ created: false });
+      } finally {
+        await fixture.cleanup();
+      }
+    });
+  });
+
   test("shortcut preferences survive host restart and unrelated settings saves without entering shared settings", async () => {
     await withTempConfig(async (configPath) => {
       const fixture = await createSharedSettingsFixture({ configPath });

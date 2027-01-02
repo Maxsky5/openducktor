@@ -31,8 +31,8 @@ import {
   type RuntimeReadinessSnapshot,
 } from "../lib/runtime-readiness";
 import {
-  readableCheckout,
-  type WorkspaceCheckoutRef,
+  readableWorkspace,
+  type WorkspaceAccessRef,
   type WorkspaceRunnerRef,
 } from "../workspaces/workspace-runner";
 import {
@@ -145,9 +145,9 @@ export function useWorkspaceModelCatalogs(checkout: WorkspaceRunnerRef | null) {
 
 type CatalogQueryScope = {
   /**
-   * The checkout of the workspace, a stable object such as `useWorkspaceCheckout` gives. Its
-   * repository folder is the default working directory. An offline runner gives no folder, so its
-   * last known models show.
+   * The workspace on its runner, a stable object such as `useWorkspaceAccess` gives. Its
+   * repository folder is the default working directory. No project has no default one. An offline
+   * runner reads nothing, so its last known models show.
    */
   checkout: WorkspaceRunnerRef | null;
   workingDirectory?: string | undefined;
@@ -176,20 +176,21 @@ export const PREVIEW_READINESS: RuntimeReadinessSnapshot = { state: "ready", mes
 
 /** The read of the models of a runtime profile for a checkout. */
 export const sourceQueryOptions = (
-  checkout: WorkspaceCheckoutRef,
+  checkout: WorkspaceAccessRef,
   target: RuntimeCatalogProfileTarget,
   source: LiveCatalogSource | PreviewCatalogSource,
-  workingDirectory = checkout.repoPath,
+  workingDirectory = checkout.repoPath ?? undefined,
 ) => {
-  const { runnerId } = checkout;
+  const { runnerId, repoPath } = checkout;
   const { runtimeKind, runtimeProfileId } = target;
   if (source.loadPreviewModels) {
+    if (repoPath === null) throw new Error("Select a repository to preview its models.");
     const executablePath =
       target.executablePath ?? source.agentRuntimes[runtimeKind].executablePath;
     return catalogQueryOptions(
       runtimeCatalogQueryKeys.preview(
         runnerId,
-        checkout.repoPath,
+        repoPath,
         runtimeKind,
         runtimeProfileId,
         executablePath,
@@ -197,7 +198,7 @@ export const sourceQueryOptions = (
       () => {
         const previewInput: AgentRuntimePreviewModelsInput = {
           runnerId,
-          repoPath: checkout.repoPath,
+          repoPath,
           runtimeKind,
         };
         if (runtimeProfileId !== runtimeKind) {
@@ -397,7 +398,7 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
     runtimeProfiles,
     enabledProfileIds,
   } = args;
-  const checkout = readableCheckout(runnerWorkspace);
+  const checkout = readableWorkspace(runnerWorkspace);
   const runtimeStatus = useOptionalHostRuntimeStatus(runnerWorkspace?.runnerId);
   const source = useMemo<LiveCatalogSource | PreviewCatalogSource>(() => {
     if (args.loadPreviewModels) {
@@ -474,11 +475,11 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
             sourceQueryOptions(checkout, target, source, workingDirectory),
           );
         };
-        // A worktree shares the models of this runner and profile. An offline runner has no folder.
+        // Each folder shares the models of this runner and profile. An offline runner has no folder.
         const models =
           !query.data?.models &&
           runnerWorkspace &&
-          (!checkout || (workingDirectory && workingDirectory !== checkout.repoPath)) &&
+          (!checkout?.repoPath || (workingDirectory && workingDirectory !== checkout.repoPath)) &&
           source.loadRuntimeCatalog
             ? runnerModelSurface(queryClient, { ...runnerWorkspace, ...target })
             : undefined;

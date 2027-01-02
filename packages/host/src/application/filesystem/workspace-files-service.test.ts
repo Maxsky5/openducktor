@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { posix } from "node:path";
 import { describe, expect, test } from "bun:test";
@@ -8,6 +9,10 @@ import { HostOperationError } from "../../effect/host-errors";
 import type { FilesystemPort, FilesystemStats } from "../../ports/filesystem-port";
 import type { GitChangedFile, GitFileListEntry, GitFileStatus } from "../../ports/git-port";
 import { createWorkspaceFilesService } from "./workspace-files-service";
+
+const createFilesService = (...ports: [FilesystemPort, WorkspaceFilesGit]) =>
+  createWorkspaceFilesService(...ports, createSessionFoldersTestDouble());
+type WorkspaceFilesGit = Parameters<typeof createWorkspaceFilesService>[1];
 
 const readInput = (relativePath: string) => ({
   runnerId: TEST_RUNNER_ID,
@@ -142,7 +147,7 @@ const readTree = (
   input: { rootPath: string; targetBranch?: string } = { rootPath: "/repo" },
 ) =>
   fullTree(
-    createWorkspaceFilesService(
+    createFilesService(
       createFakeFilesystem({ stats: { [input.rootPath]: { isDirectory: true } } }),
       createFakeGitPort(git),
     ),
@@ -154,7 +159,7 @@ const encoder = new TextEncoder();
 describe("createWorkspaceFilesService", () => {
   test("lists git-tracked files, parent directories, and compatible git status", async () => {
     const statOptions: Array<{ followSymbolicLinks: boolean; path: string }> = [];
-    const service = createWorkspaceFilesService(
+    const service = createFilesService(
       createFakeFilesystem({
         statOptions,
         stats: {
@@ -356,7 +361,7 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("preserves significant whitespace in relative file paths", async () => {
-    const service = createWorkspaceFilesService(
+    const service = createFilesService(
       createFakeFilesystem({
         stats: {
           "/repo": { isDirectory: true },
@@ -381,7 +386,7 @@ describe("createWorkspaceFilesService", () => {
   test("bounds the actual file read when the file grows after stat", async () => {
     const readLimits: number[] = [];
     const grownContents = new Uint8Array(1024 * 1024 + 1).fill(0x61);
-    const service = createWorkspaceFilesService(
+    const service = createFilesService(
       createFakeFilesystem({
         readLimits,
         stats: {
@@ -406,7 +411,7 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("rejects file paths outside the selected root", async () => {
-    const service = createWorkspaceFilesService(
+    const service = createFilesService(
       createFakeFilesystem({
         canonical: {
           "/repo/../secret.txt": "/secret.txt",
@@ -426,7 +431,7 @@ describe("createWorkspaceFilesService", () => {
   test.each([".env", "secrets"])(
     "previews and downloads an ignored file via %s without adding it to the tree",
     async (relativePath) => {
-      const service = createWorkspaceFilesService(
+      const service = createFilesService(
         createFakeFilesystem({
           canonical: { "/repo/secrets": "/repo/.env" },
           stats: {
@@ -454,7 +459,7 @@ describe("createWorkspaceFilesService", () => {
   );
 
   test("rejects previews and downloads when a symlink points outside the workspace", async () => {
-    const service = createWorkspaceFilesService(
+    const service = createFilesService(
       createFakeFilesystem({
         canonical: {
           "/repo/config-link": "/outside/config.txt",
@@ -476,7 +481,7 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("requires a checkout for workspace file actions without a scope", async () => {
-    const service = createWorkspaceFilesService(
+    const service = createFilesService(
       createFakeFilesystem({
         stats: {
           "/repo": { isDirectory: true },
@@ -495,7 +500,7 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("accepts contained files whose names begin with two dots", async () => {
-    const service = createWorkspaceFilesService(
+    const service = createFilesService(
       createFakeFilesystem({
         stats: {
           "/repo": { isDirectory: true },
@@ -512,7 +517,7 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("rejects canonical files that resolve to an absolute UNC path", async () => {
-    const service = createWorkspaceFilesService(
+    const service = createFilesService(
       createFakeFilesystem({
         canonical: {
           "/repo/link.txt": "\\\\server\\share\\secret.txt",

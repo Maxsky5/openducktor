@@ -1,3 +1,5 @@
+import type { FilesystemPort } from "../../ports/filesystem-port";
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -22,6 +24,10 @@ import {
 } from "../../test-support/git-repository-fixture";
 import { resolveGitWorkingDirectory } from "../runner-steps/git/checkout-reads";
 import { createWorkspaceFilesService } from "./workspace-files-service";
+
+const createFilesService = (...ports: [FilesystemPort, WorkspaceFilesGit]) =>
+  createWorkspaceFilesService(...ports, createSessionFoldersTestDouble());
+type WorkspaceFilesGit = Parameters<typeof createWorkspaceFilesService>[1];
 
 const liveRunner = createDefaultGitRunner(() => gitFixtureEnv, { command: gitFixtureCommand });
 const repositorySeed = path.join(tmpdir(), `odt-tree-seed-${randomUUID()}`);
@@ -97,7 +103,7 @@ describe("workspace tree refresh", () => {
             return yield* liveRunner(dir, args, options);
           }),
       });
-      const service = createWorkspaceFilesService(createFilesystemAdapter(), git);
+      const service = createFilesService(createFilesystemAdapter(), git);
       try {
         const readContext = { refreshId: "refresh" };
         await Effect.runPromise(
@@ -134,7 +140,7 @@ describe("workspace tree refresh", () => {
   test("an incremental refresh reads edits made after an earlier Git capture", async () => {
     await withRepository(async (root) => {
       const git = createGitCliAdapter({ runner: liveRunner });
-      const service = createWorkspaceFilesService(createFilesystemAdapter(), git);
+      const service = createFilesService(createFilesystemAdapter(), git);
       try {
         const common = { runnerId: TEST_RUNNER_ID, rootPath: root, targetBranch: "comparison" };
         const initial = await Effect.runPromise(
@@ -198,7 +204,7 @@ describe("workspace tree refresh", () => {
         operation: "git.execFile",
         message: "scoped inventory read failed",
       });
-      const service = createWorkspaceFilesService(
+      const service = createFilesService(
         createFilesystemAdapter(),
         createGitCliAdapter({
           runner: (dir, args, options) => {
@@ -360,7 +366,7 @@ describe("workspace tree refresh", () => {
   test("keeps rename endpoints correct across a selected subdirectory", async () => {
     await withRepository(async (root, command) => {
       const git = createGitCliAdapter({ runner: liveRunner });
-      const service = createWorkspaceFilesService(createFilesystemAdapter(), git);
+      const service = createFilesService(createFilesystemAdapter(), git);
       const selectedRoot = path.join(root, "src");
       const first = await refreshTree(service, selectedRoot, randomUUID(), {
         targetBranch: "comparison",
@@ -399,7 +405,7 @@ describe("workspace tree refresh", () => {
     let modified = false,
       projections = 0;
     const inventory = [{ path: "stable.txt", kind: "file" as const }];
-    const service = createWorkspaceFilesService(filesystem, {
+    const service = createFilesService(filesystem, {
       getCurrentBranch: () => Effect.succeed({ name: "main", detached: false }),
       readCheckout: () => Effect.succeed({ root, commonDirectory: `${root}/.git` }),
       listChangedFiles: () => Effect.succeed([]),
@@ -475,7 +481,7 @@ describe("workspace tree refresh", () => {
       await command(["branch", "other"]);
       const git = createGitCliAdapter({ runner: liveRunner });
       let switchDuringRead = false;
-      const service = createWorkspaceFilesService(createFilesystemAdapter(), {
+      const service = createFilesService(createFilesystemAdapter(), {
         ...git,
         getStatus: (dir, context) =>
           git
@@ -515,7 +521,7 @@ describe("workspace tree refresh", () => {
       let queuedStats = 0;
       const fs = createFilesystemAdapter();
       const git = createGitCliAdapter({ runner: liveRunner });
-      const service = createWorkspaceFilesService(
+      const service = createFilesService(
         {
           ...fs,
           stat: (target) =>
@@ -589,7 +595,7 @@ describe("workspace tree refresh", () => {
       await gitCommand(["checkout", "--detach", "HEAD"]);
       const canonicalRoot = await realpath(root);
       const git = createGitCliAdapter({ runner: liveRunner });
-      const service = createWorkspaceFilesService(createFilesystemAdapter(), git);
+      const service = createFilesService(createFilesystemAdapter(), git);
       try {
         const result = await refreshTree(service, canonicalRoot, randomUUID(), {
           targetBranch: "comparison",
@@ -612,7 +618,7 @@ function treeFixture(root: string) {
       return liveRunner(dir, args, options);
     },
   });
-  const service = createWorkspaceFilesService(createFilesystemAdapter(), git);
+  const service = createFilesService(createFilesystemAdapter(), git);
   let cursor: WorkspaceFileTreeCursor | undefined;
   const entries = new Map<string, WorkspaceFileTreeEntry>();
   const refresh = async (mode: "incremental" | "full" = "incremental") => {
@@ -626,7 +632,7 @@ function treeFixture(root: string) {
     return result;
   };
   const expectMatchesFullRead = async () => {
-    const oracle = createWorkspaceFilesService(createFilesystemAdapter(), git);
+    const oracle = createFilesService(createFilesystemAdapter(), git);
     const fresh = await refreshTree(oracle, root, randomUUID(), {
       targetBranch: "comparison",
     }).finally(() => Effect.runPromise(oracle.dispose()));

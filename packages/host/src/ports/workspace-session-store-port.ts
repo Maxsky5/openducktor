@@ -10,6 +10,7 @@ import type {
   WorkspaceSession,
   WorkspaceSessionActivity,
   WorkspaceSessionExecutionTarget,
+  WorkspaceSessionFolderTarget,
 } from "@openducktor/contracts";
 import type { RuntimeSessionOwner } from "@openducktor/contracts/runner-link";
 import type { Effect } from "effect";
@@ -104,9 +105,15 @@ export type WorkspaceSessionStorePort = {
       ownershipScope: RuntimeOwnershipScope;
     },
   ): Result;
+  /** Makes a session unstarted again. The caller released `externalSessionId`, which got no message. */
+  unbindRuntimeSession(input: WorkspaceSessionStoreRef & { externalSessionId: string }): Result;
   setExecutionTarget(
     input: WorkspaceSessionStoreRef & { executionTarget: WorkspaceSessionExecutionTarget },
   ): Result;
+  /** Saves the state of a session folder on each record that uses it, also on archived records. */
+  setSessionFolderState(
+    input: Omit<WorkspaceSessionFolderTarget, "kind"> & { runnerId: string },
+  ): Result<void>;
   rename(input: WorkspaceSessionStoreRef & { manualTitle: string | null }): Result;
   /**
    * Writes a manual title that an Operation already persisted. The value came from the

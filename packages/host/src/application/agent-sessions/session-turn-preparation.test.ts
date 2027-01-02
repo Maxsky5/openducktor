@@ -13,7 +13,7 @@ import {
   type AgentMessageTarget,
   type AgentSessionModelSelection,
 } from "@openducktor/contracts";
-import type { LoadAgentRuntimeCatalogInput } from "@openducktor/core";
+import type { AgentRuntimeQueryPort } from "../../ports/agent-runtime-query-port";
 import { emptyArtifactSummary } from "@openducktor/workflows/test-support";
 import { Effect } from "effect";
 import { createSessionTurnPreparation } from "./session-turn-preparation";
@@ -56,7 +56,7 @@ const catalog = agentModelCatalogSchema.parse({
 /** `brokenSharedFile` blocks every shared setting, as a broken trusted file does. */
 const setup = (brokenSharedFile = false, supportsSubagents = true) => {
   let currentCatalog = catalog;
-  const catalogReads: LoadAgentRuntimeCatalogInput[] = [];
+  const catalogReads: Parameters<AgentRuntimeQueryPort["loadRuntimeCatalog"]>[0][] = [];
   let description = "First task context";
   const settings = createDefaultGlobalConfig();
   const readGlobalConfig = mock(() => Effect.succeed(settings));

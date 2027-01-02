@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
   type ModelSettings,
+  NO_PROJECT_WORKSPACE_ID,
   type SettingsRepoConfig,
 } from "@openducktor/contracts";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -21,6 +22,7 @@ import {
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act } from "react";
 import { loadedCatalogResource } from "@/components/features/repository/model-defaults/repository-model-defaults.test-support";
 import { selectPickedModel } from "@openducktor/frontend-core/models/model-default-draft";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -121,6 +123,17 @@ describe("RepositoryAgentsSection", () => {
     expect(onUpdateModel).toHaveBeenCalledWith({ kind: "default" }, null);
   });
 
+  test("No project has a default and a naming model that it inherits, and no task roles", () => {
+    const { row } = renderSection(
+      { workspaceId: NO_PROJECT_WORKSPACE_ID, checkouts: [], namingModel: codex("o3") },
+      { levels: [{ runnerId: null, choices: [], defaultModel: codex("o4"), agentDefaults: {} }] },
+    );
+    expect(row("Default model").getByText("All runners")).toBeTruthy();
+    expect(row("Naming model").getByText("Workspace")).toBeTruthy();
+    expect(row("Naming model").getByText("Names sessions.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Roles/ })).toBeNull();
+  });
+
   test("a failed read of the inherited models shows, and no row tells that nothing is set", async () => {
     const { row } = renderSection(
       { agentDefaults: { build: codex("o3") } },
@@ -165,9 +178,10 @@ describe("RepositoryAgentsSection", () => {
       row("Default model").getByRole("button", { name: "Select model, Codex, o3, Effort low" }),
     );
     const effort = await screen.findByRole("slider", { name: "Effort" });
-    fireEvent.keyDown(effort, { key: "Home" });
+    // The slider settles its own choice after the key event.
+    await act(async () => fireEvent.keyDown(effort, { key: "Home" }));
     expect(onUpdateModel).not.toHaveBeenCalled();
-    fireEvent.keyDown(effort, { key: "ArrowRight" });
+    await act(async () => fireEvent.keyDown(effort, { key: "ArrowRight" }));
     expect(onUpdateModel).toHaveBeenCalledTimes(1);
     expect(onUpdateModel).toHaveBeenCalledWith(
       { kind: "default" },

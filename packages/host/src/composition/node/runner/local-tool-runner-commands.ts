@@ -1,3 +1,4 @@
+import type { MachineSessionFoldersPort } from "../../../ports/session-folders-port";
 import {
   createServerSettingsConfigReads,
   createServerTaskReads,
@@ -52,6 +53,7 @@ export const createLocalToolRunnerCommandHandlers = (
     git: MachineGitPort;
     filesystem: FilesystemPort;
     worktreeBases: WorktreeBasesPort;
+    sessionFolders: MachineSessionFoldersPort;
     localTools: NodeRunnerLocalTools;
     store: RunnerLocalCheckouts["store"] &
       RunnerLocalValues["store"] & { taskBranchClaims: Pick<TaskBranchClaimsPort, "list"> };
@@ -75,6 +77,7 @@ export const createLocalToolRunnerCommandHandlers = (
       filesystem: machine.filesystem,
       settingsConfig: createServerSettingsConfigReads(server, machine),
       worktreeBases: machine.worktreeBases,
+      sessionFolders: machine.sessionFolders,
       taskOwnership: createServerTaskReads(server),
       branchClaims: machine.store.taskBranchClaims,
       workspaceSessions: createServerWorkspaceSessionReads(server),

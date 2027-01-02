@@ -7,6 +7,7 @@ import {
 import { createAgentTextGenerationService } from "../../../application/runtimes/agent-text-generation-service";
 import { createClaudeToolCatalogService } from "../../../application/runtimes/claude-tool-catalog-service";
 import { createRuntimeAdmissionPort } from "../../../application/runtimes/host-runtime-ports";
+import type { MachineSessionFoldersPort } from "../../../ports/session-folders-port";
 import type { WorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import type { HostOperationErrorAggregate } from "../../../effect/host-errors";
 import type { ServerLinkPort } from "../../../ports/server-request-port";
@@ -29,6 +30,7 @@ type NodeRunnerLiveParts = {
   machine: RunnerLocalValues & {
     git: Parameters<typeof createRunnerRuntimeComposition>[0]["git"];
     worktreeBases: Parameters<typeof createRunnerRuntimeComposition>[0]["worktreeBases"];
+    sessionFolders: MachineSessionFoldersPort;
   };
   /** The MCP host bridge of the runner, which the runtimes connect to the workflow tools. */
   mcpBridge: NodeRunnerMcpRuntimeParts;
@@ -65,6 +67,7 @@ export const createNodeRunnerLive =
       runtimeAdmissionGate,
       runtimeInputs,
       worktreeBases: machine.worktreeBases,
+      sessionFolders: machine.sessionFolders,
       git: machine.git,
       readWorkspaceCatalogSnapshot: createServerSettingsConfigReads(link.server, machine)
         .readWorkspaceCatalogSnapshot,

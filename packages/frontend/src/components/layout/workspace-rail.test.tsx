@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, mock, onTestFinished, spyOn, test } from 
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import type { WorkspaceActivityState } from "@openducktor/frontend-core/workspace-activity/workspace-activity-state";
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
@@ -25,7 +26,9 @@ import {
   testTwoRunnerWorkspace,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
-const selectWorkspaceMock = mock(async (_workspaceId: string): Promise<void> => {});
+const selectWorkspaceMock = mock(
+  async (_workspaceId: string, _onSelected?: () => void): Promise<void> => {},
+);
 const reorderWorkspacesMock = mock(async (_workspaceIds: string[]): Promise<void> => {});
 
 const workspaceRecord = (
@@ -40,6 +43,13 @@ const workspaceRecord = (
   isActive: options.isActive ?? false,
   checkouts: options.checkouts ?? testWorkspaceRecordCheckouts(`/${workspaceId}`),
 });
+
+function CurrentAddress(): ReactElement {
+  const { pathname, search } = useLocation();
+  return <output aria-label="Address">{`${pathname}${search}`}</output>;
+}
+
+const noProject: WorkspaceRecord = { ...UNUSED_NO_PROJECT_WORKSPACE };
 
 let workspaceState: WorkspaceStateContextValue;
 let workspaceActivity: Record<string, WorkspaceActivityState>;
@@ -62,8 +72,9 @@ const withProviders = (
           <SettingsModalProvider>
             <QueryProvider {...(connection && { connection })}>
               {/* The processes view reads the task of Agent Studio from the address. */}
-              <MemoryRouter>
+              <MemoryRouter initialEntries={["/kanban"]}>
                 <ProcessesProvider>{children}</ProcessesProvider>
+                <CurrentAddress />
               </MemoryRouter>
             </QueryProvider>
           </SettingsModalProvider>
@@ -169,8 +180,31 @@ describe("WorkspaceRail", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open repository" }));
 
     expect(selectWorkspaceMock).toHaveBeenCalledTimes(1);
-    expect(selectWorkspaceMock).toHaveBeenCalledWith("beta");
+    expect(selectWorkspaceMock).toHaveBeenCalledWith("beta", undefined);
     expect(openRepositoryModal).toHaveBeenCalledTimes(1);
+  });
+
+  test("No project can be selected but has no menu, and it opens its sessions from the board", async () => {
+    workspaceState.workspaces = [workspaceRecord("alpha", { isActive: true }), noProject];
+    selectWorkspaceMock.mockImplementationOnce(async (_workspaceId, onSelected) => onSelected?.());
+    renderRail();
+    const tile = screen.getByRole("button", { name: "No project" });
+    fireEvent.contextMenu(tile);
+    expect(screen.queryByRole("menu")).toBeNull();
+    await act(async () => fireEvent.click(tile));
+    expect(screen.getByLabelText("Address").textContent).toBe(
+      `/sessions?workspace=${noProject.workspaceId}&kind=workspace`,
+    );
+  });
+
+  test("the user can leave No project before its first use", async () => {
+    workspaceState.workspaces = [workspaceRecord("alpha", { isActive: true })];
+    workspaceState.activeWorkspace = noProject;
+    renderRail();
+    const alpha = screen.getByRole("button", { name: "ALPHA" });
+    expect(alpha.closest("[data-active]")?.getAttribute("data-active")).toBe("false");
+    await act(async () => fireEvent.click(alpha));
+    expect(selectWorkspaceMock).toHaveBeenCalledWith("alpha", undefined);
   });
 
   test("shows the clicked workspace as active while the switch runs", async () => {
@@ -221,7 +255,7 @@ describe("WorkspaceRail", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
     await act(async () => fireEvent.click(beta));
 
-    expect(selectWorkspaceMock).toHaveBeenCalledWith("beta");
+    expect(selectWorkspaceMock).toHaveBeenCalledWith("beta", undefined);
     expect(reorderWorkspacesMock).not.toHaveBeenCalled();
   });
 
@@ -249,7 +283,7 @@ describe("WorkspaceRail", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit draft" }));
     fireEvent.click(screen.getByRole("button", { name: "BETA" }));
     fireEvent.click(screen.getByText("Discard draft"));
-    await waitFor(() => expect(selectWorkspaceMock).toHaveBeenCalledWith("beta"));
+    await waitFor(() => expect(selectWorkspaceMock).toHaveBeenCalledWith("beta", undefined));
     expect(screen.getByTestId("draft").textContent).toBe("draft.ts");
     await act(async () => rejectSelection(new Error("Selection failed")));
     expect(screen.getByTestId("draft").textContent).toBe("draft.ts");
@@ -456,7 +490,7 @@ describe("WorkspaceRail", () => {
       ),
     );
 
-    expect(selectWorkspaceMock).toHaveBeenCalledWith("beta");
+    expect(selectWorkspaceMock).toHaveBeenCalledWith("beta", undefined);
   });
 
   test("gives each tile its own badges, including the drag overlay copy", () => {

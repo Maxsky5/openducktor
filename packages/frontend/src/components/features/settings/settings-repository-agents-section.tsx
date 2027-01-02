@@ -26,6 +26,7 @@ import {
 import {
   modelDefaultProblem,
   NAMING_MODEL_DETAIL,
+  NAMING_MODEL_SESSIONS_DETAIL,
 } from "@openducktor/frontend-core/models/model-page-text";
 import { runtimeDefinitionsForSlot } from "@openducktor/frontend-core/models/use-default-model-pickers";
 import { useReportedProfiles } from "@openducktor/frontend-core/models/use-reported-profiles";
@@ -34,6 +35,7 @@ import { useModelSettings } from "@openducktor/frontend-core/models/use-model-se
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import { useShownDefaults } from "@openducktor/frontend-core/models/use-shown-defaults";
 import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
+import { hasTaskBoard } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { type ReactElement, useMemo } from "react";
 import {
   FoldedRolesRow,
@@ -97,6 +99,8 @@ export function RepositoryAgentsSection({
   onUpdateModel,
 }: RepositoryAgentsSectionProps): ReactElement {
   const { runnerId, catalogResources } = sources;
+  // No project has no task board, so it has no roles of task sessions.
+  const withTasks = hasTaskBoard(repository);
   const workflows = useWorkflowSettings({ workspaceId: repository.workspaceId });
   const workflowFiles = useRepositoryWorkflowFiles();
   const sharedSetting = useSharedSettings();
@@ -111,10 +115,11 @@ export function RepositoryAgentsSection({
     () => [repository, ...(settings ? modelSettingsLevels(settings, runnerId) : [])],
     [repository, runnerId, settings],
   );
-  const roles = workflows.data?.roles ?? [];
+  const roles = (withTasks && workflows.data?.roles) || [];
   const roleRows = repositoryRoleRows(roles, workflowFiles, repository.agentDefaults);
   const detailOf = (slot: ModelDefaultSlot): string | undefined => {
-    if (slot.kind === "naming") return NAMING_MODEL_DETAIL;
+    if (slot.kind === "naming")
+      return withTasks ? NAMING_MODEL_DETAIL : NAMING_MODEL_SESSIONS_DETAIL;
     const isGone =
       slot.kind === "role" &&
       roleRows.some(({ role, workflowGone }) => role === slot.roleId && workflowGone);
@@ -147,7 +152,11 @@ export function RepositoryAgentsSection({
     if (!resolved) return "Not set";
     const { runnerId: owner } = resolved.level;
     if (owner === undefined)
-      return own && sharedSetting(target)?.status === "shared" ? "Shared file" : "Repository";
+      return own && sharedSetting(target)?.status === "shared"
+        ? "Shared file"
+        : withTasks
+          ? "Repository"
+          : "Workspace";
     if (owner === null) return "All runners";
     return runners?.find((runner) => runner.runnerId === owner)?.displayName ?? "Runner";
   };
@@ -210,7 +219,8 @@ export function RepositoryAgentsSection({
       ) : null}
       {isUnknown && readError ? (
         <Alert variant="destructive" className="wrap-anywhere">
-          Could not read the models that this repository inherits. {readError}
+          Could not read the models that this {withTasks ? "repository" : "workspace"} inherits.{" "}
+          {readError}
           <Button
             type="button"
             variant="outline"

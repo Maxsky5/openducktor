@@ -40,7 +40,7 @@ export function NavigationRail({
   const { left } = useSafeAreaInsets();
   const width = left + RAIL_WIDTH;
   const [height, setHeight] = useState(0);
-  const { progress, open, menuMounted, close, toggle } = useCreateFan();
+  const { progress, open, menuMounted, createsSession, close, toggle } = useCreateFan();
   const pressTab = useTabPress({ state, emitter, navigateToTab }, { open, close });
   const measure = useCallback((event: LayoutChangeEvent) => {
     setHeight(event.nativeEvent.layout.height);
@@ -99,6 +99,7 @@ export function NavigationRail({
       >
         <CreateButton
           open={open}
+          createsSession={createsSession}
           progress={progress}
           hitSlop={RAIL_CREATE_HIT_SLOP}
           onPress={toggle}

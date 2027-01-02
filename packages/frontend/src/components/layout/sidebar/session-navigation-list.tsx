@@ -72,6 +72,8 @@ type SessionNavigationListProps = {
   onToggleGroup: (id: string) => void;
   onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
   onRetry: (issue: SessionNavigationSourceIssue) => void;
+  /** False while New task is not a start action of the sidebar, as for No project. */
+  createsTasks?: boolean;
   footer?: ReactElement | null;
 };
 
@@ -85,6 +87,7 @@ export function SessionNavigationList({
   onToggleGroup,
   onOpen,
   onRetry,
+  createsTasks = true,
   footer = null,
 }: SessionNavigationListProps): ReactElement {
   const visibleGroups = useMemo(() => visibleSessionNavigationGroups(model.groups), [model.groups]);
@@ -133,7 +136,7 @@ export function SessionNavigationList({
         ) : null}
         {!model.isLoading && model.issues.length === 0 && model.entryCount === 0 ? (
           <p className="px-1 text-sm text-sidebar-muted-foreground">
-            No sessions yet. Start with New task or New session.
+            {`No sessions yet. Start with ${createsTasks ? "New task or New session" : "New session"}.`}
           </p>
         ) : null}
         <SessionSourceIssues issues={model.issues} onRetry={onRetry} />

@@ -1,4 +1,5 @@
 import {
+  isNoProjectWorkspace,
   type ListWorkspacesResult,
   ODT_HOST_BRIDGE_RESPONSE_SCHEMAS,
   ODT_MCP_BRIDGE_VERSION,
@@ -93,7 +94,9 @@ export const createOdtMcpServerTools = (input: CreateOdtMcpToolContextInput): Od
           workspaces: (yield* context.workspaceSettingsService.listWorkspaces()).map(
             ({ workspaceId, workspaceName }) => ({
               workspaceId,
-              name: workspaceName,
+              name: isNoProjectWorkspace(workspaceId)
+                ? `${workspaceName} (no task board)`
+                : workspaceName,
             }),
           ),
         });

@@ -1,3 +1,4 @@
+import { isNoProjectWorkspace } from "@openducktor/contracts";
 import { eq, inArray } from "drizzle-orm";
 import { Context, Deferred, Effect } from "effect";
 import { type WorkspaceAccess, workspaceAccessBlock } from "../../domain/workspace-access";
@@ -112,6 +113,8 @@ const validateScopes = (session: HostDatabaseSession, scopes: readonly Workspace
     const byId = new Map(rows.map((row) => [row.workspaceId, row]));
     for (const scope of scopes) {
       const row = byId.get(scope.workspaceId);
+      // No project has no row before its first use, so its records are an empty set until then.
+      if (!row && isNoProjectWorkspace(scope.workspaceId)) continue;
       if (!workspaceMatchesScope(scope, row)) return yield* workspaceScopeMismatch();
       const blocked = workspaceAccessBlock(
         scope.workspaceId,

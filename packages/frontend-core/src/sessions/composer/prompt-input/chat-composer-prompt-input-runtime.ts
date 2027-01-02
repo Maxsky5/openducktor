@@ -1,4 +1,4 @@
-import type { WorkspaceCheckoutRef } from "../../../workspaces/workspace-runner";
+import type { WorkspaceAccessRef } from "../../../workspaces/workspace-runner";
 import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { RuntimeReadinessState } from "../../../lib/runtime-readiness";
 import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
@@ -38,8 +38,8 @@ export type ChatComposerPromptInputRuntimeSource =
     };
 
 type ResolveChatComposerPromptInputRuntimeArgs = {
-  /** The checkout of the workspace. Null without a workspace. */
-  checkout: WorkspaceCheckoutRef | null;
+  /** The workspace on its runner. Null without a workspace. */
+  checkout: WorkspaceAccessRef | null;
   /** False when the composer cannot read the working directory. */
   enabled?: boolean;
   runtimeReadinessState: RuntimeReadinessState;

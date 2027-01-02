@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../../test-support/session-folders";
 import { createCheckoutReads } from "../../runner-steps/git/checkout-reads";
 import { createTestWorktreeBases } from "../../../test-support/worktree-bases";
 import { Effect } from "effect";
@@ -56,6 +57,10 @@ export const createCheckoutGitService = (
     remoteFetch: createRemoteFetchService(gitPort),
     ...input,
     gitPort,
-    checkoutReads: createCheckoutReads({ ...machine, git: gitPort }),
+    checkoutReads: createCheckoutReads({
+      ...machine,
+      git: gitPort,
+      sessionFolders: createSessionFoldersTestDouble(),
+    }),
   });
 };

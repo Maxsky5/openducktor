@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../../test-support/session-folders";
 import { expect, spyOn, test } from "bun:test";
 import { RUNTIME_DESCRIPTORS_BY_KIND, type SessionLaunchResult } from "@openducktor/contracts";
 import { createRuntimeAdmissionGate } from "@openducktor/runtime-orchestration";
@@ -66,6 +67,7 @@ const createAdapter = async () => {
           defaultWorktreeBasePath: () => "/worktrees/repo",
           resolveConfiguredPath: (path) => path,
         }),
+        sessionFolders: createSessionFoldersTestDouble(),
         workspaceSettingsService: {
           getLocalRepoConfig: () => Effect.succeed(repoConfigFixture()),
         },

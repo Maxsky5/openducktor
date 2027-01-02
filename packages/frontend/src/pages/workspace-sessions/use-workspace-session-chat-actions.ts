@@ -1,4 +1,4 @@
-import type { WorkspaceSession } from "@openducktor/contracts";
+import { isUnusedWorkspaceSession, type WorkspaceSession } from "@openducktor/contracts";
 import { type AgentModelSelection, type AgentUserMessagePart } from "@openducktor/core";
 import { HostInvokeError } from "@openducktor/host-client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -154,6 +154,13 @@ export function useWorkspaceSessionChatActions(
     isActive: preparationActive,
     prepare,
   });
+  // A runtime can save nothing for a chat without a message, so its first reads wait for the start.
+  const awaitsReopen =
+    isUnusedWorkspaceSession(record) &&
+    record.archivedAt === null &&
+    !hasTrackedStartupAttempt &&
+    !preparation.ready &&
+    preparation.error === null;
   const isStarting =
     shouldAutoPrepare && preparationActive && !preparation.ready && preparation.error === null;
 
@@ -366,6 +373,7 @@ export function useWorkspaceSessionChatActions(
 
   return {
     isStarting,
+    awaitsReopen,
     isStartupPending,
     pendingFirstMessage,
     error: error ?? preparation.error,

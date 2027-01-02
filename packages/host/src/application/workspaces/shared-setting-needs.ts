@@ -90,7 +90,9 @@ export const taskWorktreeSetupSettings = (task: TargetBranchOwner) => [
  * copies and actions. Only a missing branch name reads the naming settings and the prefix, because
  * the naming model then names the branch and the prefix gives the fallback name.
  */
-export const workspaceSessionDestinationSettings = (input: WorkspaceSessionDestination) => {
+export const workspaceSessionDestinationSettings = (
+  input: WorkspaceSessionDestination | { location: "session_folder" },
+) => {
   if (input.location !== "local_worktree") return [];
   const { worktree } = input;
   return [

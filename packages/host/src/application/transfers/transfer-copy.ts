@@ -8,14 +8,17 @@ import type { TransferDependencies } from "./transfer-dependencies";
 import { transferActivity } from "./transfer-activity";
 import { type Active, launchFiles } from "./transfer-admission";
 import { createTransferInventory } from "./transfer-inventory";
-import { invalid, nativeOf, otherWorktreeOwners, reviewTransfer } from "./transfer-review";
+import { invalid } from "./transfer-problem";
+import { nativeOf, targetDirectoryOf } from "./transfer-place";
+import { reviewTransfer } from "./transfer-review";
+import { otherWorktreeOwners } from "./transfer-worktree";
 
 export function transferTarget({ move, review: { review } }: Active, ref: Active["refs"][number]) {
   const profile = review.choices.find((p) => p.sourceProfileId === ref.runtimeProfileId)!;
   return {
     ...ref,
     runnerId: move.targetRunnerId,
-    workingDirectory: review.worktree!.targetDirectory,
+    workingDirectory: targetDirectoryOf(review),
     runtimeProfileId: profile.selectedId!,
   };
 }
@@ -33,13 +36,13 @@ export function createTransferCopy(
   const owner = transferOwnerOf(move);
   const { source, target } = active.review.ready;
   const { review, family } = current;
-  const { destination, inspection, config } = current.ready;
-  const worktree = review.worktree!;
+  const { inspection, copy } = current.ready;
+  const { worktree } = review;
   const start = { ...owner, moveId, side: "source" as const };
   const end = { ...owner, moveId, side: "target" as const };
   const sessions = inspection.sessions.map(nativeOf);
 
-  const prepareWorktree = Effect.gen(function* () {
+  const prepareDestination = Effect.gen(function* () {
     const terminals = services.terminals;
     yield* withRunner(
       source,
@@ -53,33 +56,12 @@ export function createTransferCopy(
     );
     if (transferActivity(services, active).items.length)
       return yield* invalid("Active work resumed before capture. Review the move again.");
-    const git = yield* source.link.runner.invoke("transfer.capture", {
-      ...start,
-      tips: destination.tips,
-      ...(family.sourceTarget && { sourceTarget: family.sourceTarget }),
-      sessions,
-      worktree,
-    });
-    yield* services.relay(owner, moveId, source.link, target.link, { kind: "pack", git });
-    const profiles = review.choices.map((p) => ({
-      kind: p.kind,
-      sourceProfileId: p.sourceProfileId,
-      targetProfileId: p.selectedId!,
-    }));
-    yield* services.prepare(target, {
-      ...end,
-      profiles,
-      worktree,
-      repoPath: config.repoPath,
-      copyPaths: config.worktreeCopyPaths,
-      actions: config.actions,
-      environment: config.environment,
-    });
+    yield* copy({ source, target, moveId });
   });
 
   const verifyReadiness = Effect.gen(function* () {
     if (
-      worktree.removeSourceWorktree &&
+      worktree?.removeSourceWorktree &&
       (yield* otherWorktreeOwners(services, source, owner, worktree.sourceDirectory, true))
     )
       return yield* invalid("Another task or chat now uses the folder. Review cleanup again.");
@@ -108,6 +90,7 @@ export function createTransferCopy(
           if (launchFiles(active).length) return;
           const saved = yield* store.commit(move, {
             review,
+            targetDirectory: targetDirectoryOf(review),
             expected: updatedFamily,
             native: sessions,
             paths,
@@ -121,12 +104,12 @@ export function createTransferCopy(
     );
 
   const moveSessionsAndSwitchOwner = Effect.gen(function* () {
-    const final = yield* reviewTransfer(services, input, worktree.targetDirectory);
+    const final = yield* reviewTransfer(services, input, targetDirectoryOf(review));
     if (
       !final.ready ||
       final.review.blockers.length ||
       final.ready.inspection.active.length ||
-      final.review.worktree?.removeSourceWorktree !== worktree.removeSourceWorktree ||
+      final.review.worktree?.removeSourceWorktree !== worktree?.removeSourceWorktree ||
       JSON.stringify(final.review.models) !== JSON.stringify(review.models)
     )
       return yield* invalid(
@@ -166,5 +149,5 @@ export function createTransferCopy(
       );
   });
 
-  return { prepareWorktree, moveSessionsAndSwitchOwner };
+  return { prepareDestination, moveSessionsAndSwitchOwner };
 }

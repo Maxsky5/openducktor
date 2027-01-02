@@ -27,7 +27,7 @@ import { Touchable } from "@/ui/touchable";
 import { useFontScale } from "@/ui/window-metrics";
 import {
   type CreateAction,
-  NO_WORKSPACE_ACTIONS,
+  useNoWorkspaceCreateActions,
   useRunCreateAction,
   useWorkspaceCreateActions,
 } from "@/features/tasks/create-actions";
@@ -144,13 +144,7 @@ export function CreateFan({
           onClose={onClose}
         />
       ) : (
-        <Actions
-          actions={NO_WORKSPACE_ACTIONS}
-          workspaceId={null}
-          placement={placement}
-          progress={progress}
-          onClose={onClose}
-        />
+        <NoWorkspaceActions placement={placement} progress={progress} onClose={onClose} />
       )}
     </View>
   );
@@ -179,6 +173,10 @@ function WorkspaceActions({
       />
     </>
   );
+}
+
+function NoWorkspaceActions(props: FanProps & { onClose: () => void }): ReactElement {
+  return <Actions actions={useNoWorkspaceCreateActions()} workspaceId={null} {...props} />;
 }
 
 function Actions({

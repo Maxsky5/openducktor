@@ -13,7 +13,10 @@ import {
   chatDaySection,
   startOfLocalDay,
 } from "./chat-sections";
-import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
+import {
+  sessionFolderExecutionTarget,
+  workspaceSessionRecord,
+} from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
 const NOW = Date.parse("2026-10-19T12:00:00.000Z");
 const minutesAgo = (minutes: number): number => NOW - minutes * 60_000;
@@ -117,8 +120,9 @@ describe("archive consent", () => {
   test("a repository chat archives at once and keeps its files", () => {
     const record = chat("plain");
     expect(
-      archiveChatForm({ record, wantsWorktreeRemoval: true, preview: loading, isArchiving: false }),
+      archiveChatForm({ record, wantsRemoval: true, preview: loading, isArchiving: false }),
     ).toEqual({
+      sessionFolder: null,
       offersWorktreeRemoval: false,
       removeWorktree: true,
       sharedNotice: null,
@@ -128,9 +132,7 @@ describe("archive consent", () => {
       notice: { kind: "keep", text: "Your repository files will stay on disk." },
       warnings: [],
     });
-    expect(
-      archiveChatInput({ workspace, record, wantsWorktreeRemoval: true, preview: loading }),
-    ).toEqual({
+    expect(archiveChatInput({ workspace, record, wantsRemoval: true, preview: loading })).toEqual({
       workspaceId: "alpha",
       runnerId: TEST_RUNNER_ID,
       sessionId: "plain",
@@ -144,7 +146,7 @@ describe("archive consent", () => {
     const form = (removeWorktree: boolean, read: ReturnType<typeof preview> | typeof loading) =>
       archiveChatForm({
         record: worktreeChat,
-        wantsWorktreeRemoval: removeWorktree,
+        wantsRemoval: removeWorktree,
         preview: read,
         isArchiving: false,
       });
@@ -169,7 +171,7 @@ describe("archive consent", () => {
       archiveChatInput({
         workspace,
         record: worktreeChat,
-        wantsWorktreeRemoval: true,
+        wantsRemoval: true,
         preview: preview(),
       }),
     ).toEqual({
@@ -189,7 +191,7 @@ describe("archive consent", () => {
     expect(
       archiveChatForm({
         record: worktreeChat,
-        wantsWorktreeRemoval: true,
+        wantsRemoval: true,
         preview: shared,
         isArchiving: false,
       }),
@@ -204,7 +206,7 @@ describe("archive consent", () => {
       archiveChatInput({
         workspace,
         record: worktreeChat,
-        wantsWorktreeRemoval: true,
+        wantsRemoval: true,
         preview: shared,
       }),
     ).toMatchObject({ removeWorktree: false, worktreeConfirmation: undefined });
@@ -212,10 +214,10 @@ describe("archive consent", () => {
 
   test("a refresh keeps the archive choice and warnings while blocking confirmation", () => {
     const cached = preview({ hasUncommittedChanges: true });
-    const form = (isFetching: boolean, wantsWorktreeRemoval = true) =>
+    const form = (isFetching: boolean, wantsRemoval = true) =>
       archiveChatForm({
         record: worktreeChat,
-        wantsWorktreeRemoval,
+        wantsRemoval,
         preview: { ...cached, isFetching },
         isArchiving: false,
       });
@@ -239,17 +241,39 @@ describe("archive consent", () => {
       archiveChatInput({
         workspace,
         record: worktreeChat,
-        wantsWorktreeRemoval: true,
+        wantsRemoval: true,
         preview: { ...cached, isFetching: true },
       }),
     ).toMatchObject({ removeWorktree: false, worktreeConfirmation: undefined });
+  });
+
+  test("a No project session keeps its folder unless the user asks for the deletion", () => {
+    const record = chat("question", { executionTarget: sessionFolderExecutionTarget() });
+    const archive = (wantsRemoval: boolean, read: ReturnType<typeof preview> | typeof loading) => ({
+      form: archiveChatForm({ record, wantsRemoval, preview: read, isArchiving: false }),
+      input: archiveChatInput({ workspace, record, wantsRemoval, preview: read }),
+    });
+    const folder = preview({ branchName: null });
+
+    const kept = archive(false, loading);
+    expect(kept.form).toMatchObject({ canArchive: true, destructive: false });
+    expect(kept.input).toMatchObject({ removeWorktree: false, removeSessionFolder: undefined });
+
+    const deleted = archive(true, folder);
+    expect(deleted.form).toMatchObject({ canArchive: true, destructive: true });
+    expect(deleted.input).toMatchObject({
+      removeWorktree: false,
+      removeSessionFolder: { workingDirectory: record.executionTarget.workingDirectory },
+    });
+    // A new check must end before the deletion.
+    expect(archive(true, { ...folder, isFetching: true }).form.canArchive).toBe(false);
   });
 
   test("a chat that is archiving cannot archive again", () => {
     expect(
       archiveChatForm({
         record: chat("plain"),
-        wantsWorktreeRemoval: false,
+        wantsRemoval: false,
         preview: loading,
         isArchiving: true,
       }).canArchive,

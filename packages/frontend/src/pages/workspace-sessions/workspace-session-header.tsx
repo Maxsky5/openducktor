@@ -71,6 +71,13 @@ function HeaderTitle({ title }: { title: string }): ReactElement {
   );
 }
 
+/** What Open In opens for each folder of a session. */
+const OPEN_IN_LABELS = {
+  local_repo_root: "repository root",
+  local_worktree: "workspace worktree",
+  session_folder: "session folder",
+} satisfies Record<WorkspaceSession["executionTarget"]["kind"], string>;
+
 const chromeRevealClass = (chromeReveal: HeaderChromeReveal): string => {
   if (chromeReveal === "deferred") return "session-header-deferred flex items-center gap-1.5";
   if (chromeReveal === "smooth") return "session-header-reveal flex items-center gap-1.5";
@@ -218,9 +225,7 @@ export const WorkspaceSessionHeader = memo(function WorkspaceSessionHeader({
                 runnerId={record.runnerId}
                 contextMode={contextMode}
                 targetPath={workingDirectory}
-                targetLabel={
-                  contextMode === "repository" ? "repository root" : "workspace worktree"
-                }
+                targetLabel={OPEN_IN_LABELS[record.executionTarget.kind]}
                 disabledReason={null}
               />
             )}

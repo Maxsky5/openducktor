@@ -16,9 +16,10 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { normalizeWorkingDirectory } from "@openducktor/frontend-core/lib/working-directory";
 import type { RunnerChoice } from "@openducktor/frontend-core/queries/runners";
 import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { workspaceCheckoutMissingMessage } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { SessionRouteParams } from "@/navigation/routes";
-import type { CheckedOutWorkOwner, WorkOwner } from "./work-owner-context";
+import type { CheckedOutWorkOwner, ReadableWorkOwner, WorkOwner } from "./work-owner-context";
 import type { WorkOwnerRef } from "./work-owner-params";
 
 /** The session that receives Send feedback, or why no session can receive it. */
@@ -94,16 +95,17 @@ const workspaceResolution = (
 };
 
 /**
- * Why the work views of an owner have no repository folder to read. A linked runner that is not
- * online reports no folder, so the views name the runner. A read of the workspaces can find only a
- * folder that an online runner reports.
+ * Why the work views of an owner have no folder to read. A linked runner that is not online reports
+ * no folder, so the views name the runner. A read of the workspaces can find only a folder that an
+ * online runner reports. No project needs no link, so only its runner can block it.
  */
 export const checkoutUnavailable = (
-  workspace: Pick<WorkspaceRecord, "workspaceName" | "checkouts">,
+  workspace: Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkouts">,
   { runnerId, runner, reason, isPending }: OwnerRunner,
 ): PendingOwnerResolution => {
   if (isPending) return { status: "loading", label: "Loading the runner" };
-  const linked = workspace.checkouts.some((row) => row.runnerId === runnerId);
+  const needsRepository = hasRepository(workspace);
+  const linked = !needsRepository || workspace.checkouts.some((row) => row.runnerId === runnerId);
   if (!linked || !reason) {
     return {
       status: "error",
@@ -123,7 +125,7 @@ export const checkoutUnavailable = (
   }
   return {
     status: "error",
-    title: "Repository Folder Unavailable",
+    title: needsRepository ? "Repository Folder Unavailable" : "Runner Unavailable",
     message: reason,
     canRetry: runner?.status === "online",
   };
@@ -312,5 +314,8 @@ export const chatFeedbackTarget = (
   retry: null,
 });
 
-export const hasWorkspaceCheckout = (owner: WorkOwner): owner is CheckedOutWorkOwner =>
+export const hasReadableFolder = (owner: WorkOwner): owner is ReadableWorkOwner =>
   owner.checkout !== null;
+
+export const hasWorkspaceCheckout = (owner: WorkOwner): owner is CheckedOutWorkOwner =>
+  owner.checkout !== null && owner.checkout.repoPath !== null;

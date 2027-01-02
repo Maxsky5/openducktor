@@ -211,7 +211,8 @@ export type WorkspaceFileTreeCursor = z.infer<typeof workspaceFileTreeCursorSche
 export const workspaceFileTreeContextSchema = z
   .object({
     rootPath: z.string().min(1),
-    gitDirectory: z.string().min(1),
+    /** Null for the folder of a No project session, which the host lists without Git. */
+    gitDirectory: z.string().min(1).nullable(),
     branch: z.string().nullable(),
     head: z.string().nullable(),
     targetBranch: z.string().nullable(),

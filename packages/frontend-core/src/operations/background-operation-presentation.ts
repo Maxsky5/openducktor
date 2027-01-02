@@ -91,7 +91,10 @@ export type BackgroundFailureRecoveryAction =
   | { readonly kind: "finish_close"; readonly label: "Finish closing task" }
   | {
       readonly kind: "archive_keep_worktree";
-      readonly label: "Archive and keep worktree" | "Archive and keep branch";
+      readonly label:
+        | "Archive and keep worktree"
+        | "Archive and keep branch"
+        | "Archive and keep folder";
     };
 
 /** Returns the recovery action for a failed background operation dialog, if one applies. */
@@ -120,6 +123,9 @@ export const backgroundFailureRecoveryAction = (
       kind: "archive_keep_worktree",
       label: worktreeAlreadyRemoved ? "Archive and keep branch" : "Archive and keep worktree",
     };
+  }
+  if (steps.some((step) => step.id === "session-folder" && step.state === "failed")) {
+    return { kind: "archive_keep_worktree", label: "Archive and keep folder" };
   }
   if (steps.some((step) => step.id === "branches" && step.state === "failed")) {
     return { kind: "archive_keep_worktree", label: "Archive and keep branch" };

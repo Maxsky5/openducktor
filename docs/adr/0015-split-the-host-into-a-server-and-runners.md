@@ -74,6 +74,8 @@ flowchart TD
 
 A user can move an assigned task or a saved Workspace Session to another online runner with a checkout of the workspace. The move includes side chats, delegated sessions and earlier sessions of runtime handoffs. A chat in the main checkout or a shared folder gets a new isolated worktree. The original folder stays in place.
 
+A No project session has no checkout. Its move copies all files of its session folder, also ignored files, and uses no Git. [ADR 0016](0016-run-sessions-without-a-repository-in-no-project.md) records this exception. The Git steps below do not apply to it.
+
 1. The server holds new launches and messages for the task. The source runner waits until the session is idle, with no running turn, goal, or background task.
 2. The source runner records the index and the worktree as two commit objects, as `git stash` does. The worktree commit includes untracked files. The source runner builds it with a temporary Git index, so the branch and the index of the user do not change.
 3. It stores the commits under hidden refs in `refs/odt/snapshots/<moveId>/`.

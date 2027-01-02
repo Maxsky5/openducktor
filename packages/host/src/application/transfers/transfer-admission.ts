@@ -21,7 +21,9 @@ import {
 } from "@openducktor/contracts";
 import type { TransferFile } from "@openducktor/contracts/runner-link";
 import type { HeldLaunch, TransferScope, TransferIntent } from "./transfer-intent";
-import { invalid, type ReadyReview } from "./transfer-review";
+import { invalid } from "./transfer-problem";
+import { sourceDirectoryOf } from "./transfer-place";
+import type { ReadyReview } from "./transfer-review";
 import type { HostError } from "../../effect/host-errors";
 export type Active = {
   move: TransferMove;
@@ -249,7 +251,7 @@ export function createTransferAdmission(
           const requested = yield* rebindLaunch(
             transfer,
             a,
-            a.review.review.worktree!.sourceDirectory,
+            sourceDirectoryOf(a.review.review),
             id,
             launch,
           );

@@ -1,6 +1,5 @@
 import type {
   WorkspaceFileTreeContext,
-  WorkspaceFileTreeCursor,
   WorkspaceFileTreeEntry,
   WorkspaceFileTreeRefreshInput,
   WorkspaceFileTreeRefreshResult,
@@ -21,7 +20,20 @@ import {
   workspaceFileValidationError,
 } from "./workspace-file-access";
 import { toWorkspaceRelativeGitPath } from "./workspace-files-paths";
-import { compareWorkspacePaths, buildWorkspaceTree } from "./workspace-files-projection";
+import { buildWorkspaceTree } from "./workspace-files-projection";
+import {
+  newTreeHistory,
+  patchSince,
+  recordTreeChanges,
+  reset,
+  retainView,
+  sameEntry,
+  treeSnapshot,
+  type TreeChange,
+  type TreeHistory,
+  type TreePatchHistory,
+  type TreeReset,
+} from "./workspace-tree-history";
 import { topPaths, inRegion, parentPath, WorkspaceTreeIndex } from "./workspace-tree-index";
 import { createSerialGate } from "../../effect/serial-gate";
 
@@ -43,23 +55,12 @@ type TreeGit = Pick<
   | "listChangedFiles"
   | "listFiles"
 >;
-type Change = {
-  before: WorkspaceFileTreeEntry | undefined;
-  after: WorkspaceFileTreeEntry | undefined;
-};
 type View = {
-  context: WorkspaceFileTreeContext;
-  cursor: WorkspaceFileTreeCursor;
   inventory: WorkspaceTreeIndex<GitFileListEntry>;
   visible: WorkspaceTreeIndex<WorkspaceFileTreeEntry>;
   statuses: GitFileStatus[];
   comparison: GitChangedFile[];
-  journal: { revision: number; changes: Map<string, Change> }[];
-  journalSize: number;
-  retainedFrom: number;
-};
-type Reset = Extract<WorkspaceFileTreeRefreshResult, { kind: "reset_required" }>;
-type History = Pick<View, "context" | "cursor" | "journal" | "retainedFrom">;
+} & TreeHistory;
 /** Share reads by refresh ID, lock each root, and drop retained views on shutdown. */
 export const createWorkspaceTreeRefresh = (filesystem: FilesystemPort, git: TreeGit) => {
   const views = new Map<string, View>();
@@ -70,7 +71,7 @@ export const createWorkspaceTreeRefresh = (filesystem: FilesystemPort, git: Tree
     settled: boolean;
     contextKey: string;
     viewId?: string;
-    history?: History;
+    history?: TreePatchHistory;
   };
   const requests = new Map<string, Operation>();
   const pruneRequests = () => {
@@ -148,19 +149,13 @@ export const createWorkspaceTreeRefresh = (filesystem: FilesystemPort, git: Tree
               for (const entry of files) inventory.set(entry);
               for (const entry of tree.entries) visible.set(entry);
               const fresh: View = {
-                context,
-                cursor: { viewId: crypto.randomUUID(), revision: 0 },
+                ...newTreeHistory(context),
                 inventory,
                 visible,
                 statuses,
                 comparison,
-                journal: [],
-                journalSize: 0,
-                retainedFrom: 0,
               };
-              views.delete(key);
-              views.set(key, fresh);
-              while (views.size > 8) views.delete(views.keys().next().value!);
+              retainView(views, key, fresh);
               return fresh;
             }
 
@@ -174,14 +169,14 @@ export const createWorkspaceTreeRefresh = (filesystem: FilesystemPort, git: Tree
               comparison,
             );
             if (resetResult) return resetResult;
-            views.delete(key);
-            views.set(key, view);
+            retainView(views, key, view);
             return view;
           }).pipe(
             Effect.map((result): WorkspaceFileTreeRefreshResult => {
               if ("kind" in result) return result;
               operation.viewId = result.cursor.viewId;
-              if (input.mode === "full") return snapshot(result);
+              if (input.mode === "full")
+                return treeSnapshot(result, result.visible.entries.values());
               // Keep this revision's history before another refresh changes or prunes the view.
               operation.history = {
                 context: result.context,
@@ -230,63 +225,8 @@ export const createWorkspaceTreeRefresh = (filesystem: FilesystemPort, git: Tree
   });
 };
 
-const sameEntry = (
-  a: WorkspaceFileTreeEntry | undefined,
-  b: WorkspaceFileTreeEntry | undefined,
-): boolean =>
-  a === b ||
-  (a !== undefined && b !== undefined && a.kind === b.kind && a.gitStatus === b.gitStatus);
 const sameContext = (a: WorkspaceFileTreeContext, b: WorkspaceFileTreeContext): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
-const orderedEntries = (view: View): WorkspaceFileTreeEntry[] =>
-  [...view.visible.entries.values()].sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === "directory" ? -1 : 1;
-    return compareWorkspacePaths(a.path, b.path);
-  });
-const snapshot = (view: View): WorkspaceFileTreeRefreshResult => ({
-  kind: "snapshot",
-  rootPath: view.context.rootPath,
-  context: view.context,
-  cursor: view.cursor,
-  entries: orderedEntries(view),
-});
-const reset = (reason: "missing_view" | "expired_revision" | "context_changed"): Reset => ({
-  kind: "reset_required",
-  reason,
-});
-const patchSince = (
-  view: History,
-  base: WorkspaceFileTreeCursor,
-): WorkspaceFileTreeRefreshResult => {
-  if (base.viewId !== view.cursor.viewId) return reset("missing_view");
-  if (base.revision < view.retainedFrom || base.revision > view.cursor.revision)
-    return reset("expired_revision");
-  const net = new Map<string, Change>();
-  for (const item of view.journal) {
-    if (item.revision <= base.revision) continue;
-    for (const [path, change] of item.changes) {
-      const prior = net.get(path);
-      net.set(path, { before: prior ? prior.before : change.before, after: change.after });
-    }
-  }
-  const upserts: WorkspaceFileTreeEntry[] = [],
-    removals: string[] = [];
-  for (const [path, change] of net) {
-    if (sameEntry(change.before, change.after)) continue;
-    if (change.after) upserts.push(change.after);
-    else removals.push(path);
-  }
-  const common = {
-    rootPath: view.context.rootPath,
-    context: view.context,
-    base,
-    cursor: view.cursor,
-  };
-  return upserts.length || removals.length
-    ? { kind: "patch", ...common, upserts, removals }
-    : { kind: "unchanged", ...common };
-};
-
 /** Keep the retained view unchanged until all reads pass in the same Git context. */
 const updateTree = (
   filesystem: FilesystemPort,
@@ -296,7 +236,7 @@ const updateTree = (
   repositoryRoot: string,
   statuses: GitFileStatus[],
   comparison: GitChangedFile[],
-): Effect.Effect<void | Reset, GitPortError> =>
+): Effect.Effect<void | TreeReset, GitPortError> =>
   Effect.gen(function* () {
     const context = view.context;
     const affected = new Set<string>();
@@ -341,7 +281,7 @@ const updateTree = (
 
     // Change the indexes only after all reads pass and the context still matches.
     const replacements = new Map(tree.entries.map((entry) => [entry.path, entry]));
-    const changes = new Map<string, Change>();
+    const changes = new Map<string, TreeChange>();
     const stage = (path: string, after: WorkspaceFileTreeEntry | undefined) => {
       const before = view.visible.entries.get(path);
       if (!sameEntry(before, after)) changes.set(path, { before, after });
@@ -384,14 +324,5 @@ const updateTree = (
     }
     view.statuses = statuses;
     view.comparison = comparison;
-    if (changes.size) {
-      view.cursor = { ...view.cursor, revision: view.cursor.revision + 1 };
-      view.journal.push({ revision: view.cursor.revision, changes });
-      view.journalSize += changes.size;
-      while (view.journal.length > 32 || view.journalSize > 10_000) {
-        const oldest = view.journal.shift()!;
-        view.journalSize -= oldest.changes.size;
-        view.retainedFrom = oldest.revision;
-      }
-    }
+    recordTreeChanges(view, changes);
   });

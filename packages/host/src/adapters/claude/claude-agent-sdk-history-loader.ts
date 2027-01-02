@@ -27,7 +27,7 @@ export type ClaudeLiveHistoryContext = {
   completedReplyMessageIds?: () => ReadonlySet<string>;
 };
 
-/** A resumed or forked session must load its saved transcript. */
+/** A resumed or forked session must load its saved transcript. A reopened one has none yet. */
 export const claudeLiveHistoryContext = (
   session: ClaudeSession,
   externalSessionId = session.externalSessionId,
@@ -50,7 +50,7 @@ export const claudeLiveHistoryContext = (
     completedReplyMessageIds: () => new Set(session.completedReplyChainIds?.keys()),
     source:
       isSubagent ||
-      "externalSessionId" in session.input ||
+      ("externalSessionId" in session.input && !session.input.hasNoMessages) ||
       "parentExternalSessionId" in session.input
         ? "persisted"
         : "fresh",

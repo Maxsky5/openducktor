@@ -42,7 +42,10 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
-import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
+import {
+  sessionFolderExecutionTarget,
+  workspaceSessionRecord,
+} from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
 const source: WorkspaceSession = workspaceSessionRecord("source", {
   executionTarget: {
@@ -556,6 +559,25 @@ test("a repository-root source starts with an empty worktree name", async () => 
     fireEvent.click(view.getByRole("radio", { name: "New worktree" }));
     expect(view.getByLabelText("Worktree name").getAttribute("value")).toBe("");
     expect(view.getByRole("button", { name: "Fork session" }).hasAttribute("disabled")).toBe(true);
+  } finally {
+    view.unmount();
+  }
+});
+
+test("a No project session forks only into the same folder", async () => {
+  const inputs: WorkspaceSessionForkInput[] = [];
+  const { view } = mountFork(
+    async (input) => {
+      inputs.push(input);
+      throw new Error("Fork refused");
+    },
+    { ...source, executionTarget: sessionFolderExecutionTarget() },
+  );
+  try {
+    await view.findByText(/The new session works in the same folder/);
+    expect(view.queryByRole("radio")).toBeNull();
+    await act(async () => fireEvent.click(view.getByRole("button", { name: "Fork session" })));
+    await waitFor(() => expect(inputs[0]?.destination).toEqual({ kind: "same_folder" }));
   } finally {
     view.unmount();
   }

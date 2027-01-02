@@ -1,6 +1,10 @@
 import { observeOnlineRunner } from "../../../application/runners/observe-online-runner";
 import { onlineCheckoutIds, type RunnerRegistryPort } from "../../../ports/runner-registry-port";
-import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
+import {
+  isNoProjectWorkspace,
+  NO_PROJECT_WORKSPACE_ID,
+  type AgentSessionLiveEnvelope,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { WorkspaceAdmissionService } from "../../../application/workspaces/workspace-admission-service";
 import type { AgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
@@ -75,20 +79,19 @@ export const createWorkflowObservationInitializer =
   (
     admission: Pick<WorkspaceAdmissionService, "initialize">,
     live: Pick<AgentSessionLiveStateService, "refresh">,
+    registry: RunnerRegistryPort,
   ) =>
   () =>
-    admission.initialize().pipe(
-      Effect.flatMap(({ openWorkspaces }) =>
-        Effect.forEach(
-          openWorkspaces.flatMap(({ workspaceId, checkouts }) =>
-            checkouts.flatMap(({ runnerId, checkout }) =>
-              checkout ? [{ workspaceId, runnerId }] : [],
-            ),
-          ),
-          (scope) => live.refresh(scope),
-          { discard: true },
-        ).pipe(
-          Effect.mapError((cause) => toHostOperationError(cause, "host.initialize-observation")),
+    Effect.gen(function* () {
+      const { openWorkspaces } = yield* admission.initialize();
+      const scopes = openWorkspaces.flatMap(({ workspaceId, checkouts }) =>
+        checkouts.flatMap(({ runnerId, checkout }) =>
+          checkout ? [{ workspaceId, runnerId }] : [],
         ),
-      ),
-    );
+      );
+      // No project has no checkout. Its sessions can be on each online runner.
+      if (openWorkspaces.some(({ workspaceId }) => isNoProjectWorkspace(workspaceId)))
+        for (const runnerId of yield* onlineCheckoutIds(registry, NO_PROJECT_WORKSPACE_ID))
+          scopes.push({ workspaceId: NO_PROJECT_WORKSPACE_ID, runnerId });
+      yield* Effect.forEach(scopes, (scope) => live.refresh(scope), { discard: true });
+    }).pipe(Effect.mapError((cause) => toHostOperationError(cause, "host.initialize-observation")));

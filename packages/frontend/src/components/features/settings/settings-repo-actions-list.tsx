@@ -33,6 +33,8 @@ type Props = {
   /** The default action. It can be one of `runnerActions`. */
   defaultActionId: string | null;
   isDisabled: boolean;
+  /** False for No project. Its actions run only from the session top bar. */
+  withWorktrees: boolean;
   onUpdateActions: UpdateRepoActions;
   /** The actions that only the runner has, under the list. */
   runnerActions?: ReactNode;
@@ -42,6 +44,7 @@ export function RepoActionsList({
   actions,
   defaultActionId,
   isDisabled,
+  withWorktrees,
   onUpdateActions,
   runnerActions = null,
 }: Props): ReactElement {
@@ -79,8 +82,9 @@ export function RepoActionsList({
         <div className="grid gap-1">
           <h3 className="text-sm font-medium text-foreground">Actions</h3>
           <p className="text-xs text-muted-foreground">
-            Actions are repository commands that you run from the session top bar. Each run opens a
-            new terminal. The list order is the menu order and the run order on worktree creation.
+            {withWorktrees
+              ? "Actions are repository commands that you run from the session top bar. Each run opens a new terminal. The list order is the menu order and the run order on worktree creation."
+              : "Actions are commands that you run from the session top bar. Each run opens a new terminal. The list order is the menu order."}
             {canShare
               ? " The actions in the repository come first, then your local actions. An action moves up or down inside its group."
               : null}
@@ -128,6 +132,7 @@ export function RepoActionsList({
           key={editor.key}
           open={editor.open}
           action={editor.value}
+          withWorktrees={withWorktrees}
           onOpenChange={(open) => {
             if (!open) closeEditor();
           }}

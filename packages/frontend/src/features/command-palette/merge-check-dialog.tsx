@@ -1,3 +1,4 @@
+import { useBoardWorkspaces } from "@/state/use-board-workspaces";
 import { FolderGit2, Folders, GitMerge } from "lucide-react";
 import { type ReactElement, useId } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useWorkspaceState } from "@/state/app-state-provider";
 import { useManualMergeCheckState } from "@/state/providers/manual-merge-check-context";
 import { workspaceScopeDetail, type WorkspaceScopeTarget } from "@/types/workspace-scope";
 import { ScopeChoiceButton, ScopeWarning } from "./workspace-scope-choice";
@@ -27,7 +27,7 @@ export function MergeCheckDialog({
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }): ReactElement {
-  const { workspaces } = useWorkspaceState();
+  const workspaces = useBoardWorkspaces();
   const { pendingScope, check } = useManualMergeCheckState();
   const workspaceHintId = useId();
   const chosen = workspaces.find((entry) => entry.workspaceId === workspace?.workspaceId);

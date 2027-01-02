@@ -7,6 +7,7 @@ import { runnerIdSchema } from "./runner-id-schemas";
 import { runtimeProfileIdSchema } from "./runtime-profile-id-schema";
 import { agentSessionModelSelectionSchema } from "./session-schemas";
 import { workspaceIdSchema, workspaceRefSchema } from "./workspace-id-schemas";
+import { worktreeChatOwnerSchema } from "./workspace-session-schemas";
 
 const id = z.string().min(1);
 /** Server admission metadata for a Git write from a saved chat. */
@@ -65,13 +66,25 @@ export const transferWorktreeSchema = z.strictObject({
   comparison: gitTargetBranchSchema.nullable(),
 });
 export type TransferWorktree = z.infer<typeof transferWorktreeSchema>;
+/** The folder of a No project session that moves with all its files. */
+export const transferFolderSchema = z.strictObject({
+  sourceDirectory: id,
+  targetDirectory: id,
+  /** The sessions that keep the source folder after the move. */
+  activeSessions: z.array(worktreeChatOwnerSchema),
+  /** The archived sessions that lose their files with the source folder. */
+  archivedSessions: z.array(worktreeChatOwnerSchema),
+});
+export type TransferFolder = z.infer<typeof transferFolderSchema>;
 const named = z.strictObject({ id, title: id });
 const problems = z.array(transferProblemSchema);
 export const transferReviewSchema = z.strictObject({
   title: id,
   owner: transferOwnerSchema,
   sourceRunnerId: runnerIdSchema,
+  /** Null for a folder move, which has `folder`. */
   worktree: transferWorktreeSchema.nullable(),
+  folder: transferFolderSchema.optional(),
   members: z.array(named),
   models: z.array(
     z.strictObject({

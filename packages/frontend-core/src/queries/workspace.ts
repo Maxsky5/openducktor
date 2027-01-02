@@ -1,3 +1,4 @@
+import { hasNoProject, knownWorkspaceIds } from "../workspaces/workspace-functions";
 import {
   type AgentModelDefault,
   type AgentModelFavorite,
@@ -11,7 +12,7 @@ import {
   checkoutForRunner,
 } from "@openducktor/contracts";
 import { mergeModelDefaults } from "@openducktor/core";
-import { type QueryClient, type QueryFilters, queryOptions } from "@tanstack/react-query";
+import { type QueryClient, type QueryFilters, queryOptions, useQuery } from "@tanstack/react-query";
 import { normalizeTargetBranch } from "../lib/target-branch";
 import type { RepoAgentDefaultInput, RepoSettingsInput } from "../types/session-slices";
 import { connectionHost } from "../connection/client-connection";
@@ -129,6 +130,17 @@ export const workspaceListQueryOptions = () =>
     staleTime: WORKSPACE_LIST_STALE_TIME_MS,
   });
 
+/**
+ * True after the first use of No project. Before it, the server has no sessions of No project, so
+ * nothing reads its lists or its live stream. The view of the workspaces reads the list.
+ */
+export const useIsNoProjectListed = (): boolean =>
+  useQuery({ ...workspaceListQueryOptions(), select: hasNoProject, enabled: false }).data ?? false;
+
+/** The same answer as `useIsNoProjectListed`, for code outside React. */
+export const isNoProjectListed = (queryClient: QueryClient): boolean =>
+  hasNoProject(queryClient.getQueryData(workspaceListQueryOptions().queryKey) ?? []);
+
 export const workspaceCatalogQueryOptions = () =>
   queryOptions({
     queryKey: workspaceQueryKeys.catalog(),
@@ -239,18 +251,22 @@ export const dropWorkspaceConfigQueries = (queryClient: QueryClient, workspaceId
   }
 };
 
+/** Keeps the queries of No project, which a draft can use before the open workspaces have it. */
 export const pruneWorkspaceConfigQueries = (
   queryClient: QueryClient,
   openWorkspaces: WorkspaceRecord[],
 ): void => {
+  const known: ReadonlySet<unknown> = knownWorkspaceIds(
+    openWorkspaces.map(({ workspaceId }) => workspaceId),
+  );
   const filter: QueryFilters = {
     predicate: ({ queryKey }) =>
       (queryKey[0] === runtimeCatalogQueryKeys.all[0] &&
         queryKey[1] === "catalog" &&
-        !openWorkspaces.some((workspace) => workspace.workspaceId === queryKey[2])) ||
+        !known.has(queryKey[2])) ||
       (queryKey[0] === workspaceQueryKeys.all[0] &&
         queryKey[1] === "repo-config" &&
-        !openWorkspaces.some((workspace) => workspace.workspaceId === queryKey[2])),
+        !known.has(queryKey[2])),
   };
   void queryClient.cancelQueries(filter, { revert: false });
   queryClient.removeQueries(filter);

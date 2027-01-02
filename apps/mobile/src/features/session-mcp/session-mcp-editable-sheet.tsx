@@ -1,10 +1,11 @@
-import type {
-  RuntimeKind,
-  RuntimeProfileId,
-  SessionMcpOptionsTarget,
-  SessionMcpServerOverrides,
-  WorkspaceRecord,
-  WorkspaceSession,
+import {
+  type RuntimeKind,
+  type RuntimeProfileId,
+  type SessionMcpOptionsTarget,
+  type SessionMcpServerOverrides,
+  type WorkspaceRecord,
+  type WorkspaceSession,
+  workspaceSessionReadDirectory,
 } from "@openducktor/contracts";
 import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
 import {
@@ -17,8 +18,8 @@ import {
 import { useSessionMcpOptions } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import { useSavedDraftMcpOverrides } from "@openducktor/frontend-core/session-mcp/use-saved-draft-mcp-overrides";
 import {
-  type WorkspaceCheckoutRef,
-  workspaceCheckoutRef,
+  type WorkspaceAccessRef,
+  workspaceAccessRef,
 } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { type ReactElement, useState } from "react";
 import { View } from "react-native";
@@ -43,7 +44,7 @@ import {
 export type EditableSessionMcpSheetProps = {
   visible: boolean;
   onClose: () => void;
-  workspace: WorkspaceCheckoutRef | null;
+  workspace: WorkspaceAccessRef | null;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;
@@ -258,10 +259,10 @@ export function SavedUnboundSessionMcpSection({
   return (
     <View style={styles.recoveryCard}>
       <SessionMcpFormField
-        workspace={workspaceCheckoutRef(workspace, record.runnerId)}
+        workspace={workspaceAccessRef(workspace, record.runnerId)}
         runtimeKind={record.runtimeKind}
         runtimeProfileId={record.runtimeProfileId}
-        target={{ workingDirectory: record.executionTarget.workingDirectory }}
+        target={{ workingDirectory: workspaceSessionReadDirectory(record) }}
         overrides={draftMcp.overrides}
         onChangeOverrides={(next) => {
           void draftMcp.saveDraftMcpServers(next).catch(() => undefined);

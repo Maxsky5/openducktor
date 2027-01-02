@@ -5,6 +5,12 @@ import type { MachinePathsPort } from "../../ports/machine-paths-port";
 
 /** The paths of the machine of a runner. Its worktree folders are below its config root. */
 export const createMachinePaths = (baseDir: string): MachinePathsPort => ({
+  dataFolder() {
+    return baseDir;
+  },
+  sessionFoldersRoot() {
+    return path.join(baseDir, "session-folders");
+  },
   defaultWorktreeBasePath(workspaceId) {
     return path.join(baseDir, "worktrees", workspaceId.trim());
   },

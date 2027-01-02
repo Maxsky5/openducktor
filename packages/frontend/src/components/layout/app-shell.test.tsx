@@ -79,6 +79,8 @@ import {
 import { platformQueryOptions } from "@openducktor/frontend-core/queries/system";
 import { repoTaskDataQueryOptions } from "@openducktor/frontend-core/queries/tasks";
 import { agentSessionQueryKeys } from "@openducktor/frontend-core/queries/agent-sessions";
+import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { RECENT_ITEMS_STORAGE_KEY } from "@/features/command-palette/constants";
 import { CommandPaletteProvider } from "@/features/command-palette/command-palette-provider";
 import type { CommandPaletteShell } from "@/features/command-palette/command-palette-types";
@@ -281,7 +283,14 @@ function AppShellTestEnvironment({
                     phase: "complete",
                     error: null,
                   }),
-                  selectWorkspace: async (workspaceId) => {
+                  selectWorkspace: async (workspaceId, _onSelected, selection) => {
+                    if (selection?.createNoProject) {
+                      const created = { ...UNUSED_NO_PROJECT_WORKSPACE, isActive: true };
+                      setWorkspaces([created]);
+                      setCurrentWorkspace(created);
+                      setCurrentActiveWorkspace(created);
+                      return;
+                    }
                     const selected = workspaces.find(
                       (workspace) => workspace.workspaceId === workspaceId,
                     );
@@ -475,7 +484,7 @@ const renderAppShellForTest = (
   );
 };
 
-async function prepareFirstWorkspace() {
+async function openWorkspaceStage() {
   expect(screen.getByTestId("current-route").textContent).toBe("/onboarding");
   fireEvent.click(screen.getByRole("button", { name: "Configure coding agents" }));
   fireEvent.click(screen.getByRole("button", { name: "Continue to notifications" }));
@@ -484,6 +493,10 @@ async function prepareFirstWorkspace() {
   });
   fireEvent.click(screen.getByRole("button", { name: "Continue to workspace" }));
   expect(screen.getByRole("button", { name: "Back to notifications" })).toBeDefined();
+}
+
+async function prepareFirstWorkspace() {
+  await openWorkspaceStage();
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Use this folder" }));
   });
@@ -792,6 +805,29 @@ describe("AppShell", () => {
     expect(screen.queryByRole("heading", { name: "Open your first workspace" })).toBeNull();
     const tour = await screen.findByRole("dialog");
     expect(within(tour).getByText("1 of 9")).toBeDefined();
+    expect(within(tour).getByRole("heading", { name: "Welcome to OpenDucktor" })).toBeDefined();
+    // This flow renders the app shell and several onboarding stages.
+  }, 2_500);
+
+  test("the setup wizard can end without a project, on a new session draft", async () => {
+    await renderAppShellForTest({
+      workspacePresence: { hasWorkspaces: false },
+      workspaceAdd: async () => {
+        throw new Error("The user opened no repository.");
+      },
+      prepareQueryClient: (queryClient) =>
+        queryClient.setQueryData(platformQueryOptions(TEST_RUNNER_ID).queryKey, "darwin"),
+    });
+    await openWorkspaceStage();
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Continue without a project" })),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("current-address").textContent).toContain(
+        `workspace=${UNUSED_NO_PROJECT_WORKSPACE.workspaceId}&kind=workspace&draft=`,
+      ),
+    );
+    const tour = await screen.findByRole("dialog");
     expect(within(tour).getByRole("heading", { name: "Welcome to OpenDucktor" })).toBeDefined();
     // This flow renders the app shell and several onboarding stages.
   }, 2_500);
@@ -1405,6 +1441,34 @@ describe("Command palette", () => {
       expect(screen.queryByRole("dialog", { name: "Sync pull requests" })).toBeNull(),
     );
     expect(sync).not.toHaveBeenCalled();
+  });
+
+  test("the palette offers no task, board, import, or pull request action in No project", async () => {
+    await renderPalette({
+      extraWorkspaces: [UNUSED_NO_PROJECT_WORKSPACE],
+      prepareQueryClient: (queryClient) => {
+        seedPaletteQueries(queryClient);
+        queryClient.setQueryData(workspaceQueryKeys.list(), [UNUSED_NO_PROJECT_WORKSPACE]);
+      },
+    });
+    const palette = await openPalette();
+    expect(actionOption(palette, "New task")).toBeTruthy();
+    fireEvent.keyDown(within(palette).getByRole("combobox"), { key: "ArrowDown", altKey: true });
+    fireEvent.click(await screen.findByRole("option", { name: "No project" }));
+    const labels = async (query: string) => {
+      await search(palette, query);
+      return within(palette)
+        .queryAllByRole("option")
+        .map((option) => option.textContent ?? "");
+    };
+    expect((await labels("new")).some((label) => label.startsWith("New session"))).toBe(true);
+    expect((await labels("archived")).some((label) => label.startsWith("Archived"))).toBe(true);
+    for (const query of ["task", "kanban", "import", "pull requests", "merged"]) {
+      const offered = (await labels(query)).filter(
+        (label) => !/settings|Kanban$/i.test(label) && /task|board|import|pull|merge/i.test(label),
+      );
+      expect(offered).toEqual([]);
+    }
   });
 
   test("uses the palette filter for named sync without changing the active workspace", async () => {

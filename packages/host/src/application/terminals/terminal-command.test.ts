@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { afterAll, describe, expect, test } from "bun:test";
@@ -209,6 +210,7 @@ describe("TerminalService command terminals", () => {
         ...savedRepoSettingsReads(repoConfigFixture({})),
         runnerId: TEST_RUNNER_ID,
         processStartAdmission: createInMemoryProcessStartAdmission(),
+        sessionFolders: createSessionFoldersTestDouble(),
         filesystem,
         git: targets.git,
         taskWorktrees: { getTaskWorktree: () => Effect.succeed(null) },

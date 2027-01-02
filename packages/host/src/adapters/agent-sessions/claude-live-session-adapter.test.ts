@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { claudeDeniedActionConsent } from "../claude/claude-agent-sdk-tool-denials";
 import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
@@ -90,6 +91,7 @@ const workingDirectoryDependencies = {
     defaultWorktreeBasePath: () => "/worktrees/repo",
     resolveConfiguredPath: (path: string) => path,
   }),
+  sessionFolders: createSessionFoldersTestDouble(),
   workspaceSettingsService: {
     getLocalRepoConfig: (workspaceId: string) =>
       Effect.succeed(

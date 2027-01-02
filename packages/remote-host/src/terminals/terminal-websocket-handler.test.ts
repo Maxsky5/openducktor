@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../../host/src/test-support/session-folders";
 import { describe, expect, test } from "bun:test";
 import {
   decodeTerminalProtocolFrame,
@@ -503,6 +504,7 @@ describe("terminalWebSocketHandler", () => {
     } satisfies TerminalPtyPort;
     const service = await Effect.runPromise(
       createTerminalService({
+        sessionFolders: createSessionFoldersTestDouble(),
         readRepoSettings: () => unusedDependency("readRepoSettings"),
         runnerId: TEST_RUNNER_ID,
         processStartAdmission: createInMemoryProcessStartAdmission(),

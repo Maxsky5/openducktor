@@ -9,12 +9,12 @@ import {
   type AgentSlashCommand,
   type AgentSlashCommandCatalog,
   RESERVED_SYSTEM_SLASH_COMMAND_TRIGGERS,
-  type RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
 import { SideChatContext, type SideChatScope } from "../../side-chats";
 import { use, useMemo } from "react";
 import { toReusablePromptSlashCommand } from "../../send/agent-chat-reusable-prompts";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
+import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import { useChatComposerCatalogSurface } from "./use-chat-composer-catalog-surface";
 
 const EMPTY_SLASH_COMMAND_CATALOG: AgentSlashCommandCatalog = { commands: [] };
@@ -115,7 +115,7 @@ export const useChatComposerSlashCommands = ({
   promptInputRuntime: ChatComposerPromptInputRuntime;
   runtimeSupportsSlashCommands: boolean;
   reusablePrompts: ReusablePrompt[];
-  loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
   /**
    * The runtime has native goals, so the composer lists `/goal`. A new session draft uses it to
    * start the session with a goal.

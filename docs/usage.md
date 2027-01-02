@@ -236,6 +236,8 @@ A project is a git repository, so the worktrees of one repository count as one p
 3. A deleted worktree keeps no git data, and tools leave empty worktree folders behind. A folder outside git belongs to the one repository of the worktrees beside it, or to the one known repository whose folder name its path carries, such as `openducktor` or `openducktor.feat-x`.
 4. Other folders, such as temporary folders outside git, stay their own projects.
 
+All session folders of [No project](adr/0016-run-sessions-without-a-repository-in-no-project.md) count as one project. This rule comes first, so a repository inside a session folder does not become a project.
+
 A repository of a workspace shows as that workspace. A path that the host cannot inspect has no git data. On the reference history, these rules turn 1,642 recorded folders into 76 projects in about 50 ms.
 
 - A recorded folder inside a workspace repository, or inside its effective worktree folder, belongs to that workspace.

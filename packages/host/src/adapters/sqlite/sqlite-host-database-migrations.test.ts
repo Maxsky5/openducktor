@@ -938,9 +938,25 @@ test.each(["current", "runner preview"])(
     const { directory, databasePath } = await createDatabaseFolder();
     const runnerStorePath = resolveRunnerStorePath(directory);
 
+    // The last schema that a preview can have. Later migrations change the workspace and session tables.
+    const previewFolder = await copyMigrationsUpTo(directory, 21);
+
     await withDatabase(databasePath, ({ session }) =>
       Effect.gen(function* () {
-        yield* ensureHostSchema(session, databasePath);
+        if (source === "current") yield* ensureHostSchema(session, databasePath);
+        else {
+          yield* prepareTestRunnerStore(runnerStorePath);
+          yield* session.execute(
+            (db) =>
+              db.run(
+                sql`CREATE TEMP TABLE runner_split_task_worktrees (workspace_id TEXT NOT NULL, task_id TEXT NOT NULL)`,
+              ),
+            "test.splitWorktrees",
+          );
+          yield* withAttachedRunnerStore(session, runnerStorePath, () =>
+            applyMigrations(session, previewFolder, databasePath, "exact"),
+          );
+        }
         yield* Effect.promise(() => rm(runnerStorePath));
         if (source === "runner preview") {
           // Recreate the preview that applied remote runners before the session pull request columns.
@@ -948,12 +964,6 @@ test.each(["current", "runner preview"])(
           const run = (query: ReturnType<typeof sql>) =>
             session.execute((db) => db.run(query), "test.restorePreview");
           yield* run(sql`DELETE FROM runners`);
-          yield* run(sql`DROP TABLE model_choices`);
-          yield* run(sql`DROP TABLE global_model_defaults`);
-          yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at = 1798852254322`);
-          yield* run(sql`ALTER TABLE workspaces DROP COLUMN branch_auto_update`);
-          yield* run(sql`ALTER TABLE workspaces DROP COLUMN branch_auto_update_interval_minutes`);
-          yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at = 1798809716844`);
           yield* run(sql`DROP TABLE runner_transfers`);
           yield* run(sql`ALTER TABLE workspace_sessions DROP COLUMN worktree_origin`);
           yield* run(sql`DELETE FROM __drizzle_migrations WHERE created_at = 1798586718903`);
@@ -1129,6 +1139,50 @@ test("0020 keeps side chats, queue evidence, trust, and delegation on deleted na
   );
 });
 
+test("0024 rebuilds the session table and keeps each chat with its snooze and side chat", async () => {
+  await withSideChatDatabase((session, dbPath, runnerPath) =>
+    Effect.gen(function* () {
+      const run = (query: ReturnType<typeof sql>) =>
+        session.execute((db) => db.run(query), "test.seed");
+      const read = (query: string) =>
+        session.execute((db) => db.values(sql.raw(query)), "test.verify");
+      const previous = yield* Effect.promise(() => copyMigrationsUpTo(path.dirname(dbPath), 22));
+      yield* withAttachedRunnerStore(session, runnerPath, () =>
+        applyMigrations(session, previous, dbPath, "exact"),
+      );
+      const parent = handoffChatKey({
+        kind: "workspace_session",
+        workspaceId: "two",
+        sessionId: "chat-1",
+      });
+      yield* run(sql`UPDATE workspace_sessions SET manual_title='Keep me', archived_at_ms=7`);
+      yield* run(
+        sql`INSERT INTO session_snoozes(workspace_id,chat_key,workspace_session_id,snoozed_at_ms,wake_at_ms) VALUES ('two',${parent},'chat-1',1,2)`,
+      );
+      const queries = [
+        "SELECT id,runner_id,external_session_id,working_directory,manual_title,archived_at_ms,mcp_server_overrides FROM workspace_sessions ORDER BY id",
+        "SELECT * FROM session_snoozes",
+        "SELECT * FROM session_message_queue_entries ORDER BY submission_id",
+      ];
+      const readAll = () => Effect.forEach(queries, read);
+      const before = yield* readAll();
+
+      yield* ensureSchema(session, dbPath, runnerPath);
+
+      expect(before.every((rows) => rows.length > 0)).toBe(true);
+      expect(yield* readAll()).toEqual(before);
+      expect(yield* read("PRAGMA foreign_key_check")).toEqual([]);
+      const insert = (kind: string, branch: string | null, state: string | null) =>
+        run(sql`INSERT INTO workspace_sessions (workspace_id,id,runtime_kind,runtime_profile_id,runner_id,execution_kind,working_directory,branch_name,worktree_state,created_at_ms,updated_at_ms)
+          VALUES ('two',${`${kind}-${branch}-${state}`},'claude','claude',${TEST_RUNNER_ID},${kind},'/data/session-folders/a',${branch},${state},1,1)`);
+      yield* insert("session_folder", null, "present");
+      yield* insert("session_folder", null, "removed");
+      yield* Effect.flip(insert("session_folder", "main", "present"));
+      yield* Effect.flip(insert("other_folder", null, "present"));
+    }),
+  );
+});
+
 test("0020 aligns queue and entry paths with the saved session identity", async () => {
   await withSideChatDatabase((session, dbPath, runnerPath) =>
     Effect.gen(function* () {
@@ -1282,33 +1336,26 @@ test("0020 refuses an old database with the runner store of a later upgrade", as
   );
 });
 
-test("existing workspaces get automatic branch updates off, with an interval of 5 minutes", async () => {
-  const { databasePath } = await createDatabaseFolder();
-
-  const rows = await withDatabase(databasePath, ({ session, run }) =>
+test("0022 gives existing workspaces automatic branch updates off, with an interval of 5 minutes", async () => {
+  await withSideChatDatabase((session, dbPath, runnerPath) =>
     Effect.gen(function* () {
-      yield* ensureHostSchema(session, databasePath);
-      // Undo the migration and the one after it, so the workspace exists before them.
-      yield* run("DROP TABLE model_choices");
-      yield* run("DROP TABLE global_model_defaults");
-      yield* run("ALTER TABLE workspaces DROP COLUMN branch_auto_update");
-      yield* run("ALTER TABLE workspaces DROP COLUMN branch_auto_update_interval_minutes");
-      yield* run("DELETE FROM __drizzle_migrations WHERE created_at >= 1798809716844");
-      yield* run(
-        "INSERT INTO workspaces (workspace_id, workspace_name, branch_prefix, default_target_branch, closed) VALUES ('repo', 'Repo', 'odt', 'main', 0)",
+      const previous = yield* Effect.promise(() => copyMigrationsUpTo(path.dirname(dbPath), 21));
+      yield* withAttachedRunnerStore(session, runnerPath, () =>
+        applyMigrations(session, previous, dbPath, "exact"),
       );
-      yield* ensureHostSchema(session, databasePath);
-      return yield* session.execute(
+
+      yield* ensureSchema(session, dbPath, runnerPath);
+
+      const rows = yield* session.execute(
         (db) =>
           db.values(
-            sql`SELECT branch_auto_update, branch_auto_update_interval_minutes FROM workspaces`,
+            sql`SELECT DISTINCT branch_auto_update, branch_auto_update_interval_minutes FROM workspaces`,
           ),
         "test.read",
       );
+      expect(rows).toEqual([[0, 5]]);
     }),
   );
-
-  expect(rows).toEqual([[0, 5]]);
 });
 
 test("0023 turns a model off for all runners only when each profile of the embedded runner does", async () => {

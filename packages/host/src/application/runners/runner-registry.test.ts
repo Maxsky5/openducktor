@@ -1,6 +1,9 @@
 import { expect, mock, test } from "bun:test";
+import { NO_PROJECT_WORKSPACE_ID, RUNNER_SESSION_FOLDERS_CAPABILITY } from "@openducktor/contracts";
 import { Effect, Fiber } from "effect";
 import type { RunnerAuthority } from "../../ports/runner-registration-port";
+import { onlineCheckoutIds } from "../../ports/runner-registry-port";
+import { createTestRunnerConnection } from "../../test-support/test-runner";
 import { createTestRunnerRegistry } from "../../test-support/runner-registry";
 import { runnerFailure } from "./runner-failure";
 
@@ -71,4 +74,29 @@ test("the events of a workspace read its saved binding once, until a binding cha
 
   await run(runners.detached(connection));
   await expect(event("other")).rejects.toThrow();
+});
+
+test("a read over all runners of No project leaves out an older runner", async () => {
+  const [current, older] = [crypto.randomUUID(), crypto.randomUUID()];
+  const workspaces = [NO_PROJECT_WORKSPACE_ID, "repo"];
+  const runners = createTestRunnerRegistry(
+    [current, older].flatMap((id) =>
+      workspaces.map((workspaceId) => ({ runnerId: id, workspaceId })),
+    ),
+  );
+  const connection = {
+    ...createTestRunnerConnection(current),
+    capabilities: [RUNNER_SESSION_FOLDERS_CAPABILITY],
+  };
+  await run(runners.attach(connection, { appVersion: "1.0.0", platform: "linux" }));
+  await run(runners.setStatus(connection, "online"));
+
+  const online = (workspaceId: string) => run(onlineCheckoutIds(runners.registry, workspaceId));
+  expect(await online(NO_PROJECT_WORKSPACE_ID)).toEqual([current]);
+  expect((await online("repo")).sort()).toEqual([current, older].sort());
+  const explicit = runners.registry.resolve({
+    runnerId: older,
+    workspaceId: NO_PROJECT_WORKSPACE_ID,
+  });
+  await expect(run(explicit)).rejects.toThrow("Update OpenDucktor on this runner");
 });

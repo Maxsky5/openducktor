@@ -24,6 +24,8 @@ import {
 type PromptHomeProps = {
   title: string;
   description: string;
+  /** False for a workspace without a task board, which has only naming prompts. */
+  withTasks: boolean;
   /** The rows, the workflows, and the results of the filter. */
   view: PromptHomeView;
   query: string;
@@ -255,6 +257,7 @@ function FilterResults({
 export function PromptHome({
   title,
   description,
+  withTasks,
   view,
   query,
   changedOnly,
@@ -319,28 +322,36 @@ export function PromptHome({
           />
         ) : (
           <>
-            <section aria-label="Agent roles" className="flex flex-col gap-2">
-              <ListHeading
-                title="Agent roles"
-                description="Each session of a role starts with its instructions. A change applies to the role in every workflow."
-              />
-              <PromptRows rows={view.roleRows} disabled={disabled} onOpen={onOpenPrompt} />
-            </section>
-            <section aria-label="Workflows" className="flex flex-col gap-2">
-              <ListHeading
-                title="Workflows"
-                description="Each workflow has rules for its sessions and messages that start its steps. Open a workflow to see its prompts."
-              />
-              <WorkflowRows
-                workflows={view.workflows}
-                disabled={disabled}
-                onOpen={onOpenWorkflow}
-              />
-            </section>
+            {withTasks && (
+              <>
+                <section aria-label="Agent roles" className="flex flex-col gap-2">
+                  <ListHeading
+                    title="Agent roles"
+                    description="Each session of a role starts with its instructions. A change applies to the role in every workflow."
+                  />
+                  <PromptRows rows={view.roleRows} disabled={disabled} onOpen={onOpenPrompt} />
+                </section>
+                <section aria-label="Workflows" className="flex flex-col gap-2">
+                  <ListHeading
+                    title="Workflows"
+                    description="Each workflow has rules for its sessions and messages that start its steps. Open a workflow to see its prompts."
+                  />
+                  <WorkflowRows
+                    workflows={view.workflows}
+                    disabled={disabled}
+                    onOpen={onOpenWorkflow}
+                  />
+                </section>
+              </>
+            )}
             <section aria-label={NAMING_PROMPTS_TITLE} className="flex flex-col gap-2">
               <ListHeading
                 title={NAMING_PROMPTS_TITLE}
-                description="The naming model names new branches and Workspace Sessions with these prompts. Each prompt gets the work as {{workText}}."
+                description={
+                  withTasks
+                    ? "The naming model names new branches and Workspace Sessions with these prompts. Each prompt gets the work as {{workText}}."
+                    : "The naming model names new sessions with this prompt. The prompt gets the work as {{workText}}."
+                }
               />
               <PromptRows rows={view.namingRows} disabled={disabled} onOpen={onOpenPrompt} />
             </section>

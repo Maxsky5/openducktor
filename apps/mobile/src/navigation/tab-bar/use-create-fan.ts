@@ -1,3 +1,4 @@
+import { hasTaskBoard } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { useCallback, useState } from "react";
 import {
   type SharedValue,
@@ -7,6 +8,8 @@ import {
   withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { useMobileWorkspaces } from "@/composition/workspace-selection";
+import { useOpenNewChat } from "@/features/new-chat/use-open-workspace-chat";
 import { haptics } from "@/ui/haptics";
 
 const OPEN = { duration: 180, dampingRatio: 0.72 } as const;
@@ -18,12 +21,18 @@ export type CreateFanState = {
   open: boolean;
   /** True while the fan shows, also while it closes. */
   menuMounted: boolean;
+  /** True for No project, which creates only sessions. `toggle` then opens one and no fan. */
+  createsSession: boolean;
   close: () => void;
   toggle: () => void;
 };
 
 /** The open state of the create fan of the tab bar or the rail, with its spring. */
 export const useCreateFan = (): CreateFanState => {
+  const { selectedWorkspace } = useMobileWorkspaces();
+  const openNewChat = useOpenNewChat();
+  const sessionWorkspaceId =
+    selectedWorkspace && !hasTaskBoard(selectedWorkspace) ? selectedWorkspace.workspaceId : null;
   const reducedMotion = useReducedMotion();
   const progress = useSharedValue(0);
   const [open, setOpen] = useState(false);
@@ -42,9 +51,20 @@ export const useCreateFan = (): CreateFanState => {
       return;
     }
     haptics.light();
+    if (sessionWorkspaceId) {
+      openNewChat(sessionWorkspaceId);
+      return;
+    }
     setMenuMounted(true);
     setOpen(true);
     progress.set(reducedMotion ? withTiming(1, CLOSE) : withSpring(1, OPEN));
-  }, [close, open, progress, reducedMotion]);
-  return { progress, open, menuMounted, close, toggle };
+  }, [close, open, openNewChat, progress, reducedMotion, sessionWorkspaceId]);
+  return {
+    progress,
+    open,
+    menuMounted,
+    createsSession: sessionWorkspaceId !== null,
+    close,
+    toggle,
+  };
 };

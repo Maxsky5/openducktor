@@ -21,6 +21,7 @@ const claudePathInputSchema = z.string().refine((value) => value.trim().length >
 export const rewriteSessionPath = (session: ClaudeSessionContext, value: string): string => {
   const repoPath = session.checkoutPath;
   const { workingDirectory } = session.input;
+  if (repoPath === null) return value;
   if (normalizePathForComparison(repoPath) === normalizePathForComparison(workingDirectory)) {
     return value;
   }

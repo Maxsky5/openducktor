@@ -250,6 +250,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       checkoutReads: runner.checkoutReads,
       worktreeStart: runner.worktreeStart,
       sessionWorktrees: runner.sessionWorktrees,
+      sessionFolders: runner.sessionFolders,
       ownerPaths: runner.taskCleanup,
       worktreeFiles,
     };
@@ -589,6 +590,23 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     expect(h.actionRuns).toEqual([]);
     expect(gitCommand("branch", "--list", "odt/*")).toBe("");
   }, 15_000);
+
+  test("hides and refuses a worktree in the folder of a No project session", async () => {
+    const h = setup({ actions: false });
+    const nested = path.join(root, "session-folders", "one", "worktree");
+    gitCommand("worktree", "add", "-b", "nested", nested, "main");
+    expect(
+      await invokeHostCommand(h.router, "workspace_session_worktrees_list", {
+        runnerId: TEST_RUNNER_ID,
+        workspaceId: "fairnest",
+      }),
+    ).toEqual({ worktrees: [] });
+    const refused = await settle(h.create(existingWorktreeInput(h, nested)));
+    expect(String(refused)).toContain("in the session folders of OpenDucktor");
+    expect(
+      await Effect.runPromise(h.dependencies.store.listActive({ workspaceId: "fairnest" })),
+    ).toEqual([]);
+  });
 
   test("rejects a stale existing worktree choice and keeps the directory", async () => {
     const h = setup();

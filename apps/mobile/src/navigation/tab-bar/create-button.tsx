@@ -13,17 +13,21 @@ import { TAB_BAR } from "./tab-bar-geometry";
  */
 export function CreateButton({
   open,
+  createsSession,
   progress,
   hitSlop,
   onPress,
 }: {
   open: boolean;
+  /** True when a press opens a new session and no menu. */
+  createsSession: boolean;
   progress: SharedValue<number>;
   /** The button takes the touches of its whole slot in the bar or the rail. */
   hitSlop: Insets;
   onPress: () => void;
 }): ReactElement {
   const theme = useAppTheme();
+  const closedLabel = createsSession ? "New session" : "Create";
   const turn = useAnimatedStyle(() => ({
     transform: [{ rotate: `${interpolate(progress.get(), [0, 1], [0, 45])}deg` }],
   }));
@@ -34,9 +38,11 @@ export function CreateButton({
       hitSlop={hitSlop}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={open ? "Close the create menu" : "Create"}
-      accessibilityHint={open ? undefined : "Opens New Task, New Session, and Import."}
-      accessibilityState={{ expanded: open }}
+      accessibilityLabel={open ? "Close the create menu" : closedLabel}
+      accessibilityHint={
+        open || createsSession ? undefined : "Opens New Task, New Session, and Import."
+      }
+      accessibilityState={createsSession ? undefined : { expanded: open }}
       style={styles.create}
     >
       {/* The gesture handler button draws no CSS gradient, so a view inside it does. */}

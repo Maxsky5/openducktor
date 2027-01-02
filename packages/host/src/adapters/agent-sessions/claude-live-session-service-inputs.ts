@@ -1,6 +1,7 @@
 import type {
   AgentSessionControlContinueInterruptedTurnInput,
   AgentSessionMcpStartOptions,
+  AgentSessionResumeOptions,
 } from "../../ports/agent-session-live-adapter-port";
 import type {
   AgentSessionBackgroundTaskStopInput,
@@ -145,7 +146,9 @@ export const toClaudeStartInput = (
 };
 
 export const toClaudeResumeInput = (
-  input: AgentSessionControlContinueInterruptedTurnInput & AgentSessionMcpStartOptions,
+  input: AgentSessionControlContinueInterruptedTurnInput &
+    AgentSessionResumeOptions &
+    AgentSessionMcpStartOptions,
 ): ResumeAgentSessionInput => {
   const result: ResumeAgentSessionInput = {
     runnerId: input.runnerId,
@@ -163,6 +166,9 @@ export const toClaudeResumeInput = (
   }
   if (input.mcpPlan !== undefined) {
     result.mcpPlan = input.mcpPlan;
+  }
+  if (input.hasNoMessages) {
+    result.hasNoMessages = true;
   }
   return result;
 };

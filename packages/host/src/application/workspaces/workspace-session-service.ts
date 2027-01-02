@@ -1,3 +1,4 @@
+import type { SessionFoldersPort } from "../../ports/session-folders-port";
 import {
   createWorkspaceSessionArchive,
   type WorkspaceSessionArchiveDependencies,
@@ -26,6 +27,7 @@ import {
   type WorkspaceSessionSetTargetBranchInput,
   WORKSPACE_SESSION_UPSTREAM_TARGET_MESSAGE,
   workspaceSessionAllowsTargetBranch,
+  workspaceSessionReadDirectory,
   workspaceSessionWorktreeBranch,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -36,7 +38,11 @@ import { repositoryScopeForSession } from "../../domain/workspace-sessions/works
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import type { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
-import { createWorkspaceSessionRecordReader } from "./workspace-session-record-reader";
+import { readSessionFolderUsers } from "./workspace-session-folder";
+import {
+  createWorkspaceSessionRecordReader,
+  requireRepoPath,
+} from "./workspace-session-record-reader";
 import { type WorkspaceSessionTargetDependencies } from "./workspace-session-target";
 import { readWorkspaceSessionArchivePreview } from "./workspace-session-worktree-lifecycle";
 
@@ -52,6 +58,7 @@ export type WorkspaceSessionServiceDependencies = WorkspaceSessionTargetDependen
   WorkspaceSessionArchiveDependencies &
   WorkspaceSessionRestoreDependencies & {
     lifecycle: TaskSessionLifecycleCoordinator;
+    sessionFolders: Pick<SessionFoldersPort, "findInside">;
     operationGate: ReturnType<typeof createWorkspaceSessionOperationGate>;
     sessionTitleGate: ReturnType<typeof createWorkspaceSessionOperationGate>;
     isTitleSyncPending: (ref: AgentSessionLiveRef) => boolean;
@@ -79,6 +86,7 @@ export const createWorkspaceSessionService = (
     get: (input: WorkspaceSessionRefInput) => store.get(input),
     listWorktrees: (workspaceId: string) =>
       scopeFor(workspaceId).pipe(
+        Effect.flatMap(requireRepoPath),
         Effect.flatMap(({ repoPath }) => listWorkspaceSessionWorktrees(dependencies, repoPath)),
       ),
     start: (input: WorkspaceSessionRefInput) =>
@@ -123,7 +131,7 @@ export const createWorkspaceSessionService = (
               workspaceId: input.workspaceId,
               runtimeKind: input.selectedModel.runtimeKind,
               runtimeProfileId: input.selectedModel.runtimeProfileId ?? session.runtimeProfileId,
-              workingDirectory: session.executionTarget.workingDirectory,
+              workingDirectory: workspaceSessionReadDirectory(session) ?? undefined,
             },
             input.selectedModel,
           );
@@ -145,7 +153,7 @@ export const createWorkspaceSessionService = (
             workspaceId: ref.workspaceId,
             runtimeKind: session.runtimeKind,
             runtimeProfileId: session.runtimeProfileId,
-            sessionDirectory: session.executionTarget.workingDirectory,
+            sessionDirectory: workspaceSessionReadDirectory(session),
             overrides: input.mcpServerOverrides,
             inheritedOverrides: session.mcpServerOverrides,
           });
@@ -265,12 +273,36 @@ export const createWorkspaceSessionService = (
       Effect.gen(function* () {
         const { ref, session } = yield* recordFor(input);
         yield* store.listSideChatIds(ref);
-        if (session.executionTarget.kind !== "local_worktree") {
+        const target = session.executionTarget;
+        if (target.kind === "session_folder") {
+          const { workingDirectory } = target;
+          const [folderExists, users] = yield* Effect.all(
+            [
+              dependencies.filesystem.exists(workingDirectory),
+              readSessionFolderUsers(store, {
+                runnerId: session.runnerId,
+                workingDirectory,
+                sessionId: session.id,
+              }),
+            ],
+            { concurrency: 2 },
+          );
+          return {
+            branchName: null,
+            worktreeExists: folderExists,
+            hasUncommittedChanges: false,
+            sharedWith: users.active,
+            archivedWith: users.archived,
+            taskOwners: [],
+          };
+        }
+        if (target.kind !== "local_worktree") {
           return yield* new HostValidationError({
             field: "sessionId",
             message: "This Workspace Session does not have a worktree.",
           });
         }
+        const { repoPath } = yield* requireRepoPath(ref);
         // The archive protects the repository default branch from deletion.
         const config = yield* requireShared(
           yield* settings.readRepoSettings(input.workspaceId),
@@ -281,8 +313,8 @@ export const createWorkspaceSessionService = (
             owners: readWorktreeOwners(dependencies, ref, session),
             preview: readWorkspaceSessionArchivePreview(
               dependencies,
-              { ...config, repoPath: ref.repoPath },
-              session.executionTarget,
+              { ...config, repoPath },
+              target,
             ),
           },
           { concurrency: 2 },

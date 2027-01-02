@@ -5,12 +5,22 @@ import { runtimeWorkingDirectoryRefSchema } from "./agent-session-schemas";
 import { skillCatalogSchema } from "./skill-schemas";
 import { slashCommandCatalogSchema } from "./slash-command-schemas";
 import { subagentCatalogSchema } from "./subagent-schemas";
+import { isNoProjectWorkspace } from "./workspace-id-schemas";
 
 export type AgentRuntimeCatalogSurface<Catalog> =
   | { status: "available"; catalog: Catalog }
   | { status: "failed"; message: string };
 
-export const agentRuntimeLoadCatalogInputSchema = runtimeWorkingDirectoryRefSchema;
+/**
+ * A No project draft has no folder yet, so only No project can omit `workingDirectory`. The runner
+ * then reads the catalog from its data folder.
+ */
+export const agentRuntimeLoadCatalogInputSchema = runtimeWorkingDirectoryRefSchema
+  .partial({ workingDirectory: true })
+  .refine(
+    (input) => input.workingDirectory !== undefined || isNoProjectWorkspace(input.workspaceId),
+    { path: ["workingDirectory"], message: "Select the working directory of the catalog." },
+  );
 export type AgentRuntimeLoadCatalogInput = z.infer<typeof agentRuntimeLoadCatalogInputSchema>;
 
 export const agentRuntimeCatalogSchema = z

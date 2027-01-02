@@ -1,3 +1,4 @@
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
 import { createHostEventBus } from "../../events/host-event-bus";
 import {
   gitProviderTestDouble,
@@ -190,7 +191,7 @@ const withRunnerSteps = (
   terminalPty: TerminalPtyPort,
   dependencies: Omit<
     TestDependencies,
-    "checkoutReads" | "worktreeStart" | "sessionWorktrees" | "ownerPaths"
+    "checkoutReads" | "worktreeStart" | "sessionWorktrees" | "sessionFolders" | "ownerPaths"
   >,
 ): TestDependencies => {
   const runner = createTestRunnerPorts(
@@ -208,6 +209,7 @@ const withRunnerSteps = (
     checkoutReads: runner.checkoutReads,
     worktreeStart: runner.worktreeStart,
     sessionWorktrees: runner.sessionWorktrees,
+    sessionFolders: runner.sessionFolders,
     ownerPaths: runner.taskCleanup,
   };
 };
@@ -3251,6 +3253,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       sessionMcpServers: () => Effect.succeed({ servers: currentServers, note: null }),
     };
     const sessionMcp = createSessionMcpService({
+      sessionFolders: createSessionFoldersTestDouble(),
       homeDirectory: () => database.configDir,
       settings: {
         getLocalRepoConfig: () =>

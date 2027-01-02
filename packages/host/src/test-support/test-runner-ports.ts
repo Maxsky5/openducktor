@@ -34,6 +34,7 @@ export const createTestRunnerPorts = (
   const connection = { ...createTestRunnerConnection(), capabilities: RUNNER_CAPABILITIES };
   return {
     ...ports,
+    sessionFolders: serviceOnTestRunner(ports.sessionFolders, connection),
     worktreeStart: serviceOnTestRunner(ports.worktreeStart, connection),
     sessionWorktrees: serviceOnTestRunner(ports.sessionWorktrees, connection),
   };

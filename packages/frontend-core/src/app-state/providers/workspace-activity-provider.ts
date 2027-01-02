@@ -18,6 +18,7 @@ import {
 } from "react";
 import { createWorkspaceActivityObserver } from "../../workspace-activity/workspace-activity-observer";
 import { useClientConnection } from "../../connection/client-connection-react";
+import { workspaceRunnerIds } from "../../workspaces/workspace-runner";
 import { observeWorkspaceSessionRecords } from "../../queries/workspace-session-updates";
 import { observeBranchAutoUpdates } from "../../queries/branch-auto-update";
 import { observeTaskMergeStatusUpdates } from "../../queries/task-merge-status";
@@ -145,8 +146,11 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
   useLayoutEffect(() => {
     observer.syncWorkspaces(workspaces, registry);
     const missed = missedRef.current;
-    const checkouts = workspaces.flatMap(({ workspaceId, checkouts }) =>
-      checkouts.map(({ runnerId }) => ({ runnerId, workspaceId })),
+    const checkouts = workspaces.flatMap((workspace) =>
+      workspaceRunnerIds(workspace, registry?.runners ?? []).map((runnerId) => ({
+        runnerId,
+        workspaceId: workspace.workspaceId,
+      })),
     );
     // A closed workspace reads its lists when it opens again.
     const known = new Set(checkouts.map(runnerWorkspaceKey));

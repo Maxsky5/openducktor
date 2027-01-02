@@ -9,6 +9,8 @@ import {
   createWorkspaceRecordFixture,
   createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
+import { QueryProvider } from "@/test-utils/query-provider";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import type { SessionView } from "./session-view-resolution";
 import { useSessionsWorkspaceMatch } from "./use-sessions-workspace-match";
 
@@ -25,7 +27,9 @@ const gamma = createWorkspaceRecordFixture({
   checkouts: testWorkspaceRecordCheckouts("/gamma"),
   isActive: false,
 });
-const recordsById = new Map([alpha, beta, gamma].map((record) => [record.workspaceId, record]));
+const recordsById = new Map(
+  [alpha, beta, gamma, UNUSED_NO_PROJECT_WORKSPACE].map((record) => [record.workspaceId, record]),
+);
 const closed = createWorkspaceRecordFixture({
   workspaceId: "closed",
   workspaceName: "Closed",
@@ -64,20 +68,23 @@ const renderWorkspaceMatch = ({
   initialEntry,
   selectWorkspace = async () => true,
   keptViews = [],
+  workspaces = [alpha, beta, gamma],
 }: {
   initialEntry: string;
+  /** The open workspaces. The first one is active. */
+  workspaces?: readonly WorkspaceRecord[];
   keptViews?: readonly SessionView[];
   /** Resolves false when another workspace action replaced the switch before it applied. */
   selectWorkspace?: (workspaceId: string) => Promise<boolean>;
 }) => {
   function Harness(): ReactElement {
-    const [active, setActive] = useState<WorkspaceRecord>(alpha);
+    const [active, setActive] = useState<WorkspaceRecord | null>(workspaces[0] ?? null);
     const [isActive, setIsActive] = useState(true);
     const navigate = useNavigate();
     // As in the app, a later selection replaces an earlier one that did not apply yet.
     const versionRef = useRef(0);
     const state = createWorkspaceStateFixture({
-      workspaces: [alpha, beta, gamma],
+      workspaces: [...workspaces],
       closedWorkspaces: [closed],
       activeWorkspace: active,
       selectWorkspace: async (workspaceId, onSelected) => {
@@ -116,14 +123,19 @@ const renderWorkspaceMatch = ({
         <button type="button" onClick={() => setIsActive(true)}>
           Return to Sessions
         </button>
+        <button type="button" onClick={() => setActive(UNUSED_NO_PROJECT_WORKSPACE)}>
+          Select No project from the rail
+        </button>
         <Probe keptViews={keptViews} isActive={isActive} />
       </WorkspaceStateContext.Provider>
     );
   }
   return render(
-    <MemoryRouter initialEntries={[initialEntry]}>
-      <Harness />
-    </MemoryRouter>,
+    <QueryProvider>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <Harness />
+      </MemoryRouter>
+    </QueryProvider>,
   );
 };
 
@@ -328,4 +340,24 @@ test("clears a prior failure when leaving Sessions so returning to the same loca
     finishSecondAttempt(true);
   });
   await waitFor(() => expect(state()).toBe("ready"));
+});
+
+const NO_PROJECT_ID = UNUSED_NO_PROJECT_WORKSPACE.workspaceId;
+
+test.each([{ workspaces: [alpha, beta] }, { workspaces: [] }])(
+  "an address opens No project before its first use with $workspaces.length open workspaces",
+  async ({ workspaces }) => {
+    const initialEntry = `/sessions?workspace=${NO_PROJECT_ID}&kind=workspace&draft=draft-1`;
+    renderWorkspaceMatch({ initialEntry, workspaces });
+    await waitFor(() => expect(state()).toBe("ready"));
+    expect(address()).toBe(initialEntry);
+  },
+);
+
+test("a rail switch to No project leaves the task sessions", async () => {
+  renderWorkspaceMatch({ initialEntry: "/sessions?workspace=alpha&kind=task&task=t-1" });
+  fireEvent.click(screen.getByRole("button", { name: "Select No project from the rail" }));
+  await waitFor(() =>
+    expect(address()).toBe(`/sessions?workspace=${NO_PROJECT_ID}&kind=workspace`),
+  );
 });

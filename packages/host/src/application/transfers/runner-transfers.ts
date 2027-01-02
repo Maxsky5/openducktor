@@ -19,13 +19,8 @@ import { verifyChildQueues } from "./transfer-child-queues";
 import { createTransferCopy, transferTarget } from "./transfer-copy";
 import { createTransferProgress } from "./transfer-progress";
 import { createTransferRecovery } from "./transfer-recovery";
-import {
-  invalid,
-  isReadyReview,
-  problem,
-  type ReadyReview,
-  reviewTransfer,
-} from "./transfer-review";
+import { invalid, problem } from "./transfer-problem";
+import { isReadyReview, type ReadyReview, reviewTransfer } from "./transfer-review";
 
 const failed = (cause: unknown) => toHostOperationError(cause, "runner.transfer");
 
@@ -174,7 +169,7 @@ export function createRunnerTransfers(services: TransferDependencies) {
     Effect.scoped(
       Effect.gen(function* () {
         const current = yield* waitForIdle(active);
-        const { prepareWorktree, moveSessionsAndSwitchOwner } = createTransferCopy(
+        const { prepareDestination, moveSessionsAndSwitchOwner } = createTransferCopy(
           services,
           active,
           current,
@@ -184,7 +179,7 @@ export function createRunnerTransfers(services: TransferDependencies) {
         yield* drainWrites(active);
         yield* store.advance(active.move);
         yield* publish(active.move);
-        yield* prepareWorktree;
+        yield* prepareDestination;
         active.move.phase = "moving";
         yield* store.advance(active.move);
         yield* publish(active.move);

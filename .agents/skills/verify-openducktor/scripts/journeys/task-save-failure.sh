@@ -45,11 +45,10 @@ $missing_image"
   press "$1"
   wait_for "the failure message '$2' shows Reopen" --fn "[...document.querySelectorAll('[data-sonner-toast]')].some((t) => t.textContent.includes($(js_string "$2")) && [...t.querySelectorAll('button')].some((b) => b.textContent === 'Reopen'))"
   snap "failure-${1// /-}"
-  # The toast stack opens under the pointer and moves its buttons, so hover first, then click.
-  wait_for "the page is still before pointing at Reopen" --fn "$JS_PAGE_STILL"
-  ab find role button hover --name Reopen --exact >/dev/null || fail "Could not point at Reopen."
+  # The dialog closes first. A toast that arrives moves the stack, so one page step finds Reopen and
+  # clicks it.
   wait_for "the page is still before Reopen" --fn "$JS_PAGE_STILL"
-  ab find role button click --name Reopen --exact >/dev/null || fail "Could not click Reopen."
+  ab eval "[...[...document.querySelectorAll('[data-sonner-toast]')].find((t) => t.textContent.includes($(js_string "$2"))).querySelectorAll('button')].find((b) => b.textContent === 'Reopen').click()" >/dev/null || fail "Could not click Reopen."
   wait_for "the $3 dialog opens again" --fn "$(js_task_dialog_open "$3")"
   wait_for "the reopened form shows its staged image" --fn "$JS_STAGED_PREVIEWS > 0"
   snap "reopened-${1// /-}"

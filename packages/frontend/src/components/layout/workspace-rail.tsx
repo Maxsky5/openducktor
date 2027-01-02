@@ -28,9 +28,17 @@ import {
   useOptimistic,
   useState,
 } from "react";
+import { useLocation, useNavigate } from "react-router";
+import { buildSessionsPageHref } from "@/features/session-navigation/sessions-route";
+import { KANBAN_PATH } from "@/pages/kanban/kanban-task-link";
 import { Button } from "@/components/ui/button";
 import { useSettingsModal } from "@/components/features/settings/settings-modal";
 import { useRunners, useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import {
+  hasRepository,
+  hasTaskBoard,
+  isEditableWorkspace,
+} from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { linkableRunners } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { RunnerStatus } from "@/components/features/runners/runner-picker";
 import {
@@ -223,23 +231,27 @@ function SortableWorkspaceRailButton({
     },
   });
 
+  const button = (
+    <WorkspaceRailButtonShell
+      workspace={workspace}
+      position={position}
+      shellRef={setNodeRef}
+      dragListeners={isSwitchingWorkspace ? undefined : listeners}
+      dragState={{ isSource: (isDragging || isActiveDrag) && !isSwitchingWorkspace }}
+      interactionState={{ isSwitchingWorkspace }}
+      onSelectWorkspace={onSelectWorkspace}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+      }}
+    />
+  );
+  // The user can only select and move No project, so it has no menu.
+  if (!isEditableWorkspace(workspace)) return button;
+
   return (
     <ContextMenu>
-      <ContextMenuTrigger className="block">
-        <WorkspaceRailButtonShell
-          workspace={workspace}
-          position={position}
-          shellRef={setNodeRef}
-          dragListeners={isSwitchingWorkspace ? undefined : listeners}
-          dragState={{ isSource: (isDragging || isActiveDrag) && !isSwitchingWorkspace }}
-          interactionState={{ isSwitchingWorkspace }}
-          onSelectWorkspace={onSelectWorkspace}
-          style={{
-            transform: CSS.Transform.toString(transform),
-            transition,
-          }}
-        />
-      </ContextMenuTrigger>
+      <ContextMenuTrigger className="block">{button}</ContextMenuTrigger>
       <ContextMenuContent className="min-w-52 max-w-80">
         {workspace.checkouts.length > 1 && <WorkspaceRunnerMenu workspace={workspace} />}
         <LinkRunnerMenuItem workspace={workspace} onSelect={() => onRequestLinkRunner(workspace)} />
@@ -271,6 +283,8 @@ export function WorkspaceRail({
   onOpenRepositoryModal: () => void;
 }): ReactElement {
   const { openSettings } = useSettingsModal();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
   const { run: guardWorkspaceChange } = useWorkspacePreviewTransitionGuard();
   const {
     workspaces: workspaceRecords,
@@ -319,9 +333,12 @@ export function WorkspaceRail({
     });
   };
 
-  // The clicked tile shows as active at once. The new workspace renders in the same action.
+  // The clicked tile shows as active at once. The new workspace renders in the same action. Before
+  // the first use of No project, only this client selects it, and the list still marks another one.
   const [shownActiveWorkspaceId, showActiveWorkspace] = useOptimistic(
-    workspaces.find(({ isActive }) => isActive)?.workspaceId ?? null,
+    activeWorkspace && !hasRepository(activeWorkspace)
+      ? activeWorkspace.workspaceId
+      : (workspaces.find(({ isActive }) => isActive)?.workspaceId ?? null),
   );
   const shownWorkspace = (workspace: WorkspaceRecord): WorkspaceRecord => {
     const isActive = workspace.workspaceId === shownActiveWorkspaceId;
@@ -330,13 +347,18 @@ export function WorkspaceRail({
 
   const selectGuardedWorkspace = (workspaceId: string) => {
     if (workspaceId === shownActiveWorkspaceId) return;
+    // The board has nothing to show for this workspace, so its sessions open in the same render.
+    const openSessions =
+      pathname === KANBAN_PATH && !hasTaskBoard({ workspaceId })
+        ? () => void navigate(buildSessionsPageHref(workspaceId, "workspace"), { replace: true })
+        : undefined;
     guardWorkspaceChange(
       () =>
         new Promise<boolean>((resolve) => {
           startTransition(async () => {
             showActiveWorkspace(workspaceId);
             try {
-              await selectWorkspace(workspaceId);
+              await selectWorkspace(workspaceId, openSessions);
               resolve(true);
             } catch {
               resolve(false);
@@ -348,7 +370,7 @@ export function WorkspaceRail({
     );
   };
   useCommandPalettePageCommands([
-    ...(activeWorkspace
+    ...(activeWorkspace && isEditableWorkspace(activeWorkspace)
       ? [
           {
             id: "close-workspace" as const,

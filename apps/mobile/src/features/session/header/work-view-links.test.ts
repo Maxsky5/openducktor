@@ -1,3 +1,4 @@
+import { NO_PROJECT_WORKSPACE_ID } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import { buildWorkViewLinks } from "./work-view-links";
@@ -31,6 +32,8 @@ describe("buildWorkViewLinks", () => {
     const links = buildWorkViewLinks(owner);
     expect(links.map((link) => link.label)).toEqual(["Changes", "Files", "Terminals", "Browser"]);
     expect(links[0]?.route).toEqual({ pathname: "/work/changes", params: owner });
+    const noProject = buildWorkViewLinks({ ...owner, workspaceId: NO_PROJECT_WORKSPACE_ID });
+    expect(noProject.map((link) => link.label)).toEqual(["Files", "Terminals", "Browser"]);
   });
 
   test("lists nothing for a session without an owner", () => {

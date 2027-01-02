@@ -12,7 +12,7 @@ import {
   type AgentSessionScope,
   type HandoffLink,
 } from "@openducktor/contracts";
-import type { LoadAgentRuntimeCatalogInput } from "@openducktor/core";
+import type { AgentRuntimeQueryPort } from "../../ports/agent-runtime-query-port";
 import { Effect } from "effect";
 import {
   createTaskSessionLifecycleCoordinator,
@@ -106,7 +106,7 @@ const setup = ({
   };
   let commitAttempts = 0;
   const released: string[] = [];
-  const catalogReads: LoadAgentRuntimeCatalogInput[] = [];
+  const catalogReads: Parameters<AgentRuntimeQueryPort["loadRuntimeCatalog"]>[0][] = [];
   const started: Parameters<
     Parameters<typeof createRuntimeHandoffCommands>[0]["creation"]["startSession"]
   >[0][] = [];

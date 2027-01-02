@@ -1,9 +1,5 @@
 import type { RuntimeDescriptor, RuntimeProfileId } from "@openducktor/contracts";
-import type {
-  AgentSessionRuntimePolicy,
-  PolicyBoundSessionRef,
-  RuntimeWorkingDirectoryRef,
-} from "@openducktor/core";
+import type { AgentSessionRuntimePolicy, PolicyBoundSessionRef } from "@openducktor/core";
 import { findRuntimeDefinition } from "../../../lib/agent-runtime";
 import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
@@ -22,7 +18,7 @@ export type SessionRuntimeDataRefs =
   | { kind: "unavailable"; error: string }
   | {
       kind: "available";
-      catalogRef: RuntimeWorkingDirectoryRef;
+      catalogRef: RuntimeCatalogRef;
       todosRef: PolicyBoundSessionRef | null;
     };
 

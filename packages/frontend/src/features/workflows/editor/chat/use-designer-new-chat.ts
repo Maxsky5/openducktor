@@ -10,7 +10,8 @@ import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/a
 import { useWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import { useWorkspaceChatSettings } from "@openducktor/frontend-core/queries/use-workspace-chat-settings";
 import { applyLaunchedWorkspaceSession } from "@openducktor/frontend-core/queries/workspace-sessions";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
+import type { WorkspaceAccessRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useNewSessionDraftLaunch } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
 import { repoRootRoleDraftChoices } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-draft-validation";
 import { useCallback, useMemo } from "react";
@@ -24,14 +25,15 @@ const DESIGNER_DRAFT_CHOICES = repoRootRoleDraftChoices(BUILTIN_WORKFLOW_DESIGNE
 /**
  * The new Workflow designer chat of a workspace. The user chooses the runtime and the model, seeded
  * from the default model of the workspace, and writes the first message. The first send starts the
- * session at the repository root, and the panel then shows that session.
+ * session at the repository root, or in its own folder in No project, and the panel then shows that
+ * session.
  */
 export function useDesignerNewChat({
   checkout,
   decorateParts,
 }: {
-  /** The checkout of the workspace. The new session starts at its repository root. */
-  checkout: WorkspaceCheckoutRef;
+  /** The workspace on the runner that starts the session. */
+  checkout: WorkspaceAccessRef;
   decorateParts: (parts: AgentUserMessagePart[]) => AgentUserMessagePart[];
 }) {
   const { workspaceId } = checkout;
@@ -88,9 +90,11 @@ export function useDesignerNewChat({
     workspaceId,
     newChat.draftId ?? "new-chat",
   );
+  const hasPullRequests = hasRepository(checkout);
   const pullRequestSource = useMemo(
-    () => ({ workspace: { workspaceId, targetRunnerId: checkout.runnerId } }),
-    [workspaceId, checkout.runnerId],
+    () =>
+      hasPullRequests ? { workspace: { workspaceId, targetRunnerId: checkout.runnerId } } : null,
+    [hasPullRequests, workspaceId, checkout.runnerId],
   );
   const sessionMentionScope = useSessionMentionScope(
     workspaceId,

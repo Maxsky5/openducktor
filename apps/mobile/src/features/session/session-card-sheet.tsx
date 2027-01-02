@@ -10,6 +10,7 @@ import { formatElapsedAgo, useMinuteClock } from "@openducktor/frontend-core/lib
 import { useSessionDirectoryEntry } from "@openducktor/frontend-core/queries/session-directory";
 import { workspaceListQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { useSessionAgent } from "@openducktor/frontend-core/sessions/session-agent";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { View } from "react-native";
@@ -24,7 +25,7 @@ import { SessionFact } from "./session-fact";
 
 /**
  * The desktop `SessionHoverCardBody`: the workspace of a session, its runtime with its model and
- * effort, the branch of its folder, and its last activity.
+ * effort, the branch of its folder when it has a repository, and its last activity.
  */
 function SessionCardFacts({
   entry,
@@ -93,16 +94,17 @@ export function SessionCardSheet({ session }: { session: SessionKey | null }): R
   const workspaces = useQuery(workspaceListQueryOptions());
   const workspace =
     workspaces.data?.find(({ workspaceId }) => workspaceId === session?.workspaceId) ?? null;
+  const readsBranch = workspace !== null && hasRepository(workspace);
   const branch = useQuery({
     ...worktreeBranchQueryOptions(
       entry ? { runnerId: entry.runnerId, workspaceId: entry.address.workspaceId } : null,
       entry?.workingDirectory ?? null,
     ),
-    enabled: entry !== null && workspace !== null,
+    enabled: entry !== null && readsBranch,
   });
   if (entry) {
     // Every fact shows at once: the sheet waits for the branch of the session folder.
-    if (workspace !== null && branch.isPending) return <SheetFrame title="Session" loading />;
+    if (readsBranch && branch.isPending) return <SheetFrame title="Session" loading />;
     return (
       <SheetFrame title={entry.displayName} subtitle={entry.taskId ?? "Chat"}>
         <SessionCardFacts entry={entry} workspace={workspace} branch={branch.data?.name ?? null} />

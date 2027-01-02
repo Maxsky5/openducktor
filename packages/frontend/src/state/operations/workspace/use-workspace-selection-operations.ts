@@ -29,6 +29,7 @@ import {
   dropWorkspaceQueries,
   dropWorkspaceConfigQueries,
   invalidateWorkspaceCaches,
+  isNoProjectListed,
   invalidateWorkspaceSettingsSnapshot,
   pruneWorkspaceConfigQueries,
   workspaceCatalogQueryOptions,
@@ -37,6 +38,11 @@ import {
   writeWorkspaceCatalogToQuery,
   writeWorkspaceListToQuery,
 } from "@openducktor/frontend-core/queries/workspace";
+import {
+  hasNoProject,
+  hasRepository,
+  UNUSED_NO_PROJECT_WORKSPACE,
+} from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { shouldResetBranchStateForWorkspaceChange } from "./workspace-operations-model";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 
@@ -107,6 +113,10 @@ const resolveActiveWorkspaceFromRecords = ({
   );
 };
 
+/** True while only this client selects No project, because the host did not create it yet. */
+const isLocalSelection = (activeWorkspace: ActiveWorkspace | null): boolean =>
+  activeWorkspace === UNUSED_NO_PROJECT_WORKSPACE;
+
 const ignoreCancelledError = (error: Error | null): Error | null =>
   error && isCancelledError(error) ? null : error;
 
@@ -163,28 +173,6 @@ export function useWorkspaceSelectionOperations({
     [clearBranchData, clearTaskData],
   );
 
-  const applyActiveWorkspaceFromRecords = useCallback(
-    (records: WorkspaceRecord[]): void => {
-      const selectedWorkspace = resolveActiveWorkspaceFromRecords({
-        records,
-        activeWorkspace: activeWorkspaceRef.current,
-      });
-      if (selectedWorkspace?.workspaceId !== activeWorkspaceRef.current?.workspaceId) {
-        clearStateForWorkspaceTransition(selectedWorkspace);
-      }
-      setActiveWorkspace(selectedWorkspace);
-    },
-    [clearStateForWorkspaceTransition, setActiveWorkspace],
-  );
-
-  const applyWorkspaceRecords = useCallback(
-    (records: WorkspaceRecord[]): void => {
-      writeWorkspaceListToQuery(queryClient, records);
-      applyActiveWorkspaceFromRecords(records);
-    },
-    [applyActiveWorkspaceFromRecords, queryClient],
-  );
-
   const applyWorkspaceRecord = useCallback(
     (record: WorkspaceRecord): void => {
       writeWorkspaceListToQuery(queryClient, (current = []) => {
@@ -220,10 +208,108 @@ export function useWorkspaceSelectionOperations({
     [clearStateForWorkspaceTransition, queryClient, setActiveWorkspace],
   );
 
+  const selectNoProjectLocally = useCallback((): void => {
+    clearStateForWorkspaceTransition(UNUSED_NO_PROJECT_WORKSPACE);
+    setActiveWorkspace(UNUSED_NO_PROJECT_WORKSPACE);
+  }, [clearStateForWorkspaceTransition, setActiveWorkspace]);
+
+  const selectWorkspace = useCallback<WorkspaceActions["selectWorkspace"]>(
+    async (workspaceId, onSelected, options): Promise<void> => {
+      const switchVersion = ++workspaceSwitchVersionRef.current;
+      const immediate = options?.immediate === true;
+      if (
+        !hasRepository({ workspaceId }) &&
+        !options?.createNoProject &&
+        !isNoProjectListed(queryClient)
+      ) {
+        const apply = () => {
+          // This selection replaces a pending switch.
+          setIsSwitchingWorkspace(false);
+          selectNoProjectLocally();
+          onSelected?.();
+        };
+        if (immediate) apply();
+        else startTransition(apply);
+        return;
+      }
+
+      if (!immediate) {
+        // The flag renders with the new workspace, so the host request starts before any render.
+        startTransition(() => setIsSwitchingWorkspace(true));
+      }
+
+      try {
+        const selectedWorkspace = await hostClient.workspaceSelect(workspaceId);
+
+        if (workspaceSwitchVersionRef.current === switchVersion) {
+          const apply = () => {
+            applyWorkspaceRecord(selectedWorkspace);
+            onSelected?.();
+          };
+          if (immediate) {
+            apply();
+          } else {
+            // Keep the route and workspace in the same render when opening a session.
+            startTransition(apply);
+          }
+        }
+      } catch (error) {
+        if (workspaceSwitchVersionRef.current === switchVersion) {
+          toast.error("Failed to switch workspace", {
+            description: errorMessage(error),
+          });
+          throw error;
+        }
+      } finally {
+        if (!immediate && workspaceSwitchVersionRef.current === switchVersion) {
+          startTransition(() => setIsSwitchingWorkspace(false));
+        }
+      }
+    },
+    [applyWorkspaceRecord, hostClient, queryClient, selectNoProjectLocally],
+  );
+
+  // False for each other workspace, so a switch between them keeps the callbacks below stable.
+  const waitsForSwitch = isSwitchingWorkspace && isLocalSelection(activeWorkspace);
+  const applyActiveWorkspaceFromRecords = useCallback(
+    (records: WorkspaceRecord[]): void => {
+      if (isLocalSelection(activeWorkspaceRef.current)) {
+        // The first start creates No project on the host, which then also takes the selection. A
+        // pending switch to another workspace replaces it. Selection reports host failures.
+        if (!waitsForSwitch && hasNoProject(records))
+          void selectWorkspace(UNUSED_NO_PROJECT_WORKSPACE.workspaceId, undefined, {
+            immediate: true,
+          }).catch(() => {});
+        return;
+      }
+      const selectedWorkspace = resolveActiveWorkspaceFromRecords({
+        records,
+        activeWorkspace: activeWorkspaceRef.current,
+      });
+      if (selectedWorkspace?.workspaceId !== activeWorkspaceRef.current?.workspaceId) {
+        clearStateForWorkspaceTransition(selectedWorkspace);
+      }
+      setActiveWorkspace(selectedWorkspace);
+    },
+    [clearStateForWorkspaceTransition, selectWorkspace, setActiveWorkspace, waitsForSwitch],
+  );
+
+  const applyWorkspaceRecords = useCallback(
+    (records: WorkspaceRecord[]): void => {
+      writeWorkspaceListToQuery(queryClient, records);
+      applyActiveWorkspaceFromRecords(records);
+    },
+    [applyActiveWorkspaceFromRecords, queryClient],
+  );
+
   const applyLifecycleCatalog = useCallback(
-    (catalog: WorkspaceCatalog): void => {
+    (
+      catalog: WorkspaceCatalog,
+      { keepsLocalSelection }: { keepsLocalSelection: boolean },
+    ): void => {
       writeWorkspaceCatalogToQuery(queryClient, catalog);
       writeWorkspaceListToQuery(queryClient, catalog.openWorkspaces);
+      if (keepsLocalSelection && isLocalSelection(activeWorkspaceRef.current)) return;
       const selected = catalog.openWorkspaces.find((workspace) => workspace.isActive) ?? null;
       if (selected?.workspaceId !== activeWorkspaceRef.current?.workspaceId) {
         clearStateForWorkspaceTransition(selected);
@@ -323,51 +409,6 @@ export function useWorkspaceSelectionOperations({
     [applyWorkspaceRecord, hostClient, queryClient],
   );
 
-  const selectWorkspace = useCallback(
-    async (
-      workspaceId: string,
-      onSelected?: () => void,
-      options?: { immediate?: boolean },
-    ): Promise<void> => {
-      const switchVersion = ++workspaceSwitchVersionRef.current;
-      const immediate = options?.immediate === true;
-
-      if (!immediate) {
-        // The flag renders with the new workspace, so the host request starts before any render.
-        startTransition(() => setIsSwitchingWorkspace(true));
-      }
-
-      try {
-        const selectedWorkspace = await hostClient.workspaceSelect(workspaceId);
-
-        if (workspaceSwitchVersionRef.current === switchVersion) {
-          const apply = () => {
-            applyWorkspaceRecord(selectedWorkspace);
-            onSelected?.();
-          };
-          if (immediate) {
-            apply();
-          } else {
-            // Keep the route and workspace in the same render when opening a session.
-            startTransition(apply);
-          }
-        }
-      } catch (error) {
-        if (workspaceSwitchVersionRef.current === switchVersion) {
-          toast.error("Failed to switch repository", {
-            description: errorMessage(error),
-          });
-          throw error;
-        }
-      } finally {
-        if (!immediate && workspaceSwitchVersionRef.current === switchVersion) {
-          startTransition(() => setIsSwitchingWorkspace(false));
-        }
-      }
-    },
-    [applyWorkspaceRecord, hostClient],
-  );
-
   const runLifecycleAction = useCallback(
     async (run: () => Promise<{ title: string; description: string }>): Promise<void> => {
       if (workspaceLifecycleInFlightRef.current) {
@@ -398,7 +439,7 @@ export function useWorkspaceSelectionOperations({
     (input: WorkspaceLifecycleTargetInput): Promise<void> =>
       runLifecycleAction(async () => {
         const catalog = await hostClient.workspaceClose(input.workspaceId);
-        applyLifecycleCatalog(catalog);
+        applyLifecycleCatalog(catalog, { keepsLocalSelection: true });
         dropWorkspaceConfigQueries(queryClient, input.workspaceId);
         return {
           title: "Workspace closed",
@@ -413,7 +454,7 @@ export function useWorkspaceSelectionOperations({
       const remove = async (): Promise<{ title: string; description: string }> => {
         try {
           const result = await hostClient.workspaceRemove(input);
-          applyLifecycleCatalog(result.catalog);
+          applyLifecycleCatalog(result.catalog, { keepsLocalSelection: true });
           dropWorkspaceQueries(queryClient, input.workspaceId);
           const serverId = queryClient.getQueryData(runnersListQueryOptions().queryKey)?.serverId;
           if (serverId)
@@ -444,7 +485,7 @@ export function useWorkspaceSelectionOperations({
         const catalog = await hostClient.workspaceReopen(input.workspaceId);
         if (input.runnerId)
           connectionOf(queryClient).runnerSelection.select(input.workspaceId, input.runnerId);
-        applyLifecycleCatalog(catalog);
+        applyLifecycleCatalog(catalog, { keepsLocalSelection: false });
         const reopened = catalog.openWorkspaces.find(
           (workspace) => workspace.workspaceId === input.workspaceId,
         );

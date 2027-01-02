@@ -104,6 +104,11 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
         attempt.held = true;
         return deps.runtime.holdWorkflowLaunch(ref, true);
       }),
+    forgetSession: () => {
+      delete attempt.session;
+      attempt.held = false;
+    },
+    isUnsent: () => attempt.delivery?.kind === "unsent",
     reusedSession: (workspaceId, summary) => {
       attempt.session = { ref: toControlSessionRef(workspaceId, summary), summary, created: false };
       attempt.ownershipSaved = true;

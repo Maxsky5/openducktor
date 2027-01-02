@@ -1,13 +1,18 @@
-import type {
-  CloneProtocol,
-  CloneRepository,
-  RepoGitConfig,
-  RunnerWorkspaceRef,
-  WorkspaceCheckoutAttach,
+import {
+  isNoProjectWorkspace,
+  type CloneProtocol,
+  type CloneRepository,
+  type RepoGitConfig,
+  type RunnerWorkspaceRef,
+  type WorkspaceCheckoutAttach,
 } from "@openducktor/contracts";
 import { parseGitlabRemoteUrl } from "@openducktor/core";
 import { Effect } from "effect";
 import type { GitPort } from "../../ports/git-port";
+import {
+  requireOutsideSessionFolders,
+  type SessionFoldersPort,
+} from "../../ports/session-folders-port";
 import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-port";
 import type { RunnerSettingsReadPort } from "../../ports/runner-settings-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
@@ -28,8 +33,16 @@ const cloneUrlOf = ({ provider, url }: CloneRepository) => {
 const invalid = (message: string) => new HostValidationError({ field: "source", message });
 
 type CheckoutGit = Pick<GitPort, "readCheckout" | "canonicalizePath">;
+type CheckoutRootDependencies = {
+  git: CheckoutGit;
+  sessionFolders: Pick<SessionFoldersPort, "findInside">;
+};
 
-export const requireCheckoutRoot = (git: CheckoutGit, path: string) =>
+/** The real path of a repository root that a workspace can use. */
+export const requireCheckoutRoot = (
+  { git, sessionFolders }: CheckoutRootDependencies,
+  path: string,
+) =>
   Effect.gen(function* () {
     const repoPath = yield* git
       .canonicalizePath(path)
@@ -43,6 +56,7 @@ export const requireCheckoutRoot = (git: CheckoutGit, path: string) =>
     const checkout = yield* git.readCheckout(repoPath);
     if (!checkout || checkout.root !== repoPath)
       return yield* invalid("Choose the Git repository root on this runner.");
+    yield* requireOutsideSessionFolders(sessionFolders, repoPath);
     return repoPath;
   });
 
@@ -50,6 +64,7 @@ export const createWorkspaceCheckoutService = (deps: {
   settings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog" | "resolveWorkspacePath">;
   config: Pick<SettingsConfigPort, "readRepoConfig" | "applyConfigChange">;
   git: CheckoutGit;
+  sessionFolders: CheckoutRootDependencies["sessionFolders"];
   checkouts: Pick<WorkspaceCheckoutsPort, "create" | "forget">;
   runnerSettings: RunnerSettingsReadPort;
   isBound(ref: RunnerWorkspaceRef): Effect.Effect<boolean, HostError>;
@@ -71,6 +86,8 @@ export const createWorkspaceCheckoutService = (deps: {
     });
   const attach = ({ workspaceId, runnerId, source }: WorkspaceCheckoutAttach) =>
     Effect.gen(function* () {
+      if (isNoProjectWorkspace(workspaceId))
+        return yield* invalid("No project has no repository. Select a repository workspace.");
       const repo = yield* deps.config.readRepoConfig(workspaceId);
       if (!repo || repo.removal || repo.closed)
         return yield* invalid("Select an open workspace to attach a checkout.");
@@ -94,7 +111,7 @@ export const createWorkspaceCheckoutService = (deps: {
           );
         path = yield* clone(repository, source.destination);
       } else path = source.repoPath;
-      const repoPath = yield* requireCheckoutRoot(deps.git, path);
+      const repoPath = yield* requireCheckoutRoot(deps, path);
       const resolution = yield* deps.settings.resolveWorkspacePath(repoPath);
       if (resolution.kind !== "new" && existing?.repoPath !== repoPath)
         return yield* invalid("This folder belongs to another workspace on this runner.");
@@ -124,7 +141,7 @@ export const createWorkspaceCheckoutService = (deps: {
           return current;
         },
         [workspaceId],
-        { workspaceId, runnerId },
+        { binding: { workspaceId, runnerId } },
       );
       yield* deps.changed(workspaceId, runnerId);
       const record = (yield* deps.settings.getWorkspaceCatalog()).openWorkspaces.find(

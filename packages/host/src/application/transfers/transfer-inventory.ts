@@ -4,7 +4,7 @@ import { transferOwnerOf } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { RunnerOperationResult, TransferFile } from "@openducktor/contracts/runner-link";
 import { rebindLaunchFile, type Active } from "./transfer-admission";
-import { invalid } from "./transfer-review";
+import { invalid } from "./transfer-problem";
 
 export function createTransferInventory(a: Active, relay: TransferDependencies["relay"]) {
   const { input, move } = a;

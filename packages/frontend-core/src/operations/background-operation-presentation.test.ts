@@ -85,6 +85,17 @@ describe("backgroundFailureRecoveryAction", () => {
     ).toEqual({ kind: "archive_keep_worktree", label: "Archive and keep branch" });
   });
 
+  test("offers to keep the session folder when its deletion failed", () => {
+    expect(
+      backgroundFailureRecoveryAction(
+        failedAttempt([
+          { id: "session-folder", label: "Delete session folder", state: "failed", details: [] },
+          { id: "chat-archive", label: "Move to archived sessions", state: "not_run", details: [] },
+        ]),
+      ),
+    ).toEqual({ kind: "archive_keep_worktree", label: "Archive and keep folder" });
+  });
+
   test("returns null when archiving already completed, another step failed, or target is a task", () => {
     expect(
       backgroundFailureRecoveryAction(

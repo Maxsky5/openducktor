@@ -1,10 +1,11 @@
 import {
   REMOTE_MODEL_SETTINGS_CAPABILITY,
+  runnerSupportsWorkspace,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeDescriptor,
   type WorkspaceRecord,
 } from "@openducktor/contracts";
-import type { AgentRuntimeCatalog, RuntimeWorkingDirectoryRef } from "@openducktor/core";
+import type { AgentRuntimeCatalog } from "@openducktor/core";
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect } from "react";
 import {
@@ -13,13 +14,18 @@ import {
 } from "../lib/runtime-readiness";
 import { checkoutRuntimeRef } from "../sessions/agent-orchestrator/support/session-runtime-ref";
 import type { ActiveWorkspace } from "../types/session-slices";
-import { catalogCheckout } from "../workspaces/workspace-runner";
+import { catalogCheckout, workspaceAccessRef } from "../workspaces/workspace-runner";
+import { hasRepository } from "../workspaces/workspace-functions";
 import { useRunners } from "./runners";
 import { useHostClient } from "../connection/client-connection-react";
 import { useHostCapability } from "../connection/use-host-capability";
 import { readsServerChoices } from "../models/use-runner-model-catalogs";
 import { modelSettingsQueryOptions } from "./model-settings";
-import { runnerPreviewQueryOptions, runtimeCatalogQueryOptions } from "./runtime-catalog";
+import {
+  type RuntimeCatalogRef,
+  runnerPreviewQueryOptions,
+  runtimeCatalogQueryOptions,
+} from "./runtime-catalog";
 import { deriveActiveRuntimeProfileTargets } from "./use-runtime-model-catalogs";
 
 type BootstrapInput = {
@@ -27,7 +33,7 @@ type BootstrapInput = {
   workspaces: readonly (ActiveWorkspace & Partial<Pick<WorkspaceRecord, "isActive">>)[];
   runtimeDefinitions: readonly RuntimeDescriptor[];
   statusForRunner: (runnerId: string) => RuntimeStatusReadinessInput;
-  loadRepoRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadRepoRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
 };
 
 // Query observers report expiration even when no picker is mounted. A failed refresh
@@ -56,9 +62,14 @@ export function useRuntimeCatalogBootstrap({
   // A load knows the workspaces one render before the app selects the saved one.
   const active = activeWorkspace ?? workspaces.find(({ isActive }) => isActive) ?? null;
   const kinds = runtimeDefinitions.map(({ kind }) => kind);
-  const queries = (data?.runners ?? []).flatMap(({ runnerId, status }) => {
+  const queries = (data?.runners ?? []).flatMap((runner) => {
+    const { runnerId, status } = runner;
     if (status !== "online") return [];
-    const checkout = catalogCheckout(runnerId, workspaces, active);
+    // A selected No project loads its models without a folder, as its drafts read them.
+    const checkout =
+      active && !hasRepository(active) && runnerSupportsWorkspace(runner, active.workspaceId)
+        ? workspaceAccessRef(active, runnerId)
+        : catalogCheckout(runnerId, workspaces, active);
     if (!checkout) return [];
     const owner = statusForRunner(runnerId);
     return deriveActiveRuntimeProfileTargets(

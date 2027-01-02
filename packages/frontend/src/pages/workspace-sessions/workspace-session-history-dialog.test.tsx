@@ -1,9 +1,13 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
-import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
+import {
+  sessionFolderExecutionTarget,
+  workspaceSessionRecord,
+} from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { describe, expect, spyOn, test } from "bun:test";
 import {
   type EffectiveRepoConfig,
+  NO_PROJECT_WORKSPACE_ID,
   WORKSPACE_SESSION_ARCHIVE_LIMIT,
   type WorkspaceSession,
 } from "@openducktor/contracts";
@@ -97,6 +101,28 @@ describe("Workspace Session archive refresh", () => {
       }
     },
   );
+
+  test("No project shows a deleted folder, and reads no archive before its first use", async () => {
+    const connection = createTestClientConnection();
+    const view = renderHistory(connection, NO_PROJECT_WORKSPACE_ID);
+    try {
+      expect(view.getByText("No archived sessions.")).toBeDefined();
+      connection.queryClient.setQueryData(
+        workspaceSessionQueryKeys.list(NO_PROJECT_WORKSPACE_ID, true),
+        [
+          {
+            ...archivedRecord(1),
+            executionTarget: sessionFolderExecutionTarget({ folderState: "removed" }),
+          },
+        ],
+      );
+      await view.findByText(/Session folder deleted. Restore creates an empty folder/);
+      expect(view.getByRole("button", { name: "Restore Chat 1" })).toBeDefined();
+    } finally {
+      view.unmount();
+      await connection.dispose();
+    }
+  });
 
   test("scrolls to the session that a Session archived notification opens, and marks it", async () => {
     const connection = createTestClientConnection();

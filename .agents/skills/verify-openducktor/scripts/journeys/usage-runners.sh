@@ -27,7 +27,8 @@ open_app usage
 wait_for "the report shows" --text "Processed tokens"
 wait_for "no runner still reads" --fn "!document.querySelector('header p[role=status]')"
 expect_equal "Claude Code rows in the overview of all runners" 1 "$(runtime_rows)"
-ab find role radio click --name "Runner" --exact >/dev/null
+# The page shows the ready runners first, so the option can go and come back while a runner reads.
+wait_for "Breakdown selects the runners" --fn "(() => { const option = [...document.querySelectorAll('[role=radio]')].find((radio) => ($JS_NAME)(radio.textContent) === 'Runner'); option?.click(); return option?.getAttribute('aria-checked') === 'true'; })()"
 wait_for "Breakdown shows the runner" --fn "[...document.querySelectorAll('tbody tr')].some((row) => row.textContent.includes($(js_string "$RUNNER_NAME")))"
 expect_true "Breakdown shows the 1,000 tokens of the runner" grep -q "1.00K$" <<<"$(row_of "$RUNNER_NAME")"
 ab screenshot "$E/01-all-runners.png" >/dev/null

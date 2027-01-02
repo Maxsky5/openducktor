@@ -10,11 +10,15 @@ import {
   type HostEventUnsubscribe,
 } from "@openducktor/host";
 
+import { isNoProjectEvent } from "./no-project-projection";
+
 /** A host event, retained as the host channel frame that every channel sends. */
 export type BufferedHostEvent = {
   id: number;
   frame: Uint8Array;
   eventName: string;
+  /** True for an event of No project, which a client without its capability cannot show. */
+  noProject: boolean;
 };
 export type BufferedHostEventReplay = {
   events: BufferedHostEvent[];
@@ -67,6 +71,7 @@ export class BufferedHostEventStream {
         JSON.stringify(envelope),
       ),
       eventName,
+      noProject: isNoProjectEvent(envelope),
     };
     this.retain(event);
     // oxlint-disable-next-line unicorn/no-useless-spread -- listeners can unsubscribe during delivery

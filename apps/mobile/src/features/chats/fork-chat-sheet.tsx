@@ -1,4 +1,4 @@
-import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { workspaceAccessRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type {
   SessionMcpServerOverrides,
   WorkspaceRecord,
@@ -28,6 +28,8 @@ import {
   WORKTREE_NAME_MAX_LENGTH,
 } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-worktree-rules";
 import {
+  canForkToNewWorktree,
+  forkDescription,
   FORK_CHAT_TEXT,
   forkSourceFolder,
   initialForkWorktree,
@@ -63,8 +65,8 @@ import { useGuardedStartupSheetClose } from "@/features/session-startup/use-guar
 
 /**
  * Forks a chat after a completed reply, as the desktop Fork chat dialog: the fork works in the
- * same folder or in a new worktree, and opens when the host created it. Null params show a bad
- * link.
+ * same folder or in a new worktree, and opens when the host created it. A No project session forks
+ * in the same folder only. Null params show a bad link.
  */
 export function ForkChatSheet({ params }: { params: ForkChatSheetParams | null }): ReactElement {
   if (!params)
@@ -155,7 +157,7 @@ function ForkChatForm({
     <SheetScreen
       title={FORK_CHAT_TEXT.title}
       closable={!running}
-      intro={<FormLead text={FORK_CHAT_TEXT.description} />}
+      intro={<FormLead text={forkDescription(record)} />}
     >
       <Screen background="sheet">
         <ActionForm
@@ -186,15 +188,17 @@ function ForkChatForm({
             </View>
           ) : null}
           <FormBody>
-            <ForkLocation
-              destination={destination}
-              onChange={(next) => {
-                command.clearFailure();
-                setDestination(next);
-                setMcpServerOverrides(compactSessionMcpOverrides(record.mcpServerOverrides));
-              }}
-              disabled={running}
-            />
+            {canForkToNewWorktree(record) ? (
+              <ForkLocation
+                destination={destination}
+                onChange={(next) => {
+                  command.clearFailure();
+                  setDestination(next);
+                  setMcpServerOverrides(compactSessionMcpOverrides(record.mcpServerOverrides));
+                }}
+                disabled={running}
+              />
+            ) : null}
             <SourceFolder record={record} />
             {destination === "new_worktree" ? (
               <NewWorktreeFields
@@ -209,7 +213,7 @@ function ForkChatForm({
               />
             ) : null}
             <SessionMcpFormField
-              workspace={workspaceCheckoutRef(workspace, record.runnerId)}
+              workspace={workspaceAccessRef(workspace, record.runnerId)}
               runtimeKind={record.runtimeKind}
               runtimeProfileId={record.runtimeProfileId}
               target={mcpTarget}

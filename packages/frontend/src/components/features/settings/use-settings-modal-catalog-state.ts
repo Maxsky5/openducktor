@@ -10,11 +10,11 @@ import {
   useRuntimeModelCatalogs,
 } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { WorkspaceAccessRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 
 type UseSettingsModalCatalogStateArgs = {
   enabled: boolean;
-  selectedCheckout: WorkspaceCheckoutRef | null;
+  selectedCheckout: WorkspaceAccessRef | null;
   runtimeKinds: RuntimeKind[];
 };
 

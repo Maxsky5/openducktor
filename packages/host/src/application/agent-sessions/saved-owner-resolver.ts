@@ -1,4 +1,5 @@
 import type { OdtCallerChain, OdtCallerChainEnd } from "@openducktor/contracts/runner-link";
+import { isNoProjectWorkspace } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { requireCheckout } from "../../domain/workspace-checkout";
 import type { HostError } from "../../effect/host-errors";
@@ -49,7 +50,8 @@ export const createSavedOwnerResolver = ({
       const caller = chain.nativeCaller;
       if (chain.runnerId !== runnerId)
         return yield* unmanagedCaller(caller, "does not belong to this runner");
-      yield* requireCheckout(yield* workspaceSettings.getLocalRepoConfig(workspaceId));
+      if (!isNoProjectWorkspace(workspaceId))
+        yield* requireCheckout(yield* workspaceSettings.getLocalRepoConfig(workspaceId));
       const externalSessionIds = chain.sessionChain;
       const saved = yield* workspaceSessions.listRuntimeOwners({
         workspaceId,

@@ -1,5 +1,6 @@
 import {
   defaultRuntimeProfileId,
+  isNoProjectWorkspace,
   type RepoConfig,
   type RuntimeKind,
   type RuntimeProfileId,
@@ -16,6 +17,7 @@ import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { AgentSessionLiveAdapterScope } from "../../ports/agent-session-live-adapter-port";
 import type { GitPort } from "../../ports/git-port";
 import type { RuntimeAgentAssetPort } from "../../ports/runtime-agent-asset-port";
+import type { MachineSessionFoldersPort } from "../../ports/session-folders-port";
 import {
   classifyWorkspaceCheckout,
   type WorkspaceCheckoutGitPort,
@@ -29,7 +31,8 @@ type SessionMcpResolveInput = {
   readonly workspaceId: string;
   readonly runtimeKind: RuntimeKind;
   readonly runtimeProfileId?: RuntimeProfileId | undefined;
-  readonly sessionDirectory: string;
+  /** Null only for a No project session without a folder. It reads only the user servers. */
+  readonly sessionDirectory: string | null;
   readonly overrides?: SessionMcpServerOverrides | undefined;
 };
 
@@ -51,8 +54,12 @@ type Dependencies = {
   /** Resolves the task worktree of a session start on this runner. */
   taskTargets: Pick<WorktreeStartPort, "resolveTaskTarget">;
   git: SessionMcpGitPort;
+  sessionFolders: Pick<MachineSessionFoldersPort, "dataFolder" | "requireFolder">;
   homeDirectory: () => string | null;
 };
+
+/** The folders of one MCP read. `repoRoot` is null in No project, which has only user servers. */
+type SessionMcpFolders = { repoRoot: string | null; sessionDirectory: string };
 
 export type StrictSessionMcpResolution = {
   readonly effectiveOverrides?: SessionMcpServerOverrides | undefined;
@@ -114,18 +121,30 @@ export const createSessionMcpService = (dependencies: Dependencies) => {
     return Effect.succeed(homeDir);
   };
 
+  /** The folder of a No project session. Without one, the read uses the data folder. */
+  const noProjectFolders = (workingDirectory: string | null) =>
+    (workingDirectory === null
+      ? dependencies.sessionFolders.dataFolder()
+      : dependencies.sessionFolders.requireFolder(workingDirectory)
+    ).pipe(
+      Effect.map((sessionDirectory): SessionMcpFolders => ({ repoRoot: null, sessionDirectory })),
+    );
+
   const resolveTargetDirectory = (
     input: SessionMcpOptionsInput,
-  ): Effect.Effect<{ canonicalRepoPath: string; sessionDirectory: string }, HostError> =>
+  ): Effect.Effect<SessionMcpFolders, HostError> =>
     Effect.gen(function* () {
+      if (isNoProjectWorkspace(input.workspace.workspaceId) && "workingDirectory" in input.target)
+        return yield* noProjectFolders(input.target.workingDirectory);
       const repoConfig = yield* dependencies.settings.getLocalRepoConfig(input.workspace);
       const { repoPath } = yield* requireCheckout(repoConfig);
       if ("workingDirectory" in input.target) {
-        return yield* resolveWorkspaceSessionDirectory(
+        const { canonicalRepoPath, sessionDirectory } = yield* resolveWorkspaceSessionDirectory(
           dependencies.git,
           repoPath,
           input.target.workingDirectory,
         );
+        return { repoRoot: canonicalRepoPath, sessionDirectory };
       }
       const canonicalRepoPath = yield* dependencies.git.canonicalizePath(repoPath);
       const { worktreePath, worktreeExists } = yield* dependencies.taskTargets.resolveTaskTarget({
@@ -137,8 +156,28 @@ export const createSessionMcpService = (dependencies: Dependencies) => {
       const sessionDirectory = worktreeExists
         ? yield* dependencies.git.canonicalizePath(worktreePath)
         : canonicalRepoPath;
-      return { canonicalRepoPath, sessionDirectory };
+      return { repoRoot: canonicalRepoPath, sessionDirectory };
     });
+
+  const resolveSessionFolders = ({
+    workspaceId,
+    sessionDirectory,
+  }: SessionMcpResolveInput): Effect.Effect<SessionMcpFolders, HostError> =>
+    isNoProjectWorkspace(workspaceId)
+      ? noProjectFolders(sessionDirectory)
+      : Effect.gen(function* () {
+          if (sessionDirectory === null)
+            return yield* new HostValidationError({
+              field: "sessionDirectory",
+              message: "This session has no working folder. Archive it and start a new session.",
+            });
+          const repoConfig = yield* dependencies.settings.getLocalRepoConfig({ workspaceId });
+          const { repoPath } = yield* requireCheckout(repoConfig);
+          return {
+            repoRoot: yield* dependencies.git.canonicalizePath(repoPath),
+            sessionDirectory: yield* dependencies.git.canonicalizePath(sessionDirectory),
+          };
+        });
 
   const resolveOverrides = (
     input: SessionMcpResolveInput & {
@@ -152,18 +191,14 @@ export const createSessionMcpService = (dependencies: Dependencies) => {
         return { overrides: undefined, changed: false, notices: [], plan: undefined };
       }
       const homeDir = yield* requireHomeDir();
-      const repoConfig = yield* dependencies.settings.getLocalRepoConfig({
-        workspaceId: input.workspaceId,
-      });
-      const { repoPath } = yield* requireCheckout(repoConfig);
-      const canonicalRepoPath = yield* dependencies.git.canonicalizePath(repoPath);
-      const canonicalSessionDir = yield* dependencies.git.canonicalizePath(input.sessionDirectory);
+      const { repoRoot, sessionDirectory: canonicalSessionDir } =
+        yield* resolveSessionFolders(input);
       const { agentAssets } = yield* dependencies.adapterRegistry.resolveForScope({
         runtimeKind: input.runtimeKind,
         runtimeProfileId: input.runtimeProfileId ?? defaultRuntimeProfileId(input.runtimeKind),
       });
       const result = yield* agentAssets.sessionMcpServers({
-        roots: { homeDir, repoRoot: canonicalRepoPath },
+        roots: { homeDir, repoRoot },
         sessionDirectory: canonicalSessionDir,
         catalog: false,
       });
@@ -228,7 +263,7 @@ export const createSessionMcpService = (dependencies: Dependencies) => {
     options: (input: SessionMcpOptionsInput): Effect.Effect<SessionMcpOptionsResponse, HostError> =>
       Effect.gen(function* () {
         const homeDir = yield* requireHomeDir();
-        const { canonicalRepoPath, sessionDirectory } = yield* resolveTargetDirectory(input);
+        const { repoRoot, sessionDirectory } = yield* resolveTargetDirectory(input);
         const runtimeProfileId =
           input.runtimeProfileId ?? defaultRuntimeProfileId(input.runtimeKind);
         yield* dependencies.runtimeRegistry.requireReady(runtimeProfileId);
@@ -237,7 +272,7 @@ export const createSessionMcpService = (dependencies: Dependencies) => {
           runtimeProfileId,
         });
         const result = yield* agentAssets.sessionMcpServers({
-          roots: { homeDir, repoRoot: canonicalRepoPath },
+          roots: { homeDir, repoRoot },
           sessionDirectory,
           catalog: true,
         });

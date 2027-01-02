@@ -11,6 +11,7 @@ import {
   getRepoStoreStatusLabel,
 } from "../lib/repo-store-health";
 import type { ObservedCheck } from "../types/diagnostics";
+import { hasRepository } from "../workspaces/workspace-functions";
 import { buildObservedCheck, refreshFailureMessage } from "./diagnostics-check-section";
 import type {
   BuildDiagnosticsPanelModelInput,
@@ -39,6 +40,15 @@ export const collectWorkspaceState = (
   if (workspace === null) {
     return {
       model: { kind: "none", emptyMessage: NO_WORKSPACE_MESSAGE },
+      reasons: [],
+      isLoading: false,
+      setupWarning: null,
+    };
+  }
+  // No project has no repository setup and no task store check.
+  if (!hasRepository(workspace)) {
+    return {
+      model: { kind: "selected", name: workspace.workspaceName, path: null, checks: [] },
       reasons: [],
       isLoading: false,
       setupWarning: null,

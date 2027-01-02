@@ -4,6 +4,7 @@ import type { ClearedQueues } from "../../ports/session-message-queue-store-port
 import { clearWorkspaceSessionMessageQueues } from "./sqlite-session-message-queues";
 import { listRuntimeSessionOwners } from "./sqlite-runtime-session-owners";
 import {
+  NO_PROJECT_WORKSPACE_ID,
   type WorkspaceSession,
   workspaceSessionSchema,
   workspaceSessionRenameInputSchema,
@@ -23,6 +24,8 @@ import {
   type SqliteWorkspacesReadProvider,
 } from "./sqlite-task-repository-context";
 import { sqliteValues } from "./sqlite-parameters";
+import { requireWorkspaceTarget } from "../../domain/workspace-sessions/workspace-session-target";
+import { saveSessionFolderState } from "./sqlite-session-folder-state";
 import {
   readLiveSessionRoots,
   readWorktreeOwnershipChats,
@@ -41,6 +44,7 @@ import {
 import { normalizeSessionMcpServerOverrides } from "./sqlite-session-model-columns";
 import { assertRuntimeOwnershipScope } from "./sqlite-runtime-ownership-scope";
 import {
+  insertWorkspaceSession,
   parseActivity,
   withActivityTimestamps,
   withPullRequestMergeAction,
@@ -80,6 +84,7 @@ export const createSqliteWorkspaceSessionStore = ({
               new HostValidationError({ message: "Invalid Workspace Session update.", cause }),
           });
           const next = yield* validateRecord(changed);
+          yield* requireWorkspaceTarget(ref.workspaceId, next.executionTarget);
           const row = encodeWorkspaceSessionRecord(ref.workspaceId, next);
           const didChange =
             JSON.stringify(row) !==
@@ -97,6 +102,13 @@ export const createSqliteWorkspaceSessionStore = ({
               operation,
             );
           }
+          const target = next.executionTarget;
+          // The state describes the folder on the disk, so each record of the folder gets it.
+          if (
+            target.kind === "session_folder" &&
+            JSON.stringify(target) !== JSON.stringify(current.executionTarget)
+          )
+            yield* saveSessionFolderState(transaction, next.runnerId, target);
           if (current.archivedAt !== next.archivedAt) {
             const links = yield* readWorkspaceSessionChildren(transaction, ref);
             for (const { child } of links) {
@@ -165,6 +177,7 @@ export const createSqliteWorkspaceSessionStore = ({
         session.transaction("workspaceSessionStore.import", (transaction) =>
           Effect.gen(function* () {
             const record = yield* validateRecord(input.session);
+            yield* requireWorkspaceTarget(input.workspaceId, record.executionTarget);
             if (record.externalSessionId === null)
               return yield* new HostValidationError({
                 field: "externalSessionId",
@@ -287,7 +300,7 @@ export const createSqliteWorkspaceSessionStore = ({
       withDatabase(input, "workspaceSessionStore.create", (session) =>
         session.transaction("workspaceSessionStore.create", (transaction) =>
           Effect.gen(function* () {
-            const record = yield* validateRecord(input.session);
+            const record = input.session;
             if (record.externalSessionId !== null) {
               const workspaceIds = yield* assertRuntimeOwnershipScope(
                 transaction,
@@ -305,15 +318,7 @@ export const createSqliteWorkspaceSessionStore = ({
                   message: "This runtime conversation already belongs to a session or task.",
                 });
             }
-            yield* transaction.execute(
-              (database) =>
-                database.insert(workspaceSessions).values({
-                  ...encodeWorkspaceSessionRecord(input.workspaceId, record),
-                  worktreeOrigin: input.worktreeOrigin ?? null,
-                }),
-              "workspaceSessionStore.create",
-            );
-            return record;
+            return yield* insertWorkspaceSession(transaction, input);
           }),
         ),
       ),
@@ -359,6 +364,21 @@ export const createSqliteWorkspaceSessionStore = ({
             return next;
           }),
         ),
+      ),
+    unbindRuntimeSession: (input) =>
+      update(input, "workspaceSessionStore.unbindRuntimeSession", (current) => {
+        if (current.externalSessionId !== input.externalSessionId || current.archivedAt !== null)
+          throw new HostValidationError({
+            field: "sessionId",
+            message: "The runtime session of this Workspace Session changed.",
+          });
+        return { ...current, externalSessionId: null };
+      }),
+    setSessionFolderState: ({ runnerId, ...state }) =>
+      withDatabase(
+        { workspaceId: NO_PROJECT_WORKSPACE_ID },
+        "workspaceSessionStore.folderState",
+        (session) => saveSessionFolderState(session, runnerId, state).pipe(Effect.asVoid),
       ),
     setExecutionTarget: (input) =>
       update(input, "workspaceSessionStore.setExecutionTarget", (current) => ({

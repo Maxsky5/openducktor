@@ -1,5 +1,6 @@
 import {
   checkoutForRunner,
+  isNoProjectWorkspace,
   type RepoCheckoutConfig,
   type RepoConfig,
 } from "@openducktor/contracts";
@@ -13,11 +14,22 @@ export const missingCheckout = (workspaceId: string) =>
     message: `Workspace ${workspaceId} has no checkout on the selected runner. Set up the repository under Runners before continuing.`,
   });
 
+/** The error of work that needs a repository in No project. */
+export const noRepository = () =>
+  new HostValidationError({
+    field: "workspaceId",
+    message: "No project has no repository. Select a repository workspace for this action.",
+  });
+
 /** Require a checkout for operations that use files on the selected runner. */
 export const requireCheckout = (
   repoConfig: Pick<RepoConfig, "workspaceId" | "checkouts">,
   runnerId?: string,
 ): Effect.Effect<RepoCheckoutConfig, HostValidationError> =>
   Effect.fromNullishOr(checkoutForRunner(repoConfig, runnerId)).pipe(
-    Effect.mapError(() => missingCheckout(repoConfig.workspaceId)),
+    Effect.mapError(() =>
+      isNoProjectWorkspace(repoConfig.workspaceId)
+        ? noRepository()
+        : missingCheckout(repoConfig.workspaceId),
+    ),
   );

@@ -117,6 +117,16 @@ flowchart TD
 - An open session follows its task or saved chat to the destination runner. It keeps its native session ID and unsent draft.
 - When a runner goes offline, you can still copy links and read unsent drafts for the session and its side chats. The app removes the live session controls until that runner reconnects. Changes, Files and Terminals name the offline runner and open again when it reconnects. Each of these views shows how to reconnect the runner, with the start command (`RunnerProblem`). Other runners stay available.
 
+### No project
+
+No project is a system workspace for sessions without a repository. [ADR 0016](../../docs/adr/0016-run-sessions-without-a-repository-in-no-project.md) gives the decisions.
+
+- Views read `hasRepository`, `hasTaskBoard`, and `isEditableWorkspace` of `@openducktor/frontend-core/workspaces/workspace-functions`. Do not compare the workspace ID in a view, and do not read an empty `checkouts` list as No project.
+- The workspace choice of a new session offers No project on each host that supports it. The workspace list shows it only after its first use, because only then the host lists it.
+- While No project is the selected workspace, the Tasks tab does not show, and the create button opens a new session at once. The Tasks header holds the workspace picker, so the Sessions header shows it in this state.
+- `WorkOwnerScreen` takes `needs="folder"` for Files and Terminals, and `needs="repository"` for the Git views. No project has a folder for each session and no repository.
+- The demo runs No project sessions too. `src/demo/demo-no-project.ts` has its state.
+
 ### Host connections
 
 - The app saves a host only after discovery, negotiation, and the first synchronization succeed.

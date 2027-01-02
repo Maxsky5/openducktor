@@ -1,6 +1,7 @@
 import { expect, jest, mock, test } from "bun:test";
 import { OPENCODE_RUNTIME_DESCRIPTOR, type EffectiveRepoConfig } from "@openducktor/contracts";
-import type { AgentRuntimeCatalog, RuntimeWorkingDirectoryRef } from "@openducktor/core";
+import type { AgentRuntimeCatalog } from "@openducktor/core";
+import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
 import { useQuery } from "@tanstack/react-query";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -73,7 +74,7 @@ test("loads only visited workspaces and shows cached data during a stale return 
   });
   const catalogRead = Promise.withResolvers<AgentRuntimeCatalog>();
   const configRead = Promise.withResolvers<EffectiveRepoConfig>();
-  const loadRepoRuntimeCatalog = mock(async (_ref: RuntimeWorkingDirectoryRef) => catalog);
+  const loadRepoRuntimeCatalog = mock(async (_ref: RuntimeCatalogRef) => catalog);
   const workspaceGetRepoConfig = mock(async (workspaceId: string) => makeRepoConfig(workspaceId));
   const connection = createTestClientConnection({
     queryClient: client,

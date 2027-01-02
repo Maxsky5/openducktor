@@ -19,6 +19,7 @@ import {
   RunnerPreferenceError,
   runnerBlockReason,
   runnerCaption,
+  runnerScopeCheckouts,
   runnerUnavailable,
   type RunnerScope,
   type TaskPlacement,
@@ -183,7 +184,7 @@ export const useRunnerSelection = (
   // The runner works on the first start of the task, so its chat and tools stay on screen.
   const isStarting =
     Boolean(task?.pendingRunnerId) && !task?.startUnconfirmed && runner?.status === "online";
-  const checkouts = workspace?.checkouts;
+  const checkouts = runnerScopeCheckouts(workspace);
   useEffect(() => {
     if (data && runnerId && !locked && !explicit) runnerSelection.keep(data, workspaceId, runnerId);
   }, [data, runnerId, locked, explicit, runnerSelection, workspaceId]);

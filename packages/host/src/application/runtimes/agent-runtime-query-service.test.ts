@@ -11,6 +11,7 @@ import {
   type PreparedOpencodeSessionRuntime,
 } from "@openducktor/adapters-opencode-sdk";
 import {
+  NO_PROJECT_WORKSPACE_ID,
   type AgentSessionLiveEnvelope,
   type AgentSessionLiveSnapshot,
   type AgentSessionHistoryMessage,
@@ -30,7 +31,11 @@ import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/
 import { createRuntimeQueryAdapter } from "../../adapters/agent-sessions/runtime-query-adapter";
 import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
-import { HostOperationError, HostResourceError } from "../../effect/host-errors";
+import {
+  HostOperationError,
+  HostResourceError,
+  HostValidationError,
+} from "../../effect/host-errors";
 import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { AgentRuntimeQueryAdapterPort } from "../../ports/agent-runtime-query-port";
 import {
@@ -208,6 +213,13 @@ const harness = async (
       defaultRepoWorktreeBasePath: () => "/legacy/repo",
       resolveConfiguredPath: (path) => path,
     },
+    folders: {
+      dataFolder: () => Effect.succeed("/data"),
+      requireFolder: (folder) =>
+        folder === "/data/session-folders/one"
+          ? Effect.succeed(folder)
+          : Effect.fail(new HostValidationError({ message: "Not a session folder" })),
+    },
     repoConfig: repoConfigFixture({
       workspaceId: "workspace",
       workspaceName: "Workspace",
@@ -383,6 +395,22 @@ test("a fresh workflow session reads its catalog before native session ownership
     }),
   );
   expect(session.externalSessionId).toBe("new-root");
+});
+
+test("a No project draft reads its catalog in the data folder, and a session in its own folder", async () => {
+  const h = await harness();
+  const read = {
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: NO_PROJECT_WORKSPACE_ID,
+    runtimeKind: "opencode" as const,
+  };
+  const workingDirectory = "/data/session-folders/one";
+  await Effect.runPromise(h.service.loadRuntimeCatalog(read));
+  await Effect.runPromise(h.service.loadRuntimeCatalog({ ...read, workingDirectory }));
+  expect(h.calls).toMatchObject([{ workingDirectory: "/data" }, { workingDirectory }]);
+  await expect(
+    Effect.runPromise(h.service.loadRuntimeCatalog({ ...read, workingDirectory: "/data" })),
+  ).rejects.toThrow("Not a session folder");
 });
 
 test("opencode resolves the registered host adapter for a workspace", async () => {

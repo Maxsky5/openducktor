@@ -37,6 +37,7 @@ import {
 } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { AgentsPage } from "@/pages/agents/shell/agents-page";
 import WorkspaceSessionsPage from "@/pages/workspace-sessions/workspace-sessions-page";
+import { findSessionWorkspace } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { useSessionViewScope } from "./session-view-scope";
@@ -95,7 +96,7 @@ export function useSessionViews({
     location: { search: location.search, state: location.state, hash: location.hash },
     published,
     scope,
-    isOpen: (candidate) => workspaces.some((open) => open.workspaceId === candidate.workspaceId),
+    isOpen: (candidate) => findSessionWorkspace(workspaces, candidate.workspaceId) !== undefined,
     hasOwner: (view) => hasOwner(client, draftStore, view),
     createId: () => pendingId,
   });

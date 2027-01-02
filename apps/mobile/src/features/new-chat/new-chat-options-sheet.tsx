@@ -1,3 +1,4 @@
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { workspaceCheckoutDetail } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { runnerCaption } from "@openducktor/frontend-core/connection/runner-selection";
 import type { useWorkspaceDraftRunner } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-draft-runner";
@@ -31,6 +32,7 @@ import { type ReactElement, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { BranchPickerSheet } from "@/features/branches/branch-picker-sheet";
+import { NO_PROJECT_ICON } from "@/features/workspaces/workspace-tile";
 import { useModelFavorites } from "@/features/model-picker/use-model-favorites";
 import { EffortField, ModelField, SpeedField } from "@/features/model-picker/model-field";
 import { effortPlaceholder, modelSummary } from "@/features/model-picker/model-field-model";
@@ -168,9 +170,83 @@ function RunnerChip({
   );
 }
 
+/** The chips of the work location and the target branch. */
+function RepositoryOptionChips({
+  optionsModel: { options, effectiveTargetBranch, fieldErrors },
+  disabled,
+  onOpen,
+}: {
+  optionsModel: WorkspaceSessionDraftOptionsModel;
+  disabled: boolean;
+  onOpen: (sheet: OpenOptionSheet) => void;
+}): ReactElement {
+  const location = locationChipLabel(options);
+  const target = effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : null;
+  return (
+    <>
+      <OptionChip
+        icon={locationChipIcon(options.location)}
+        label={location}
+        hasError={Boolean(
+          fieldErrors.worktreeName || fieldErrors.worktreeBranch || fieldErrors.existingWorktree,
+        )}
+        disabled={disabled}
+        accessibilityLabel={`Work location: ${location}`}
+        onPress={() => onOpen("location")}
+      />
+      <OptionChip
+        icon="git-compare"
+        label={target ?? "Target branch"}
+        hasError={Boolean(fieldErrors.targetBranch)}
+        disabled={disabled}
+        accessibilityLabel={`Target branch: ${target ?? "Unset"}`}
+        onPress={() => onOpen("target")}
+      />
+    </>
+  );
+}
+
+/** The sheets of the work location and the target branch. */
+function RepositoryOptionSheets({
+  optionsModel,
+  disabled,
+  openSheet,
+  onClose,
+}: {
+  optionsModel: WorkspaceSessionDraftOptionsModel;
+  disabled: boolean;
+  openSheet: OpenOptionSheet;
+  onClose: () => void;
+}): ReactElement {
+  const { branches, effectiveTargetBranch, targetBranchChoices, onSelectTargetBranch } =
+    optionsModel;
+  return (
+    <>
+      <LocationOptionsSheet
+        visible={openSheet === "location"}
+        onClose={onClose}
+        optionsModel={optionsModel}
+        disabled={disabled}
+      />
+      <BranchPickerSheet
+        visible={openSheet === "target"}
+        title="Target branch"
+        hint="Compare this session's changes with this branch."
+        choices={targetBranchChoices}
+        error={branches.error}
+        onRetry={() => void branches.refetch()}
+        selected={effectiveTargetBranch ? targetBranchSelectionValue(effectiveTargetBranch) : null}
+        onSelect={(value) => onSelectTargetBranch(targetBranchFromSelection(value))}
+        onClose={onClose}
+      />
+    </>
+  );
+}
+
 /**
  * Compact option chips above the draft composer, with native in-place sheets for work location,
- * worktree choices, target branch, role, and workspace switching.
+ * worktree choices, target branch, role, and workspace switching. No project has no work location
+ * and no target branch.
  */
 export function NewChatOptionChips({
   runner,
@@ -194,17 +270,14 @@ export function NewChatOptionChips({
   const [openSheet, setOpenSheet] = useState<OpenOptionSheet>(null);
   const closeSheet = () => setOpenSheet(null);
   const supportsSessionMcp = useSessionMcpCapability();
+  const showsRepository = hasRepository(workspace);
 
   const {
     options,
-    effectiveTargetBranch,
     roles,
-    branches,
     fieldErrors,
     selectedRoleName,
-    targetBranchChoices,
     roleChoices: draftRoleChoices,
-    onSelectTargetBranch,
     onSelectRole,
     onChangeMcpServerOverrides,
   } = optionsModel;
@@ -231,10 +304,6 @@ export function NewChatOptionChips({
     [workspaces],
   );
 
-  const locationHasError = Boolean(
-    fieldErrors.worktreeName || fieldErrors.worktreeBranch || fieldErrors.existingWorktree,
-  );
-
   return (
     <>
       <ScrollView
@@ -245,7 +314,7 @@ export function NewChatOptionChips({
       >
         {workspaces.length > 1 ? (
           <OptionChip
-            icon="folder-open"
+            icon={showsRepository ? "folder-open" : NO_PROJECT_ICON}
             label={workspace.workspaceName}
             disabled={disabled}
             accessibilityLabel={`Workspace: ${workspace.workspaceName}`}
@@ -253,22 +322,13 @@ export function NewChatOptionChips({
           />
         ) : null}
         {runner.choice.showRunner ? <RunnerChip runner={runner} disabled={disabled} /> : null}
-        <OptionChip
-          icon={locationChipIcon(options.location)}
-          label={locationChipLabel(options)}
-          hasError={locationHasError}
-          disabled={optionsDisabled}
-          accessibilityLabel={`Work location: ${locationChipLabel(options)}`}
-          onPress={() => setOpenSheet("location")}
-        />
-        <OptionChip
-          icon="git-compare"
-          label={effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : "Target branch"}
-          hasError={Boolean(fieldErrors.targetBranch)}
-          disabled={optionsDisabled}
-          accessibilityLabel={`Target branch: ${effectiveTargetBranch ? targetLabel(effectiveTargetBranch) : "Unset"}`}
-          onPress={() => setOpenSheet("target")}
-        />
+        {showsRepository ? (
+          <RepositoryOptionChips
+            optionsModel={optionsModel}
+            disabled={optionsDisabled}
+            onOpen={setOpenSheet}
+          />
+        ) : null}
         <OptionChip
           icon="bot"
           label={roleChip.label}
@@ -299,24 +359,14 @@ export function NewChatOptionChips({
         onClose={closeSheet}
       />
 
-      <LocationOptionsSheet
-        visible={openSheet === "location"}
-        onClose={closeSheet}
-        optionsModel={optionsModel}
-        disabled={disabled}
-      />
-
-      <BranchPickerSheet
-        visible={openSheet === "target"}
-        title="Target branch"
-        hint="Compare this session's changes with this branch."
-        choices={targetBranchChoices}
-        error={branches.error}
-        onRetry={() => void branches.refetch()}
-        selected={effectiveTargetBranch ? targetBranchSelectionValue(effectiveTargetBranch) : null}
-        onSelect={(value) => onSelectTargetBranch(targetBranchFromSelection(value))}
-        onClose={closeSheet}
-      />
+      {showsRepository ? (
+        <RepositoryOptionSheets
+          optionsModel={optionsModel}
+          disabled={disabled}
+          openSheet={openSheet}
+          onClose={closeSheet}
+        />
+      ) : null}
 
       <OptionPickerSheet
         visible={openSheet === "role"}
@@ -338,7 +388,7 @@ export function NewChatOptionChips({
         <EditableSessionMcpSheet
           visible={openSheet === "mcp"}
           onClose={closeSheet}
-          workspace={runner.checkout}
+          workspace={runner.access}
           runtimeKind={runtimeKind}
           runtimeProfileId={runtimeProfileId}
           target={mcpTarget}

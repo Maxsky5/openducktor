@@ -13,6 +13,8 @@ import { useAppTheme } from "@/theme/app-theme-context";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
+import { useMobileWorkspaces } from "@/composition/workspace-selection";
+import { isHiddenTab } from "./hidden-tabs";
 import { needsYouBadgeText, needsYouSpokenText } from "./needs-you";
 
 /** The icon of each tab. Its label is the title of its screen. */
@@ -34,10 +36,14 @@ const MAX_FONT_SCALE = 1.3;
 /** The bottom bar of portrait, or the rail on the left edge of a low window. */
 export type TabPlacement = "bottom" | "rail";
 
-/** The create button goes after this many tabs. */
+/** The create button goes after this many tab routes. */
 const CREATE_SLOT = 2;
 
-/** The tab buttons of the navigator in route order, with the slot of the create button among them. */
+/**
+ * The tab buttons of the navigator in route order, with the slot of the create button among them.
+ * The two sides of the slot always have the same size, so the create button stays in the middle
+ * without the Tasks tab too.
+ */
 export function TabButtons({
   state,
   descriptors,
@@ -51,9 +57,10 @@ export function TabButtons({
   onPressTab: (routeKey: string) => void;
   createSlot: ReactElement;
 }): ReactElement {
-  const buttons = state.routes.flatMap((route, index) => {
+  const { selectedWorkspace } = useMobileWorkspaces();
+  const buttons = state.routes.map((route, index) => {
     const icon = TAB_ICONS.get(route.name);
-    if (!icon) return [];
+    if (!icon || isHiddenTab(route.name, selectedWorkspace)) return null;
     const tab: TabButtonProps = {
       routeKey: route.key,
       label: descriptors[route.key]?.options.title ?? route.name,
@@ -69,11 +76,12 @@ export function TabButtons({
       <TabButton key={route.key} {...tab} />
     );
   });
+  const sideStyle = placement === "rail" ? styles.railSide : styles.side;
   return (
     <>
-      {buttons.slice(0, CREATE_SLOT)}
+      <View style={sideStyle}>{buttons.slice(0, CREATE_SLOT)}</View>
       {createSlot}
-      {buttons.slice(CREATE_SLOT)}
+      <View style={sideStyle}>{buttons.slice(CREATE_SLOT)}</View>
     </>
   );
 }
@@ -165,6 +173,9 @@ function SessionsTabButton(props: TabButtonProps): ReactElement {
 }
 
 const styles = StyleSheet.create((theme) => ({
+  side: { flex: 1, height: "100%", flexDirection: "row" },
+  // The create button takes one of the five slots of the rail.
+  railSide: { flex: 2, alignSelf: "stretch" },
   tab: { flex: 1, height: "100%" },
   // The tabs of the rail share its height with the create button, one slot each.
   railTab: { flex: 1, alignSelf: "stretch" },

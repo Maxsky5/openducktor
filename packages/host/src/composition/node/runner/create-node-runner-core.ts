@@ -1,9 +1,6 @@
-import { createRunnerTransfers } from "../../../application/runner-steps/transfers/runner-transfer-operations";
-import { createHash } from "node:crypto";
-import { transferFiles } from "../../../adapters/attachments/transfer-files";
-import { transferGit } from "../../../adapters/git/transfer-git";
-import { createTransferStream } from "../../../adapters/runner-link/runner-side/runner-transfer-stream";
-import { runPreparation } from "../../../interface/runner-link/runner/worktree-start-operation-handlers";
+import { createTransferRunnerServices } from "./transfer-runner-services";
+import { createSessionFoldersAdapter } from "../../../adapters/filesystem/session-folders-adapter";
+import { createSessionFolderOperationHandlers } from "../../../interface/runner-link/runner/session-folder-operation-handlers";
 import { servePortStream } from "../../../adapters/runner-link/runner-side/runner-port-stream";
 import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
 import type { RelayedRunnerCommandName } from "@openducktor/contracts";
@@ -112,9 +109,20 @@ export const createNodeRunnerCore = (
 ): NodeRunnerCore => {
   // Each part of the runner uses the same worktree bases and worktree locations.
   const worktreeBases = createWorktreeBases(machinePorts.paths);
+  // The release of a folder asks the runtimes, which start later.
+  const releasingFiles = lateBound<ReturnType<typeof withWorktreeDirectoryRelease>>(
+    "The runner folder removal is not ready.",
+  );
+  const sessionFolders = createSessionFoldersAdapter({
+    paths: machinePorts.paths,
+    releaseDirectory: (directory) => releasingFiles.get().releaseDirectory(directory),
+    removeDirectory: (directory) =>
+      releasingFiles.get().worktreeFiles.removePathIfPresent(directory),
+  });
   const machine = {
     ...machinePorts,
     worktreeBases,
+    sessionFolders,
     locations: createWorktreeLocations({
       checkouts: machinePorts.store.checkouts,
       bases: worktreeBases,
@@ -173,14 +181,15 @@ export const createNodeRunnerCore = (
     filesystem: machine.filesystem,
     worktreeBases,
     checkouts: machine.store.checkouts,
+    sessionFolders,
   });
-  const { git: releasingGit, worktreeFiles: releasingWorktreeFiles } = withWorktreeDirectoryRelease(
-    {
+  const { git: releasingGit, worktreeFiles: releasingWorktreeFiles } = releasingFiles.bind(
+    withWorktreeDirectoryRelease({
       git: machine.git,
       filesystem: machine.filesystem,
       worktreeFiles: machine.worktreeFiles,
       adapterRegistry: live.adapterRegistry,
-    },
+    }),
   );
   const worktreeMachine = {
     ...machine,
@@ -224,6 +233,7 @@ export const createNodeRunnerCore = (
     publishLive: createLiveSessionPublisher({ publish: link.publishHostEvent }),
     checkouts: machine.store.checkouts,
     checkoutReads,
+    sessionFolders,
     worktreeGates,
     runtimeRegistry: live.runtimeRegistry,
     adapters: live.queryAdapters,
@@ -314,34 +324,17 @@ export const createNodeRunnerCore = (
     { label: "branch updates", run: targetBranchUpdates.shutdown },
     { label: "Git read captures", run: () => machine.git.releaseReadCaptures() },
   ];
-  const transfer = createRunnerTransfers({
-    readSessionRootRefs: liveInputs.readSessionRootRefs,
-    filesystem: machine.filesystem,
-    store: machine.store,
-    locations: machine.locations,
-    terminals: workspaceTools.terminalService,
+  const transfers = createTransferRunnerServices({
+    link,
+    machine,
     live,
-    journal: link.journal,
-    actions: createWorktreeActionRunner(workspaceTools.terminalService, runnerId),
-    worktreeFiles: machine.worktreeFiles,
-    hooks: createWorktreeHooks(machine.localTools.systemCommands, process.platform),
+    liveInputs,
     checkoutReads,
-    git: transferGit,
-    digest: (data) => createHash("sha256").update(data).digest("hex"),
-    files: ({ workspaceId }) =>
-      transferFiles(
-        machine.browser.configRoot,
-        () => machine.workspaceTools.localAttachments.stageDirectory(),
-        workspaceId,
-      ),
+    terminals: workspaceTools.terminalService,
+    runnerId,
   });
   const operations: OperationHandlers<typeof RUNNER_OPERATIONS> = {
-    "transfer.inspect": transfer.inspect,
-    "transfer.capture": transfer.capture,
-    "transfer.parts": transfer.parts,
-    "transfer.prepare": (input, _signal, emit) => runPreparation(emit, transfer.prepare(input)),
-    "transfer.ready": transfer.ready,
-    "transfer.settle": transfer.settle,
+    ...transfers.operations,
     "runner.ping": () => Effect.succeed(null),
     ...git.operations,
     ...createTaskCleanupOperationHandlers(
@@ -363,6 +356,7 @@ export const createNodeRunnerCore = (
       worktreeStart,
       sessionWorktrees: createLocalSessionWorktreeRemoval(worktreeMachine),
     }),
+    ...createSessionFolderOperationHandlers(sessionFolders),
     ...createWorktreeFileOperationHandlers(machine.worktreeFiles),
     ...createRepositoryFileOperationHandlers(machine.repositoryFiles),
     ...createFilesystemOperationHandlers(machine.filesystem),
@@ -373,12 +367,15 @@ export const createNodeRunnerCore = (
       machine.store,
       machine.git,
       machine.repositoryFiles,
+      sessionFolders,
+      worktreeBases,
       worktreeStart.inspectPlacement,
     ),
     ...createRunnerSettingsOperationHandlers({
       runnerSettings: machine.store.runnerSettings,
       commit: runtimeSettings.runnerSettingsCommit,
       worktreeBases,
+      sessionFolders,
       usageIndex: runtimeSettings.usageIndex,
       autoResume: live.autoResume,
       composerPredictions: live.composerPredictions,
@@ -422,7 +419,7 @@ export const createNodeRunnerCore = (
     responder: {
       ...operationResponder(RUNNER_OPERATIONS, operations, commands.invokeCommand),
       stream: createRunnerResourceStreams({
-        transfer: createTransferStream(transfer.resources),
+        transfer: transfers.stream,
         servePortStream,
         browser: browser.browserService,
         commands,

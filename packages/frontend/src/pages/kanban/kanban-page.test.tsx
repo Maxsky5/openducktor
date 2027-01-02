@@ -33,7 +33,7 @@ import {
 import type { AgentRuntimeCatalog } from "@openducktor/core";
 import { type RenderResult, fireEvent, render, waitFor } from "@testing-library/react";
 import { act, memo, type ReactElement, type ReactNode } from "react";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import type { HostClient } from "@openducktor/host-client";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
@@ -100,7 +100,9 @@ import {
   type KanbanBoardFilterModel,
   useKanbanBoardFilterStore,
 } from "@openducktor/frontend-core/tasks/board/use-kanban-board-filter-model";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import type { KanbanPageModels } from "./kanban-page-model-types";
+import { KanbanPage } from "./kanban-page";
 import { KanbanPageHeader } from "./kanban-page-header";
 import type { HumanReviewFeedbackModalModel } from "@openducktor/frontend-core/tasks/workflow/human-review-feedback-types";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
@@ -646,6 +648,29 @@ const KANBAN_PAGE_TEST_TIMEOUT_MS = 5_000;
 const kanbanTest = (name: string, fn: () => Promise<void> | void): void => {
   test(name, fn, KANBAN_PAGE_TEST_TIMEOUT_MS);
 };
+
+test("the board of No project opens its sessions", () => {
+  function Address(): ReactElement {
+    const { pathname, search } = useLocation();
+    return <output>{`${pathname}${search}`}</output>;
+  }
+  const view = render(
+    <MemoryRouter initialEntries={["/kanban"]}>
+      <ActiveWorkspaceContext.Provider
+        value={{ activeWorkspace: UNUSED_NO_PROJECT_WORKSPACE, setActiveWorkspace: () => {} }}
+      >
+        <Routes>
+          <Route path="/kanban" element={<KanbanPage />} />
+          <Route path="*" element={<Address />} />
+        </Routes>
+      </ActiveWorkspaceContext.Provider>
+    </MemoryRouter>,
+  );
+  expect(view.getByRole("status").textContent).toBe(
+    `/sessions?workspace=${UNUSED_NO_PROJECT_WORKSPACE.workspaceId}&kind=workspace`,
+  );
+  view.unmount();
+});
 
 describe("KanbanPage session start modal flow", () => {
   beforeEach(() => {

@@ -7,7 +7,9 @@ import {
 import { Effect, Result } from "effect";
 import { toHostOperationError, type HostError } from "../../effect/host-errors";
 import { withRunner } from "../../ports/runner-registry-port";
-import { otherWorktreeOwners, problem, settings } from "./transfer-review";
+import { problem } from "./transfer-problem";
+import { otherWorktreeOwners, settings } from "./transfer-worktree";
+import { settleSourceFolder } from "./transfer-folder";
 import type { TransferDependencies } from "./transfer-dependencies";
 const failed = (cause: unknown) => toHostOperationError(cause, "runner.transfer.cleanup");
 export function createTransferRecovery(
@@ -39,7 +41,9 @@ export function createTransferRecovery(
             const inspect = yield* connection.link.runner.invoke("transfer.settle", scope);
             const removal = inspect.requiresRemoval;
             let reply = inspect;
-            if (removal) {
+            if (removal?.folder && m.kind === "workspace_session")
+              reply = yield* settleSourceFolder(services, connection, m, removal.directory);
+            else if (removal) {
               const { directory, branch, worktree } = removal;
               const files = services.worktreeFiles;
               const canonical = yield* withRunner(

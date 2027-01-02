@@ -13,7 +13,7 @@ import {
 import { type ReactElement, useCallback, useMemo, useState } from "react";
 import { type DimensionValue, Platform, ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import type { CheckedOutWorkOwner } from "@/features/work-owner/work-owner-context";
+import type { ReadableWorkOwner } from "@/features/work-owner/work-owner-context";
 import { toWorkOwnerParams } from "@/features/work-owner/work-owner-params";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { useCommandGate } from "@/host-session/active-session-context";
@@ -57,7 +57,7 @@ export function FilesScreen(): ReactElement {
     <WorkOwnerScreen
       title={directory ? nameOf(directory) : "Files"}
       diffs={false}
-      needsCheckout
+      needs="folder"
       skeleton={<FilesSkeleton rootPath={null} />}
     >
       {(owner) => <FilesContent owner={owner} directory={directory} />}
@@ -66,7 +66,7 @@ export function FilesScreen(): ReactElement {
 }
 
 /** The file tree of the working directory. It reads only while the screen has focus. */
-const useFileTree = (owner: CheckedOutWorkOwner, focused: boolean) => {
+const useFileTree = (owner: ReadableWorkOwner, focused: boolean) => {
   const { git } = owner;
   const { workingDirectory } = git;
   return useQuery({
@@ -86,7 +86,7 @@ function FilesContent({
   owner,
   directory,
 }: {
-  owner: CheckedOutWorkOwner;
+  owner: ReadableWorkOwner;
   directory: string;
 }): ReactElement {
   const router = useRouter();

@@ -21,6 +21,7 @@ import {
 } from "@openducktor/contracts";
 import type {
   HostConnection,
+  RunnerChangeListener,
   TaskStreamFrame,
 } from "@openducktor/frontend-core/connection/host-connection";
 import { createAgentSessionLiveAttachment, type HostClient } from "@openducktor/host-client";
@@ -39,6 +40,7 @@ export type DemoEvents = {
     payload: HostEventPayload<"openducktor://workspace-session-updated">,
   ): void;
   startupProgress(event: SessionStartupProgressEvent): void;
+  runnersChanged(payload: HostEventPayload<"openducktor://runners-changed">): void;
 };
 
 const listenerSet = <Event>() => {
@@ -69,6 +71,7 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
   const workspaceSessions =
     listenerSet<HostEventPayload<"openducktor://workspace-session-updated">>();
   const startup = listenerSet<SessionStartupProgressEvent>();
+  const runners = listenerSet<Parameters<RunnerChangeListener>[0]>();
   let nextSubscription = 1;
 
   /** Resolves after the caller continues, as a host subscription does. */
@@ -103,6 +106,9 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
     startupProgress(event) {
       clock.soon(() => startup.emit(event));
     },
+    runnersChanged(payload) {
+      clock.soon(() => runners.emit({ channel: "openducktor://runners-changed", payload }));
+    },
   };
 
   const connection: HostConnection = {
@@ -128,7 +134,7 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
     subscribeStartupProgress: (listener) => subscribed(startup.add(listener)),
     subscribeWorkspaceSessionUpdates: (listener) => subscribed(workspaceSessions.add(listener)),
     subscribeRuntimeChanges: noEvents,
-    subscribeRunnerChanges: noEvents,
+    subscribeRunnerChanges: (listener) => subscribed(runners.add(listener)),
     subscribeTaskMergeStatusUpdates: noEvents,
     subscribeBranchAutoUpdates: noEvents,
     subscribeUsageProgress: noEvents,

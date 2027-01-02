@@ -1119,12 +1119,12 @@ describe("useAgentStudioSelectionController", () => {
 
   test("loads runtime data only for the committed conversation after navigation", async () => {
     const loadRepoRuntimeCatalog = mock(
-      async ({ workingDirectory }: { workingDirectory: string }) => ({
+      async ({ workingDirectory }: { workingDirectory?: string | undefined }) => ({
         models: {
           ...emptyCatalog.models,
           catalog: {
             ...emptyCatalog.models.catalog,
-            defaultModelsByProvider: { selected: workingDirectory },
+            defaultModelsByProvider: { selected: workingDirectory ?? "no folder" },
           },
         },
       }),

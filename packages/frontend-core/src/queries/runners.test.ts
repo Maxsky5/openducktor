@@ -13,6 +13,7 @@ import { subagentQueryKeys } from "./subagents";
 import { workspaceSessionQueryKeys } from "./workspace-sessions";
 import { workspaceSessionRecord } from "../test-support/workspace-session-fixtures";
 import { expect, mock, onTestFinished, test } from "bun:test";
+import { NO_PROJECT_WORKSPACE_ID } from "@openducktor/contracts";
 import type {
   AgentSessionRecord,
   RunnersListResult,
@@ -417,6 +418,59 @@ test("a profile recheck keeps the folders visible and retry preserves the destin
   expect(harness.getLatest().actions).toHaveLength(0);
   expect(harness.getLatest().summary.folders).toHaveLength(0);
 });
+
+test.each([
+  {
+    users: "no other session",
+    activeSessions: [],
+    archivedSessions: ["Old notes"],
+    titles: ["The source folder will be deleted", "Archived sessions lose their files"],
+    text: "Old notes",
+  },
+  {
+    users: "an active session",
+    activeSessions: ["Fork of notes"],
+    archivedSessions: ["Old notes"],
+    titles: ["The source folder stays"],
+    text: "Fork of notes",
+  },
+])(
+  "the review of a No project move shows its folders and the fate of the source with $users",
+  async ({ activeSessions, archivedSessions, titles, text }) => {
+    const { list } = setup();
+    list.runners[1]!.status = "online";
+    const owner: TransferOwner = {
+      workspaceId: NO_PROJECT_WORKSPACE_ID,
+      kind: "workspace_session",
+      sessionId: "notes",
+    };
+    const chats = (names: readonly string[]) =>
+      names.map((title) => ({ workspaceId: owner.workspaceId, sessionId: title, title }));
+    const { harness } = await mountMove(
+      list,
+      async () => ({
+        owner,
+        members: [{ id: "notes", title: "Notes" }],
+        folder: {
+          sourceDirectory: "/data/session-folders/notes",
+          targetDirectory: "/studio/session-folders/a1",
+          activeSessions: chats(activeSessions),
+          archivedSessions: chats(archivedSessions),
+        },
+        reviewKey: "ready",
+      }),
+      owner,
+    );
+    await harness.waitFor(({ actions }) => actions[0]?.disabled === false);
+    const { folders, notices } = harness.getLatest().summary;
+    expect(folders.map(({ path }) => path)).toEqual([
+      "/data/session-folders/notes",
+      "/studio/session-folders/a1",
+    ]);
+    expect(notices.map(({ title }) => title)).toEqual([...titles]);
+    expect(notices.at(-1)?.message).toContain(text);
+  },
+);
 
 test("the sole destination opens for review but the return trip needs a new choice", async () => {
   const { list } = setup();

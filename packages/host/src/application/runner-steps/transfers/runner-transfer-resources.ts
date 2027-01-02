@@ -30,7 +30,15 @@ import {
   HostValidationError,
   toHostOperationError,
 } from "../../../effect/host-errors";
-import type { CleanupPlan, TransferCleanupStore } from "../../../ports/transfer-cleanup";
+import {
+  isFolderPlan,
+  type CleanupPlan,
+  type FolderCleanupPlan,
+  type GitCleanupPlan,
+  type TransferCleanupStore,
+} from "../../../ports/transfer-cleanup";
+import type { MachineSessionFoldersPort } from "../../../ports/session-folders-port";
+import type { TransferFolderPort } from "../../../ports/transfer-folder-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import type { WorktreeHooksPort } from "../../../ports/worktree-hooks-port";
 import type { SessionFactJournalPort } from "../../../ports/server-request-port";
@@ -59,12 +67,14 @@ export type RunnerTransferDependencies = {
   hooks: WorktreeHooksPort;
   checkoutReads: MachineCheckoutReadPort;
   git: TransferGitPort;
+  folder: Pick<TransferFolderPort, "fingerprint">;
+  sessionFolders: MachineSessionFoldersPort;
   files(owner: TransferOwner): TransferFilesPort;
   digest(data: string | Uint8Array): string;
   filesystem: FilesystemPort;
 };
-type Reservation = {
-  plan: CleanupPlan;
+type Reservation<Plan extends CleanupPlan = CleanupPlan> = {
+  plan: Plan;
   tips: string[];
   profiles: TransferMapping[];
   items: TransferItem[];
@@ -134,15 +144,49 @@ export const createResources = ({
         return yield* invalid("The transfer is no longer reserved.");
       return current;
     });
-  const begin = (s: TransferScope, repoPath: string, worktreePath: string) =>
+  const gitReservation = (s: TransferScope) =>
+    reservation(s).pipe(
+      Effect.flatMap((current) => {
+        const { plan } = current;
+        return isFolderPlan(plan)
+          ? Effect.fail(invalid("This move copies a session folder. Review the move again."))
+          : // The same object, because each step changes the reservation in place.
+            Effect.succeed({ r: current, plan });
+      }),
+    );
+  const folderReservation = (s: TransferScope) =>
+    reservation(s).pipe(
+      Effect.flatMap((current) => {
+        const { plan } = current;
+        return isFolderPlan(plan)
+          ? Effect.succeed({ r: current, plan })
+          : Effect.fail(invalid("This move copies a worktree. Review the move again."));
+      }),
+    );
+  const beginPlan = <Plan extends CleanupPlan>(s: TransferScope, plan: Plan) =>
     Effect.gen(function* () {
       if (yield* store.transfers.read(s))
         return yield* invalid("Finish the previous cleanup first.");
-      const plan: CleanupPlan = { repoPath, worktreePath, terminalIds: [], pending: [], git: null };
       yield* store.transfers.save(s, plan);
-      const r: Reservation = { plan, tips: [], profiles: [], items: [] };
+      const r: Reservation<Plan> = { plan, tips: [], profiles: [], items: [] };
       reservations.set(s.moveId, r);
       return r;
+    });
+  const begin = (s: TransferScope, repoPath: string, worktreePath: string) =>
+    beginPlan<GitCleanupPlan>(s, {
+      repoPath,
+      worktreePath,
+      terminalIds: [],
+      pending: [],
+      git: null,
+    });
+  const beginFolder = (s: TransferScope, folderPath: string) =>
+    beginPlan<FolderCleanupPlan>(s, {
+      kind: "folder",
+      folderPath,
+      fingerprint: null,
+      terminalIds: [],
+      pending: [],
     });
   return {
     localDigest,
@@ -151,7 +195,10 @@ export const createResources = ({
     destination,
     native,
     reservation,
+    gitReservation,
+    folderReservation,
     begin,
+    beginFolder,
     store,
     reservations,
   };

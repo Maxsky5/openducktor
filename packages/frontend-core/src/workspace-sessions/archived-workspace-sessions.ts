@@ -19,6 +19,7 @@ export const ARCHIVED_CHATS_TEXT = {
   empty: "No archived sessions.",
   noMatch: "No sessions match your filter.",
   worktreeRemoved: "Worktree removed. Restore recreates it from the session's target branch.",
+  sessionFolderDeleted: "Session folder deleted. Restore creates an empty folder.",
   restore: "Restore",
 } as const;
 
@@ -30,6 +31,17 @@ export const workspaceSessionRoleName = (record: WorkspaceSession): string =>
 export const isArchivedWorktreeRemoved = (record: WorkspaceSession): boolean =>
   record.executionTarget.kind === "local_worktree" &&
   record.executionTarget.worktreeState === "removed";
+
+/** Restore creates an empty folder for a No project session whose folder was deleted. */
+export const isArchivedSessionFolderDeleted = (record: WorkspaceSession): boolean =>
+  record.executionTarget.kind === "session_folder" &&
+  record.executionTarget.folderState === "removed";
+
+/** What a restore does without the files of the session, or null when the files exist. */
+export const archivedSessionFilesNotice = (record: WorkspaceSession): string | null => {
+  if (isArchivedWorktreeRemoved(record)) return ARCHIVED_CHATS_TEXT.worktreeRemoved;
+  return isArchivedSessionFolderDeleted(record) ? ARCHIVED_CHATS_TEXT.sessionFolderDeleted : null;
+};
 
 /** Match the filter text against the title, the role, and the working directory of each chat. */
 export const filterWorkspaceSessions = (

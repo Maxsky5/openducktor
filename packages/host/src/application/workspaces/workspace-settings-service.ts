@@ -2,12 +2,15 @@ import { createSerialLane } from "../../effect/serial-gate";
 import { selectedRunnerId } from "../../ports/runner-registry-port";
 import { requireCheckout } from "../../domain/workspace-checkout";
 import {
+  isNoProjectWorkspace,
+  NO_PROJECT_WORKSPACE_ID,
   repoConfigSchema,
   type RuntimeProfileSettings,
   type UsageSource,
   type WorkspaceRef,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { noProjectRepoConfig } from "../../config/no-project-workspace";
 import { parseConfig } from "../../config/parse-config";
 import type { ModelSettingsService } from "../models/model-settings-service";
 import type { RuntimeProfileSettingsPort } from "../runtimes/runtime-profile-settings";
@@ -82,6 +85,8 @@ export const createWorkspaceSettingsService = (
   runtimeProfiles: RuntimeProfileSettingsPort,
   modelSettings: Pick<ModelSettingsService, "readInheritedDefaults" | "readFavorites">,
   resolveUsageSources?: ResolveUsageSources,
+  /** Tells the clients and the other hosts that No project exists now. */
+  onNoProjectCreated: Effect.Effect<void> = Effect.void,
 ): WorkspaceSettingsService => {
   const serialize = createSerialLane().run;
   const readCheckout = (workspace: string | WorkspaceRef) =>
@@ -110,6 +115,31 @@ export const createWorkspaceSettingsService = (
       return { ...read, inheritedModels };
     });
   const lifecycle = createWorkspaceLifecycleSettingsMethods(settingsConfig, runner);
+  const ensureNoProjectWorkspace: WorkspaceSettingsService["ensureNoProjectWorkspace"] = (
+    firstSession,
+  ) =>
+    Effect.gen(function* () {
+      const { workspaces } = yield* settingsConfig.readWorkspaceCatalogSnapshot();
+      if (workspaces.some(({ workspaceId }) => isNoProjectWorkspace(workspaceId)))
+        return { created: false };
+      // The order is a preference. When only its write fails, No project gets the default place.
+      yield* settingsConfig.applyConfigChange(
+        (current) => {
+          // Another host of this data folder can create it after the read.
+          if (current.workspaces[NO_PROJECT_WORKSPACE_ID]) return current;
+          current.workspaces[NO_PROJECT_WORKSPACE_ID] = noProjectRepoConfig();
+          current.workspaceOrder = [
+            ...current.workspaceOrder.filter((id) => !isNoProjectWorkspace(id)),
+            NO_PROJECT_WORKSPACE_ID,
+          ];
+          return current;
+        },
+        [NO_PROJECT_WORKSPACE_ID],
+        { firstSession },
+      );
+      yield* onNoProjectCreated;
+      return { created: true };
+    }).pipe(serialize);
   const service: WorkspaceSettingsService = {
     ...createCustomAgentRoleOperations(settingsConfig),
     ...lifecycle,
@@ -119,8 +149,14 @@ export const createWorkspaceSettingsService = (
         .getWorkspaceCatalog()
         .pipe(Effect.map(({ openWorkspaces }) => openWorkspaces));
     },
+    ensureNoProjectWorkspace,
     addWorkspace(input) {
       return Effect.gen(function* () {
+        if (isNoProjectWorkspace(input.workspaceId))
+          return yield* new HostValidationError({
+            field: "workspaceId",
+            message: `Workspace ID ${input.workspaceId} is reserved for No project. Choose another ID.`,
+          });
         const repoConfig = yield* validateAndNormalizeRepoConfig(
           runner.filesystem,
           input,
@@ -174,6 +210,8 @@ export const createWorkspaceSettingsService = (
     },
     selectWorkspace(workspaceId) {
       return Effect.gen(function* () {
+        // The setup wizard selects No project before its first session.
+        if (isNoProjectWorkspace(workspaceId)) yield* ensureNoProjectWorkspace();
         const selected = yield* Effect.gen(function* () {
           const { workspaces } = yield* settingsConfig.readWorkspaceCatalogSnapshot();
           const workspace = workspaces.find((entry) => entry.workspaceId === workspaceId);
@@ -205,10 +243,14 @@ export const createWorkspaceSettingsService = (
         });
       });
     },
-    reorderWorkspaces(workspaceOrder) {
+    reorderWorkspaces(requestedOrder) {
       return Effect.gen(function* () {
         const snapshot = yield* readCatalog();
         const catalog = buildWorkspaceCatalog(snapshot);
+        const workspaceOrder = withNoProjectPosition(
+          requestedOrder,
+          catalog.openWorkspaces.map(({ workspaceId }) => workspaceId),
+        );
         const open = new Set(catalog.openWorkspaces.map(({ workspaceId }) => workspaceId));
         if (workspaceOrder.length !== open.size)
           return yield* new HostValidationError({
@@ -384,4 +426,14 @@ export const createWorkspaceSettingsService = (
     },
   };
   return withSerializedConfigWrites(service, serialize);
+};
+
+/**
+ * The order of a client that does not show No project leaves it out. It keeps its current
+ * position among the open workspaces.
+ */
+const withNoProjectPosition = (requested: readonly string[], open: readonly string[]): string[] => {
+  const position = open.findIndex(isNoProjectWorkspace);
+  if (position === -1 || requested.some(isNoProjectWorkspace)) return [...requested];
+  return requested.toSpliced(position, 0, NO_PROJECT_WORKSPACE_ID);
 };

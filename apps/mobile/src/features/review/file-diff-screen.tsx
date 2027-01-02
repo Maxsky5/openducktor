@@ -38,7 +38,7 @@ export function FileDiffScreen(): ReactElement {
     );
   }
   return (
-    <WorkOwnerScreen title={nameOf(path)} diffs needsCheckout>
+    <WorkOwnerScreen title={nameOf(path)} diffs needs="repository">
       {(owner) => <FileDiffContent owner={owner} path={path} group={group} />}
     </WorkOwnerScreen>
   );

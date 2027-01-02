@@ -1,5 +1,11 @@
 import { RunnerHistoryUnavailable } from "@/components/features/runners/runner-history-unavailable";
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
+import {
+  readableCheckout,
+  readableWorkspace,
+  type WorkspaceAccessRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { useWorkspaceAccess } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { SessionChildTabsProvider } from "@/features/session-panels/session-child-tabs-provider";
 import { useSessionChildTabs } from "@/features/session-panels/session-child-tabs";
 
@@ -7,7 +13,11 @@ import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/bac
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { dropChatArchiveDrafts } from "@/components/features/agents/file-preview/use-retained-archive-file-draft";
-import { type AgentChatRef, checkoutForRunner } from "@openducktor/contracts";
+import {
+  type AgentChatRef,
+  checkoutForRunner,
+  workspaceSessionReadDirectory,
+} from "@openducktor/contracts";
 import { useBrowserPanelModel } from "@/features/browser";
 import {
   memo,
@@ -31,6 +41,7 @@ import {
   SessionPanelsRoot,
   type SessionPanelsModel,
   sessionPanelOwnerKey,
+  type ToolTabKind,
   useSessionPanels,
 } from "@/features/session-panels";
 import { useOwnerHasUnsavedFiles } from "@/features/file-tabs/file-tab-registry";
@@ -77,7 +88,10 @@ import { WorkspaceSessionDraftPane } from "./workspace-session-draft-view";
 import { useWorkspaceSessionDraftActions } from "./use-workspace-session-draft-actions";
 import type { WorkspaceSessionDraftViewProps } from "./use-workspace-session-draft-controller";
 import { WorkspaceSessionEmptyState } from "./workspace-session-empty-state";
-import { WorkspaceSessionArchiveDialog } from "./workspace-session-archive-dialog";
+import {
+  type ArchiveSessionFiles,
+  WorkspaceSessionArchiveDialog,
+} from "./workspace-session-archive-dialog";
 import { SessionViewControls } from "@/components/features/agents/session-view-controls";
 import { SessionRepoActions } from "@/components/features/repository-actions/session-repo-actions";
 import { SessionDetailsOverlay } from "@/components/features/agents/session-details-overlay";
@@ -126,12 +140,18 @@ type WorkspaceSessionsProps = WorkspaceSessionsViewState & {
 /** The folder that the tools of a session or its draft use now. */
 const subjectWorkFolder = (
   subject: SessionSubject | null,
-  repoPath: string | null,
+  access: WorkspaceAccessRef | null,
   runnerReason: string | null,
 ): SessionWorkFolder =>
-  subject === null || (subject.kind === "draft" && repoPath === null)
+  subject === null || (subject.kind === "draft" && access === null)
     ? { kind: "unavailable", reason: runnerReason ?? "Select a runner for this session first." }
-    : sessionWorkFolder(subject, repoPath ?? "");
+    : sessionWorkFolder(subject, access?.repoPath ?? "");
+
+/** A session without a repository has no changes to show, so its right panel opens on Files. */
+const SESSION_FOLDER_PANELS = {
+  defaultRightSelection: "files",
+  unavailableKinds: new Set<ToolTabKind>(["diffs"]),
+} as const;
 
 function useWorkspaceChatPanels(
   workspace: ActiveWorkspace,
@@ -181,6 +201,7 @@ function useWorkspaceChatPanels(
   const panels = useSessionPanels({
     // A side chat and a subagent need a saved parent session.
     ...(!isDraft && { children: childTabs }),
+    ...(!hasRepository(workspace) && SESSION_FOLDER_PANELS),
     owner: panelOwner,
     selectionKey: "chat",
     terminals,
@@ -293,11 +314,12 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
     handedOffSession,
     setHandedOffSession,
   );
+  const { workspaceId } = workspace;
   const subject = useMemo<SessionSubject | null>(() => {
     if (matchingDraftId !== null && draftOptions)
-      return { kind: "draft", draft: { id: matchingDraftId, options: draftOptions } };
+      return { kind: "draft", draft: { id: matchingDraftId, workspaceId, options: draftOptions } };
     return selected && { kind: "session", record: selected };
-  }, [draftOptions, matchingDraftId, selected]);
+  }, [draftOptions, matchingDraftId, selected, workspaceId]);
   const subjectRunner = useSessionSubjectRunner(workspace, subject);
   const { choice, target } = subjectRunner;
   const runner = useMemo<SubjectRunner>(() => ({ choice, target }), [choice, target]);
@@ -305,8 +327,8 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
   // A start saves its session some times, and the panels render again only for a new folder.
   const folder = useSharedValue(
     useMemo(
-      () => subjectWorkFolder(subject, target?.repoPath ?? null, choice.reason),
-      [choice.reason, subject, target?.repoPath],
+      () => subjectWorkFolder(subject, readableWorkspace(target), choice.reason),
+      [choice.reason, subject, target],
     ),
   );
   const { panels, panelOwner, childTabs, toolDetails } = useWorkspaceChatPanels(
@@ -390,12 +412,14 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
     [handleSavedDraftRecord, onDiscard, onSwitchRunner, onSwitchWorkspace, supportsDraftTools],
   );
   const hasSessions = effectiveSessions.length > 0;
+  const withRepository = hasRepository(workspace);
   const selection = useMemo(
     () => ({
       missingSessionId,
       changingSession: archiveCompleted || changingSession,
       onDismissMissing: dismissMissing,
       hasSessions,
+      withRepository,
       onCreate: handleCreate,
     }),
     [
@@ -405,6 +429,7 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
       handleCreate,
       hasSessions,
       missingSessionId,
+      withRepository,
     ],
   );
   const archiveSelected = useCallback(
@@ -563,6 +588,7 @@ type WorkspaceSessionActiveSelection = {
   changingSession: boolean;
   onDismissMissing: () => void;
   hasSessions: boolean;
+  withRepository: boolean;
   onCreate: () => void;
 };
 
@@ -570,11 +596,9 @@ function WorkspaceSessionPlaceholder({
   missingSessionId,
   changingSession,
   onDismissMissing,
-  hasSessions,
-  onCreate,
+  ...emptyState
 }: WorkspaceSessionActiveSelection) {
-  if (missingSessionId === null)
-    return <WorkspaceSessionEmptyState hasSessions={hasSessions} onCreate={onCreate} />;
+  if (missingSessionId === null) return <WorkspaceSessionEmptyState {...emptyState} />;
   if (changingSession)
     return (
       <p role="status" className="p-6 text-muted-foreground">
@@ -752,12 +776,12 @@ const WorkspaceSessionDetails = memo(function WorkspaceSessionDetails({
     onSaveError: reportSaveError,
   });
   const { workingDirectory } = record.executionTarget;
-  const checkout = useWorkspaceCheckout(workspace, record.runnerId);
+  const access = useWorkspaceAccess(workspace, record.runnerId);
   const isWorktree = record.executionTarget.kind === "local_worktree";
   const fallbackBranch =
     record.executionTarget.kind === "local_worktree" ? record.executionTarget.branchName : null;
   const gitSummary = useCachedSessionGitSummary({
-    checkout,
+    checkout: readableCheckout(access),
     workingDirectory,
     fallbackBranch,
   });
@@ -799,10 +823,10 @@ const WorkspaceSessionDetails = memo(function WorkspaceSessionDetails({
   );
   const mcp: SessionMcpControlProps = readonlyMcp ?? {
     mode: "editable",
-    workspace: checkout,
+    workspace: access,
     runtimeKind: record.runtimeKind,
     runtimeProfileId: record.runtimeProfileId,
-    target: { workingDirectory },
+    target: { workingDirectory: workspaceSessionReadDirectory(record) },
     overrides: draftMcp.overrides,
     onChangeOverrides: (next) => {
       void draftMcp.saveDraftMcpServers(next).catch(() => undefined);
@@ -957,8 +981,7 @@ function useWorkspaceSessionArchive({
   );
   const beginArchive = (
     { id: sessionId, runnerId }: WorkspaceSession,
-    removeWorktree: boolean,
-    worktreeConfirmation?: { workingDirectory: string; branchName: string },
+    files: ArchiveSessionFiles,
   ) => {
     const apply = (archiveDrafts?: readonly ArchiveFileDraft[]) => {
       const archived = archive.submit(
@@ -967,8 +990,7 @@ function useWorkspaceSessionArchive({
           runnerId,
           sessionId,
           confirmStop: true,
-          removeWorktree,
-          worktreeConfirmation,
+          ...files,
         },
         {
           workspaceLabel: workspace.workspaceName,
@@ -998,11 +1020,7 @@ function WorkspaceSessionDialogs({
   archiveTarget: WorkspaceSession | null;
   archivePending: boolean;
   onArchiveCloseAutoFocus: (event: Event) => void;
-  onArchive: (
-    session: WorkspaceSession,
-    removeWorktree: boolean,
-    confirmation?: { workingDirectory: string; branchName: string },
-  ) => void;
+  onArchive: (session: WorkspaceSession, files: ArchiveSessionFiles) => void;
   onArchiveClose: () => void;
 }): ReactElement | null {
   const archiveMounted = useDialogPresence(archiveTarget !== null);
@@ -1021,9 +1039,7 @@ function WorkspaceSessionDialogs({
       workspaceId={workspace.workspaceId}
       record={closingTarget}
       isArchiving={archivePending}
-      onArchive={(removeWorktree, confirmation) =>
-        onArchive(closingTarget, removeWorktree, confirmation)
-      }
+      onArchive={(files) => onArchive(closingTarget, files)}
       onClose={onArchiveClose}
     />
   );

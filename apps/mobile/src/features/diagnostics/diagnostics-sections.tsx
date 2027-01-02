@@ -364,7 +364,7 @@ export function DiagnosticsWorkspaceGroup({
   workspace,
 }: {
   workspace: DiagnosticsWorkspaceModel;
-}): ReactElement {
+}): ReactElement | null {
   if (workspace.kind === "none") {
     return (
       <DiagnosticsGroup title="Workspace" description="No workspace selected">
@@ -377,6 +377,8 @@ export function DiagnosticsWorkspaceGroup({
       </DiagnosticsGroup>
     );
   }
+  // No project has no check of its own.
+  if (workspace.checks.length === 0) return null;
   return (
     <DiagnosticsGroup title="Workspace" description="Selected workspace only">
       <DiagnosticsCard

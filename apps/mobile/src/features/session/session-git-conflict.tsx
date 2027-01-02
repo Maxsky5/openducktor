@@ -11,6 +11,7 @@ import {
   type GitConflictActions,
   useGitConflictActions,
 } from "@/features/review/use-git-conflict-actions";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { hasWorkspaceCheckout } from "@/features/work-owner/work-owner-model";
 import {
   type CheckedOutWorkOwner,
@@ -35,9 +36,9 @@ const conflictedFilesLabel = (count: number): string =>
  * Abort, and Ask the agent. View details opens Changes, which lists the conflicted files.
  */
 export function SessionGitConflict(): ReactElement | null {
-  const { workOwner, readOnly } = useSessionTarget();
+  const { workOwner, workspace, readOnly } = useSessionTarget();
   const ownerRef = useMemo(() => (workOwner ? readWorkOwnerRef(workOwner) : null), [workOwner]);
-  if (readOnly || !ownerRef || !workOwner) return null;
+  if (readOnly || !ownerRef || !workOwner || !hasRepository(workspace)) return null;
   return (
     <WorkOwnerProvider ownerRef={ownerRef} diffs>
       <ReadyOwnerConflict params={workOwner} />

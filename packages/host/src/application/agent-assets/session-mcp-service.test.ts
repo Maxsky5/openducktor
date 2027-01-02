@@ -1,4 +1,5 @@
-import { repoConfigSchema } from "@openducktor/contracts";
+import { createSessionFoldersTestDouble } from "../../test-support/session-folders";
+import { NO_PROJECT_WORKSPACE_ID, repoConfigSchema } from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
@@ -11,7 +12,10 @@ import {
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSessionMcpService } from "./session-mcp-service";
 
-const createHarness = (runtimeOptions: SessionMcpRuntimeOptions) => {
+const createHarness = (
+  runtimeOptions: SessionMcpRuntimeOptions,
+  sessionFolders = createSessionFoldersTestDouble(),
+) => {
   const readyProfiles: string[] = [];
   const resolvedScopes: Array<{ runtimeKind: string; runtimeProfileId: string }> = [];
   const agentAssets = {
@@ -19,6 +23,7 @@ const createHarness = (runtimeOptions: SessionMcpRuntimeOptions) => {
     sessionMcpServers: () => Effect.succeed(runtimeOptions),
   };
   const service = createSessionMcpService({
+    sessionFolders,
     runtimeRegistry: {
       requireReady: (profileId) => {
         readyProfiles.push(profileId);
@@ -155,6 +160,31 @@ describe("SessionMcpService", () => {
     );
 
     await expect(strict(service, { managed: true })).rejects.toBeInstanceOf(HostValidationError);
+  });
+
+  test("a No project session without a folder reads the user servers from the data folder", async () => {
+    const { service } = createHarness(
+      { servers: [], note: null },
+      createSessionFoldersTestDouble({ dataFolder: () => Effect.succeed("/data") }),
+    );
+    const workspaceId = NO_PROJECT_WORKSPACE_ID;
+    const options = await Effect.runPromise(
+      service.options({
+        runnerId: TEST_RUNNER_ID,
+        workspace: { workspaceId },
+        runtimeKind: "claude",
+        target: { workingDirectory: null },
+      }),
+    );
+    expect(options.workingDirectory).toBe("/data");
+    const resolved = service.resolveStrict({
+      workspaceId,
+      runtimeKind: "claude",
+      sessionDirectory: null,
+      overrides: { gone: false },
+      inheritedOverrides: { gone: false },
+    });
+    expect((await Effect.runPromise(resolved)).effectiveOverrides).toBeUndefined();
   });
 
   test("resolveLenient prunes removed servers, reports notices for locked overrides, and preserves valid overrides", async () => {

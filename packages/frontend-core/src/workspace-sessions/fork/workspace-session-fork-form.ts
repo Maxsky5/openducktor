@@ -17,6 +17,9 @@ export type WorkspaceSessionForkDestination = WorkspaceSessionForkInput["destina
 export const FORK_CHAT_TEXT = {
   title: "Fork session",
   description: "Copy the conversation through this reply, then choose where the new session works.",
+  /** The description without a location choice, for a No project session. */
+  sameFolderOnlyDescription:
+    "Copy the conversation through this reply. The new session works in the same folder.",
   locationLabel: "Fork work location",
   sameFolder: "Same folder",
   sameFolderDescription: "Work with the files already here.",
@@ -29,6 +32,16 @@ export const FORK_CHAT_TEXT = {
   confirming: "Forking session…",
   forkedWithWarning: "The fork was created",
 } as const;
+
+/** A No project session has no repository, so its fork uses the same folder. */
+export const canForkToNewWorktree = (record: WorkspaceSession): boolean =>
+  record.executionTarget.kind !== "session_folder";
+
+/** What the form says about the fork of a chat. */
+export const forkDescription = (record: WorkspaceSession): string =>
+  canForkToNewWorktree(record)
+    ? FORK_CHAT_TEXT.description
+    : FORK_CHAT_TEXT.sameFolderOnlyDescription;
 
 /** The folder that the source chat works in, as the form shows it. */
 export const forkSourceFolder = (record: WorkspaceSession) => {

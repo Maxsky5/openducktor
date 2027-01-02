@@ -5,6 +5,7 @@ import {
   testRunnersList,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
@@ -210,25 +211,35 @@ describe("chat owner resolution", () => {
 });
 
 describe("repository folder of an owner", () => {
-  const unlinked = { workspaceName: "Repo", checkouts: [] };
+  const unlinked = { workspaceId: "ws-1", workspaceName: "Repo", checkouts: [] };
   // The host keeps the link of a runner without its folder while the runner cannot report it.
   const linked = {
+    workspaceId: "ws-1",
     workspaceName: "Repo",
     checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: null }],
   };
   const runnerOf = (
     status: RunnersListResult["runners"][number]["status"],
     checkouts: WorkspaceRecord["checkouts"],
+    workspaceId = "ws-1",
+    capabilities?: string[],
   ) => {
     const list = testRunnersList();
     const display = runnersForDisplay({
       ...list,
-      runners: [{ ...list.runners[0]!, displayName: "Laptop B", status }],
+      runners: [
+        {
+          ...list.runners[0]!,
+          displayName: "Laptop B",
+          status,
+          ...(capabilities && { capabilities }),
+        },
+      ],
     });
     return {
       runnerId: TEST_RUNNER_ID,
       runner: display.runners[0]!,
-      reason: runnerBlockReason(display, TEST_RUNNER_ID, { workspaceId: "ws-1", checkouts }),
+      reason: runnerBlockReason(display, TEST_RUNNER_ID, { workspaceId, checkouts }),
       isPending: false,
     };
   };
@@ -264,6 +275,19 @@ describe("repository folder of an owner", () => {
       status: "error",
       title: "Repository Folder Missing",
       canRetry: true,
+    });
+  });
+
+  test("names the runner that blocks No project, and never a repository folder", () => {
+    const noProject = UNUSED_NO_PROJECT_WORKSPACE;
+    const { workspaceId } = noProject;
+    expect(checkoutUnavailable(noProject, runnerOf("offline", [], workspaceId))).toMatchObject({
+      title: "Laptop B is offline",
+      canRetry: false,
+    });
+    expect(checkoutUnavailable(noProject, runnerOf("online", [], workspaceId, []))).toMatchObject({
+      title: "Runner Unavailable",
+      message: "Update OpenDucktor on Laptop B to use No project there.",
     });
   });
 

@@ -54,7 +54,7 @@ type EditorProps = {
   entry: EditingEntry;
   pickers: AttachmentPickers;
   attachmentSupport: AgentModelAttachmentSupport | undefined;
-  pullRequestSource: PullRequestPickerSource;
+  pullRequestSource: PullRequestPickerSource | null;
   commandsOpen: boolean;
   /** An action on this message runs, so the editor waits. */
   isPending: boolean;

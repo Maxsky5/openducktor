@@ -2,7 +2,7 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import type { ReactElement } from "react";
 import { WorkHeaderTitle } from "@/features/work-owner/work-header-title";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
-import type { CheckedOutWorkOwner } from "@/features/work-owner/work-owner-context";
+import type { ReadableWorkOwner } from "@/features/work-owner/work-owner-context";
 import { useScreenInView } from "@/navigation/use-screen-in-view";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { canonicalPathQueryOptions } from "@openducktor/frontend-core/queries/git";
@@ -19,7 +19,7 @@ import { fileScopeOf, resolveFileScreenLink } from "./file-scope";
 export function FileScreen(): ReactElement {
   const { path } = useLocalSearchParams<{ path?: string }>();
   return (
-    <WorkOwnerScreen title={path ? nameOf(path) : "File"} diffs={false} needsCheckout>
+    <WorkOwnerScreen title={path ? nameOf(path) : "File"} diffs={false} needs="folder">
       {(owner) => {
         if (!path) {
           return (
@@ -43,7 +43,7 @@ function ExternalFile({
   owner,
   link,
 }: {
-  owner: CheckedOutWorkOwner;
+  owner: ReadableWorkOwner;
   link: Extract<ReturnType<typeof resolveFileScreenLink>, { kind: "canonicalize" }>;
 }): ReactElement {
   const resolved = useQuery({
@@ -59,7 +59,7 @@ function ExternalFile({
   return renderFile(owner, resolved.data);
 }
 
-function renderFile(owner: CheckedOutWorkOwner, link: ChatFileLink): ReactElement {
+function renderFile(owner: ReadableWorkOwner, link: ChatFileLink): ReactElement {
   if (link.kind !== "file") {
     return (
       <EmptyState

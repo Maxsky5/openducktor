@@ -6,6 +6,7 @@ import {
 import { createAgentAssetService } from "../../../application/agent-assets/agent-asset-service";
 import { createSessionMcpService } from "../../../application/agent-assets/session-mcp-service";
 import { createGeneratedImageReadService } from "../../../application/agent-sessions/generated-image-read-service";
+import type { MachineSessionFoldersPort } from "../../../ports/session-folders-port";
 import type { SessionProfileIdLookup } from "../../../application/agent-sessions/session-profile-resolver";
 import { requireRecordedSessionDirectory } from "../../../application/runtimes/runtime-history-working-directory";
 import {
@@ -55,6 +56,7 @@ export const createSessionToolRunnerServices = (
     filesystem: Pick<FilesystemPort, "canonicalize" | "exists" | "homeDirectory">;
     worktreeFiles: Pick<MachineWorktreeFilePort, "resolvePathWithinRoot">;
     worktreeBases: WorktreeBasesPort;
+    sessionFolders: MachineSessionFoldersPort;
     store: RunnerLocalCheckouts["store"];
   },
   /** The runner step that resolves the task worktree of a session start. */
@@ -73,6 +75,7 @@ export const createSessionToolRunnerServices = (
           gitPort: machine.git,
           filesystem: machine.filesystem,
           worktreeBases: machine.worktreeBases,
+          sessionFolders: machine.sessionFolders,
           workspaceSettingsService: settings,
           worktreeFiles: machine.worktreeFiles,
         },
@@ -115,6 +118,7 @@ export const createSessionToolRunnerServices = (
     settings,
     taskTargets,
     git: machine.git,
+    sessionFolders: machine.sessionFolders,
     homeDirectory: () => machine.filesystem.homeDirectory(),
   });
   return {

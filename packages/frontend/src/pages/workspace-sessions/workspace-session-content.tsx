@@ -67,9 +67,11 @@ import {
   sessionSubjectId,
   type SessionWorkFolder,
 } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
-import type {
-  WorkspaceCheckoutRef,
-  WorkspaceRunnerRef,
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
+import {
+  readableWorkspace,
+  type WorkspaceCheckoutRef,
+  type WorkspaceRunnerRef,
 } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/filesystem";
 import { invalidateGitWorkingDirectoryQueries } from "@openducktor/frontend-core/queries/git";
@@ -111,7 +113,8 @@ type WorkspaceSessionContentProps = {
 
 /**
  * The checkout that the tools use. The server knows no folder on an offline runner. The tool folder
- * of the draft is then unavailable, so nothing reads the empty path.
+ * of the draft is then unavailable, so nothing reads the empty path. No project has no checkout, and
+ * its tools read no Git.
  */
 const contentCheckout = (
   workspaceId: string,
@@ -156,7 +159,7 @@ export function WorkspaceSessionContent({
   const { onActionsReady, ...conflictHelp } = useConflictHelp(workspace, record, selectedKey);
   const sessionGit = useWorkspaceSessionGit({
     repo: checkout,
-    isReadable: isActive && runner !== null && runner.repoPath !== null,
+    isReadable: isActive && readableWorkspace(runner) !== null,
     folder,
     target,
     activeBranch,
@@ -537,7 +540,10 @@ function OtherFolderFileTab({
   );
 }
 
-/** Waits for the branch of the folder, so a save can check that the branch did not change. */
+/**
+ * Waits for the branch of the folder, so a save can check that the branch did not change. No project
+ * has no branch.
+ */
 function FolderFileTabView({
   checkout,
   branch,
@@ -547,6 +553,7 @@ function FolderFileTabView({
   workspaceSession: WorkspaceSessionRefInput | undefined;
   onFileSaved: () => void;
 }): ReactElement {
+  if (!hasRepository(checkout)) return <FileTabView {...props} />;
   return (
     <BranchCheckedFileView
       label={props.tab.file.rootPath === checkout.repoPath ? "repository" : "worktree"}

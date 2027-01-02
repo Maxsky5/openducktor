@@ -1,6 +1,7 @@
 import type { GitCheck, PathCheck, TaskStoreCheck } from "@openducktor/contracts";
 import type { ObservedCheck } from "../types/diagnostics";
 import type { ActiveWorkspace } from "../types/session-slices";
+import { hasRepository } from "../workspaces/workspace-functions";
 
 export type DiagnosticsToastIssue = {
   id: string;
@@ -23,7 +24,8 @@ export const buildDiagnosticsToastIssues = ({
   if (activeWorkspace === null) return [];
   const issues = [
     toolToast("diagnostics:path", "PATH", pathCheck),
-    toolToast("diagnostics:git", "Git", gitCheck),
+    // A No project session needs no Git.
+    hasRepository(activeWorkspace) ? toolToast("diagnostics:git", "Git", gitCheck) : null,
   ].filter((issue): issue is DiagnosticsToastIssue => issue !== null);
   if (taskStoreCheck.failureKind === "timeout") return issues;
   const store = taskStoreCheck.data;

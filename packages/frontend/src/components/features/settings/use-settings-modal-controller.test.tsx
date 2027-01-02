@@ -13,7 +13,8 @@ import {
   settingsSnapshotSaveInputSchema,
   checkoutBinding,
 } from "@openducktor/contracts";
-import type { AgentRuntimeCatalog, RuntimeWorkingDirectoryRef } from "@openducktor/core";
+import type { AgentRuntimeCatalog } from "@openducktor/core";
+import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
 import type { HostClient } from "@openducktor/host-client";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
@@ -102,9 +103,7 @@ const createHookHarness = (
   shouldLoadCatalog = false,
   options?: {
     readFiles?: boolean;
-    loadRepoRuntimeCatalog?: (
-      runtimeRef: RuntimeWorkingDirectoryRef,
-    ) => Promise<AgentRuntimeCatalog>;
+    loadRepoRuntimeCatalog?: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
     requiredWorkspaceId?: string | null;
     runtimeDefinitionsError?: string | null;
     prefillExecutableCheck?: boolean;

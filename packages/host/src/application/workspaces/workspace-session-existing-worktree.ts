@@ -7,6 +7,7 @@ import { normalizePathForComparison } from "../../domain/path-comparison";
 import { HostValidationError } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
 import type { FilesystemPort } from "../../ports/filesystem-port";
+import type { SessionFoldersPort } from "../../ports/session-folders-port";
 import {
   classifyWorkspaceCheckout,
   type WorkspaceCheckoutGitPort,
@@ -14,17 +15,19 @@ import {
 
 /**
  * Lists the registered worktrees of the repository that a new chat can use, with one Git process.
- * Ownership, local changes, and detached HEAD do not exclude a worktree.
+ * Ownership, local changes, and detached HEAD do not exclude a worktree. A worktree in the session
+ * folders is excluded, because OpenDucktor can delete it with a No project session.
  */
 export const listWorkspaceSessionWorktrees = (
   dependencies: {
     git: Pick<GitPort, "canonicalizePath" | "listWorktrees">;
     filesystem: Pick<FilesystemPort, "exists">;
+    sessionFolders: Pick<SessionFoldersPort, "findInside">;
   },
   canonicalRepoPath: string,
 ) =>
   Effect.gen(function* () {
-    const { git, filesystem } = dependencies;
+    const { git, filesystem, sessionFolders } = dependencies;
     const repoKey = normalizePathForComparison(canonicalRepoPath);
     const listed = yield* Effect.forEach(
       yield* git.listWorktrees(canonicalRepoPath),
@@ -38,8 +41,14 @@ export const listWorkspaceSessionWorktrees = (
         }),
       { concurrency: 8 },
     );
-    const worktrees = listed
-      .flat()
+    const found = listed.flat();
+    const inside = new Set(
+      yield* sessionFolders.findInside({
+        directories: found.map(({ workingDirectory }) => workingDirectory),
+      }),
+    );
+    const worktrees = found
+      .filter(({ workingDirectory }) => !inside.has(workingDirectory))
       .sort((left, right) => left.workingDirectory.localeCompare(right.workingDirectory));
     return { worktrees } satisfies WorkspaceSessionWorktreesListResult;
   });

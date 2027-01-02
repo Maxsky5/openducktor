@@ -1,7 +1,7 @@
+import { useBoardWorkspaces } from "@/state/use-board-workspaces";
 import { Star } from "lucide-react";
 import type { ReactElement } from "react";
 import { ConfirmDialog, ConfirmSubject } from "@/components/features/confirm/confirm-dialog";
-import { useWorkspaceState } from "@/state";
 import { commandStatus, useMakeDefaultForAll } from "../use-workflow-library-commands";
 import type { RowDialogProps } from "./use-row-dialog";
 import { availabilitySummary } from "./workflow-availability";
@@ -16,7 +16,7 @@ export function MakeDefaultDialog({
   onOpenChange,
   onCloseAutoFocus,
 }: RowDialogProps): ReactElement {
-  const { workspaces } = useWorkspaceState();
+  const workspaces = useBoardWorkspaces();
   const makeDefault = useMakeDefaultForAll();
   const { pending, error } = commandStatus(makeDefault);
   const close = () => {

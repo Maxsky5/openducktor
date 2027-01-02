@@ -24,6 +24,8 @@ type RepoActionDialogProps = {
   open: boolean;
   /** The action to edit. `null` adds a new action. */
   action: RepoAction | null;
+  /** False hides the worktree creation options. */
+  withWorktrees?: boolean;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus?: (event: Event) => void;
   onSave: (fields: RepoActionFields) => void;
@@ -33,6 +35,7 @@ export function RepoActionDialog({
   runnerName,
   open,
   action,
+  withWorktrees = true,
   onOpenChange,
   onCloseAutoFocus,
   onSave,
@@ -50,6 +53,7 @@ export function RepoActionDialog({
   const fieldId = useId();
   const nameId = `${fieldId}-name`;
   const commandId = `${fieldId}-command`;
+  const commands = withWorktrees ? "repository commands" : "commands";
   const runOnWorktreeCreateId = `${fieldId}-run-on-worktree-create`;
   const waitBeforeAgentStartId = `${fieldId}-wait-before-agent-start`;
   const errors = hasAttemptedSave ? validateRepoActionFields(fields) : {};
@@ -84,7 +88,7 @@ export function RepoActionDialog({
         description={
           runnerName
             ? `Applies only to ${runnerName}.`
-            : "Actions are repository commands that you run from the session top bar."
+            : `Actions are ${commands} that you run from the session top bar.`
         }
         pending={saving}
         disabled={disabled}
@@ -172,26 +176,30 @@ export function RepoActionDialog({
           <FieldError id={`${commandId}-error`} message={errors.command} />
         </div>
 
-        <ActionSwitchRow
-          id={runOnWorktreeCreateId}
-          label="Run automatically on worktree creation"
-          description="OpenDucktor runs this action when it creates a worktree."
-          checked={fields.runOnWorktreeCreate}
-          onCheckedChange={(checked) =>
-            updateFields({
-              runOnWorktreeCreate: checked,
-              waitBeforeAgentStart: checked && fields.waitBeforeAgentStart,
-            })
-          }
-        />
-        <ActionSwitchRow
-          id={waitBeforeAgentStartId}
-          label="Wait for it to finish before the agent starts"
-          description="The agent starts only after this action finishes. Turn on the worktree creation run first."
-          checked={fields.waitBeforeAgentStart}
-          disabled={!fields.runOnWorktreeCreate}
-          onCheckedChange={(checked) => updateFields({ waitBeforeAgentStart: checked })}
-        />
+        {withWorktrees && (
+          <>
+            <ActionSwitchRow
+              id={runOnWorktreeCreateId}
+              label="Run automatically on worktree creation"
+              description="OpenDucktor runs this action when it creates a worktree."
+              checked={fields.runOnWorktreeCreate}
+              onCheckedChange={(checked) =>
+                updateFields({
+                  runOnWorktreeCreate: checked,
+                  waitBeforeAgentStart: checked && fields.waitBeforeAgentStart,
+                })
+              }
+            />
+            <ActionSwitchRow
+              id={waitBeforeAgentStartId}
+              label="Wait for it to finish before the agent starts"
+              description="The agent starts only after this action finishes. Turn on the worktree creation run first."
+              checked={fields.waitBeforeAgentStart}
+              disabled={!fields.runOnWorktreeCreate}
+              onCheckedChange={(checked) => updateFields({ waitBeforeAgentStart: checked })}
+            />
+          </>
+        )}
       </SettingsDialogForm>
     </Dialog>
   );

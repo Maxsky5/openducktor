@@ -1,12 +1,14 @@
-import type {
-  TerminalContext,
-  TerminalCreateRequest,
-  TerminalOwnedLaunchSpec,
+import {
+  isNoProjectWorkspace,
+  type TerminalContext,
+  type TerminalCreateRequest,
+  type TerminalOwnedLaunchSpec,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostResourceError } from "../../effect/host-errors";
 import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { GitPort } from "../../ports/git-port";
+import type { MachineSessionFoldersPort } from "../../ports/session-folders-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { TaskWorktreeService } from "../tasks/worktrees/task-worktree-service";
 import { findSavedWorkspaceSession } from "../workspaces/workspace-session-record-reader";
@@ -23,6 +25,7 @@ type OwnedTerminalTarget = Pick<TerminalOwnedLaunchSpec, "context" | "workingDir
 export type TerminalTargetServices = {
   filesystem: FilesystemPort;
   git: GitPort;
+  sessionFolders: Pick<MachineSessionFoldersPort, "requireFolder" | "findInside">;
   taskWorktrees: Pick<TaskWorktreeService, "getTaskWorktree">;
   workspaceSessions: {
     settings: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
@@ -43,6 +46,7 @@ const sessionUnavailable = (message: string, cause?: unknown): TerminalServiceEr
 export const createTerminalTargetResolver = ({
   filesystem,
   git,
+  sessionFolders,
   taskWorktrees,
   workspaceSessions,
 }: TerminalTargetServices) => {
@@ -200,7 +204,9 @@ export const createTerminalTargetResolver = ({
     workingDir: string,
   ): Effect.Effect<OwnedTerminalTarget, TerminalServiceError> =>
     Effect.gen(function* () {
-      const repoPath = yield* canonicalSessionRepoPath(context.workspaceId);
+      const repoPath = isNoProjectWorkspace(context.workspaceId)
+        ? null
+        : yield* canonicalSessionRepoPath(context.workspaceId);
       const session = yield* workspaceSessions.store
         .get({ workspaceId: context.workspaceId, sessionId: context.sessionId })
         .pipe(
@@ -229,7 +235,7 @@ export const createTerminalTargetResolver = ({
             "This session's worktree was removed. Restore the worktree before opening a terminal.",
         });
       }
-      yield* validateWorkspaceSessionTarget({ git }, repoPath, target).pipe(
+      yield* validateWorkspaceSessionTarget({ git, sessionFolders }, repoPath, target).pipe(
         Effect.mapError(
           (cause) =>
             new TerminalServiceError({
@@ -273,6 +279,10 @@ export const createTerminalTargetResolver = ({
     workingDir: string,
   ): Effect.Effect<OwnedTerminalTarget, TerminalServiceError> =>
     Effect.gen(function* () {
+      if (isNoProjectWorkspace(context.workspaceId))
+        return yield* sessionUnavailable(
+          "This session has no folder yet. Send the first message, then open a terminal.",
+        );
       const canonicalRepoPath = yield* canonicalSessionRepoPath(context.workspaceId);
       const session = yield* findSavedWorkspaceSession(workspaceSessions.store, context).pipe(
         Effect.mapError((cause) =>

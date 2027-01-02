@@ -17,6 +17,8 @@ import { Button } from "@/components/ui/button";
 import { HeaderChip } from "@/components/ui/header-chip";
 import { useComposerDockGlide } from "@/features/session-startup/composer-dock-glide";
 import { DraftStartupTranscript } from "@/features/session-startup/draft-startup-transcript";
+import { useSessionWorkspaceChoices } from "@openducktor/frontend-core/workspaces/use-no-project";
+import { findSessionWorkspace } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import {
@@ -42,7 +44,7 @@ function DraftStatusBanners({
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive-border bg-destructive-surface px-3 py-2 text-xs text-destructive"
         >
-          <span>Could not load repository defaults: {errorMessage(repoConfigError)}</span>
+          <span>Could not load workspace defaults: {errorMessage(repoConfigError)}</span>
           <Button type="button" size="sm" variant="outline" onClick={onRetryRepoConfig}>
             <RefreshCw className="size-3.5" aria-hidden="true" />
             Retry defaults
@@ -186,6 +188,7 @@ function DraftComposerStage({
         {!showingTranscript ? (
           <div className="-mt-1.5 px-4">
             <DraftConfigurationBar
+              workspace={workspace}
               choice={controller.choice}
               onSelectRunner={controller.selectRunner}
               optionsModel={controller.optionsModel}
@@ -211,10 +214,13 @@ export function WorkspaceSessionDraftPane({
 export function WorkspaceSessionDraftView(props: WorkspaceSessionDraftViewProps): ReactElement {
   const { workspace, draft, viewControls, headerSlot, onDiscard, onSwitchWorkspace } = props;
   const { workspaces } = useWorkspaceState();
+  const workspaceChoices = useSessionWorkspaceChoices(workspaces);
   const controller = useWorkspaceSessionDraftController(props);
-  const workspaceTile: WorkspaceTileSource = workspaces.find(
-    (entry) => entry.workspaceId === workspace.workspaceId,
+  const workspaceTile: WorkspaceTileSource = findSessionWorkspace(
+    workspaces,
+    workspace.workspaceId,
   ) ?? {
+    workspaceId: workspace.workspaceId,
     workspaceName: workspace.workspaceName,
     abbreviation: null,
     tileColor: null,
@@ -278,7 +284,7 @@ export function WorkspaceSessionDraftView(props: WorkspaceSessionDraftViewProps)
       <AgentChatSettingsProvider value={controller.chatSettings.value}>
         <DraftComposerStage
           workspace={workspace}
-          workspaces={workspaces}
+          workspaces={workspaceChoices}
           draft={draft}
           controller={controller}
           onSwitchWorkspace={onSwitchWorkspace}

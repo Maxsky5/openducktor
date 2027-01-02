@@ -1,7 +1,9 @@
+import { useKnownWorkspaceIds } from "@/state/use-known-workspace-ids";
 import { type QueryObserverResult, useQueries } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useWorkspacePresence, useWorkspaceState } from "@/state/app-state-provider";
+import { useWorkspaceState } from "@/state/app-state-provider";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { repoTaskIdsQueryOptions } from "@openducktor/frontend-core/queries/tasks";
 import { workspaceSessionIdsQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { useSessionPanelLayoutStore } from "./session-panel-layout-store";
@@ -18,12 +20,13 @@ type WorkspaceLists = {
 export function useSessionPanelLayoutPruning(): void {
   const layoutStore = useSessionPanelLayoutStore();
   const { newWorkspaceSessions: drafts } = useClientConnection().drafts;
-  const { workspaces, closedWorkspaces, activeWorkspace } = useWorkspaceState();
-  const { workspaceRecordsAreCurrent } = useWorkspacePresence();
-  // The active workspace stays open until the next workspace becomes active.
+  const { workspaces, activeWorkspace } = useWorkspaceState();
+  // The active workspace stays open until the next workspace becomes active. No project can be
+  // active before its first use, when it has no saved lists.
   const openWorkspaces = useMemo(
     () =>
       activeWorkspace &&
+      hasRepository(activeWorkspace) &&
       !workspaces.some(({ workspaceId }) => workspaceId === activeWorkspace.workspaceId)
         ? [...workspaces, activeWorkspace]
         : workspaces,
@@ -51,14 +54,7 @@ export function useSessionPanelLayoutPruning(): void {
     combine: combineCurrentLists<string[]>,
   });
 
-  // The open and closed lists load and refresh apart, so a closed workspace can miss from both.
-  const workspaceIds = useMemo(
-    () =>
-      workspaceRecordsAreCurrent
-        ? new Set([...workspaces, ...closedWorkspaces].map((workspace) => workspace.workspaceId))
-        : null,
-    [closedWorkspaces, workspaceRecordsAreCurrent, workspaces],
-  );
+  const workspaceIds = useKnownWorkspaceIds();
   useEffect(() => {
     if (workspaceIds === null) return;
     layoutStore.prune({ kind: "workspaces", ids: workspaceIds });

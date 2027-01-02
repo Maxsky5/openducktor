@@ -1051,6 +1051,21 @@ describe("Workspace Session persistence through the shared command module", () =
     expect(h.inputs).toEqual([]);
   });
 
+  test("tells the runtime at a resume that the chat took no message", async () => {
+    const h = await setup();
+    const prepare = () =>
+      Effect.runPromise(
+        h.persistence.prepareResume({
+          resumeMode: "reattach",
+          ...h.ref,
+          sessionScope: { kind: "repository", workspaceId: "fairnest" },
+        }),
+      );
+    expect((await prepare()).input.hasNoMessages).toBe(true);
+    await h.emit({ ...h.accepted(), sessionRef: h.ref });
+    expect((await prepare()).input.hasNoMessages).toBeUndefined();
+  });
+
   test.each(["resume", "send", "read", "model"] as const)(
     "%s keeps target and archive validation ahead of other session checks",
     async (operation) => {

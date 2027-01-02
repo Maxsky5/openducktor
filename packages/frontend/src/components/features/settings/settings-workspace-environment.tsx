@@ -57,7 +57,7 @@ function variableError(name: string, value: string, duplicate: boolean) {
 }
 
 const variableScope = (target: EnvironmentProps["target"]): string => {
-  if (!("review" in target)) return "Repository default. Do not enter secrets.";
+  if (!("review" in target)) return "Workspace default. Do not enter secrets.";
   return target.runnerName
     ? `Applies only to ${target.runnerName}. Do not enter secrets.`
     : "Do not enter secrets.";

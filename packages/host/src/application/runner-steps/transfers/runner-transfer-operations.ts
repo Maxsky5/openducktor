@@ -1,13 +1,13 @@
-import {
-  transferFileSchema,
-  type TransferInspection,
-  type TransferNative,
-} from "@openducktor/contracts/runner-link";
+import { type TransferInspection, type TransferScope } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
-import { hasSessionWork } from "../../agent-sessions/session-foreground-readiness";
 import { findTaskBranch, relatedTaskBranchTips } from "../../tasks/support/task-branch-tips";
 import { toHostOperationError } from "../../../effect/host-errors";
-import type { CleanupPlan } from "../../../ports/transfer-cleanup";
+import {
+  isFolderPlan,
+  planDirectory,
+  type GitCleanupPlan,
+  type SharedCleanupEntry,
+} from "../../../ports/transfer-cleanup";
 import {
   createResources,
   invalid,
@@ -17,9 +17,9 @@ import {
   type TransferInput,
   type RunnerTransferDependencies,
 } from "./runner-transfer-resources";
+import { createFolderTransfer } from "./runner-transfer-folder";
+import { createTransferSessions } from "./runner-transfer-sessions";
 import { createTransferSettlement } from "./runner-transfer-settlement";
-
-const sessionKey = (profileId: string, id: string): string => JSON.stringify([profileId, id]);
 
 export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
   const {
@@ -27,8 +27,6 @@ export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
     filesystem,
     digest,
     locations,
-    terminals,
-    live,
     journal,
     actions,
     worktreeFiles,
@@ -36,41 +34,39 @@ export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
     store,
   } = deps;
   const resources = createResources(deps);
-  const { localDigest, files, checkout, destination, native, reservation, begin } = resources;
+  const { localDigest, files, checkout, destination, native, reservation, gitReservation, begin } =
+    resources;
 
-  const activity = (workspaceId: string, dir: string, member: TransferNative) =>
+  const sessions = createTransferSessions(deps, resources);
+  const { requireIdle, inspectSessions, captureSessions } = sessions;
+  const folder = createFolderTransfer(deps, resources, sessions);
+
+  const readyGit = (s: TransferScope) =>
     Effect.gen(function* () {
-      const identity = {
-        ...ref(dir, member),
-        runnerId: terminals.runnerId,
-        workspaceId,
-        runtimeKind: member.kind,
-        runtimeProfileId: member.profileId,
-      };
-      const result = yield* live.live.read(identity);
-      const snapshot = result.type === "live" ? result.session : null;
-      if (snapshot?.statusUnavailableReason)
-        return yield* invalid(member.id + ": " + snapshot.statusUnavailableReason);
-      const scheduled = live.autoResume.hasScheduled(identity);
-      if (!scheduled && (!snapshot || !hasSessionWork(snapshot))) return null;
-      return {
-        session: identity,
-        itemId: sessionKey(member.profileId, member.id),
-        label:
-          (snapshot?.title || member.id) +
-          " · " +
-          (scheduled ? "scheduled resume" : snapshot?.activity),
-      };
-    });
-  const requireIdle = (workspaceId: string, dir: string, member: TransferNative) =>
-    Effect.gen(function* () {
-      if (yield* activity(workspaceId, dir, member))
-        return yield* invalid("Wait for session " + member.id + " to become idle.");
+      const { r, plan } = yield* gitReservation(s);
+      const { preparedFingerprint } = r;
+      if (!plan.git) return yield* invalid("No snapshot is ready.");
+      if (s.side === "source") {
+        yield* git.verify(plan.worktreePath, s.moveId, plan.git);
+      } else {
+        const fingerprint = yield* git.fingerprint(
+          plan.worktreePath,
+          s.moveId,
+          s.kind === "task" ? plan.git.branch?.name : undefined,
+        );
+        if (fingerprint !== preparedFingerprint)
+          return yield* invalid("The target worktree changed after setup.");
+        yield* git.checkContent(plan.repoPath, plan.git);
+      }
     });
   return {
     resources,
+    captureFolder: folder.capture,
+    prepareFolder: folder.prepare,
     inspect: (input: TransferInput<"transfer.inspect">) =>
       Effect.gen(function* () {
+        const inspected = yield* folder.inspect(input);
+        if (inspected) return inspected;
         const repo = yield* checkout(input);
         const source = input.side === "source";
         const dir =
@@ -154,60 +150,7 @@ export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
           active: [],
           issues: [],
         };
-        if (source)
-          inspection.terminals = (yield* terminals.list(input)).terminals.map((t) => ({
-            id: t.terminalId,
-            title: t.label,
-          }));
-        if (source && input.kind === "workspace_session")
-          for (const sessionId of input.childIds ?? []) {
-            const list = yield* terminals.list({
-              workspaceId: input.workspaceId,
-              kind: input.kind,
-              sessionId,
-            });
-            inspection.terminals.push(
-              ...list.terminals.map((t) => ({ id: t.terminalId, title: t.label })),
-            );
-          }
-        for (const profileId of input.profileIds) {
-          const status = yield* live.runtimeRegistry.status(profileId);
-          if (!status?.version || status.state !== "ready")
-            return yield* invalid(`Start or update runtime profile ${profileId} before moving.`);
-          inspection.versions.push({ profileId, version: status.version });
-        }
-        const remaining = new Map<string, TransferInspection["sessions"][number]>();
-        for (const s of input.sessions) {
-          if (remaining.has(sessionKey(s.profileId, s.id))) continue;
-          const port = yield* native(input, s);
-          const tree = yield* external(() => port.tree(ref(dir, s)));
-          for (const m of tree) {
-            const key = sessionKey(s.profileId, m.externalSessionId);
-            if (!remaining.has(key))
-              remaining.set(key, {
-                ...s,
-                id: m.externalSessionId,
-                parentId: m.parentId,
-                model: m.model,
-              });
-          }
-        }
-        while (remaining.size) {
-          const count = remaining.size;
-          for (const [key, session] of remaining) {
-            if (session.parentId && remaining.has(sessionKey(session.profileId, session.parentId)))
-              continue;
-            inspection.sessions.push(session);
-            remaining.delete(key);
-          }
-          if (remaining.size === count)
-            return yield* invalid("The session family contains a circular link.");
-        }
-        if (source)
-          for (const member of inspection.sessions) {
-            const work = yield* activity(input.workspaceId, dir, member);
-            if (work) inspection.active.push(work);
-          }
+        yield* inspectSessions(input, dir, inspection);
         return inspection;
       }),
     capture: (s: TransferInput<"transfer.capture">) =>
@@ -258,20 +201,7 @@ export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
               },
             });
         }
-        for (const session of s.sessions) {
-          const port = yield* native(s, session);
-          const { content } = yield* external(() => port.exportSession(ref(dir, session)));
-          plan.pending.unshift({
-            state: "owned",
-            item: { kind: "session", session, digest: localDigest(content) },
-          });
-          r.items.push({ kind: "native", session, digest: content.digest });
-          for (const asset of content.assets) {
-            const key = transferFileSchema.safeParse(asset);
-            if (key.success && (yield* files(s).read(key.data)))
-              r.items.push({ kind: "file", key: key.data });
-          }
-        }
+        yield* captureSessions(s, dir, r);
         yield* store.transfers.save(s, plan);
         return state;
       }),
@@ -285,8 +215,8 @@ export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
           if (!data)
             return yield* invalid("A queued attachment is missing. Restore the file and retry.");
           items.push({ kind: "file", key });
-          if (key.kind === "queue")
-            plan.pending.push({
+          if (key.kind === "queue") {
+            const entry: SharedCleanupEntry = {
               state: "owned",
               item: {
                 kind: "file",
@@ -294,7 +224,9 @@ export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
                 localName: storage.resolve(key),
                 digest: digest(data),
               },
-            });
+            };
+            plan.pending.push(entry);
+          }
         }
         if (plan.pending.length !== pendingBefore) yield* store.transfers.save(request, plan);
         const start = Number(request.cursor ?? 0);
@@ -313,8 +245,7 @@ export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
         environment: s.environment,
       });
       const setup = Effect.gen(function* () {
-        const r = yield* reservation(s);
-        const { plan } = r;
+        const { r, plan } = yield* gitReservation(s);
         const state = plan.git;
         if (
           s.side !== "target" ||
@@ -340,7 +271,7 @@ export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
           )
             return yield* invalid(`Branch ${name} is already in use.`);
           if (prior) yield* git.assertAncestor(plan.repoPath, prior.tip, tip);
-          const pending: CleanupPlan["pending"][number] = {
+          const pending: GitCleanupPlan["pending"][number] = {
             state: "intent",
             item: {
               kind: "branch",
@@ -361,7 +292,7 @@ export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
               claims: [{ taskId: s.taskId, branchName: name }],
             });
         }
-        const pending: CleanupPlan["pending"][number] = {
+        const pending: GitCleanupPlan["pending"][number] = {
           state: "intent",
           item: { kind: "worktree", gitDir: null },
         };
@@ -394,8 +325,8 @@ export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
     },
     ready: (s: TransferInput<"transfer.ready">) =>
       Effect.gen(function* () {
-        const { plan, preparedFingerprint } = yield* reservation(s);
-        if (!plan.git) return yield* invalid("No snapshot is ready.");
+        const { plan } = yield* reservation(s);
+        const directory = planDirectory(plan);
         for (const { item } of plan.pending) {
           if (item.kind === "file" && s.side === "target") {
             const data = yield* files(s).read(item.key);
@@ -403,27 +334,16 @@ export const createRunnerTransfers = (deps: RunnerTransferDependencies) => {
               return yield* invalid("The target file changed. Check " + item.localName);
           }
           if (item.kind === "session") {
-            yield* requireIdle(s.workspaceId, plan.worktreePath, item.session);
+            yield* requireIdle(s.workspaceId, directory, item.session);
             const port = yield* native(s, item.session);
             const { content } = yield* external(() =>
-              port.exportSession(ref(plan.worktreePath, item.session)),
+              port.exportSession(ref(directory, item.session)),
             );
             if (localDigest(content) !== item.digest)
               return yield* invalid(`Session ${item.session.id} changed during transfer.`);
           }
         }
-        if (s.side === "source") {
-          yield* git.verify(plan.worktreePath, s.moveId, plan.git);
-        } else {
-          const fingerprint = yield* git.fingerprint(
-            plan.worktreePath,
-            s.moveId,
-            s.kind === "task" ? plan.git.branch?.name : undefined,
-          );
-          if (fingerprint !== preparedFingerprint)
-            return yield* invalid("The target worktree changed after setup.");
-          yield* git.checkContent(plan.repoPath, plan.git);
-        }
+        yield* isFolderPlan(plan) ? folder.ready(s) : readyGit(s);
         return { cursor: yield* journal.lastCursor() };
       }),
     settle: createTransferSettlement(deps, resources),

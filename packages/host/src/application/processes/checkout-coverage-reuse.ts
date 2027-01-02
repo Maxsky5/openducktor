@@ -1,4 +1,9 @@
-import { checkoutForRunner, type WorkspaceRecord } from "@openducktor/contracts";
+import {
+  checkoutForRunner,
+  isNoProjectWorkspace,
+  jsonValuesEqual,
+  type WorkspaceRecord,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
@@ -19,6 +24,8 @@ type CachedWorkspaceIdentity = {
 type CachedCoverageEntry = {
   catalogRevision: number;
   workspaces: readonly CachedWorkspaceIdentity[];
+  /** The session folders of the read, so the processes of a new session show at once. */
+  sessionFolders: readonly string[];
   readAt: number;
   coverage: CheckoutCoverage;
 };
@@ -70,16 +77,20 @@ export const createCheckoutCoverageReuse = (maxAgeMs: number): CheckoutCoverageR
 
   return {
     read: (dependencies, catalogRevision, workspaces, read) =>
-      Effect.suspend(() => {
+      Effect.gen(function* () {
+        const sessionFolders = workspaces.some((row) => isNoProjectWorkspace(row.workspaceId))
+          ? yield* dependencies.sessionFolders.listFolders()
+          : [];
         const startedAt = Date.now();
         const readGeneration = generation;
         if (
           cachedCoverage !== null &&
           startedAt - cachedCoverage.readAt < maxAgeMs &&
           cachedCoverage.coverage.issues.length === 0 &&
-          matchesCachedCatalog(cachedCoverage, catalogRevision, workspaces)
+          matchesCachedCatalog(cachedCoverage, catalogRevision, workspaces) &&
+          jsonValuesEqual(cachedCoverage.sessionFolders, sessionFolders)
         ) {
-          return Effect.succeed(cachedCoverage.coverage);
+          return cachedCoverage.coverage;
         }
         const reusedRead: ProcessRead = {
           ...read,
@@ -104,7 +115,12 @@ export const createCheckoutCoverageReuse = (maxAgeMs: number): CheckoutCoverageR
             );
           },
         };
-        return readCheckoutCoverage(dependencies, workspaces, reusedRead).pipe(
+        return yield* readCheckoutCoverage(
+          dependencies,
+          workspaces,
+          reusedRead,
+          sessionFolders,
+        ).pipe(
           Effect.tap((coverage) =>
             Effect.sync(() => {
               if (generation !== readGeneration) return;
@@ -118,6 +134,7 @@ export const createCheckoutCoverageReuse = (maxAgeMs: number): CheckoutCoverageR
                         worktreeBasePath:
                           checkoutForRunner(workspace)?.effectiveWorktreeBasePath ?? null,
                       })),
+                      sessionFolders,
                       readAt: startedAt,
                       coverage,
                     }

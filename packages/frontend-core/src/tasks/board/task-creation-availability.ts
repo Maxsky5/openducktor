@@ -1,6 +1,7 @@
 import type { TaskStoreCheck } from "@openducktor/contracts";
 import { buildRepoStoreUnavailableDescription } from "../../lib/repo-store-health";
 import type { ActiveWorkspace } from "../../types/session-slices";
+import { hasTaskBoard } from "../../workspaces/workspace-functions";
 
 /** The last task store check, and the message of a failed check read. */
 export type TaskStoreCheckRead = { data: TaskStoreCheck | null; error: string | null };
@@ -20,4 +21,7 @@ export const taskCreationBlockedReason = ({ data, error }: TaskStoreCheckRead): 
 export const isKanbanTaskCreationDisabled = (
   activeWorkspace: ActiveWorkspace | null,
   taskStoreCheck: TaskStoreCheckRead,
-): boolean => !activeWorkspace || taskCreationBlockedReason(taskStoreCheck) !== null;
+): boolean =>
+  !activeWorkspace ||
+  !hasTaskBoard(activeWorkspace) ||
+  taskCreationBlockedReason(taskStoreCheck) !== null;

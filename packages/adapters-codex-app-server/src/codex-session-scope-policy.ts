@@ -2,7 +2,7 @@ import {
   type RuntimeSessionAssociation,
   type CodexEffectivePolicy,
   isWorkflowDesignerSessionScope,
-  ODT_MCP_TOOL_NAMES,
+  odtToolNamesForRepositoryScope,
 } from "@openducktor/contracts";
 import {
   type AgentSessionRuntimePolicy,
@@ -124,7 +124,7 @@ export const resolveCodexSessionScopePolicy = (
           kind: "repository",
           sessionScope,
           ...settings,
-          enabledTools: [...(binding?.mcpTools ?? ODT_MCP_TOOL_NAMES)],
+          enabledTools: [...(binding?.mcpTools ?? odtToolNamesForRepositoryScope(sessionScope))],
         }
       : {
           kind: "workflow",

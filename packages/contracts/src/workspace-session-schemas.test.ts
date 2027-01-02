@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   customAgentRoleInputSchema,
+  isUnusedWorkspaceSession,
+  SIDE_CHAT_TITLE,
+  type WorkspaceSession,
   workspaceSessionExecutionTargetSchema,
+  workspaceSessionReadDirectory,
   workspaceSessionSchema,
 } from "./workspace-session-schemas";
 
@@ -40,6 +44,23 @@ describe("Workspace Session contracts", () => {
     ).toBeNull();
     expect(workspaceSessionSchema.safeParse({ ...session(), externalSessionId: "" }).success).toBe(
       false,
+    );
+  });
+  test("only a No project session that did not start has no folder for its reads", () => {
+    const folder = {
+      executionTarget: {
+        kind: "session_folder",
+        workingDirectory: "/data/session-folders/one",
+        folderState: "present",
+      },
+    } as const;
+    expect(workspaceSessionReadDirectory({ ...folder, externalSessionId: null })).toBeNull();
+    expect(workspaceSessionReadDirectory({ ...folder, externalSessionId: "native" })).toBe(
+      "/data/session-folders/one",
+    );
+    const { executionTarget } = workspaceSessionSchema.parse(session());
+    expect(workspaceSessionReadDirectory({ executionTarget, externalSessionId: null })).toBe(
+      executionTarget.workingDirectory,
     );
   });
   test("accepts an untitled session without a Role or selected model", () => {
@@ -161,5 +182,16 @@ describe("Workspace Session contracts", () => {
     expect(
       customAgentRoleInputSchema.safeParse({ name: " ", systemPrompt: "prompt" }).success,
     ).toBe(false);
+  });
+
+  test("a started session is unused until it takes a message", () => {
+    const isUnused = (change: Partial<WorkspaceSession>) =>
+      isUnusedWorkspaceSession(workspaceSessionSchema.parse({ ...session(), ...change }));
+    expect(isUnused({})).toBe(true);
+    expect(isUnused({ updatedAt: 2 })).toBe(false);
+    expect(isUnused({ externalSessionId: null })).toBe(false);
+    // These sessions can hold the messages of another conversation.
+    expect(isUnused({ manualTitle: "Notes (fork)" })).toBe(false);
+    expect(isUnused({ generatedTitle: SIDE_CHAT_TITLE })).toBe(false);
   });
 });

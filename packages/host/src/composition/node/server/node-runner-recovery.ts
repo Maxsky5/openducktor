@@ -35,6 +35,11 @@ export const createNodeRunnerRecovery = ({
         return;
       }
       if (notice.type === "model_settings") return yield* modelSettings.publishCurrent();
+      if (notice.type === "workspace_added") {
+        observeWorkflowWorkspace(notice.workspaceId);
+        yield* ports.runners.publishBindings();
+        return;
+      }
       const { runnerId } = notice;
       switch (notice.type) {
         case "registration": {

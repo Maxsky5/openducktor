@@ -2,6 +2,7 @@ import type {
   WorkspaceSession,
   WorkspaceSessionArchiveInput,
   WorkspaceSessionArchivePreview,
+  WorktreeChatOwner,
 } from "@openducktor/contracts";
 import { leftoverFilesLine } from "../lib/leftover-files-line";
 
@@ -19,7 +20,9 @@ export const ARCHIVE_CHAT_TEXT = {
     "Archiving stops the terminals, development servers, and running agent of this session. Its history stays available in Archived sessions.",
   repositoryFilesStay: "Your repository files will stay on disk.",
   removeWorktree: "Remove worktree and branch",
+  deleteSessionFolder: "Delete session folder",
   checkingWorktree: "Loading worktree details…",
+  checkingSessionFolder: "Loading folder details…",
   retryCheck: "Retry check",
   confirm: "Archive session",
   confirming: "Archiving…",
@@ -39,6 +42,14 @@ export type WorktreeArchiveConfirmation = NonNullable<
 /** Only a chat in its own worktree offers worktree removal. Removal starts turned on. */
 export const isWorktreeChat = (record: WorkspaceSession): boolean =>
   record.executionTarget.kind === "local_worktree";
+
+/** Only a No project session offers the deletion of its folder. Deletion starts turned off. */
+export const isSessionFolderChat = (record: WorkspaceSession): boolean =>
+  record.executionTarget.kind === "session_folder";
+
+/** True when the archive form needs the archive preview of the host. */
+export const needsArchivePreview = (record: WorkspaceSession): boolean =>
+  isWorktreeChat(record) || isSessionFolderChat(record);
 
 /** The saved chats that need the worktree of this chat for files or history. */
 const worktreeSharedWith = (preview: WorkspaceSessionArchivePreviewRead) =>
@@ -76,21 +87,24 @@ export const taskWorktreeNotice = (preview: WorkspaceSessionArchivePreviewRead):
 
 /**
  * A chat archives after the worktree check ends. Worktree removal needs a preview that names the
- * branch to delete.
+ * branch to delete. A session folder needs the check only for its deletion.
  */
 export const canArchiveWorkspaceSession = ({
   record,
   removeWorktree,
+  deletesSessionFolder = false,
   preview,
   isArchiving,
 }: {
   record: WorkspaceSession;
   removeWorktree: boolean;
+  /** `deletes` of the session folder plan. */
+  deletesSessionFolder?: boolean;
   preview: WorkspaceSessionArchivePreviewRead;
   isArchiving: boolean;
 }): boolean => {
   if (isArchiving) return false;
-  if (!isWorktreeChat(record)) return true;
+  if (!isWorktreeChat(record)) return !deletesSessionFolder || !preview.isFetching;
   // A refresh keeps the choice but must finish before confirmation.
   if (preview.isFetching) return false;
   if (!removeWorktree) return true;
@@ -175,4 +189,85 @@ export const worktreeArchiveWarnings = (
     });
   }
   return warnings;
+};
+
+/** What the archive form of a No project session shows and sends. */
+export type SessionFolderArchivePlan = {
+  /** The folder of the session. The form shows it. */
+  directory: string;
+  /** False until the check ends, without the folder, and while an active session uses it. */
+  canDelete: boolean;
+  /** The effective choice. */
+  deletes: boolean;
+  /** What happens to the files. It names the active sessions that protect the folder. */
+  notice: string;
+  /** Names the archived sessions that use the folder, or null. A deletion makes it a warning. */
+  archivedNotice: string | null;
+  /** The field of the archive input. */
+  removeSessionFolder: WorkspaceSessionArchiveInput["removeSessionFolder"];
+};
+
+/** A sentence that names saved sessions. `one` or `many` starts it. */
+export const namingSessions = (
+  chats: readonly WorktreeChatOwner[],
+  { one, many }: { one: string; many: string },
+): string => {
+  const names = chats.map(({ title }) => `“${title}”`).join(", ");
+  // A title from a first message often ends with its own punctuation.
+  return `${chats.length === 1 ? one : many}: ${names}${/[.!?…]”$/.test(names) ? "" : "."}`;
+};
+
+const sessionFolderNotice = (
+  deletes: boolean,
+  activeSessions: readonly WorktreeChatOwner[],
+  isMissing: boolean,
+): string => {
+  if (activeSessions.length > 0)
+    return namingSessions(activeSessions, {
+      one: "The session folder stays, because this active session uses it",
+      many: "The session folder stays, because these active sessions use it",
+    });
+  if (isMissing)
+    return "The session folder is missing. Restoring this session creates an empty folder at the same path.";
+  return deletes
+    ? "The folder and all its files will be deleted. The deleted files cannot be recovered. Restoring this session creates an empty folder at the same path."
+    : "The session folder and its files will stay on disk. Restoring this session opens the same folder with its files.";
+};
+
+const archivedFolderNotice = (
+  deletes: boolean,
+  archivedSessions: readonly WorktreeChatOwner[],
+): string | null => {
+  if (archivedSessions.length === 0) return null;
+  if (!deletes)
+    return namingSessions(archivedSessions, {
+      one: "This archived session also uses the folder",
+      many: "These archived sessions also use the folder",
+    });
+  const lost = namingSessions(archivedSessions, {
+    one: "This archived session loses its files too",
+    many: "These archived sessions lose their files too",
+  });
+  return `${lost} A restore gives an empty folder.`;
+};
+
+/** The plan of a No project session, or null for a session of a repository workspace. */
+export const sessionFolderArchivePlan = (
+  record: WorkspaceSession,
+  wantsDeletion: boolean,
+  { data }: WorkspaceSessionArchivePreviewRead,
+): SessionFolderArchivePlan | null => {
+  if (!isSessionFolderChat(record)) return null;
+  const { workingDirectory } = record.executionTarget;
+  const activeSessions = data?.sharedWith ?? [];
+  const canDelete = data?.worktreeExists === true && activeSessions.length === 0;
+  const deletes = wantsDeletion && canDelete;
+  return {
+    directory: workingDirectory,
+    canDelete,
+    deletes,
+    notice: sessionFolderNotice(deletes, activeSessions, data?.worktreeExists === false),
+    archivedNotice: archivedFolderNotice(deletes, data?.archivedWith ?? []),
+    removeSessionFolder: deletes ? { workingDirectory } : undefined,
+  };
 };

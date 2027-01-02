@@ -24,6 +24,7 @@ import {
   AGENT_ASSET_PATH_NAME_TOKEN,
   agentAssetKindValues,
   defaultRuntimeProfileId,
+  isNoProjectWorkspace,
   RESERVED_AGENT_ASSET_MCP_NAME,
 } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
@@ -89,7 +90,8 @@ export const createAgentAssetService = (dependencies: Dependencies) => {
           message: "The host has no home folder, so it cannot read user-level agent assets.",
         });
       }
-      if (!scope.workspace) return { homeDir, repoRoot: null };
+      if (!scope.workspace || isNoProjectWorkspace(scope.workspace.workspaceId))
+        return { homeDir, repoRoot: null };
       const config = yield* dependencies.settings.getLocalRepoConfig(scope.workspace);
       const checkout = yield* requireCheckout(config);
       return { homeDir, repoRoot: checkout.repoPath };

@@ -1,4 +1,4 @@
-import type { GlobalConfig } from "@openducktor/contracts";
+import { NO_PROJECT_WORKSPACE_ID, type GlobalConfig } from "@openducktor/contracts";
 import type { ModelSettingsService } from "../../../application/models/model-settings-service";
 import { createWorkspaceCheckoutService } from "../../../application/workspaces/workspace-checkout-service";
 import { linkedGitlabAccountId, repositoryCloneUrl } from "@openducktor/core";
@@ -39,6 +39,7 @@ export const createNodeWorkspaceProviderSetup = (
   ports: Pick<
     NodeServerPorts,
     | "settingsConfig"
+    | "peers"
     | "secrets"
     | "runners"
     | "configDir"
@@ -51,6 +52,7 @@ export const createNodeWorkspaceProviderSetup = (
     Pick<NodeGitProviderComposition, "gitlab"> & {
       removeUnusedConnections: UnusedConnectionRemoval;
       modelSettings: ModelSettingsService;
+      logFailure: (message: string) => Effect.Effect<void>;
     },
   onWorkspaceAdded: (workspaceId: string) => void,
   readWorkflowSettings: ReadWorkflowSettingsSource,
@@ -68,6 +70,16 @@ export const createNodeWorkspaceProviderSetup = (
     runner.runtimeProfiles,
     input.modelSettings,
     runner.usage.resolveSources,
+    Effect.suspend(() => {
+      onWorkspaceAdded(NO_PROJECT_WORKSPACE_ID);
+      return ports.peers
+        .notify({ type: "workspace_added", workspaceId: NO_PROJECT_WORKSPACE_ID })
+        .pipe(
+          Effect.andThen(ports.runners.publishBindings()),
+          Effect.asVoid,
+          Effect.catch((cause) => input.logFailure(`No project notice: ${cause.message}`)),
+        );
+    }),
   );
   const { gitlab, removeUnusedConnections } = input;
   const settings: WorkspaceSettingsService = {
@@ -115,6 +127,7 @@ export const createNodeWorkspaceProviderSetup = (
     settings,
     config: ports.settingsConfig,
     git,
+    sessionFolders: runner.sessionFolders,
     checkouts: runner.checkouts,
     runnerSettings: runner.runnerSettings,
     configuredRepository: repositoryCloneUrl,
@@ -127,6 +140,7 @@ export const createNodeWorkspaceProviderSetup = (
   const service = createWorkspaceProviderSetupService({
     checkout,
     git,
+    sessionFolders: runner.sessionFolders,
     newSetupId: randomUUID,
     detectRepositories: (repoPath) =>
       Effect.all([git.listRemoteEndpoints(repoPath), gitlab.connection.knownInstances()], {
