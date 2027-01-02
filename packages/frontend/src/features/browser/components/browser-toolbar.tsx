@@ -282,9 +282,7 @@ export function BrowserToolbar({
 /** Tells a loopback page of a runner from a page of this computer, which has the same address. */
 function ServedByIcon({ runner }: { runner: RunnerSummary }): ReactElement {
   const text =
-    runner.status === "online"
-      ? `Served by ${runner.displayName}, drawn by this computer`
-      : runnerCaption(runner);
+    runner.status === "online" ? `Served by ${runner.displayName}` : runnerCaption(runner);
   return (
     <Tooltip>
       <TooltipTrigger asChild>
