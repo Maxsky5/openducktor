@@ -154,27 +154,24 @@ export const runnerActionsOf = (review: RepoSharedSettingsReview): RepoAction[] 
 
 /**
  * Tells which actions only this runner has. The default action belongs to the workspace, so such an
- * action cannot be the default of the other runners. Without another runner, no action needs it.
+ * action moves there when it becomes the default, also for a runner that the user links later.
  */
 export function useRunnerOnlyActions(
   review: RepoSharedSettingsReview,
   { checkouts }: Pick<WorkspaceRecord, "checkouts">,
 ) {
   const hasOtherRunner = checkouts.length > 1;
-  const workspace = useQuery({
-    ...repoConfigQueryOptions(review.workspaceId, null),
-    enabled: hasOtherRunner,
-  });
+  const workspace = useQuery(repoConfigQueryOptions(review.workspaceId, null));
   const items = workspace.data?.actions.items;
+  const isRunnerOnly = (id: string) =>
+    !!items && !items.some((action) => action.id === id) && !isFileAction(review, id);
   return {
     /** True until the actions of the workspace are known. */
-    unknown: hasOtherRunner && !items,
-    error: hasOtherRunner ? workspace.error : null,
-    isRunnerOnly: (id: string) =>
-      hasOtherRunner &&
-      !!items &&
-      !items.some((action) => action.id === id) &&
-      !isFileAction(review, id),
+    unknown: !items,
+    error: workspace.error,
+    isRunnerOnly,
+    /** True when another runner can get the action. */
+    canShare: (id: string) => hasOtherRunner && isRunnerOnly(id),
   };
 }
 

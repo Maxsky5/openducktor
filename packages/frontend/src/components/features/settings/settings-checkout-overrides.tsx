@@ -288,7 +288,7 @@ export function ActionOverrides({
                     : setDefault(action.id)
                 }
                 onGiveToAllRunners={
-                  runnerOnly.isRunnerOnly(action.id) ? () => giveToAllRunners(action, false) : null
+                  runnerOnly.canShare(action.id) ? () => giveToAllRunners(action, false) : null
                 }
                 onEdit={(button) => open(button, action)}
               />

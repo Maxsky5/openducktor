@@ -163,7 +163,7 @@ function ActionPlace({
             },
           ]
         : [{ title: "Set as default", icon: "star" as const, run: () => setDefault(id, done) }]),
-    ...(isRunnerOnly
+    ...(runnerOnly.canShare(id)
       ? [
           {
             title: "Use on all runners",

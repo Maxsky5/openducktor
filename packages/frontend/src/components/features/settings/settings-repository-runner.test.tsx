@@ -1,8 +1,9 @@
 import { expect, mock, test } from "bun:test";
-import type {
-  RepoAction,
-  RepoSharedSettingsReview,
-  SharedRepoSettingsSaveInput,
+import {
+  effectiveRepoConfigSchema,
+  type RepoAction,
+  type RepoSharedSettingsReview,
+  type SharedRepoSettingsSaveInput,
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { sharedRepoFilesQueryKeys } from "@openducktor/frontend-core/queries/shared-repo-files";
@@ -15,6 +16,7 @@ import {
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import {
   harnessWorkspace,
   localConfig,
@@ -62,6 +64,7 @@ const upgradedReview = (): RepoSharedSettingsReview => {
 };
 
 const renderUpgraded = (runners = testRunnersList()) => {
+  const workspace = localConfig({ actions: { items: [lint], defaultActionId: null } });
   const save = mock<HostClient["workspaceSaveSettingsSnapshot"]>(async () => ({
     type: "saved",
     shared: "saved",
@@ -73,8 +76,16 @@ const renderUpgraded = (runners = testRunnersList()) => {
     {
       workspaceGetSharedRepoSettings: async () => upgradedReview(),
       workspaceSaveSettingsSnapshot: save,
+      workspaceGetRepoConfig: async () =>
+        effectiveRepoConfigSchema.parse({
+          ...workspace,
+          actions: { items: [lint], defaultActionId: "lint" },
+          blockedSharedSettings: null,
+        }),
+      workspaceGetSettingsSnapshot: async () =>
+        createSettingsSnapshotFixture({ workspaces: { repo: workspace } }),
     },
-    localConfig({ actions: { items: [lint], defaultActionId: null } }),
+    workspace,
     { runners },
   );
   return { state, saved: () => save.mock.calls.at(-1)?.[0].workspaces?.repo };
@@ -101,7 +112,9 @@ test("the actions that the runner keeps save at once, and an unsaved default nev
   await waitFor(() => expect(setDefault.closest("[aria-busy=true]")).toBeNull());
   fireEvent.click(setDefault);
   expect(defaultRowNames()).toEqual(["Setup"]);
-  await waitFor(() => expect(saved()).toEqual({ defaultActionId: "setup" }));
+  await waitFor(() =>
+    expect(saved()?.checkout?.overrides).toEqual({ local: { actions: ["dev"] } }),
+  );
   await waitFor(() => expect(state.current.local.actions.defaultActionId).toBe("setup"));
   expect(state.current.local.actions.items).toEqual([lint]);
 });

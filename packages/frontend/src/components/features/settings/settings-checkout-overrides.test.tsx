@@ -115,6 +115,23 @@ const keptAction = (id: string) => ({
   waitBeforeAgentStart: false,
 });
 
+const last = keptAction("last");
+/** The host reads of a workspace whose only action is "last". */
+const workspaceReads = () => {
+  const actions = { items: [last], defaultActionId: null };
+  const workspace = { ...createRepoSettingsConfigFixture("repo", "/repo"), actions };
+  return {
+    workspaceGetRepoConfig: async () =>
+      effectiveRepoConfigSchema.parse({
+        ...workspace,
+        actions: { items: [last], defaultActionId: "last" },
+        blockedSharedSettings: null,
+      }),
+    workspaceGetSettingsSnapshot: async () =>
+      createSettingsSnapshotFixture({ workspaces: { repo: workspace } }),
+  } satisfies Partial<HostClient>;
+};
+
 const renderKeptValues = (
   client: Partial<HostClient> = {},
   checkouts = testWorkspaceRecordCheckouts(),
@@ -152,7 +169,7 @@ const renderKeptValues = (
     runtimeApplications: [],
   }));
   const connection = createTestClientConnection({
-    client: { workspaceSaveSettingsSnapshot: save, ...client },
+    client: { ...workspaceReads(), workspaceSaveSettingsSnapshot: save, ...client },
   });
   const view = render(
     <QueryProvider connection={connection}>
@@ -179,7 +196,7 @@ const renderKeptValues = (
   };
 };
 
-test("deletes, moves, and sets the default of the actions that an upgrade kept", async () => {
+test("deletes and moves the values that an upgrade kept", async () => {
   const { save, press, dispose } = renderKeptValues();
   const saved = () => save.mock.calls.at(-1)?.[0].workspaces?.repo;
   try {
@@ -196,13 +213,9 @@ test("deletes, moves, and sets the default of the actions that an upgrade kept",
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(saved()?.checkout?.overrides).toEqual({ local: { actions: ["setup", "lint", "test"] } });
 
-    await press("Set lint as default");
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
-    expect(saved()).toEqual({ defaultActionId: "lint" });
-
     expect(screen.queryByRole("button", { name: "Delete Files to copy to worktrees" })).toBeNull();
     await press("Delete Before worktree removal");
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
     expect(saved()?.checkout?.overrides).toEqual({
       local: { beforeWorktreeRemoval: { type: "clear" } },
     });
@@ -212,22 +225,7 @@ test("deletes, moves, and sets the default of the actions that an upgrade kept",
 });
 
 test("moves an action of one runner to the workspace before it becomes the default", async () => {
-  const last = keptAction("last");
-  const actions = { items: [last], defaultActionId: null };
-  const workspace = { ...createRepoSettingsConfigFixture("repo", "/repo"), actions };
-  const { save, press, dispose } = renderKeptValues(
-    {
-      workspaceGetRepoConfig: async () =>
-        effectiveRepoConfigSchema.parse({
-          ...workspace,
-          actions: { items: [last], defaultActionId: "last" },
-          blockedSharedSettings: null,
-        }),
-      workspaceGetSettingsSnapshot: async () =>
-        createSettingsSnapshotFixture({ workspaces: { repo: workspace } }),
-    },
-    testTwoRunnerWorkspace().checkouts,
-  );
+  const { save, press, dispose } = renderKeptValues({}, testTwoRunnerWorkspace().checkouts);
   const saved = () => save.mock.calls.map(([snapshot]) => snapshot.workspaces?.repo);
   try {
     await screen.findByRole("button", { name: "Use lint on all runners" });
@@ -254,6 +252,61 @@ test("moves an action of one runner to the workspace before it becomes the defau
       items: [last, keptAction("lint")],
       defaultActionId: "lint",
     });
+  } finally {
+    await dispose();
+  }
+});
+
+test("the default of a single runner also moves to the workspace, for a runner that comes later", async () => {
+  const { save, press, dispose } = renderKeptValues();
+  try {
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Set lint as default" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    // No other runner can get the action, so only the default needs the move.
+    expect(screen.queryByRole("button", { name: "Use lint on all runners" })).toBeNull();
+    await press("Set lint as default");
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[0]?.[0].workspaces?.repo).toEqual({
+      actions: { items: [last, keptAction("lint")], defaultActionId: "lint" },
+    });
+  } finally {
+    await dispose();
+  }
+});
+
+test("a failed move keeps the action on the runner and tells what to do", async () => {
+  const save = mock<HostClient["workspaceSaveSettingsSnapshot"]>();
+  const { press, dispose } = renderKeptValues(
+    { workspaceSaveSettingsSnapshot: save },
+    testTwoRunnerWorkspace().checkouts,
+  );
+  try {
+    await screen.findByRole("button", { name: "Use lint on all runners" });
+    save.mockRejectedValueOnce(new Error("The server is busy."));
+    await press("Use lint on all runners");
+    expect((await screen.findByRole("alert")).textContent).toBe("The server is busy.");
+    // The workspace did not get the action, so the runner must not lose it.
+    expect(save).toHaveBeenCalledTimes(1);
+
+    save.mockResolvedValueOnce({
+      type: "saved",
+      shared: "saved",
+      preferences: "unchanged",
+      workspaces: [],
+      runtimeApplications: [],
+    });
+    save.mockRejectedValueOnce(new Error("The runner is offline."));
+    await press("Use lint on all runners");
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        'All runners have "lint" now, but this runner also keeps its own copy. Delete or reset the copy. The runner is offline.',
+      ),
+    );
+    expect(save).toHaveBeenCalledTimes(3);
   } finally {
     await dispose();
   }
