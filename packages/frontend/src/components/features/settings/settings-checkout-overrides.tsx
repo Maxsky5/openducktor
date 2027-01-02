@@ -158,7 +158,7 @@ function ActionRow({
             label={`Use ${name} on all runners`}
             tooltip="Use on all runners"
             disabled={disabled}
-            onClick={() => onGiveToAllRunners()}
+            onClick={onGiveToAllRunners}
           >
             <Network />
           </RowButton>
@@ -231,7 +231,7 @@ export function ActionOverrides({
   onDefaultChange?: (actionId: string) => void;
 }) {
   const workspaceActions = useWorkspaceActionEdits(review, workspace, editSetting);
-  const { setDefault, giveToAllRunners } = workspaceActions;
+  const { setDefault, canGiveToAllRunners, giveToAllRunners } = workspaceActions;
   const { trigger, onCloseAutoFocus } = useSettingsDialogFocus();
   const { editor, show, close } = useSettingsEditor<RepoAction | null>();
   const open = (button: HTMLButtonElement, action: RepoAction | null) => {
@@ -286,7 +286,9 @@ export function ActionOverrides({
                     setDefault(action);
                   })
                 }
-                onGiveToAllRunners={giveToAllRunners(action)}
+                onGiveToAllRunners={
+                  canGiveToAllRunners(action) ? () => giveToAllRunners(action) : null
+                }
                 onEdit={(button) => open(button, action)}
               />
             ))}

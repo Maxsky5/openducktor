@@ -142,18 +142,17 @@ function ActionPlace({
   const { id } = action;
   const kept = keptActionEdits(review, id);
   const isDefault = review.effective.actions.defaultActionId === id;
-  const { setDefault } = workspaceActions;
-  const giveToAllRunners = workspaceActions.giveToAllRunners(action);
+  const { setDefault, canGiveToAllRunners, giveToAllRunners } = workspaceActions;
   const rows = [
     ...(isDefault || !setDefault
       ? []
       : [{ title: "Set as default", icon: "star" as const, run: () => setDefault(action, done) }]),
-    ...(giveToAllRunners
+    ...(canGiveToAllRunners(action)
       ? [
           {
             title: "Use on all runners",
             icon: "share" as const,
-            run: () => giveToAllRunners(done),
+            run: () => giveToAllRunners(action, done),
           },
         ]
       : []),

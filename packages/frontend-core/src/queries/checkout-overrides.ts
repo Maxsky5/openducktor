@@ -165,24 +165,19 @@ export function useWorkspaceActionEdits(
   const items = workspace.data?.actions.items;
   const isRunnerOnly = ({ id }: RepoAction) =>
     !!items && !items.some((action) => action.id === id) && !isFileAction(review, id);
+  const move = (action: RepoAction, asDefault: boolean, done?: () => void) =>
+    edit({ workspaceId, move: { review, action, asDefault } }, done);
+  const setDefault = (action: RepoAction, done?: () => void) => {
+    if (isRunnerOnly(action)) move(action, true, done);
+    else edit({ workspaceId, defaultActionId: action.id }, done);
+  };
   return {
     error: workspace.error?.message,
     /** Null until the actions of the workspace are known. */
-    setDefault: items
-      ? (action: RepoAction, done?: () => void) =>
-          edit(
-            isRunnerOnly(action)
-              ? { workspaceId, move: { review, action, asDefault: true } }
-              : { workspaceId, defaultActionId: action.id },
-            done,
-          )
-      : null,
-    /** The move of an action that only this runner has, or null when no other runner needs it. */
-    giveToAllRunners: (action: RepoAction) =>
-      checkouts.length > 1 && isRunnerOnly(action)
-        ? (done?: () => void) =>
-            edit({ workspaceId, move: { review, action, asDefault: false } }, done)
-        : null,
+    setDefault: items ? setDefault : null,
+    /** True when another runner does not have the action. */
+    canGiveToAllRunners: (action: RepoAction) => checkouts.length > 1 && isRunnerOnly(action),
+    giveToAllRunners: (action: RepoAction, done?: () => void) => move(action, false, done),
   };
 }
 
