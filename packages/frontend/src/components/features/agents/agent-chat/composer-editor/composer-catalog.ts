@@ -36,6 +36,7 @@ export const EMPTY_COMPOSER_CATALOG: ComposerCatalog = {
     retrySubagents: null,
   },
   refreshCatalogIfStale: () => {},
+  fileMentionsUnavailableReason: null,
   searchFiles: async () => [],
   pullRequestSource: null,
   sessionMentionScope: null,

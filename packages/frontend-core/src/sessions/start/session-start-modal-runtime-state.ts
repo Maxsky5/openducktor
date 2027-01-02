@@ -9,9 +9,9 @@ import type {
   AgentModelCatalog,
   AgentRuntimeCatalog,
   AgentSessionStartMode,
-  RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
 import { useMemo, useState } from "react";
+import type { RuntimeCatalogRef } from "../../queries/runtime-catalog";
 import {
   filterRuntimeDefinitionsForStartMode,
   findRuntimeDefinition,
@@ -28,7 +28,7 @@ type UseSessionStartModalRuntimeStateArgs = {
   defaultRuntimeProfileId?: RuntimeProfileId | null | undefined;
   lockedRuntimeProfileId?: RuntimeProfileId | null | undefined;
   isOpen: boolean;
-  loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
   runtimeDefinitions: RuntimeDescriptor[];
   selectedStartMode: AgentSessionStartMode;
   workspaceCheckout: WorkspaceCheckoutRef | null;

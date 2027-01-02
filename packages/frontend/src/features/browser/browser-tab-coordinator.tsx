@@ -1,3 +1,4 @@
+import { useKnownWorkspaceIds } from "@/state/use-known-workspace-ids";
 import { workflowCatalogQueryOptions } from "@openducktor/frontend-core/queries/workflows";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
@@ -9,7 +10,6 @@ import {
   type SessionPanelOwner,
   useSessionPanelLayoutStore,
 } from "@/features/session-panels";
-import { useWorkspacePresence, useWorkspaceState } from "@/state/app-state-provider";
 import { useBrowserDevToolsStore } from "./browser-devtools-store";
 import { useBrowserRecentPages } from "./browser-recent-pages";
 import { useBrowserRunners, type BrowserRuntime } from "./browser-runtime";
@@ -54,18 +54,10 @@ export function BrowserTabCoordinator() {
   );
 }
 
-/** Forgets the recent pages of removed workspaces, once the workspace lists are current. */
+/** Forgets the recent pages of removed workspaces. */
 const useRecentPagesPruning = (): void => {
   const recentPages = useBrowserRecentPages();
-  const { workspaces, closedWorkspaces } = useWorkspaceState();
-  const { workspaceRecordsAreCurrent } = useWorkspacePresence();
-  const workspaceIds = useMemo(
-    () =>
-      workspaceRecordsAreCurrent
-        ? new Set([...workspaces, ...closedWorkspaces].map((workspace) => workspace.workspaceId))
-        : null,
-    [closedWorkspaces, workspaceRecordsAreCurrent, workspaces],
-  );
+  const workspaceIds = useKnownWorkspaceIds();
   useEffect(() => {
     if (workspaceIds !== null) recentPages.prune(workspaceIds);
   }, [recentPages, workspaceIds]);

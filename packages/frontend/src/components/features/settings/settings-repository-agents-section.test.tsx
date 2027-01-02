@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
   type ModelSettings,
+  NO_PROJECT_WORKSPACE_ID,
   type SettingsRepoConfig,
 } from "@openducktor/contracts";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
@@ -119,6 +120,17 @@ describe("RepositoryAgentsSection", () => {
     expect(row("Naming model").getAllByText("Off")).toBeTruthy();
     fireEvent.click(row("Default model").getByRole("button", { name: "Clear: Default model" }));
     expect(onUpdateModel).toHaveBeenCalledWith({ kind: "default" }, null);
+  });
+
+  test("No project has a default and a naming model that it inherits, and no task roles", () => {
+    const { row } = renderSection(
+      { workspaceId: NO_PROJECT_WORKSPACE_ID, checkouts: [], namingModel: codex("o3") },
+      { levels: [{ runnerId: null, choices: [], defaultModel: codex("o4"), agentDefaults: {} }] },
+    );
+    expect(row("Default model").getByText("All runners")).toBeTruthy();
+    expect(row("Naming model").getByText("Workspace")).toBeTruthy();
+    expect(row("Naming model").getByText("Names sessions.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Roles/ })).toBeNull();
   });
 
   test("a failed read of the inherited models shows, and no row tells that nothing is set", async () => {

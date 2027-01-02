@@ -1,5 +1,6 @@
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { SettingsRunnersSection } from "@/components/features/settings/settings-runners-section";
+import type { WorkspaceRef } from "@openducktor/contracts";
 import { Check, LoaderCircle, Server } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { flushSync } from "react-dom";
@@ -25,7 +26,7 @@ import { useOnboardingRuntimeSetup } from "./use-onboarding-runtime-setup";
 import { useOnboardingWorkspaceCompletion } from "./use-onboarding-workspace-completion";
 
 type OnboardingPageProps = {
-  onComplete: () => void;
+  onComplete: (scope: WorkspaceRef) => void;
   headerActions?: ReactNode;
 };
 

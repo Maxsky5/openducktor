@@ -7,7 +7,7 @@ export const listenerLabel = (listener: WorkspaceProcessListener): string => {
   return `${host}:${listener.port}`;
 };
 
-/** The title of a group: its task or session names, or the repository checkout. */
+/** The title of a group: its task or session names, or the folder of a checkout without them. */
 export const groupTitle = (group: WorkspaceProcessGroup): string => {
   const titles = [...new Set(group.owners.map((owner) => owner.title))];
   if (titles.length > 0) return titles.join(", ");

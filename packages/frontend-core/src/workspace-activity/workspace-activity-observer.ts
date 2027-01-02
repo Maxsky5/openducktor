@@ -8,8 +8,9 @@ import type {
 import { runnerBlockReason } from "../connection/runner-selection";
 import { errorMessage } from "../lib/errors";
 import {
-  workspaceCheckoutMissingMessage,
+  missingCheckoutMessage,
   onlineWorkspaceRunners,
+  workspaceRunnerIds,
 } from "../workspaces/workspace-runner";
 import {
   applyWorkspaceActivityEnvelope,
@@ -79,7 +80,7 @@ export type WorkspaceSessionLiveSnapshot = {
   sessionRecordsError: string | null;
 };
 
-/** One runner that has a folder of the workspace. Only an online runner has a stream. */
+/** One runner of the workspace. Only a runner that can work for it has a stream. */
 type Source = {
   online: boolean;
   instanceId: string | null;
@@ -197,19 +198,18 @@ export const createWorkspaceActivityObserver = ({
     registry: RunnersListResult | undefined,
   ): boolean => {
     const { workspaceId } = workspace;
-    const missingCheckout = workspace.checkouts.length
-      ? null
-      : workspaceCheckoutMissingMessage(workspace.workspaceName);
+    const missingCheckout = missingCheckoutMessage(workspace);
     let changed = row.missingCheckout !== missingCheckout;
     row.missingCheckout = missingCheckout;
+    const runners = registry?.runners ?? [];
     const instances = new Map(
-      onlineWorkspaceRunners(workspace, registry?.runners ?? []).map((runner) => [
+      onlineWorkspaceRunners(workspace, runners).map((runner) => [
         runner.runnerId,
         runner.instanceId,
       ]),
     );
     const next = new Map(
-      workspace.checkouts.map(({ runnerId }) => {
+      workspaceRunnerIds(workspace, runners).map((runnerId) => {
         const online = instances.has(runnerId);
         const source: Source = {
           online,

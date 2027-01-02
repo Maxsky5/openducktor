@@ -34,6 +34,7 @@ import { useArchiveWorkspaceSession } from "../../workspace-sessions/use-archive
 import { useSessionNavigationModel } from "./use-session-navigation-model";
 import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "../../workspaces/workspace-functions";
 import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 
 const alpha: SessionNavigationWorkspace = {
@@ -777,4 +778,24 @@ test("keeps a stable listKey across draft handoff and prunes it after the sessio
   });
   await waitFor(() => expect(savedEntry()).toBeDefined());
   expect(savedEntry()?.listKey).toBeUndefined();
+});
+
+test("No project before its first use shows its drafts and reads no saved list", async () => {
+  // The host fails each list read without a handler.
+  const connection = createTestClientConnection();
+  const store = connection.drafts.newWorkspaceSessions;
+  const draft = store.createDraft(UNUSED_NO_PROJECT_WORKSPACE.workspaceId);
+  const workspaces = [UNUSED_NO_PROJECT_WORKSPACE];
+  const { result } = renderHook(
+    () =>
+      useSessionNavigationModel(workspaces, "none", { includeUntouchedDraftId: draft.id }).model,
+    { wrapper: wrapperFor(connection) },
+  );
+  await act(async () => {});
+  expect(result.current).toMatchObject({
+    isLoading: false,
+    liveLoadingWorkspaceIds: [],
+    issues: [],
+    entryCount: 1,
+  });
 });

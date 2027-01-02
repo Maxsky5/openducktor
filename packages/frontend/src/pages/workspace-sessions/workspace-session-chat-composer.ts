@@ -19,7 +19,7 @@ import { documentVisibility } from "@/features/session-navigation/document-visib
 import { useHandoffModelPicker } from "@/components/features/agents/agent-chat/use-handoff-model-picker";
 import type { useRuntimeHandoff } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
 import type { WorkspaceRef, WorkspaceSession } from "@openducktor/contracts";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { WorkspaceAccessRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { useSelectedSessionContextUsage } from "@openducktor/frontend-core/sessions/composer/context-usage/use-selected-session-context-usage";
 import {
   getAgentSessionWaitingInputPlaceholder,
@@ -47,8 +47,8 @@ export function useWorkspaceSessionChatDelivery({
   send,
 }: {
   workspace: WorkspaceRef;
-  /** The checkout of the workspace of the session. */
-  checkout: WorkspaceCheckoutRef | null;
+  /** The workspace of the session on its runner. */
+  checkout: WorkspaceAccessRef | null;
   record: WorkspaceSession;
   modelPicker: ComposerModelControls["modelPicker"];
   handoff: ReturnType<typeof useRuntimeHandoff>;

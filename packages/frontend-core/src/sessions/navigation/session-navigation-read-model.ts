@@ -35,7 +35,7 @@ import {
   type WorkspaceSessionLiveFacts,
   type WorkspaceSessionLiveState,
 } from "../../workspace-activity/workspace-activity-state";
-import { workspaceCheckoutMissingMessage } from "../../workspaces/workspace-runner";
+import { missingCheckoutMessage } from "../../workspaces/workspace-runner";
 import {
   isAgentSessionActivityActive,
   isAgentSessionActivityWorking,
@@ -908,11 +908,7 @@ const liveIssue = ({
   const lost = states.filter((state) => state.kind === "unavailable");
   const failure =
     lost.find((state) => !state.offline) ?? (lost.length === states.length ? lost[0] : undefined);
-  const message =
-    failure?.reason ??
-    (live && !workspace.checkouts.length
-      ? workspaceCheckoutMissingMessage(workspace.workspaceName)
-      : null);
+  const message = failure?.reason ?? (live ? missingCheckoutMessage(workspace) : null);
   return message === null ? [] : [{ workspace, source: "live_status", message }];
 };
 

@@ -1,3 +1,4 @@
+import { useBoardWorkspaces } from "@/state/use-board-workspaces";
 import type { WorkflowLibraryEntry } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workflowLibraryQueryOptions } from "@openducktor/frontend-core/queries/workflow-library";
@@ -20,7 +21,6 @@ import { WorkflowList } from "@/features/workflows/library/workflow-list";
 import { RepositoryWorkflowsNotices } from "@/features/workflows/library/repository/workflow-repository-cells";
 import { WorkflowRepositoriesProvider } from "@/features/workflows/library/repository/workflow-repository-context";
 import { WorkspacePicker } from "@/components/features/workspace-picker/workspace-picker";
-import { useWorkspaceState } from "@/state";
 import { useOpenTask } from "@/features/workflows/library/use-open-task";
 import { WorkflowRowDialogs } from "@/features/workflows/library/workflow-row-dialogs";
 import { WorkflowRolesSection } from "@/features/workflows/library/workflow-roles-section";
@@ -107,7 +107,7 @@ function LibraryReadState({
  * workspace again.
  */
 function useWorkspaceFilter() {
-  const { workspaces } = useWorkspaceState();
+  const workspaces = useBoardWorkspaces();
   const [chosen, setChosen] = useState<string | null>(null);
   const workspaceId = workspaces.some((workspace) => workspace.workspaceId === chosen)
     ? chosen

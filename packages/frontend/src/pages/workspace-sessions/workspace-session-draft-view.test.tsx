@@ -52,6 +52,7 @@ import {
   createWorkspaceRecordFixture,
   createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { WorkspaceSessionDraftView } from "./workspace-session-draft-view";
 import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
@@ -772,6 +773,46 @@ test("reopening a failed draft whose attempt is in notification restores inline 
     const retryButton = await view.findByRole("button", { name: "Retry" }, { timeout: 400 });
     fireEvent.click(retryButton);
     await waitFor(() => expect(retried).toBe(1), { timeout: 400 });
+  } finally {
+    view.unmount();
+    await h.connection.dispose();
+  }
+});
+
+test("a No project draft has no location, worktree, or branch, and starts in a session folder", async () => {
+  const launches: WorkspaceSessionLaunchRequest[] = [];
+  const h = setup(
+    {
+      workspaceSessionLaunch: async (request) => {
+        launches.push(request);
+        throw new Error("The runner refused the start.");
+      },
+    },
+    { workspaces: [UNUSED_NO_PROJECT_WORKSPACE, WORKSPACE] },
+  );
+  const live = createStartupLiveSourceFake(h.connection.queryClient);
+  const view = h.renderView();
+  try {
+    await waitFor(() =>
+      expect(draftControls(view).map(controlText)).toEqual(["GPT-5High", "No role", "MCP"]),
+    );
+    await sendFirstMessage(view, "What is a monad?");
+    await waitFor(() => expect(launches).toHaveLength(1));
+    expect(launches[0]).toMatchObject({ location: "session_folder" });
+  } finally {
+    view.unmount();
+    live.dispose();
+    await h.connection.dispose();
+  }
+});
+
+test("the workspace choice of a new session offers No project before its first use", async () => {
+  const h = setup();
+  const view = h.renderView();
+  try {
+    fireEvent.click(view.getByRole("button", { name: "Workspace: Demo Repo" }));
+    fireEvent.click(await view.findByRole("option", { name: "No project" }));
+    expect(h.switchedTo).toEqual([UNUSED_NO_PROJECT_WORKSPACE.workspaceId]);
   } finally {
     view.unmount();
     await h.connection.dispose();

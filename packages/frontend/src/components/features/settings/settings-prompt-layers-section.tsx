@@ -1,4 +1,5 @@
 import { useWorkflowPromptSettings } from "@openducktor/frontend-core/queries/workflow-prompt-settings";
+import { hasTaskBoard } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { type ReactElement, useState } from "react";
 import { useRepositoryWorkflowFiles } from "./repository-sharing/repository-sharing-context";
 import { PromptHome } from "./settings-prompt-home";
@@ -14,6 +15,7 @@ import {
   promptHomeView,
   promptRoleChips,
   promptWorkflow,
+  sessionPromptSettings,
   type PromptView,
 } from "./settings-prompt-owners";
 import { PromptWorkflowPage } from "./settings-prompt-workflow-page";
@@ -45,9 +47,10 @@ export function PromptLayersSection({
   onViewChange,
   onUpdateLayers,
 }: PromptLayersSectionProps): ReactElement {
-  const prompts = useWorkflowPromptSettings(
-    scope.kind === "repository" ? { workspaceId: scope.workspaceId } : {},
-  );
+  const workspace = scope.kind === "repository" ? { workspaceId: scope.workspaceId } : null;
+  // The prompts of a workspace without a task board only name its sessions.
+  const withTasks = workspace === null || hasTaskBoard(workspace);
+  const prompts = useWorkflowPromptSettings(withTasks && workspace ? workspace : {});
   const workflowFiles = useRepositoryWorkflowFiles();
   // The filter stays while the user opens and closes prompts.
   const [query, setQuery] = useState("");
@@ -66,8 +69,9 @@ export function PromptLayersSection({
         Loading prompts...
       </p>
     );
-  const { roles, roleTemplates, namingTemplates, templates } = prompts.data;
-  const workflows = listedPromptWorkflows(prompts.data.workflows, workflowFiles, scope.edited);
+  const settings = withTasks ? prompts.data : sessionPromptSettings(prompts.data);
+  const { roles, roleTemplates, namingTemplates, templates } = settings;
+  const workflows = listedPromptWorkflows(settings.workflows, workflowFiles, scope.edited);
   const show = (next: PromptView, focus: string | null = null): void => {
     setFocusKey(focus);
     onViewChange(next);
@@ -114,6 +118,7 @@ export function PromptLayersSection({
     <PromptHome
       title={title}
       description={description}
+      withTasks={withTasks}
       view={promptHomeView(
         { roleTemplates, workflows, namingTemplates },
         { query: query.trim().toLowerCase(), changedOnly },

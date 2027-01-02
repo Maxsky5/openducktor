@@ -31,6 +31,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ToolbarSearchField } from "@/components/ui/search-field";
+import { useSessionListGate } from "@openducktor/frontend-core/queries/session-list-gate";
 import { ArchivedSessionList } from "./workspace-session-archived-list";
 import { ArchivedSideChat, useArchivedSideChat } from "./workspace-session-archived-side-chat";
 
@@ -162,7 +163,10 @@ function ArchivedSessionsDialog({
   const { workspaceId } = workspace;
   const filterId = useId();
   const [filter, setFilter] = useState("");
-  const archived = useQuery(workspaceSessionListQueryOptions(workspaceId, true));
+  const archived = useQuery({
+    ...workspaceSessionListQueryOptions(workspaceId, true),
+    ...useSessionListGate(workspace),
+  });
   const runners = useRunners();
   const needsTarget = new Set(
     archived.data?.filter(isArchivedWorktreeRemoved).map((record) => record.runnerId),

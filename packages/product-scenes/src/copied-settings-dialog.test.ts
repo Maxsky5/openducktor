@@ -13,7 +13,7 @@ const SETTINGS = "packages/frontend/src/components/features/settings";
 // SAFETY: settings-modal-constants.ts exports the sections, and a missing export fails the test.
 const constants = await importProduct<{
   SETTINGS_SECTIONS: readonly Section[];
-  REPOSITORY_SECTIONS: readonly { id: string; label: string }[];
+  repositorySectionsOf: (workspaceId: string) => readonly { id: string; label: string }[];
 }>(`${SETTINGS}/settings-modal-constants.ts`);
 // SAFETY: settings-modal-open-state.ts exports the first navigation of Settings.
 const { INITIAL_NAVIGATION } = await importProduct<{
@@ -35,9 +35,9 @@ describe("the Settings dialog copied from the app", () => {
     const section = constants.SETTINGS_SECTIONS.find(
       (entry) => entry.id === INITIAL_NAVIGATION.section,
     );
-    const repository = constants.REPOSITORY_SECTIONS.find(
-      (entry) => entry.id === INITIAL_NAVIGATION.repositorySection,
-    );
+    const repository = constants
+      .repositorySectionsOf("fieldnotes")
+      .find((entry) => entry.id === INITIAL_NAVIGATION.repositorySection);
     expect(section?.label).toBe(FIRST_SECTION);
     expect(repository?.label).toBe(FIRST_REPOSITORY_SECTION);
   });

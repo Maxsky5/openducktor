@@ -13,7 +13,7 @@ import {
 } from "@openducktor/core";
 import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
-import type { WorkspaceCheckoutRef } from "../../../workspaces/workspace-runner";
+import type { WorkspaceAccessRef } from "../../../workspaces/workspace-runner";
 
 type RuntimeSessionContextSource = Pick<
   AgentSessionState,
@@ -41,14 +41,14 @@ export const toRuntimeWorkingDirectoryRef = ({
   runtimeProfileId?: RuntimeProfileId | undefined;
   workingDirectory: AgentSessionIdentity["workingDirectory"];
   action: string;
-}): RuntimeCatalogRef => {
+}): RuntimeCatalogRef & { workingDirectory: string } => {
   const rawRef: RepoRuntimeRef = {
     runnerId,
     workspaceId,
     runtimeKind,
   };
   const runtimeRef = requireRepoRuntimeRef(rawRef, action);
-  const result: RuntimeCatalogRef = {
+  const result: ReturnType<typeof toRuntimeWorkingDirectoryRef> = {
     ...runtimeRef,
     workingDirectory: requireSessionWorkingDirectory(workingDirectory, action),
   };
@@ -59,27 +59,27 @@ export const toRuntimeWorkingDirectoryRef = ({
 };
 
 /**
- * The runtime catalog reference of a runtime profile in a checkout. Its folder is the repository
- * folder, or another folder of the checkout that the caller names.
+ * The runtime catalog reference of a runtime profile in a workspace. Its folder is the repository
+ * folder, or another folder that the caller names. No project has no default folder.
  */
 export const checkoutRuntimeRef = (
-  checkout: WorkspaceCheckoutRef,
+  checkout: WorkspaceAccessRef,
   {
     runtimeKind,
     runtimeProfileId,
-    workingDirectory = checkout.repoPath,
+    workingDirectory = checkout.repoPath ?? undefined,
   }: {
     runtimeKind: RuntimeKind;
     runtimeProfileId?: RuntimeProfileId | null | undefined;
-    workingDirectory?: string;
+    workingDirectory?: string | undefined;
   },
 ): RuntimeCatalogRef => {
   const ref: RuntimeCatalogRef = {
     runnerId: checkout.runnerId,
     workspaceId: checkout.workspaceId,
     runtimeKind,
-    workingDirectory,
   };
+  if (workingDirectory !== undefined) ref.workingDirectory = workingDirectory;
   if (runtimeProfileId) ref.runtimeProfileId = runtimeProfileId;
   return ref;
 };

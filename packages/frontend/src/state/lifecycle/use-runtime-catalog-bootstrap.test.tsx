@@ -15,11 +15,8 @@ import {
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { modelSettingsQueryOptions } from "@openducktor/frontend-core/queries/model-settings";
-import type {
-  AgentModelCatalog,
-  AgentRuntimeCatalog,
-  RuntimeWorkingDirectoryRef,
-} from "@openducktor/core";
+import type { AgentModelCatalog, AgentRuntimeCatalog } from "@openducktor/core";
+import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
 import { runnerQueryKeys } from "@openducktor/frontend-core/queries/runners";
 import { QueryClient } from "@tanstack/react-query";
 import { waitFor } from "@testing-library/react";
@@ -91,9 +88,7 @@ const createHarness = (
 };
 test("prefetches one catalog for each enabled and ready runtime", async () => {
   const client = new QueryClient();
-  const loadRepoRuntimeCatalog = mock(
-    async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
-  );
+  const loadRepoRuntimeCatalog = mock(async (_runtimeRef: RuntimeCatalogRef) => runtimeCatalog);
   const harness = createHarness(
     client,
     createArgs({
@@ -130,7 +125,7 @@ test("prefetches one catalog for each enabled and ready runtime", async () => {
 
 test("a load reads only the catalogs of the saved active workspace", async () => {
   const client = new QueryClient();
-  const loadRepoRuntimeCatalog = mock(async (_ref: RuntimeWorkingDirectoryRef) => runtimeCatalog);
+  const loadRepoRuntimeCatalog = mock(async (_ref: RuntimeCatalogRef) => runtimeCatalog);
   const workspaces = ["other", "workspace"].map((workspaceId) => ({
     workspaceId,
     workspaceName: workspaceId,
@@ -166,7 +161,7 @@ test("a load reads only the catalogs of the saved active workspace", async () =>
 test("warms one checkout per runner, including favorites outside the active workspace", async () => {
   const client = new QueryClient();
   const { list, remote, checkouts } = testTwoRunnerWorkspace();
-  const loadRepoRuntimeCatalog = mock(async (_ref: RuntimeWorkingDirectoryRef) => runtimeCatalog);
+  const loadRepoRuntimeCatalog = mock(async (_ref: RuntimeCatalogRef) => runtimeCatalog);
   const local = {
     isCurrent: true,
     readError: null,
@@ -324,9 +319,7 @@ test("refreshes expired models without an open picker and keeps the previous cat
 test("reuses a fresh catalog without another host read", async () => {
   const client = new QueryClient();
   client.setQueryData(repoCatalogKey("/repo"), runtimeCatalog);
-  const loadRepoRuntimeCatalog = mock(
-    async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
-  );
+  const loadRepoRuntimeCatalog = mock(async (_runtimeRef: RuntimeCatalogRef) => runtimeCatalog);
   const harness = createHarness(client, createArgs({ loadRepoRuntimeCatalog }));
 
   try {
@@ -344,9 +337,7 @@ test("reloads an invalidated catalog when the runtime is ready", async () => {
   const client = new QueryClient();
   client.setQueryData(repoCatalogKey("/repo"), runtimeCatalog);
   await client.invalidateQueries({ queryKey: repoCatalogKey("/repo") });
-  const loadRepoRuntimeCatalog = mock(
-    async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
-  );
+  const loadRepoRuntimeCatalog = mock(async (_runtimeRef: RuntimeCatalogRef) => runtimeCatalog);
   const harness = createHarness(client, createArgs({ loadRepoRuntimeCatalog }));
 
   try {
@@ -362,9 +353,7 @@ test("reloads an invalidated catalog when the runtime is ready", async () => {
 
 test("loads a catalog when a runtime becomes ready after startup", async () => {
   const client = new QueryClient();
-  const loadRepoRuntimeCatalog = mock(
-    async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
-  );
+  const loadRepoRuntimeCatalog = mock(async (_runtimeRef: RuntimeCatalogRef) => runtimeCatalog);
   const args = createArgs({
     statusForRunner: () =>
       runtimeStatus({
@@ -394,9 +383,7 @@ test("loads a catalog when a runtime becomes ready after startup", async () => {
 
 test("loads the new repository catalogs after a workspace switch", async () => {
   const client = new QueryClient();
-  const loadRepoRuntimeCatalog = mock(
-    async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
-  );
+  const loadRepoRuntimeCatalog = mock(async (_runtimeRef: RuntimeCatalogRef) => runtimeCatalog);
   const args = createArgs({ loadRepoRuntimeCatalog });
   const harness = createHarness(client, args);
 
@@ -439,9 +426,7 @@ test("loads the new repository catalogs after a workspace switch", async () => {
 
 test("does not read catalogs without an active workspace", async () => {
   const client = new QueryClient();
-  const loadRepoRuntimeCatalog = mock(
-    async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
-  );
+  const loadRepoRuntimeCatalog = mock(async (_runtimeRef: RuntimeCatalogRef) => runtimeCatalog);
   const harness = createHarness(
     client,
     createArgs({ activeWorkspace: null, loadRepoRuntimeCatalog }),
@@ -460,9 +445,7 @@ test("does not read catalogs without an active workspace", async () => {
 
 test("does not read catalogs while host runtime status is not current", async () => {
   const client = new QueryClient();
-  const loadRepoRuntimeCatalog = mock(
-    async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalog,
-  );
+  const loadRepoRuntimeCatalog = mock(async (_runtimeRef: RuntimeCatalogRef) => runtimeCatalog);
   const harness = createHarness(
     client,
     createArgs({

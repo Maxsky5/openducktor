@@ -1,6 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { createLiveSessionSnapshot } from "../../test-support/agent-session-live-fixture";
-import type { AgentSessionLiveEnvelope, StartupOperationSnapshot } from "@openducktor/contracts";
+import {
+  type AgentSessionLiveEnvelope,
+  NO_PROJECT_WORKSPACE_ID,
+  type StartupOperationSnapshot,
+} from "@openducktor/contracts";
+import { workspaceQueryKeys } from "../../queries/workspace-keys";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "../../workspaces/workspace-functions";
 import { QueryClient } from "@tanstack/react-query";
 import {
   adoptStartupPreparedHandoff,
@@ -376,4 +382,58 @@ test("a replay gap before the prepared handoff sequence still confirms once the 
   h.send({ type: "session_upsert", sequence: 10, session: live });
   await adoptStartupPreparedHandoff(h.client, progress());
   expect(isStartupPreparedHandoffCurrent(h.client, "attempt", progress().prepared!)).toBe(true);
+});
+
+test("the first launch of No project does not wait for the stream that it creates", async () => {
+  const client = new QueryClient();
+  clients.push(client);
+  const firstUse = { runnerId: TEST_RUNNER_ID, workspaceId: NO_PROJECT_WORKSPACE_ID };
+  const session = { ...live, ref: { ...ref, ...firstUse } };
+  const opened = Promise.withResolvers<(envelope: AgentSessionLiveEnvelope) => void>();
+  registerStartupLiveSource(client, {
+    observeWorkspace: () => () => {},
+    observeAgentSessionLive: async (_input, listener) => {
+      (await openStream.promise)(listener);
+      return () => {};
+    },
+  });
+  const openStream =
+    Promise.withResolvers<(listener: (envelope: AgentSessionLiveEnvelope) => void) => void>();
+  await observeStartupPreparation(client, firstUse, "attempt");
+
+  const adoption = adoptStartupPreparedHandoff(client, {
+    ...progress(),
+    workspaceId: NO_PROJECT_WORKSPACE_ID,
+    prepared: { ref: session.ref, runtimeId: "runtime", liveStateSequence: 10 },
+  });
+  // The launch created the workspace, so its stream opens now.
+  openStream.resolve(opened.resolve);
+  (await opened.promise)({
+    type: "snapshot",
+    ...firstUse,
+    sequence: 10,
+    sessions: [session],
+    messageQueues: [],
+  });
+  await adoption;
+  expect(hasStartupPreparedHandoff(client, session.ref)).toBe(true);
+});
+
+test("a later launch of No project waits for its stream", async () => {
+  const client = new QueryClient();
+  clients.push(client);
+  client.setQueryData(workspaceQueryKeys.list(), [UNUSED_NO_PROJECT_WORKSPACE]);
+  registerStartupLiveSource(client, {
+    observeWorkspace: () => () => {},
+    observeAgentSessionLive: async () => {
+      throw new Error("Connection unavailable");
+    },
+  });
+  await expect(
+    observeStartupPreparation(
+      client,
+      { runnerId: TEST_RUNNER_ID, workspaceId: NO_PROJECT_WORKSPACE_ID },
+      "attempt",
+    ),
+  ).rejects.toThrow("Connection unavailable");
 });

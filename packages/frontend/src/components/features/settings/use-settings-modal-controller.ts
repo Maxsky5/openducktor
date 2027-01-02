@@ -16,7 +16,10 @@ import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow
 import { validateOpenCodePermissions } from "./opencode-permission-validation";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { useRunnerModelDefaults } from "@openducktor/frontend-core/models/use-model-settings";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type {
+  WorkspaceAccessRef,
+  WorkspaceCheckoutRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useCallback, useMemo } from "react";
 import { useStableCallback } from "@/lib/use-stable-callback";
 import type { RuntimeImpactReviewState } from "@/components/features/runtimes/runtime-impact-review";
@@ -113,6 +116,8 @@ export type SettingsModalController = SettingsModalDraftActions & {
   requiredWorkspaceSelectionUnresolved: boolean;
   requiredWorkspaceId: string | null;
   selectedWorkspace: WorkspaceRecord | null;
+  /** The selected workspace on its ready runner, or null. Its model catalogs need only this. */
+  selectedAccess: WorkspaceAccessRef | null;
   /** The checkout of the selected workspace, or null when it has none on this computer. */
   selectedCheckout: WorkspaceCheckoutRef | null;
   selectedRepoBranches: GitBranch[];
@@ -287,6 +292,7 @@ export const useSettingsModalController = ({
     select,
     snapshotState,
     selectedWorkspace,
+    selectedAccess,
     selectedCheckout,
   } = target;
   // A save beside an edit of a value that a runner keeps is safe, so that edit does not lock Settings.
@@ -351,7 +357,7 @@ export const useSettingsModalController = ({
   const readFiles = open && section === "repositories";
   const catalogState = useSettingsModalCatalogState({
     enabled: readFiles,
-    selectedCheckout,
+    selectedCheckout: selectedAccess,
     runtimeKinds: catalogRuntimeKinds,
   });
 
@@ -533,6 +539,7 @@ export const useSettingsModalController = ({
     requiredWorkspaceSelectionUnresolved,
     requiredWorkspaceId,
     selectedWorkspace,
+    selectedAccess,
     selectedCheckout,
     selectedRepoBranches: branchesState.selectedRepoBranches,
     isLoadingSelectedRepoBranches: branchesState.isLoadingSelectedRepoBranches,

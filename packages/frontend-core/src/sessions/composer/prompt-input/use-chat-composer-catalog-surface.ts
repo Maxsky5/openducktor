@@ -1,8 +1,4 @@
-import type {
-  AgentRuntimeCatalog,
-  AgentRuntimeCatalogSurface,
-  RuntimeWorkingDirectoryRef,
-} from "@openducktor/core";
+import type { AgentRuntimeCatalog, AgentRuntimeCatalogSurface } from "@openducktor/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
@@ -13,12 +9,13 @@ import {
   isMcpPromptReadRunning,
   useRuntimeCatalogQuery,
 } from "../../../queries/use-runtime-catalog-query";
+import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
 
 type UseChatComposerCatalogSurfaceArgs<Catalog> = {
   promptInputRuntime: ChatComposerPromptInputRuntime;
   supports: boolean;
-  loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
   selectSurface: (
     catalog: AgentRuntimeCatalog | undefined,
   ) => AgentRuntimeCatalogSurface<Catalog> | undefined;

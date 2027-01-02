@@ -51,8 +51,8 @@ const contracts = await importProduct<{
   GITLAB_COM_INSTANCE_URL: string;
 }>("packages/contracts/src/index.ts");
 // SAFETY: settings-modal-constants.ts exports the sections, and a missing export fails the test.
-const { REPOSITORY_SECTIONS: APP_SECTIONS } = await importProduct<{
-  REPOSITORY_SECTIONS: readonly { label: string }[];
+const { repositorySectionsOf } = await importProduct<{
+  repositorySectionsOf: (workspaceId: string) => readonly { label: string }[];
 }>(`${SETTINGS}/settings-modal-constants.ts`);
 // SAFETY: git-provider-icons.tsx exports the three marks, and a missing export fails the test.
 const icons = await importProduct<{
@@ -107,7 +107,9 @@ describe("the GitLab settings copied from the app", () => {
   });
 
   test("the repository menu lists the sections of the app", () => {
-    expect(APP_SECTIONS.map(({ label }) => label)).toEqual([...REPOSITORY_SECTIONS]);
+    expect(repositorySectionsOf("fieldnotes").map(({ label }) => label)).toEqual([
+      ...REPOSITORY_SECTIONS,
+    ]);
   });
 
   test("a new provider starts on GitLab.com, and Detect from origin fills the project", () => {

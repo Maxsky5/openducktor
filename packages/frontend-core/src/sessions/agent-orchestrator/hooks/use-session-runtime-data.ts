@@ -3,7 +3,6 @@ import type {
   AgentRuntimeCatalog,
   AgentSessionTodoItem,
   PolicyBoundSessionRef,
-  RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -14,6 +13,7 @@ import {
   sessionTodosQueryOptions,
   skippedSessionTodosQueryOptions,
 } from "../../../queries/agent-session-todos";
+import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import { useRuntimeModelCatalogQuery } from "../../../queries/use-runtime-model-catalogs";
 import { settingsSnapshotQueryOptions } from "../../../queries/workspace";
 import { useTaskWorkflowContextQuery } from "../../../queries/task-workflow-context";
@@ -40,7 +40,7 @@ type UseSessionRuntimeDataArgs = {
   sessionState?: AgentSessionState | null;
   runtimeDefinitions: RuntimeDescriptor[];
   runtimeReadinessState: RuntimeReadinessState;
-  loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
   readSessionTodos: (session: PolicyBoundSessionRef) => Promise<AgentSessionTodoItem[]>;
   enabled?: boolean;
 };

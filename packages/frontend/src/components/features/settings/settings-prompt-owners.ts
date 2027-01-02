@@ -5,6 +5,7 @@ import type {
   SettingsWorkflowPrompts,
   WorkflowPromptSettings,
 } from "@openducktor/frontend-core/queries/workflow-prompt-settings";
+import { NAMING_PROMPT_IDS } from "@openducktor/contracts";
 import type { PromptSettingsLayers } from "@openducktor/workflows";
 import { Tag, type LucideIcon } from "lucide-react";
 import { roleIconForHint } from "@/lib/agent-role-presentation";
@@ -121,6 +122,20 @@ export const listedPromptWorkflows = (
     });
     return listing ? [{ ...workflow, ...listing }] : [];
   });
+
+/** The prompts of a workspace without a task board: the one that writes the session titles. */
+export const sessionPromptSettings = (settings: WorkflowPromptSettings): WorkflowPromptSettings => {
+  const namingTemplates = settings.namingTemplates.filter(
+    ({ id }) => id === NAMING_PROMPT_IDS.workspaceSessionTitle,
+  );
+  return {
+    ...settings,
+    roleTemplates: [],
+    workflows: [],
+    namingTemplates,
+    templates: namingTemplates,
+  };
+};
 
 /** The roles of the catalog as role chips. */
 export const promptRoleChips = (

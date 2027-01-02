@@ -20,7 +20,8 @@ import {
   filterAgentAssetRows,
 } from "@openducktor/frontend-core/agent-assets/agent-asset-rows";
 import { useSharedValue } from "@openducktor/frontend-core/lib/use-shared-value";
-import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { useWorkspaceAccess } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCcw } from "lucide-react";
 import {
@@ -73,18 +74,20 @@ export function AgentAssetsPage(): ReactElement | null {
   const activeWorkspace = useActiveWorkspace();
   const scope = useAgentAssetScope(activeWorkspace);
   const target = useRunnerSelection();
+  const userLevelOnly = activeWorkspace !== null && !hasRepository(activeWorkspace);
   return (
     <section className="flex min-h-0 flex-1 flex-col">
       {scope ? (
         <AgentAssetsScopedContent
           key={scope.runnerId}
           scope={scope}
-          activeWorkspace={scope.workspace ? activeWorkspace : null}
+          activeWorkspace={scope.workspace || userLevelOnly ? activeWorkspace : null}
+          userLevelOnly={userLevelOnly}
           target={target}
         />
       ) : target.isPending ? null : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
-          <AgentAssetsHeader target={target} workspaceName={null} />
+          <AgentAssetsHeader target={target} workspaceName={null} userLevelOnly={userLevelOnly} />
           <RunnerProblem
             owner={target}
             notice={runnerNotice(target, {
@@ -103,10 +106,17 @@ export function AgentAssetsPage(): ReactElement | null {
 function AgentAssetsHeader({
   target,
   workspaceName,
+  userLevelOnly,
 }: {
   target: RunnerChoice;
+  /** The workspace whose repository level shows, or null. */
   workspaceName: string | null;
+  /** True for No project, which has no repository level. */
+  userLevelOnly: boolean;
 }): ReactElement {
+  const withoutRepository = userLevelOnly
+    ? "Skills, subagents, and MCP servers of each runtime, at user level. Changes apply to new agent sessions."
+    : "Skills, subagents, and MCP servers of each runtime, at user level. Open a workspace to see its own assets. Changes apply to new agent sessions.";
   return (
     <div className="electron-titlebar-safe-area flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
       <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-0.5">
@@ -114,7 +124,7 @@ function AgentAssetsHeader({
         <p className="text-sm text-muted-foreground">
           {workspaceName
             ? `Skills, subagents, and MCP servers of each runtime, at user level and in ${workspaceName}. Changes apply to new agent sessions.`
-            : "Skills, subagents, and MCP servers of each runtime, at user level. Open a workspace to see its own assets. Changes apply to new agent sessions."}
+            : withoutRepository}
         </p>
       </div>
       <RunnerPicker
@@ -130,13 +140,16 @@ function AgentAssetsHeader({
 function AgentAssetsScopedContent({
   scope,
   activeWorkspace,
+  userLevelOnly,
   target,
 }: {
   scope: AgentAssetScope;
   activeWorkspace: ActiveWorkspace | null;
+  userLevelOnly: boolean;
   target: RunnerChoice;
 }): ReactElement {
-  const checkout = useWorkspaceCheckout(activeWorkspace, scope.runnerId);
+  const checkout = useWorkspaceAccess(activeWorkspace, scope.runnerId);
+  const workspaceName = userLevelOnly ? null : (activeWorkspace?.workspaceName ?? null);
   const queryClient = useQueryClient();
   const snapshots = useAgentAssetSnapshots(scope);
   const creatable = useSharedValue(useMemo(() => creatableOfSnapshots(snapshots), [snapshots]));
@@ -286,7 +299,8 @@ function AgentAssetsScopedContent({
           <header className="flex flex-col gap-4">
             <AgentAssetsHeader
               target={target}
-              workspaceName={activeWorkspace?.workspaceName ?? null}
+              workspaceName={workspaceName}
+              userLevelOnly={userLevelOnly}
             />
             <div className="flex flex-wrap items-center justify-between gap-3">
               <TabsList aria-label="Asset type" variant="segmented">
@@ -378,7 +392,7 @@ function AgentAssetsScopedContent({
             onOpenChange={setFormOpen}
             onCloseAutoFocus={onCloseAutoFocus}
             initialState={form.state}
-            workspaceName={activeWorkspace?.workspaceName ?? null}
+            workspaceName={workspaceName}
             targets={targets}
           />
         ) : null}

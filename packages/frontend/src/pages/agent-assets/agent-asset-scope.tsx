@@ -3,12 +3,13 @@ import {
   type AgentAssetActions,
   useAgentAssetActions,
 } from "@openducktor/frontend-core/agent-assets/agent-asset-actions";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { WorkspaceAccessRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { createContext, type ReactElement, type ReactNode, use, useMemo } from "react";
 
 type AgentAssetScope = {
   readonly workspace: WorkspaceRef | null;
-  readonly checkout: WorkspaceCheckoutRef | null;
+  /** The active workspace on the runner of the assets. No project has only the user level. */
+  readonly checkout: WorkspaceAccessRef | null;
   readonly repoPath: string | null;
   readonly actions: AgentAssetActions;
 };
@@ -21,7 +22,7 @@ export function AgentAssetScopeProvider({
   children,
 }: {
   scope: AgentAssetHostScope;
-  checkout: WorkspaceCheckoutRef | null;
+  checkout: WorkspaceAccessRef | null;
   children: ReactNode;
 }): ReactElement {
   const actions = useAgentAssetActions(scope);

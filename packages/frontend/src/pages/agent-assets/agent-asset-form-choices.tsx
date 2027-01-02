@@ -9,6 +9,7 @@ import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-ico
 import { Checkbox } from "@/components/ui/checkbox";
 import { OptionCard, OptionCardMark } from "@/components/ui/option-card";
 import { RadioGroup } from "@/components/ui/radio-group";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { cn } from "@/lib/utils";
 import { FieldIssues, type SectionProps } from "./agent-asset-form-sections";
 import {
@@ -18,6 +19,7 @@ import {
   runtimeList,
   WORKTREE_RULE,
 } from "./agent-asset-labels";
+import { useAgentAssetScope } from "./agent-asset-scope";
 
 const LEVELS = ["user", "repository"] as const;
 const TRANSPORTS = ["stdio", "remote"] as const;
@@ -135,13 +137,16 @@ export function LevelSummary({ form }: SectionProps): ReactElement {
   );
 }
 
-export function LevelChoice({ form }: SectionProps): ReactElement {
+/** The level of a new copy. Without a repository, the user level is the only one. */
+export function LevelChoice({ form }: SectionProps): ReactElement | null {
+  const { checkout } = useAgentAssetScope();
   const { level } = form.state;
   const { workspaceName } = form.meta;
   const hints = {
     user: "Every workspace",
     repository: workspaceName ? `Only ${workspaceName}` : "Open a workspace first",
   } satisfies Record<(typeof LEVELS)[number], string>;
+  if (checkout && !hasRepository(checkout)) return null;
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-2 text-sm font-medium">Level</legend>

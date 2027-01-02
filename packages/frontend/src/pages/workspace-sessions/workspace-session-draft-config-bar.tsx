@@ -1,7 +1,8 @@
 import type { RunnerChoice } from "@openducktor/frontend-core/queries/runners";
 import { runnerPickerHint } from "@openducktor/frontend-core/connection/runner-selection";
 import { RunnerPicker } from "@/components/features/runners/runner-picker";
-import type { WorkspaceSessionLocation } from "@openducktor/contracts";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
+import type { WorkspaceRef, WorkspaceSessionLocation } from "@openducktor/contracts";
 import { Bot, Folder, FolderGit2, GitBranch as GitBranchIcon, Settings2 } from "lucide-react";
 import { type ReactElement, use, useState } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -58,6 +59,9 @@ type DraftConfigurationBarProps = {
   optionsModel: WorkspaceSessionDraftOptionsModel;
   disabled: boolean;
 };
+
+/** No project has no work location and no target branch. */
+type WithRepository = { withRepository: boolean };
 
 function DraftInlineError({ message }: { message: string | null }): ReactElement | null {
   if (!message) return null;
@@ -134,12 +138,13 @@ function DraftWorktreeFeedback({
 
 function DraftConfigurationFeedback({
   optionsModel,
+  withRepository,
   disabled,
-}: DraftConfigurationBarProps): ReactElement {
+}: DraftConfigurationBarProps & WithRepository): ReactElement {
   const { roles, branches, fieldErrors } = optionsModel;
   return (
     <div className="flex flex-col gap-1.5 px-1 empty:hidden">
-      <DraftWorktreeFeedback optionsModel={optionsModel} disabled={disabled} />
+      {withRepository && <DraftWorktreeFeedback optionsModel={optionsModel} disabled={disabled} />}
       <DraftInlineError message={fieldErrors.targetBranch} />
       {fieldErrors.role && roles.isError ? (
         <DraftInlineRetryAlert
@@ -268,38 +273,44 @@ function DraftWorktreePicker({ optionsModel, disabled }: DraftConfigurationBarPr
   );
 }
 
-function DraftSessionOptions({
-  optionsModel,
-  mcpControl,
-  disabled,
-}: DraftConfigurationBarProps & { mcpControl: EditableSessionMcpControlProps }) {
+function DraftTargetBranchPicker({ optionsModel, disabled }: DraftConfigurationBarProps) {
   const { branches, effectiveTargetBranch, targetBranchChoices, onSelectTargetBranch } =
     optionsModel;
   return (
-    <div className="ml-auto flex min-w-0 items-center justify-end gap-1">
-      <div className="flex min-w-0 items-center">
-        <Label id="draft-target-branch-label" className="sr-only">
-          Target branch
-        </Label>
-        <div className="min-w-0 max-w-[13rem]">
-          <BranchSelector
-            triggerAriaLabelledBy="draft-target-branch-label"
-            value={effectiveTargetBranch ? targetBranchSelectionValue(effectiveTargetBranch) : ""}
-            options={targetBranchChoices ?? []}
-            placeholder={branches.isLoading ? "Loading…" : "Target branch"}
-            disabled={disabled}
-            popoverClassName="w-64"
-            triggerClassName={cn(
-              "h-8 gap-1 rounded-lg border-transparent bg-transparent pl-7 pr-1 disabled:bg-transparent text-xs font-medium hover:bg-muted/70 [&>span]:pr-0",
-              COMPOSER_QUIET_CONTROL_CLASS_NAME,
-            )}
-            onValueChange={(selection) =>
-              onSelectTargetBranch(targetBranchFromSelection(selection))
-            }
-          />
-        </div>
+    <div className="flex min-w-0 items-center">
+      <Label id="draft-target-branch-label" className="sr-only">
+        Target branch
+      </Label>
+      <div className="min-w-0 max-w-[13rem]">
+        <BranchSelector
+          triggerAriaLabelledBy="draft-target-branch-label"
+          value={effectiveTargetBranch ? targetBranchSelectionValue(effectiveTargetBranch) : ""}
+          options={targetBranchChoices ?? []}
+          placeholder={branches.isLoading ? "Loading…" : "Target branch"}
+          disabled={disabled}
+          popoverClassName="w-64"
+          triggerClassName={cn(
+            "h-8 gap-1 rounded-lg border-transparent bg-transparent pl-7 pr-1 disabled:bg-transparent text-xs font-medium hover:bg-muted/70 [&>span]:pr-0",
+            COMPOSER_QUIET_CONTROL_CLASS_NAME,
+          )}
+          onValueChange={(selection) => onSelectTargetBranch(targetBranchFromSelection(selection))}
+        />
       </div>
+    </div>
+  );
+}
 
+function DraftSessionOptions({
+  optionsModel,
+  mcpControl,
+  withRepository,
+  disabled,
+}: DraftConfigurationBarProps & WithRepository & { mcpControl: EditableSessionMcpControlProps }) {
+  return (
+    <div className="ml-auto flex min-w-0 items-center justify-end gap-1">
+      {withRepository && (
+        <DraftTargetBranchPicker optionsModel={optionsModel} disabled={disabled} />
+      )}
       <DraftRolePicker optionsModel={optionsModel} disabled={disabled} />
       <SessionMcpControl {...mcpControl} />
     </div>
@@ -308,17 +319,20 @@ function DraftSessionOptions({
 
 /** Every control keeps its place for each runner. An offline runner only disables them. */
 export function DraftConfigurationBar({
+  workspace,
   choice,
   onSelectRunner,
   optionsModel,
   mcpControl,
   disabled,
 }: DraftConfigurationBarProps & {
+  workspace: WorkspaceRef;
   choice: RunnerChoice;
   onSelectRunner: (runnerId: string) => void;
   mcpControl: EditableSessionMcpControlProps;
 }): ReactElement {
   const blocked = disabled || !choice.ready;
+  const withRepository = hasRepository(workspace);
   return (
     <section
       aria-label="Session options"
@@ -334,17 +348,22 @@ export function DraftConfigurationBar({
             className="max-w-48 @min-[42rem]/session-options:max-w-72"
             triggerClassName={LOCATION_TRIGGER}
           />
-          <DraftLocationPicker optionsModel={optionsModel} disabled={blocked} />
+          {withRepository && <DraftLocationPicker optionsModel={optionsModel} disabled={blocked} />}
         </div>
-        <DraftWorktreePicker optionsModel={optionsModel} disabled={blocked} />
+        {withRepository && <DraftWorktreePicker optionsModel={optionsModel} disabled={blocked} />}
         <DraftSessionOptions
           optionsModel={optionsModel}
           mcpControl={mcpControl}
+          withRepository={withRepository}
           disabled={blocked}
         />
       </div>
       {choice.ready && (
-        <DraftConfigurationFeedback optionsModel={optionsModel} disabled={disabled} />
+        <DraftConfigurationFeedback
+          optionsModel={optionsModel}
+          withRepository={withRepository}
+          disabled={disabled}
+        />
       )}
       {runnerPickerHint(choice.reason) && (
         <p role="status" className="px-2 text-xs text-muted-foreground">

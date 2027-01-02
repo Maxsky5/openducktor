@@ -1,6 +1,11 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
-import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, UPSTREAM_TARGET_BRANCH } from "@openducktor/contracts";
+import {
+  BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+  NO_PROJECT_WORKSPACE_ID,
+  UPSTREAM_TARGET_BRANCH,
+  workspaceSessionLaunchRequestSchema,
+} from "@openducktor/contracts";
 import { DEFAULT_WORKSPACE_SESSION_DRAFT_OPTIONS } from "../../drafts/new-workspace-session-draft-store";
 import {
   repoRootRoleDraftChoices,
@@ -166,5 +171,31 @@ describe("validateWorkspaceSessionDraft", () => {
     const loaded = validateWorkspaceSessionDraft({ ...input, isModelCatalogLoading: false });
     expect(loaded.fieldErrors.runtime).toBeNull();
     expect(loaded.sendBlockedReason).toBe("Select a runtime and model before sending.");
+  });
+});
+
+test("a No project draft launches in a session folder without a branch, whatever location it saved", () => {
+  const input = { ...baseInput(), workspaceId: NO_PROJECT_WORKSPACE_ID };
+  input.options.location = "existing_worktree";
+  const failed = { isPending: false, errorMessage: "No repository", data: undefined };
+  const validation = validateWorkspaceSessionDraft({
+    ...input,
+    branches: failed,
+    worktrees: { ...failed, isPending: true },
+  });
+  expect(validation.sendBlockedReason).toBeNull();
+  const request = validation.buildLaunchRequest({
+    draftId: "draft-1",
+    parts: [{ kind: "text", text: "Hello" }],
+  });
+  expect(workspaceSessionLaunchRequestSchema.parse(request)).toEqual({
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: NO_PROJECT_WORKSPACE_ID,
+    draftId: "draft-1",
+    runtimeKind: "codex",
+    selectedModel: input.effectiveSelection,
+    customAgentRoleId: null,
+    parts: [{ kind: "text", text: "Hello" }],
+    location: "session_folder",
   });
 });

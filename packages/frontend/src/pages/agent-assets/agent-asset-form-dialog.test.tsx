@@ -1,3 +1,8 @@
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
+import {
+  type WorkspaceAccessRef,
+  workspaceAccessRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { expect, test } from "bun:test";
 import type { AgentAssetNativeField, RuntimeKind } from "@openducktor/contracts";
 import type { AgentRuntimeCatalog } from "@openducktor/core";
@@ -77,6 +82,7 @@ const openRuntimePage = (
   initialState: AgentAssetFormState,
   page: string,
   catalogs: AgentRuntimeCatalog[],
+  workspace: WorkspaceAccessRef = checkout,
 ) => {
   const loadRepoRuntimeCatalog = async () => catalogs.shift() ?? FAILED;
   render(
@@ -85,7 +91,7 @@ const openRuntimePage = (
         value={createRuntimeDefinitionsContextValue({ loadRepoRuntimeCatalog })}
       >
         <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
-          <AgentAssetScopeProvider scope={scope} checkout={checkout}>
+          <AgentAssetScopeProvider scope={scope} checkout={workspace}>
             <AgentAssetFormDialog
               open
               onOpenChange={() => {}}
@@ -151,4 +157,25 @@ test("the model option of a Claude skill shows a failed read of the models", asy
   await press(control("Retry"));
   await waitFor(() => expect(control("Model")).toBeTruthy());
   expect(screen.queryByText(FAILURE)).toBeNull();
+});
+
+test.each([
+  { name: "a repository offers", workspace: checkout, offersLevels: true },
+  {
+    name: "No project does not offer",
+    workspace: workspaceAccessRef(UNUSED_NO_PROJECT_WORKSPACE, TEST_RUNNER_ID),
+    offersLevels: false,
+  },
+])("$name a choice of the level", ({ workspace, offersLevels }) => {
+  if (workspace === null) throw new Error("The workspace is not ready.");
+  openRuntimePage(
+    createFormState({ kind: "subagent", level: "user", runtimes: ["codex"] }),
+    "General",
+    [LOADED],
+    workspace,
+  );
+  for (const name of ["User", "Repository"])
+    expect(screen.queryByRole("radio", { name: new RegExp(`^${name}`) }) !== null).toBe(
+      offersLevels,
+    );
 });

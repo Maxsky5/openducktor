@@ -16,6 +16,7 @@ import { returnFocusOnClose } from "@/components/ui/open-dialogs";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { readDevicePlatform } from "@/lib/device-platform";
 import { cn } from "@/lib/utils";
+import { hasTaskBoard } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { useActiveWorkspace, useChecksState } from "@/state/app-state-provider";
 import { useFeatureTourState } from "./feature-tour-context";
 import { buildFeatureTourSlides } from "./feature-tour-slides";
@@ -268,11 +269,15 @@ type CreateTaskButtonProps = {
   onClose: () => void;
 };
 
-/** Opens the New task form, with the rule of the sidebar New task button. */
-function CreateTaskButton({ returnFocus, onClose }: CreateTaskButtonProps): ReactElement {
+/**
+ * Opens the New task form, with the rule of the sidebar New task button. A workspace without a task
+ * board has no button.
+ */
+function CreateTaskButton({ returnFocus, onClose }: CreateTaskButtonProps): ReactElement | null {
   const { onCreateTask } = useRequiredTaskWorkflowActions();
   const activeWorkspace = useActiveWorkspace();
   const { taskStoreCheck } = useChecksState();
+  if (activeWorkspace && !hasTaskBoard(activeWorkspace)) return null;
   return (
     <Button
       type="button"

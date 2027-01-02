@@ -12,6 +12,7 @@ import {
 } from "../queries/checks";
 import type { ObservedCheck } from "../types/diagnostics";
 import type { ActiveWorkspace } from "../types/session-slices";
+import { hasTaskBoard } from "../workspaces/workspace-functions";
 
 export type UseDiagnosticsChecksArgs = {
   activeWorkspace: ActiveWorkspace | null;
@@ -40,13 +41,15 @@ export function useDiagnosticsChecks({
   scheduleTask,
 }: UseDiagnosticsChecksArgs): DiagnosticsChecks {
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
+  // No project has no tasks, so its task store check tells the user nothing.
+  const checksTaskStore = activeWorkspace !== null && hasTaskBoard(activeWorkspace);
   const queryClient = useQueryClient();
   const [isRefreshingChecks, setIsRefreshingChecks] = useState(false);
   const pathCheckQuery = useQuery(pathCheckQueryOptions(runnerId, false, scheduleTask));
   const gitCheckQuery = useQuery(gitCheckQueryOptions(runnerId, scheduleTask));
   const taskStoreCheckQuery = useQuery(
     taskStoreCheckQueryOptionsOrSkip(
-      activeWorkspaceId === null ? null : { workspaceId: activeWorkspaceId },
+      checksTaskStore && activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null,
       scheduleTask,
     ),
   );
@@ -64,7 +67,7 @@ export function useDiagnosticsChecks({
         refreshHostRuntimeStatus(),
         ...(runnerId ? [refreshPathAndGitChecks(queryClient, runnerId, scheduleTask)] : []),
       ];
-      if (activeWorkspaceId !== null) {
+      if (checksTaskStore && activeWorkspaceId) {
         checks.push(refreshTaskStoreCheckForRepo({ workspaceId: activeWorkspaceId }, true));
       }
       await Promise.allSettled(checks);
@@ -73,6 +76,7 @@ export function useDiagnosticsChecks({
     }
   }, [
     activeWorkspaceId,
+    checksTaskStore,
     runnerId,
     refreshHostRuntimeStatus,
     queryClient,

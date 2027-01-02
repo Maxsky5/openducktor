@@ -1,3 +1,4 @@
+import { hasTaskBoard } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { useOpenSideChatTab } from "@/features/session-panels/use-open-side-chat-tab";
 import { ShortcutButton, useShortcutTitle } from "@/features/shortcuts/shortcut-controls";
 import { useSessionNavigationShortcuts } from "@/features/shortcuts/use-session-navigation-shortcuts";
@@ -38,6 +39,7 @@ import {
 import { useWatchSessionBlockers } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { cn } from "@/lib/utils";
+import { useSessionListWorkspaces } from "@openducktor/frontend-core/workspaces/use-no-project";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import {
   isSessionGroupFolded,
@@ -220,10 +222,11 @@ export function WorkspaceSidebar({
       });
     }
   }, []);
+  const allWorkspaces = useSessionListWorkspaces(workspaces);
   const scopedWorkspaces = useMemo(() => {
-    if (scope === "all") return workspaces;
+    if (scope === "all") return allWorkspaces;
     return activeWorkspace ? [activeWorkspace] : [];
-  }, [activeWorkspace, scope, workspaces]);
+  }, [activeWorkspace, allWorkspaces, scope]);
   const { grouping, disabled: groupingDisabled, changeGrouping } = useSessionGrouping();
   const includeUntouchedDraftId = useVisibleWorkspaceDraftId();
   const { model, retrySource } = useSessionNavigationModel(scopedWorkspaces, grouping, {
@@ -339,6 +342,7 @@ export function WorkspaceSidebar({
                 onToggleGroup={toggleGroup}
                 onOpen={openEntry}
                 onRetry={retrySource}
+                createsTasks={activeWorkspace === null || hasTaskBoard(activeWorkspace)}
                 footer={
                   scope === "all" ? (
                     <UnlistedWorkspacesNote onOpenRepositoryModal={onOpenRepositoryModal} />

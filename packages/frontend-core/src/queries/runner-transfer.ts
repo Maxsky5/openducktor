@@ -1,3 +1,4 @@
+import { namingSessions } from "../workspace-sessions/workspace-session-archive-plan";
 import { HostInvokeError } from "@openducktor/host-client";
 import { useAgentModelFavorites } from "../sessions/model-selection/use-agent-model-favorites";
 import { modelEffortLabel } from "../sessions/model-selection/model-selection-options";
@@ -16,11 +17,11 @@ import type {
 } from "../sessions/model-selection/model-picker-model";
 import {
   RUNNER_TRANSFER_CAPABILITY,
-  checkoutForRunner,
   transferOwnerOf,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RunnersListResult,
   type TransferOwner,
+  type TransferFolder,
   type TransferReview,
   type TransferModel,
   type TransferMapping,
@@ -38,6 +39,9 @@ import { useStore } from "zustand";
 import { useClientConnection } from "../connection/client-connection-react";
 import { useHostCapability } from "../connection/use-host-capability";
 import type { SessionNavigationEntry } from "../sessions/navigation/session-navigation-read-model";
+import { checkoutRuntimeRef } from "../sessions/agent-orchestrator/support/session-runtime-ref";
+import { hasRepository } from "../workspaces/workspace-functions";
+import { workspaceAccessRef } from "../workspaces/workspace-runner";
 import { runnersListQueryOptions, useRunners } from "./runners";
 import { runnerQueryKeys } from "./runner-keys";
 import { workspaceListQueryOptions } from "./workspace";
@@ -93,6 +97,8 @@ function cleanupFailed(move: TransferMove) {
 }
 
 export function phaseLabel(move: TransferMove) {
+  if (!move.decision && move.phase === "preparing" && !hasRepository(move))
+    return "Preparing the session folder";
   if (move.decision && move.cleanup.length)
     return cleanupFailed(move) ? "Cleanup incomplete" : "Cleaning up";
   if (move.decision === "committed" && move.problem) return move.problem.subject;
@@ -190,6 +196,37 @@ function transferErrorTone(error: Error | null): "warning" | "destructive" {
 
 type TransferState = ReturnType<typeof useTransferReview>;
 
+/** What happens to the source folder of a No project session after its move. */
+function sourceFolderNotices(
+  { activeSessions, archivedSessions }: TransferFolder,
+  runner: string,
+  hasSessions: boolean,
+): Notice[] {
+  const copies = "copies of sessions and queued attachments";
+  if (activeSessions.length)
+    return [
+      {
+        tone: "info",
+        title: "The source folder stays",
+        message: `${namingSessions(activeSessions, { one: "This active session uses it", many: "These active sessions use it" })} The moved session gets a copy of the files.${hasSessions ? ` ${runner} removes its ${copies}.` : ""}`,
+      },
+    ];
+  const notices: Notice[] = [
+    {
+      tone: "info",
+      title: "The source folder will be deleted",
+      message: `After the move, ${runner} deletes the folder${hasSessions ? ` and its ${copies}` : ""}.`,
+    },
+  ];
+  if (archivedSessions.length)
+    notices.push({
+      tone: "warning",
+      title: "Archived sessions lose their files",
+      message: `${namingSessions(archivedSessions, { one: "This archived session uses the source folder", many: "These archived sessions use the source folder" })} A restore gives an empty folder.`,
+    });
+  return notices;
+}
+
 function transferSummary(
   state: TransferState,
   targetId: string | undefined,
@@ -199,6 +236,8 @@ function transferSummary(
   const review = pending ? undefined : state.displayReview;
   const notices: Notice[] = [];
   const tree = review?.worktree;
+  const folder = review?.folder;
+  const files = tree ?? folder;
   const source = pending?.sourceRunnerId ?? state.query.data?.sourceRunnerId;
   const target = pending?.targetRunnerId ?? targetId;
   const runner = (id: string) => runners.get(id)?.displayName ?? id;
@@ -269,7 +308,11 @@ function transferSummary(
       });
     }
   }
-  if (tree?.removeSourceWorktree && review) {
+  if (folder && review) {
+    notices.push(
+      ...sourceFolderNotices(folder, runner(review.sourceRunnerId), review.members.length > 0),
+    );
+  } else if (tree?.removeSourceWorktree && review) {
     notices.push({
       tone: "warning",
       title: "Ignored files such as .env will be deleted",
@@ -288,10 +331,10 @@ function transferSummary(
     from: source ? endpoint(source) : null,
     to: target ? endpoint(target) : null,
     folders:
-      tree && source && target
+      files && source && target
         ? [
-            { side: "source", runner: runner(source), path: tree.sourceDirectory },
-            { side: "destination", runner: runner(target), path: tree.targetDirectory },
+            { side: "source", runner: runner(source), path: files.sourceDirectory },
+            { side: "destination", runner: runner(target), path: files.targetDirectory },
           ]
         : [],
     notices,
@@ -406,7 +449,10 @@ function useTransferReview(owner: TransferOwner, choice: Choice, reset: () => vo
   const completed = !move && !!movedTo && movedTo === review?.sourceRunnerId;
   const preparing =
     query.isPending ||
-    (query.isPlaceholderData && !query.data?.worktree && !!choice.targetRunnerId);
+    (query.isPlaceholderData &&
+      !query.data?.worktree &&
+      !query.data?.folder &&
+      !!choice.targetRunnerId);
   return {
     root,
     runnerList,
@@ -595,18 +641,15 @@ export function useTransferModels({ review, runnerId, row, replace }: TransferMo
   const workspace = useQuery(workspaceListQueryOptions()).data?.find(
     (w) => w.workspaceId === review.owner.workspaceId,
   );
-  const checkout = checkoutForRunner(workspace, runnerId);
+  const access = workspace ? workspaceAccessRef(workspace, runnerId) : null;
   const profile = review.choices.find((p) => p.sourceProfileId === row.sourceProfileId);
   const result = useRuntimeModelCatalogQuery({
     runtimeRef:
-      checkout && profile
-        ? {
-            runnerId,
-            workspaceId: review.owner.workspaceId,
-            workingDirectory: checkout.repoPath,
+      access && profile
+        ? checkoutRuntimeRef(access, {
             runtimeProfileId: row.targetProfileId,
             runtimeKind: profile.kind,
-          }
+          })
         : null,
     loadRuntimeCatalog: host.client.agentRuntimeLoadCatalog,
   });

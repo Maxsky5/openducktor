@@ -25,6 +25,7 @@ import {
   type DiagnosticsCheckModel,
   type DiagnosticsPanelModel,
 } from "./diagnostics-panel-model";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "../workspaces/workspace-functions";
 import { NO_WORKSPACE_MESSAGE } from "./diagnostics-workspace-model";
 
 const withWorktreeBasePath = (worktreeBasePath: string | null): WorkspaceRecord["checkouts"] => [
@@ -263,6 +264,23 @@ describe("buildDiagnosticsPanelModel", () => {
     expect(model.workspace).toEqual({ kind: "none", emptyMessage: NO_WORKSPACE_MESSAGE });
     expect(model.host.runtimes.entries).toHaveLength(4);
     expect(model.summaryState.label).toBe("Healthy");
+  });
+
+  test("No project shows no repository setup and no task store check", () => {
+    const model = buildDiagnosticsPanelModel(
+      createInput({
+        workspace: UNUSED_NO_PROJECT_WORKSPACE,
+        checksWorkspaceId: UNUSED_NO_PROJECT_WORKSPACE.workspaceId,
+        taskStoreCheck: createObservedCheckFixture({ error: "No task board" }),
+      }),
+    );
+    expect(model.workspace).toEqual({
+      kind: "selected",
+      name: "No project",
+      path: null,
+      checks: [],
+    });
+    expect(model.overview.issues).toEqual([]);
   });
 
   test("does not let a workspace switch clear a host failure", () => {

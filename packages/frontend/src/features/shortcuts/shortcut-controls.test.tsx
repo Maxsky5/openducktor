@@ -7,6 +7,7 @@ import type { ShortcutPreferences } from "@openducktor/contracts";
 import { ShortcutTestProviders, useTestShortcutDispatch } from "@/test-utils/shortcut-providers";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
+import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { SidebarNavigation } from "@/components/layout/sidebar/sidebar-navigation";
 import { useCommandPalettePageCommands } from "../command-palette/command-palette-context";
 import { ShortcutButton } from "./shortcut-controls";
@@ -14,6 +15,8 @@ import { useShortcutPreferences } from "./use-shortcut-preferences";
 import { mockVisible } from "@/test-utils/visible-element";
 
 setupTestingLibraryFakeTimers();
+
+const NO_ACTIVE_WORKSPACE = { activeWorkspace: null, setActiveWorkspace: () => {} };
 
 test("shared controls follow committed assignments across the palette subtree and clear stale labels", async () => {
   const writes: { preferences: ShortcutPreferences; resolve(value: ShortcutPreferences): void }[] =
@@ -63,7 +66,9 @@ test("shared controls follow committed assignments across the palette subtree an
     <ShortcutTestProviders connection={connection}>
       <MemoryRouter>
         <RoutingOwner key={ownerKey} />
-        <SidebarNavigation />
+        <ActiveWorkspaceContext value={NO_ACTIVE_WORKSPACE}>
+          <SidebarNavigation />
+        </ActiveWorkspaceContext>
         <ShortcutButton shortcutId="new-task" title="New task">
           Create
         </ShortcutButton>

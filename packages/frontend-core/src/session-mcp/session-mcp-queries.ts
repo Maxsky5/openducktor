@@ -17,7 +17,8 @@ import { agentAssetMcpConnectionsQueryOptions } from "../agent-assets/agent-asse
 import { agentAssetQueryKeys } from "../agent-assets/agent-asset-query-keys";
 import { connectionHost } from "../connection/client-connection";
 import type { SessionStartModalModel } from "../sessions/start/session-start-modal-model";
-import type { WorkspaceRunnerRef } from "../workspaces/workspace-runner";
+import { hasRepository } from "../workspaces/workspace-functions";
+import { readableWorkspace, type WorkspaceRunnerRef } from "../workspaces/workspace-runner";
 import { useSessionMcpCapability } from "./session-mcp-capabilities";
 import { compactSessionMcpOverrides } from "./session-mcp-overrides";
 
@@ -106,7 +107,8 @@ const useSessionMcpConnections = ({
 }: {
   workspace: WorkspaceRunnerRef | null;
   runtimeKind: RuntimeKind | null;
-  directory: string | null;
+  /** Undefined for a No project draft, which reads the servers of the user account. */
+  directory: string | null | undefined;
   enabled: boolean;
 }) => {
   const connectionsQuery = useQuery(
@@ -152,7 +154,7 @@ export const useSessionMcpOptions = ({
   loadConnections?: boolean;
 }) => {
   const supported = useSessionMcpCapability();
-  const canQuery = supported && enabled && workspace !== null && workspace.repoPath !== null;
+  const canQuery = supported && enabled && readableWorkspace(workspace) !== null;
 
   const optionsQuery = useQuery(
     workspace !== null && runtimeKind !== null && target !== null
@@ -174,7 +176,9 @@ export const useSessionMcpOptions = ({
 
   const knownDirectory =
     workspace !== null && target !== null && "workingDirectory" in target
-      ? (target.workingDirectory ?? workspace.repoPath)
+      ? (target.workingDirectory ??
+        workspace.repoPath ??
+        (hasRepository(workspace) ? null : undefined))
       : (optionsQuery.data?.workingDirectory ?? null);
   const connections = useSessionMcpConnections({
     workspace,

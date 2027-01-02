@@ -1,15 +1,23 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import {
+  sessionFolderExecutionTarget,
   workspaceSessionRecord,
   worktreeExecutionTarget,
 } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { expect, jest, test } from "bun:test";
-import type { WorkspaceSession, WorkspaceSessionArchivePreview } from "@openducktor/contracts";
+import {
+  NO_PROJECT_WORKSPACE_ID,
+  type WorkspaceSession,
+  type WorkspaceSessionArchivePreview,
+} from "@openducktor/contracts";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { workspaceSessionArchivePreviewQueryOptions } from "@openducktor/frontend-core/queries/workspace-session-archive";
-import { WorkspaceSessionArchiveDialog } from "./workspace-session-archive-dialog";
+import {
+  type ArchiveSessionFiles,
+  WorkspaceSessionArchiveDialog,
+} from "./workspace-session-archive-dialog";
 
 setupTestingLibraryFakeTimers();
 
@@ -51,7 +59,7 @@ const renderArchiveDialog = ({
         workspaceId="test"
         record={record}
         isArchiving={false}
-        onArchive={(remove) => requests.push(remove)}
+        onArchive={({ removeWorktree }) => requests.push(removeWorktree)}
         onClose={onClose}
       />
     </QueryProvider>,
@@ -313,7 +321,7 @@ test("archive locks the full form and keeps its removal choice for a retry", asy
   const props = {
     workspaceId: "test",
     record: worktreeChat(),
-    onArchive: (remove: boolean) => requests.push(remove),
+    onArchive: ({ removeWorktree }: ArchiveSessionFiles) => requests.push(removeWorktree),
     onClose: () => {
       closed += 1;
     },
@@ -347,4 +355,78 @@ test("archive locks the full form and keeps its removal choice for a retry", asy
   } finally {
     view.unmount();
   }
+});
+
+const FOLDER = "/data/session-folders/chat";
+
+const renderFolderArchive = async (preview: () => Promise<WorkspaceSessionArchivePreview>) => {
+  const requests: ArchiveSessionFiles[] = [];
+  const view = render(
+    <QueryProvider
+      connection={createTestClientConnection({
+        client: { workspaceSessionArchivePreview: preview },
+      })}
+    >
+      <WorkspaceSessionArchiveDialog
+        open
+        workspaceId={NO_PROJECT_WORKSPACE_ID}
+        record={worktreeChat({
+          executionTarget: sessionFolderExecutionTarget({ workingDirectory: FOLDER }),
+        })}
+        isArchiving={false}
+        onArchive={(files) => requests.push(files)}
+        onClose={() => {}}
+      />
+    </QueryProvider>,
+  );
+  const toggle = await view.findByRole("switch", { name: "Delete session folder" });
+  return { view, requests, toggle };
+};
+
+const chatOwner = (title: string) => ({
+  workspaceId: NO_PROJECT_WORKSPACE_ID,
+  sessionId: title,
+  title,
+});
+
+test("the archive of a No project session keeps its folder until the user asks to delete it", async () => {
+  const { view, requests, toggle } = await renderFolderArchive(async () =>
+    previewData({ branchName: null, archivedWith: [chatOwner("Old notes")] }),
+  );
+  expect(view.getByText(FOLDER)).toBeDefined();
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(view.queryByRole("alert")).toBeNull();
+  const submit = view.getByRole("button", { name: "Archive session" });
+  fireEvent.click(submit);
+  expect(requests).toEqual([{ removeWorktree: false, removeSessionFolder: undefined }]);
+
+  fireEvent.click(toggle);
+  expect(view.getByText(/The deleted files cannot be recovered/)).toBeDefined();
+  expect(view.getByRole("alert").textContent).toContain("loses its files too: “Old notes”");
+  fireEvent.click(submit);
+  expect(requests.at(-1)).toEqual({
+    removeWorktree: false,
+    removeSessionFolder: { workingDirectory: FOLDER },
+  });
+});
+
+test("another active session protects the folder of an archived session", async () => {
+  const { view, requests, toggle } = await renderFolderArchive(async () =>
+    previewData({ branchName: null, sharedWith: [chatOwner("Fork of notes")] }),
+  );
+  expect(toggle.hasAttribute("disabled")).toBe(true);
+  expect(view.getByText(/active session uses it: “Fork of notes”/)).toBeDefined();
+  fireEvent.click(view.getByRole("button", { name: "Archive session" }));
+  expect(requests).toEqual([{ removeWorktree: false, removeSessionFolder: undefined }]);
+});
+
+test("a failed folder check blocks only the deletion", async () => {
+  const { view, requests, toggle } = await renderFolderArchive(async () => {
+    throw new Error("The runner did not answer.");
+  });
+  expect(view.getByText("The runner did not answer.")).toBeDefined();
+  expect(view.getByRole("button", { name: "Retry check" })).toBeDefined();
+  expect(toggle.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(view.getByRole("button", { name: "Archive session" }));
+  expect(requests).toEqual([{ removeWorktree: false, removeSessionFolder: undefined }]);
 });

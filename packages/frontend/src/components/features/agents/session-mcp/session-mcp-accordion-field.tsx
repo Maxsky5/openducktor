@@ -12,7 +12,7 @@ import {
   effectiveSessionMcpEnabled,
 } from "@openducktor/frontend-core/session-mcp/session-mcp-overrides";
 import { useSessionMcpOptions } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import type { WorkspaceAccessRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { ChevronDown, Plug, RotateCcw } from "lucide-react";
 import { type ReactElement, useId, useState } from "react";
 import { useNavigate } from "react-router";
@@ -22,8 +22,8 @@ import { AGENT_ASSETS_PATH } from "@/pages";
 import { EditableServerList } from "./session-mcp-control";
 
 export type SessionMcpAccordionFieldProps = {
-  /** The checkout of the workspace on the runner that runs the session. */
-  workspace: WorkspaceCheckoutRef | null;
+  /** The workspace on the runner that runs the session. */
+  workspace: WorkspaceAccessRef | null;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | undefined;
   target: SessionMcpOptionsTarget | null;

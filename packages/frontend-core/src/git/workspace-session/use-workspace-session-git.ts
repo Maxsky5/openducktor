@@ -14,8 +14,10 @@ import type { AppVisibility } from "../../platform/app-visibility";
 import { repoConfigQueryOptions } from "../../queries/workspace";
 import { updateWorkspaceSessionQueries } from "../../queries/workspace-sessions";
 import { useWorkspaceSessionBranch } from "./use-workspace-session-branch";
+import { hasRepository } from "../../workspaces/workspace-functions";
 import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import {
+  sessionDraftLocation,
   sessionSubjectId,
   type SessionSubject,
   type SessionWorkFolder,
@@ -56,7 +58,7 @@ export function useSessionTarget(
   );
   return subject.kind === "draft"
     ? {
-        location: subject.draft.options.location,
+        location: sessionDraftLocation(subject.draft),
         savedTarget: subject.draft.options.targetBranch,
         applyTarget,
       }
@@ -70,7 +72,7 @@ export function useSessionTarget(
 /**
  * Compare with the target of a session or a session draft, and keep refreshes tied to its folder.
  * `activeBranch` is the checkout of the workspace repository root, and `isSwitchingBranch` is true
- * while a checkout of the root runs.
+ * while a checkout of the root runs. No project reads no Git, also when its folder has a repository.
  */
 export function useWorkspaceSessionGit({
   repo,
@@ -91,9 +93,10 @@ export function useWorkspaceSessionGit({
   isSwitchingBranch: boolean;
   visibility: AppVisibility;
 }) {
+  const readsGit = isReadable && hasRepository(repo);
   const repoConfig = useQuery({
     ...repoConfigQueryOptions(repo.workspaceId, repo.runnerId),
-    enabled: isReadable,
+    enabled: readsGit,
   });
   const workingDirectory = workFolderDirectory(folder);
   const isWorktree = folder.kind === "available" && folder.checkout === "worktree";
@@ -111,7 +114,9 @@ export function useWorkspaceSessionGit({
     savedTarget,
     repoConfig.data?.defaultTargetBranch ?? null,
   );
-  const targetError = defaultTargetError(savedTarget, repoConfig, target);
+  const targetError = hasRepository(repo)
+    ? defaultTargetError(savedTarget, repoConfig, target)
+    : null;
   const { refetch: refetchConfig } = repoConfig;
   const retryTarget = useCallback(async () => {
     const result = await refetchConfig();

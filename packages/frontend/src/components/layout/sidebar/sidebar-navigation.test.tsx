@@ -3,7 +3,17 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { lazy, type MouseEvent, type ReactElement, Suspense } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import { agentAssetsPageLoader, usagePageLoader } from "@/pages";
+import type { WorkspaceRecord } from "@openducktor/contracts";
+import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { SidebarFooterLinks, SidebarNavigation } from "./sidebar-navigation";
+
+const renderLinks = (ui: ReactElement, activeWorkspace: WorkspaceRecord | null = null) =>
+  render(
+    <ActiveWorkspaceContext.Provider value={{ activeWorkspace, setActiveWorkspace: () => {} }}>
+      {ui}
+    </ActiveWorkspaceContext.Provider>,
+  );
 
 type RoutePath = "/sessions" | "/kanban";
 
@@ -56,7 +66,7 @@ function renderSidebarRoutingScenario({
     return <div data-testid={routeTestId(route)} />;
   };
 
-  render(
+  renderLinks(
     <MemoryRouter initialEntries={[initialRoute]} useTransitions>
       <div onClickCapture={onSidebarClickCapture}>
         <SidebarNavigation {...(onBeforeNavigate ? { onBeforeNavigate } : {})} />
@@ -74,6 +84,16 @@ function renderSidebarRoutingScenario({
 }
 
 describe("SidebarNavigation", () => {
+  test("No project has no Kanban link", () => {
+    renderLinks(
+      <MemoryRouter>
+        <SidebarNavigation />
+      </MemoryRouter>,
+      UNUSED_NO_PROJECT_WORKSPACE,
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   test("clears the link highlight when the guard cancels at once", () => {
     renderSidebarRoutingScenario({
       initialRoute: "/sessions",
@@ -92,7 +112,7 @@ describe("SidebarNavigation", () => {
     ["expanded", false, "Kanban"],
     ["collapsed", true, ""],
   ] as const)("keeps an accessible Kanban link with %s sidebar labels", (_mode, compact, text) => {
-    render(
+    renderLinks(
       <MemoryRouter initialEntries={["/kanban"]}>
         <SidebarNavigation compact={compact} />
       </MemoryRouter>,
@@ -103,7 +123,7 @@ describe("SidebarNavigation", () => {
   });
 
   test("shows Usage, Workflows, then Agent assets, as footer icon links", () => {
-    render(
+    renderLinks(
       <MemoryRouter initialEntries={["/kanban"]}>
         <SidebarFooterLinks />
       </MemoryRouter>,
@@ -122,7 +142,7 @@ describe("SidebarNavigation", () => {
     const usage = spyOn(usagePageLoader, "preload").mockImplementation(() => {});
     const agentAssets = spyOn(agentAssetsPageLoader, "preload").mockImplementation(() => {});
     try {
-      render(
+      renderLinks(
         <MemoryRouter initialEntries={["/kanban"]}>
           <SidebarFooterLinks />
         </MemoryRouter>,
@@ -142,7 +162,7 @@ describe("SidebarNavigation", () => {
   });
 
   test("selects the Workflows footer link on the editor routes of a workflow", () => {
-    render(
+    renderLinks(
       <MemoryRouter initialEntries={["/workflows/review-flow/versions/2"]}>
         <SidebarNavigation />
         <SidebarFooterLinks />
@@ -158,7 +178,7 @@ describe("SidebarNavigation", () => {
   });
 
   test("opens Usage from the footer icon link and marks it as the active page", () => {
-    render(
+    renderLinks(
       <MemoryRouter initialEntries={["/kanban"]}>
         <SidebarNavigation />
         <SidebarFooterLinks />

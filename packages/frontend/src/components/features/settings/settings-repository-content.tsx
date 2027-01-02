@@ -17,8 +17,11 @@ import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { repositoryGitProviderContextQueryOptionsOrSkip } from "@openducktor/frontend-core/queries/git-provider-context";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import {
   REPOSITORY_PROMPTS_TITLE,
+  repositorySectionsOf,
+  SESSION_PROMPTS_TITLE,
   SETTINGS_SPLIT_CLASS_NAME,
   type RepositorySectionId,
 } from "./settings-modal-constants";
@@ -275,8 +278,54 @@ function RepositoryScripts({
   );
 }
 
+/** The prompts of a repository, or the session prompts of No project. */
+function RepositoryPrompts({
+  controller,
+  repoConfig,
+  globalPromptLayers,
+  view,
+  disabled,
+  onViewChange,
+}: {
+  controller: SettingsModalController;
+  repoConfig: NonNullable<SettingsModalController["selectedRepoConfig"]>;
+  globalPromptLayers: SettingsRepositoryContentProps["globalPromptLayers"];
+  view: SettingsRepositoryContentProps["repoPromptView"];
+  disabled: boolean;
+  onViewChange: SettingsRepositoryContentProps["onRepoPromptViewChange"];
+}): ReactElement {
+  const { workspaceId } = repoConfig;
+  const withRepository = hasRepository(repoConfig);
+  return (
+    // The key also resets the search and the filter of the other repository.
+    <PromptLayersSection
+      key={workspaceId}
+      title={withRepository ? REPOSITORY_PROMPTS_TITLE : SESSION_PROMPTS_TITLE}
+      description={`Changes apply in ${withRepository ? "this repository" : "this workspace"}, on top of the System prompts.`}
+      scope={{
+        kind: "repository",
+        workspaceId,
+        edited: repoPromptLayersOf(repoConfig),
+        inherited: globalPromptLayers,
+      }}
+      validationErrors={controller.selectedRepoPromptValidationErrors}
+      view={view}
+      disabled={disabled}
+      onViewChange={onViewChange}
+      onUpdateLayers={controller.updateRepoPromptLayers}
+    />
+  );
+}
+
+/** The chosen section, or the first one when the selected workspace does not have it. */
+const shownSectionOf = (
+  chosen: RepositorySectionId,
+  workspaceId: string | null,
+): RepositorySectionId =>
+  repositorySectionsOf(workspaceId).some(({ id }) => id === chosen) ? chosen : "configuration";
+
 export function SettingsRepositoryContent({
-  repositorySection,
+  repositorySection: chosenSection,
   repoPromptView,
   globalPromptLayers,
   isInteractionDisabled,
@@ -299,18 +348,18 @@ export function SettingsRepositoryContent({
     selectedRepoConfig,
     requiredWorkspaceSelectionUnresolved,
     requiredWorkspaceId,
+    selectedAccess,
     selectedCheckout,
     selectedRepoBranches,
     isLoadingSelectedRepoBranches,
     selectedRepoBranchesError,
     promptValidationState,
-    selectedRepoPromptValidationErrors,
     selectedRepoPromptValidationErrorCount,
     setSelectedWorkspaceId,
     retrySelectedRepoBranchesLoad,
     updateSelectedRepoConfig,
-    updateRepoPromptLayers,
   } = controller;
+  const repositorySection = shownSectionOf(chosenSection, selectedWorkspaceId);
   const selectableWorkspaces = useMemo(
     () => selectableWorkspacesOf(controller.workspaces, snapshotDraft?.workspaces),
     [controller.workspaces, snapshotDraft?.workspaces],
@@ -398,7 +447,7 @@ export function SettingsRepositoryContent({
           {selectedRepoConfig && repositorySection === "agents" ? (
             <RepositoryAgentsSection
               sources={{
-                runnerId: selectedCheckout?.runnerId ?? null,
+                runnerId: selectedAccess?.runnerId ?? null,
                 catalogResources,
                 favoriteState,
               }}
@@ -411,22 +460,13 @@ export function SettingsRepositoryContent({
           ) : null}
 
           {selectedRepoConfig && repositorySection === "prompts" ? (
-            // The key also resets the search and the filter of the other repository.
-            <PromptLayersSection
-              key={selectedRepoConfig.workspaceId}
-              title={REPOSITORY_PROMPTS_TITLE}
-              description="Changes apply in this repository, on top of the System prompts."
-              scope={{
-                kind: "repository",
-                workspaceId: selectedRepoConfig.workspaceId,
-                edited: repoPromptLayersOf(selectedRepoConfig),
-                inherited: globalPromptLayers,
-              }}
-              validationErrors={selectedRepoPromptValidationErrors}
+            <RepositoryPrompts
+              controller={controller}
+              repoConfig={selectedRepoConfig}
+              globalPromptLayers={globalPromptLayers}
               view={repoPromptView}
               disabled={isInteractionDisabled}
               onViewChange={onRepoPromptViewChange}
-              onUpdateLayers={updateRepoPromptLayers}
             />
           ) : null}
         </RepositorySharingScope>

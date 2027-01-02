@@ -14,9 +14,11 @@ import {
 } from "react";
 import { errorMessage } from "../../lib/errors";
 import type { ActiveWorkspace } from "../../types/session-slices";
+import { hasNoProject, hasRepository } from "../../workspaces/workspace-functions";
 import {
   failedAgentSessionReadModelLoadState,
   loadingAgentSessionReadModelLoadState,
+  readyAgentSessionReadModelLoadState,
   sessionReadModelLoadStates,
   unresolvedLiveStreamFailure,
 } from "../../types/agent-session-read-model";
@@ -82,16 +84,19 @@ function AgentStudioWorkspaceProviders({
   );
   const sessionStore = useMemo(() => registry.createView(workspaceId), [registry, workspaceId]);
   const state = selected ?? unselected;
-  const readModelState = useMemo(
-    () =>
-      !selected && workspaceId
-        ? {
-            ...state.readModelState,
-            sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(workspaceId),
-          }
-        : state.readModelState,
-    [selected, workspaceId, state.readModelState],
-  );
+  const { workspaces } = useRequiredContext(WorkspaceScopeContext, "AgentStudioWorkspaceProviders");
+  // No project before its first use has no session to load. Its controller starts with the workspace.
+  const isUnused =
+    workspaceId !== null && !hasRepository({ workspaceId }) && !hasNoProject(workspaces);
+  const readModelState = useMemo(() => {
+    if (selected || !workspaceId) return state.readModelState;
+    return {
+      ...state.readModelState,
+      sessionReadModelLoadState: isUnused
+        ? readyAgentSessionReadModelLoadState(workspaceId)
+        : loadingAgentSessionReadModelLoadState(workspaceId),
+    };
+  }, [isUnused, selected, workspaceId, state.readModelState]);
   return createElement(
     AgentOperationsContext.Provider,
     { value: state.operations },

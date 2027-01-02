@@ -1,7 +1,12 @@
 import { gitlabQueryKeys } from "@openducktor/frontend-core/queries/gitlab";
 import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import type { WorkspaceCatalog, WorkspaceRecord } from "@openducktor/contracts";
+import {
+  NO_PROJECT_WORKSPACE_ID,
+  type WorkspaceCatalog,
+  type WorkspaceRecord,
+} from "@openducktor/contracts";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { isCancelledError, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { act, render, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, useLayoutEffect, useState } from "react";
@@ -99,7 +104,98 @@ const createRepoSelectionHarness = (
     clearBranchData: () => {},
   });
 
+/** The operations with the active workspace that they set, as in the workspace provider. */
+const renderLiveSelection = async () => {
+  let operations!: ReturnType<typeof useWorkspaceSelectionOperations>;
+  let active: ActiveWorkspace | null = null;
+  function Harness() {
+    const [activeWorkspace, setActiveWorkspace] = useState<ActiveWorkspace | null>(null);
+    operations = useWorkspaceSelectionOperations({
+      activeWorkspace,
+      setActiveWorkspace,
+      clearTaskData: () => {},
+      clearBranchData: () => {},
+    });
+    useLayoutEffect(() => {
+      active = activeWorkspace;
+    }, [activeWorkspace]);
+    return null;
+  }
+  render(
+    <WorkspaceHostWrapper>
+      <Harness />
+    </WorkspaceHostWrapper>,
+  );
+  await waitFor(() => expect(operations.hasLoadedWorkspaceList).toBeTrue());
+  return {
+    operations: () => operations,
+    activeId: () => active?.workspaceId ?? null,
+  };
+};
+
+const listedNoProject = (isActive: boolean): WorkspaceRecord => ({
+  ...UNUSED_NO_PROJECT_WORKSPACE,
+  isActive,
+});
+
 describe("use-workspace-selection-operations", () => {
+  test("No project stays a local selection until its first start creates it on the host", async () => {
+    const repo = workspace("/repo-a", true);
+    const select = mock(async () => listedNoProject(true));
+    workspaceHost.workspaceSelect = select;
+    workspaceHost.workspaceCatalogGet = async () => workspaceCatalog({ openWorkspaces: [repo] });
+    const { operations, activeId } = await renderLiveSelection();
+    expect(activeId()).toBe("repo-a");
+
+    await act(async () => operations().selectWorkspace(NO_PROJECT_WORKSPACE_ID));
+    expect(activeId()).toBe(NO_PROJECT_WORKSPACE_ID);
+    expect(operations().workspaces).toEqual([repo]);
+    // A refresh still marks the repository as active on the host.
+    await act(async () => operations().refreshWorkspaces());
+    expect(activeId()).toBe(NO_PROJECT_WORKSPACE_ID);
+    expect(select).not.toHaveBeenCalled();
+
+    workspaceHost.workspaceCatalogGet = async () =>
+      workspaceCatalog({ openWorkspaces: [repo, listedNoProject(false)] });
+    await act(async () => operations().applyWorkspaceRecords([repo, listedNoProject(false)]));
+    await waitFor(() => expect(select).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(operations().workspaces.find(({ isActive }) => isActive)?.workspaceId).toBe(
+        NO_PROJECT_WORKSPACE_ID,
+      ),
+    );
+    expect(activeId()).toBe(NO_PROJECT_WORKSPACE_ID);
+  });
+
+  test("only a workspace that the user opens replaces the local selection of No project", async () => {
+    const repo = workspace("/repo-a", true);
+    workspaceHost.workspaceCatalogGet = async () => workspaceCatalog({ openWorkspaces: [repo] });
+    workspaceHost.workspaceSelect = async () => repo;
+    const { operations, activeId } = await renderLiveSelection();
+    const selectNoProject = () =>
+      act(async () => operations().selectWorkspace(NO_PROJECT_WORKSPACE_ID));
+    await selectNoProject();
+    await act(async () => operations().closeWorkspace({ workspaceId: "repo-a" }));
+    expect(activeId()).toBe(NO_PROJECT_WORKSPACE_ID);
+    await act(async () => operations().reopenWorkspace({ workspaceId: "repo-a" }));
+    expect(activeId()).toBe("repo-a");
+    await selectNoProject();
+    await act(async () => operations().selectWorkspace("repo-a"));
+    expect(activeId()).toBe("repo-a");
+  });
+
+  test("the setup wizard creates No project on the host", async () => {
+    const select = mock(async () => listedNoProject(true));
+    workspaceHost.workspaceSelect = select;
+    const { operations, activeId } = await renderLiveSelection();
+    await act(async () =>
+      operations().selectWorkspace(NO_PROJECT_WORKSPACE_ID, undefined, { createNoProject: true }),
+    );
+    expect(select).toHaveBeenCalledTimes(1);
+    expect(operations().workspaces).toEqual([listedNoProject(true)]);
+    expect(activeId()).toBe(NO_PROJECT_WORKSPACE_ID);
+  });
+
   test("commits workspace selection and session navigation together after the host accepts the switch", async () => {
     const response = Promise.withResolvers<WorkspaceRecord>();
     workspaceHost.workspaceSelect = mock(() => response.promise);

@@ -197,6 +197,7 @@ type WorkspaceTileColorPickerProps = {
   /** The color the user picked, or `null` for the neutral tile. */
   pickedColor: string | null;
   /** The workspace name and letters, which the tiles of the field and of No color show. */
+  workspaceId: string;
   workspaceName: string;
   abbreviation: string | null;
   isDisabled: boolean;
@@ -210,6 +211,7 @@ type WorkspaceTileColorPickerProps = {
  */
 export function WorkspaceTileColorPicker({
   pickedColor,
+  workspaceId,
   workspaceName,
   abbreviation,
   isDisabled,
@@ -223,7 +225,7 @@ export function WorkspaceTileColorPicker({
   const isArrowNavigation = useRef(false);
   const view = choiceView(pickedColor);
   // These small tiles show the letters, not the repository image, so the color stays visible.
-  const tile = { workspaceName, abbreviation, iconDataUrl: null };
+  const tile = { workspaceId, workspaceName, abbreviation, iconDataUrl: null };
   const neutralTile = <WorkspaceTile size="xs" workspace={{ ...tile, tileColor: null }} />;
 
   return (

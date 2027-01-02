@@ -2,7 +2,12 @@ import { type RunnerChoice, useRunnerSelection } from "../queries/runners";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useMemo, useSyncExternalStore } from "react";
 import { useClientConnection } from "../connection/client-connection-react";
-import { type WorkspaceCheckoutRef, workspaceCheckoutRef } from "./workspace-runner";
+import {
+  type WorkspaceAccessRef,
+  type WorkspaceCheckoutRef,
+  readableCheckout,
+  workspaceAccessRef,
+} from "./workspace-runner";
 
 type Workspace = Pick<WorkspaceRecord, "workspaceId" | "checkouts"> | null | undefined;
 
@@ -18,15 +23,29 @@ export const useWorkspaceCheckout = (workspace: Workspace, selected?: string | n
  */
 export const useSelectedCheckout = (
   workspace: Workspace,
+  choice: RunnerChoice,
+): WorkspaceCheckoutRef | null => readableCheckout(useSelectedWorkspaceAccess(workspace, choice));
+
+export const useWorkspaceAccess = (workspace: Workspace, selected?: string | null) => {
+  const choice = useRunnerSelection(workspace, null, selected);
+  return useSelectedWorkspaceAccess(workspace, choice);
+};
+
+/**
+ * The workspace on its ready runner, or null. Unlike `useSelectedCheckout`, it also gives No
+ * project. It keeps its identity in the same way.
+ */
+export const useSelectedWorkspaceAccess = (
+  workspace: Workspace,
   { runnerId, ready }: RunnerChoice,
-): WorkspaceCheckoutRef | null => {
+): WorkspaceAccessRef | null => {
   const workspaceId = workspace?.workspaceId ?? null;
   const checkouts = workspace?.checkouts;
   return useMemo(
     () =>
       !workspaceId || !checkouts || !ready || !runnerId
         ? null
-        : workspaceCheckoutRef({ workspaceId, checkouts }, runnerId),
+        : workspaceAccessRef({ workspaceId, checkouts }, runnerId),
     [checkouts, workspaceId, runnerId, ready],
   );
 };

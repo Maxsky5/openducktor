@@ -11,7 +11,10 @@ import type { ArchiveFileDraft, BackgroundAttempt } from "../operations/backgrou
 import { filesystemQueryKeys } from "../queries/filesystem";
 import { invalidateRepoBranchesQuery, resetGitWorkingDirectoryQueries } from "../queries/git";
 import { terminalQueryKeys } from "../queries/terminals";
-import { updateWorkspaceSessionQueries } from "../queries/workspace-sessions";
+import {
+  updateWorkspaceSessionQueries,
+  workspaceSessionQueryKeys,
+} from "../queries/workspace-sessions";
 
 export type ArchiveWorkspaceSessionInput = WorkspaceSessionArchiveInput & {
   /** The runner of the checkout of the workspace. */
@@ -90,7 +93,7 @@ const useWorkspaceSessionArchiveSubmitter = () => {
         description: errorMessage(cause),
       });
     };
-    const clearRemovedWorktree = (path: string) => {
+    const clearRemovedFolder = (path: string) => {
       if (!checkout) return;
       for (const directory of [path, input.worktreeConfirmation?.workingDirectory]) {
         if (!directory || clearedDirectories.has(directory)) continue;
@@ -132,7 +135,7 @@ const useWorkspaceSessionArchiveSubmitter = () => {
             const removedWorktree = progress.steps
               .flatMap((step) => step.resources ?? [])
               .find((resource) => resource.kind === "worktree" && resource.state === "removed");
-            if (removedWorktree) clearRemovedWorktree(removedWorktree.value);
+            if (removedWorktree) clearRemovedFolder(removedWorktree.value);
           },
           onSettled: () => {
             void Promise.all([
@@ -152,7 +155,17 @@ const useWorkspaceSessionArchiveSubmitter = () => {
             executionTarget.kind === "local_worktree" &&
             executionTarget.worktreeState === "removed"
           ) {
-            clearRemovedWorktree(executionTarget.workingDirectory);
+            clearRemovedFolder(executionTarget.workingDirectory);
+          }
+          if (input.removeSessionFolder) {
+            clearRemovedFolder(input.removeSessionFolder.workingDirectory);
+            // The other archived sessions of the folder lost it too.
+            void queryClient
+              .invalidateQueries({
+                queryKey: workspaceSessionQueryKeys.list(input.workspaceId, true),
+                exact: true,
+              })
+              .catch(reportRefreshFailure);
           }
           return true;
         },
@@ -183,8 +196,8 @@ export const useArchiveWorkspaceSession = (workspaceId: string, sessionId: strin
 };
 
 /**
- * Archives a chat with `removeWorktree: false` directly from a failed archive attempt whose
- * worktree or branch cleanup failed, preserving any retained editor drafts from that attempt.
+ * Archives a chat and keeps its files, directly from a failed archive attempt whose worktree,
+ * branch, or session folder cleanup failed, preserving any retained editor drafts from that attempt.
  */
 export const useArchiveWorkspaceSessionKeepingWorktree = (): ((
   attempt: BackgroundAttempt,

@@ -1,4 +1,4 @@
-import type { WorkspaceSession } from "@openducktor/contracts";
+import { type WorkspaceSession, workspaceSessionReadDirectory } from "@openducktor/contracts";
 import { useMemo } from "react";
 import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
@@ -26,9 +26,10 @@ export function useWorkspaceSessionModelTarget({
   const runnerId = record.runnerId;
   const runtimeKind = record.runtimeKind;
   const runtimeProfileId = record.runtimeProfileId;
-  const workingDirectory = record.executionTarget.workingDirectory;
+  const workingDirectory = workspaceSessionReadDirectory(record);
   const runtimeRef = useMemo<RuntimeCatalogRef>(() => {
-    const ref: RuntimeCatalogRef = { runnerId, workspaceId, runtimeKind, workingDirectory };
+    const ref: RuntimeCatalogRef = { runnerId, workspaceId, runtimeKind };
+    if (workingDirectory !== null) ref.workingDirectory = workingDirectory;
     if (runtimeProfileId) {
       ref.runtimeProfileId = runtimeProfileId;
     }

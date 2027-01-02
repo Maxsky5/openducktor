@@ -1,10 +1,7 @@
-import type {
-  AgentRuntimeCatalog,
-  AgentSkillCatalog,
-  RuntimeWorkingDirectoryRef,
-} from "@openducktor/core";
+import type { AgentRuntimeCatalog, AgentSkillCatalog } from "@openducktor/core";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
 import { useMemo } from "react";
+import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import { useChatComposerCatalogSurface } from "./use-chat-composer-catalog-surface";
 
 const EMPTY_SKILL_CATALOG: AgentSkillCatalog = { skills: [] };
@@ -12,7 +9,7 @@ const EMPTY_SKILL_CATALOG: AgentSkillCatalog = { skills: [] };
 type UseChatComposerSkillsArgs = {
   promptInputRuntime: ChatComposerPromptInputRuntime;
   supportsSkillReferences: boolean;
-  loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
 };
 
 export const useChatComposerSkills = ({

@@ -1,5 +1,5 @@
 import { TEST_RUNNER_ID } from "./runner-fixture";
-import type { WorkspaceSession } from "@openducktor/contracts";
+import type { WorkspaceSession, WorkspaceSessionFolderTarget } from "@openducktor/contracts";
 
 /** A saved chat in the repository root. Tests replace the fields they need. */
 export const workspaceSessionRecord = (
@@ -29,5 +29,14 @@ export const worktreeExecutionTarget = (
   workingDirectory: "/worktrees/alpha/chat",
   branchName: "odt/chat",
   worktreeState: "present",
+  ...overrides,
+});
+
+export const sessionFolderExecutionTarget = (
+  overrides: Partial<WorkspaceSessionFolderTarget> = {},
+): WorkspaceSessionFolderTarget => ({
+  kind: "session_folder",
+  workingDirectory: "/data/session-folders/chat",
+  folderState: "present",
   ...overrides,
 });

@@ -30,7 +30,7 @@ import {
   useHostRuntimeProfiles,
 } from "../session-contexts";
 import type { AgentSessionsStore } from "../agent-sessions-store";
-import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
+import type { WorkspaceAccessRef } from "../../workspaces/workspace-runner";
 import { workspaceSessionIdentity } from "../agent-orchestrator/session-read-model/workspace-session-records";
 import {
   buildModelPickerRuntimesFromCatalogs,
@@ -140,8 +140,8 @@ export const useHandoffModelRuntimes = ({
   runtimeProfileId,
   open,
 }: {
-  /** The checkout of the workspace of the session. */
-  checkout: WorkspaceCheckoutRef | null;
+  /** The workspace of the session on its runner. */
+  checkout: WorkspaceAccessRef | null;
   identity: AgentSessionIdentity | null;
   runtimeProfileId?: RuntimeProfileId | null | undefined;
   open: boolean;
@@ -228,8 +228,8 @@ export const useHandoffModelSelection = ({
   sourceRuntimes,
   onSelectCurrentRuntime,
 }: {
-  /** The checkout of the workspace of the session. */
-  checkout: WorkspaceCheckoutRef | null;
+  /** The workspace of the session on its runner. */
+  checkout: WorkspaceAccessRef | null;
   identity: AgentSessionIdentity | null;
   runtimeProfileId?: RuntimeProfileId | null | undefined;
   open: boolean;

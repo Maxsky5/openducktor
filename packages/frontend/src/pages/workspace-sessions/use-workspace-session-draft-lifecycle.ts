@@ -39,6 +39,7 @@ import {
   useWorkspaceSessionStartupTitle,
 } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import { buildSessionNavigationHref } from "@/features/session-navigation/sessions-route";
+import { useSessionListGate } from "@openducktor/frontend-core/queries/session-list-gate";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import { useWorkspaceSessionNavigation } from "./use-workspace-session-navigation";
 import type { HeaderChromeReveal } from "./workspace-session-header";
@@ -116,6 +117,7 @@ export function useWorkspaceSessionDraftLifecycle({
   const sessionIds = useQuery({
     ...workspaceSessionIdsQueryOptions(workspaceId),
     enabled: isLive && draftId !== null && matchingDraftId === null,
+    ...useSessionListGate({ workspaceId }),
   });
   const hasSession = draftId !== null && sessionIds.data?.includes(draftId) === true;
   const fallbackSessionId = sessions[0]?.id ?? null;

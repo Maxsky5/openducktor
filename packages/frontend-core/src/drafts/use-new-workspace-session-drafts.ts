@@ -1,4 +1,5 @@
-import type { WorkspaceSessionRefInput } from "@openducktor/contracts";
+import { knownWorkspaceIds } from "../workspaces/workspace-functions";
+import { type WorkspaceSessionRefInput } from "@openducktor/contracts";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useRunners } from "../queries/runners";
@@ -57,7 +58,10 @@ export const useDraftViewLease = (draftId: string | null | undefined, active = t
   }, [active, draftId, store]);
 };
 
-/** Prunes drafts belonging to removed workspaces once workspace records are current. */
+/**
+ * Prunes drafts belonging to removed workspaces once workspace records are current. No project can
+ * have drafts before the workspace lists have it, so its drafts and its runner choice stay.
+ */
 export const usePruneRemovedWorkspaceDrafts = ({
   workspaceRecordsAreCurrent,
   openWorkspaceIds,
@@ -71,7 +75,7 @@ export const usePruneRemovedWorkspaceDrafts = ({
   const serverId = useRunners().data?.serverId;
   useEffect(() => {
     if (!workspaceRecordsAreCurrent) return;
-    const known = new Set<string>([...openWorkspaceIds, ...closedWorkspaceIds]);
+    const known = knownWorkspaceIds([...openWorkspaceIds, ...closedWorkspaceIds]);
     drafts.newWorkspaceSessions.pruneRemovedWorkspaces(known);
     if (serverId) runnerSelection.prune(serverId, known);
   }, [

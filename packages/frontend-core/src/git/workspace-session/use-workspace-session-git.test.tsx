@@ -20,7 +20,11 @@ import type { ActiveWorkspace } from "../../types/session-slices";
 import { requireWorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import { sessionWorkFolder } from "../../workspace-sessions/session-work-folder";
 import { useSessionTarget, useWorkspaceSessionGit } from "./use-workspace-session-git";
-import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
+import {
+  sessionFolderExecutionTarget,
+  workspaceSessionRecord,
+} from "../../test-support/workspace-session-fixtures";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "../../workspaces/workspace-functions";
 import { resetGitWorkingDirectoryQueries } from "../../queries/git";
 
 const workspace: ActiveWorkspace = {
@@ -219,4 +223,51 @@ test("a failed target save rejects so the control keeps the previous target", as
   } finally {
     view.unmount();
   }
+});
+
+test("a No project session reads no Git, and its files are ready at once", async () => {
+  const record = workspaceSessionRecord("folder", {
+    executionTarget: sessionFolderExecutionTarget(),
+  });
+  const { workspaceId } = UNUSED_NO_PROJECT_WORKSPACE;
+  const repo = { workspaceId, runnerId: TEST_RUNNER_ID, repoPath: "" };
+  // The test host fails each command without a handler.
+  const connection = createTestClientConnection();
+  const { result, unmount } = renderHook(
+    () => {
+      const subject = { kind: "session", record } as const;
+      const target = useSessionTarget(workspaceId, subject);
+      const git = useWorkspaceSessionGit({
+        repo,
+        folder: sessionWorkFolder(subject, ""),
+        target,
+        activeBranch: { name: "main", detached: false },
+        isSwitchingBranch: false,
+        visibility: VISIBLE_APP,
+      });
+      return { target, git };
+    },
+    {
+      wrapper: ({ children }) => (
+        <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+      ),
+    },
+  );
+  await act(async () => {});
+  const { target, git } = result.current;
+  expect(target.location).toBe("session_folder");
+  expect(git).toMatchObject({
+    workingDirectory: "/data/session-folders/chat",
+    target: null,
+    targetError: null,
+    branchError: null,
+    branch: { branchReady: true, currentBranch: null },
+  });
+  expect(connection.queryClient.isFetching()).toBe(0);
+  const states = connection.queryClient.getQueryCache().getAll();
+  expect(states.every(({ state }) => state.dataUpdateCount + state.errorUpdateCount === 0)).toBe(
+    true,
+  );
+  unmount();
+  await connection.dispose();
 });

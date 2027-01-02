@@ -393,7 +393,7 @@ describe("use-workspace-operations", () => {
           isRemote: false,
         },
       ]);
-      expect(toastError).toHaveBeenCalledWith("Failed to switch repository", {
+      expect(toastError).toHaveBeenCalledWith("Failed to switch workspace", {
         description: "workspace switch failed",
       });
     } finally {

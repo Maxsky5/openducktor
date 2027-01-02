@@ -9,6 +9,7 @@ import {
   RUNNER_SUBAGENTS_CAPABILITY,
   RUNNER_MODEL_SELECTION_CAPABILITY,
   RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,
+  RUNNER_SESSION_FOLDERS_CAPABILITY,
   type RunnerWorkspaceRef,
   type RunnersListResult,
 } from "@openducktor/contracts";
@@ -64,6 +65,7 @@ export const testRunnersList = (): RunnersListResult => ({
         RUNNER_SUBAGENTS_CAPABILITY,
         RUNNER_MODEL_SELECTION_CAPABILITY,
         RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,
+        RUNNER_SESSION_FOLDERS_CAPABILITY,
       ],
     },
   ],

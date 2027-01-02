@@ -1,3 +1,4 @@
+import type { WorkspaceRecord } from "@openducktor/contracts";
 import { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import {
@@ -8,13 +9,51 @@ import {
   type SessionsPageKind,
 } from "@/features/session-navigation/sessions-route";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { useSessionWorkspaceChoices } from "@openducktor/frontend-core/workspaces/use-no-project";
+import { hasTaskBoard } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import { keptSessionViewAddress, type SessionView } from "./session-view-resolution";
 
 export type SessionsWorkspaceMatch =
   | { kind: "ready" }
+  /** No workspace is active, and the address opens none. */
+  | { kind: "none" }
   | { kind: "pending" }
   | { kind: "failed"; message: string; retry: (() => void) | null };
+
+/** A workspace without a task board has no task sessions. */
+const shownKindOf = (workspaceId: string, kind: SessionsPageKind | null) =>
+  kind === "task" && !hasTaskBoard({ workspaceId }) ? "workspace" : kind;
+
+/**
+ * Selects No project from an address that names it before its first use. Without an open workspace,
+ * the address can name no other one. In the other cases, the host gives the active workspace.
+ */
+function useNoProjectAddress(workspaceId: string | null, isOpen: boolean, isActive: boolean) {
+  const { workspaces, activeWorkspace, selectWorkspace } = useWorkspaceState();
+  const opensNoProject = activeWorkspace === null && workspaces.length === 0 && isOpen;
+  const selected = isActive && opensNoProject ? workspaceId : null;
+  useEffect(() => {
+    // Selection reports host failures.
+    if (selected !== null) void selectWorkspace(selected).catch(() => {});
+  }, [selectWorkspace, selected]);
+  return opensNoProject;
+}
+
+/** The address names a closed or an unknown workspace. */
+const unopenedMatch = (
+  workspaceId: string,
+  closedWorkspaces: readonly WorkspaceRecord[],
+): SessionsWorkspaceMatch => {
+  const closed = closedWorkspaces.find((entry) => entry.workspaceId === workspaceId);
+  return {
+    kind: "failed",
+    message: closed
+      ? `${closed.workspaceName} is closed. Reopen it to see its sessions.`
+      : "The requested workspace is not open in OpenDucktor.",
+    retry: null,
+  };
+};
 
 type SwitchAttempt = { locationKey: string; retry: number };
 
@@ -38,7 +77,9 @@ export function useSessionsWorkspaceMatch(
   const requestedWorkspaceId = params.get(SESSIONS_QUERY_KEYS.workspace);
   const kind = parseSessionsPageKind(params.get(SESSIONS_QUERY_KEYS.kind));
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
-  const isOpen = workspaces.some((workspace) => workspace.workspaceId === requestedWorkspaceId);
+  const choices = useSessionWorkspaceChoices(workspaces);
+  const isOpen = choices.some((workspace) => workspace.workspaceId === requestedWorkspaceId);
+  const opensNoProject = useNoProjectAddress(requestedWorkspaceId, isOpen, isActive);
   // The active workspace when the address first named another one, and whether they matched.
   const originRef = useRef<{ locationKey: string; activeWorkspaceId: string } | null>(null);
   const matchedLocationKeyRef = useRef<string | null>(null);
@@ -51,9 +92,17 @@ export function useSessionsWorkspaceMatch(
   if (!isActive && failure !== null) setFailure(null);
   if (!isActive && interruptedAttempt !== null) setInterruptedAttempt(null);
 
-  const keptAddress = useEffectEvent((workspaceId: string, kind: SessionsPageKind) =>
-    keptSessionViewAddress(keptViews, workspaceId, kind),
-  );
+  /** Goes to the kept address of the active workspace, or to its sessions without a selection. */
+  const openActiveWorkspace = useEffectEvent((workspaceId: string) => {
+    const nextKind = shownKindOf(workspaceId, kind);
+    const kept = nextKind && keptSessionViewAddress(keptViews, workspaceId, nextKind);
+    navigate(
+      kept
+        ? { pathname: SESSIONS_PATH, search: kept.search }
+        : buildSessionsPageHref(workspaceId, nextKind),
+      { replace: true, state: kept?.state },
+    );
+  });
 
   useEffect(() => {
     if (!isActive) {
@@ -96,13 +145,7 @@ export function useSessionsWorkspaceMatch(
       matchedLocationKeyRef.current === location.key ||
       originRef.current.activeWorkspaceId !== activeWorkspaceId
     ) {
-      const kept = kind === null ? null : keptAddress(activeWorkspaceId, kind);
-      navigate(
-        kept
-          ? { pathname: SESSIONS_PATH, search: kept.search }
-          : buildSessionsPageHref(activeWorkspaceId, kind),
-        { replace: true, state: kept?.state },
-      );
+      openActiveWorkspace(activeWorkspaceId);
       return;
     }
     if (!isOpen) return;
@@ -146,19 +189,11 @@ export function useSessionsWorkspaceMatch(
     selectWorkspace,
   ]);
 
-  if (!isActive) return { kind: "ready" };
-  if (isSessionsWorkspaceReady(requestedWorkspaceId, activeWorkspaceId)) return { kind: "ready" };
-  if (requestedWorkspaceId === null || activeWorkspaceId === null) return { kind: "pending" };
-  if (!isOpen) {
-    const closed = closedWorkspaces.find((entry) => entry.workspaceId === requestedWorkspaceId);
-    return {
-      kind: "failed",
-      message: closed
-        ? `${closed.workspaceName} is closed. Reopen it to see its sessions.`
-        : "The requested workspace is not open in OpenDucktor.",
-      retry: null,
-    };
-  }
+  if (!isActive || isSessionsWorkspaceReady(requestedWorkspaceId, activeWorkspaceId))
+    return { kind: "ready" };
+  if (activeWorkspaceId === null) return { kind: opensNoProject ? "pending" : "none" };
+  if (requestedWorkspaceId === null) return { kind: "pending" };
+  if (!isOpen) return unopenedMatch(requestedWorkspaceId, closedWorkspaces);
   const retrySwitch = (): void => {
     setFailure(null);
     setInterruptedAttempt(null);

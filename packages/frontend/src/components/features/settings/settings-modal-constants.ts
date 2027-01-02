@@ -16,6 +16,8 @@ import {
   Workflow,
 } from "lucide-react";
 
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
+
 export type RepositorySectionId = "configuration" | "scripts" | "git" | "agents" | "prompts";
 
 export const SETTINGS_DESCRIPTION = "Manage your agents, workspaces and app preferences.";
@@ -27,6 +29,8 @@ export const SETTINGS_SPLIT_CLASS_NAME =
 export const SYSTEM_PROMPTS_TITLE = "System prompts";
 /** The title of Repository prompts, in the repository menu and on its screen. */
 export const REPOSITORY_PROMPTS_TITLE = "Repository prompts";
+/** The title of the prompts of No project, which only name its sessions. */
+export const SESSION_PROMPTS_TITLE = "Naming prompts";
 
 /** The text under the title of the page of a workflow. */
 export const WORKFLOW_PROMPTS_DESCRIPTION =
@@ -53,13 +57,26 @@ export const SETTINGS_SECTIONS = [
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
-export const REPOSITORY_SECTIONS: ReadonlyArray<{
-  id: RepositorySectionId;
-  label: string;
-}> = [
+type RepositorySection = { id: RepositorySectionId; label: string };
+
+const REPOSITORY_SECTIONS: readonly RepositorySection[] = [
   { id: "configuration", label: "Configuration" },
   { id: "scripts", label: "Scripts" },
   { id: "git", label: "Git" },
   { id: "agents", label: "Agents" },
   { id: "prompts", label: REPOSITORY_PROMPTS_TITLE },
 ];
+
+/** No project has no Git provider, and its prompts only name its sessions. */
+const NO_PROJECT_SECTIONS: readonly RepositorySection[] = [
+  { id: "configuration", label: "Configuration" },
+  { id: "scripts", label: "Scripts" },
+  { id: "agents", label: "Agents" },
+  { id: "prompts", label: SESSION_PROMPTS_TITLE },
+];
+
+/** The sections of a workspace. Without a selected workspace, the menu shows all of them. */
+export const repositorySectionsOf = (workspaceId: string | null): readonly RepositorySection[] =>
+  workspaceId === null || hasRepository({ workspaceId })
+    ? REPOSITORY_SECTIONS
+    : NO_PROJECT_SECTIONS;

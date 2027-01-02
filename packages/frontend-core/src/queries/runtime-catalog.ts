@@ -19,14 +19,16 @@ import { type CatalogOwner, readWithModelSettings, withModelChoices } from "./mo
 import { normalizeWorkingDirectory } from "../lib/working-directory";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 
-export type RuntimeCatalogRef = RuntimeWorkingDirectoryRef & {
+/** The catalog of a runtime profile in a folder. A No project draft has no folder yet. */
+export type RuntimeCatalogRef = Omit<RuntimeWorkingDirectoryRef, "workingDirectory"> & {
+  workingDirectory?: string | undefined;
   runtimeProfileId?: RuntimeProfileId | undefined;
 };
 
-/** The catalog scope of the host. A No project draft has no folder yet. */
-type RuntimeCatalogScopeRef = Omit<RuntimeCatalogRef, "workingDirectory"> & {
-  workingDirectory?: string | undefined;
-};
+type RuntimeFolderRef = RuntimeCatalogRef & { workingDirectory: string };
+
+const catalogDirectoryKey = (workingDirectory: string | undefined) =>
+  workingDirectory === undefined ? null : normalizeWorkingDirectory(workingDirectory);
 
 export const RUNTIME_CATALOG_STALE_TIME_MS = 30 * 60_000;
 const RUNTIME_FILE_SEARCH_STALE_TIME_MS = 15_000;
@@ -44,13 +46,13 @@ export const runtimeCatalogQueryKeys = {
     runtimeKind,
     runtimeProfileId,
     workingDirectory,
-  }: RuntimeCatalogScopeRef) =>
+  }: RuntimeCatalogRef) =>
     [
       ...runtimeCatalogQueryKeys.repoCatalogScope(workspaceId),
       runnerId,
       runtimeKind,
       resolveRuntimeProfileId(runtimeKind, runtimeProfileId),
-      workingDirectory === undefined ? null : normalizeWorkingDirectory(workingDirectory),
+      catalogDirectoryKey(workingDirectory),
     ] as const,
   preview: (
     runnerId: string,
@@ -110,7 +112,7 @@ export const runtimeCatalogQueryKeys = {
       ...(workingDirectory !== undefined ? [normalizeWorkingDirectory(workingDirectory)] : []),
     ] as const,
   repoFileSearch: (
-    { runnerId, workspaceId, runtimeKind, runtimeProfileId, workingDirectory }: RuntimeCatalogRef,
+    { runnerId, workspaceId, runtimeKind, runtimeProfileId, workingDirectory }: RuntimeFolderRef,
     query: string,
   ) =>
     [
@@ -153,7 +155,7 @@ export const runtimeCatalogStaleTime = (query: {
  */
 export const showPartialRuntimeCatalog = (
   queryClient: QueryClient,
-  runtimeRef: RuntimeCatalogScopeRef,
+  runtimeRef: RuntimeCatalogRef,
   catalog: AgentRuntimeCatalog,
 ): void => {
   const queryKey = runtimeCatalogQueryKeys.catalog(runtimeRef);
@@ -311,10 +313,10 @@ export const resolveRuntimeModelCatalogSurface = (
 };
 
 export const repoRuntimeFileSearchQueryOptions = (
-  runtimeRef: RuntimeCatalogRef,
+  runtimeRef: RuntimeFolderRef,
   query: string,
   loadRepoRuntimeFileSearch: (
-    runtimeRef: RuntimeCatalogRef,
+    runtimeRef: RuntimeFolderRef,
     query: string,
   ) => Promise<AgentFileSearchResult[]>,
 ) =>

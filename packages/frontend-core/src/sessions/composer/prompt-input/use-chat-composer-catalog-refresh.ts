@@ -1,11 +1,12 @@
-import type { AgentRuntimeCatalog, RuntimeWorkingDirectoryRef } from "@openducktor/core";
+import type { AgentRuntimeCatalog } from "@openducktor/core";
 import { useCallback } from "react";
+import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import { useRefreshStaleRuntimeCatalog } from "../../../queries/use-runtime-catalog-query";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
 
 type UseChatComposerCatalogRefreshArgs = {
   promptInputRuntime: ChatComposerPromptInputRuntime;
-  loadRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
 };
 
 export const useChatComposerCatalogRefresh = ({

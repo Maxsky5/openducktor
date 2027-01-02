@@ -4,6 +4,7 @@ import { useLocation, useNavigationType, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
+import { useSessionListGate } from "@openducktor/frontend-core/queries/session-list-gate";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { WorkspaceSessions, type WorkspaceSessionsViewState } from "./workspace-sessions-view";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
@@ -45,7 +46,10 @@ const WorkspaceSessionsPage = memo(function WorkspaceSessionsPage({
   const location = useLocation();
   const navigationType = useNavigationType();
   const isActive = useSessionViewActive();
-  const records = useQuery(workspaceSessionListQueryOptions(workspace.workspaceId));
+  const records = useQuery({
+    ...workspaceSessionListQueryOptions(workspace.workspaceId),
+    ...useSessionListGate(workspace),
+  });
   const hasDraftParam = searchParams.has("draft");
   const current = useMemo<WorkspaceSessionsViewState | null>(
     () =>

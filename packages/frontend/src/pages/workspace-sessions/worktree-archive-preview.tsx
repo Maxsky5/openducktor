@@ -8,6 +8,23 @@ import {
   worktreeArchiveWarnings,
 } from "@openducktor/frontend-core/workspace-sessions/workspace-session-archive-plan";
 
+/** A failed archive check with its retry. */
+export function ArchivePreviewError({
+  preview,
+}: {
+  preview: UseQueryResult<WorkspaceSessionArchivePreview>;
+}) {
+  if (!preview.error) return null;
+  return (
+    <div role="alert" className="flex flex-col items-start gap-2">
+      <p className="text-sm text-destructive-muted">{errorMessage(preview.error)}</p>
+      <Button type="button" variant="outline" size="sm" onClick={() => void preview.refetch()}>
+        {ARCHIVE_CHAT_TEXT.retryCheck}
+      </Button>
+    </div>
+  );
+}
+
 export function WorktreeArchivePreview({
   preview,
   removeWorktree,
@@ -18,14 +35,7 @@ export function WorktreeArchivePreview({
   return (
     <>
       {/* An archive that keeps the worktree does not need the check. */}
-      {removeWorktree && preview.error && (
-        <div role="alert" className="flex flex-col items-start gap-2">
-          <p className="text-sm text-destructive-muted">{errorMessage(preview.error)}</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void preview.refetch()}>
-            {ARCHIVE_CHAT_TEXT.retryCheck}
-          </Button>
-        </div>
-      )}
+      {removeWorktree && <ArchivePreviewError preview={preview} />}
       {worktreeArchiveWarnings(removeWorktree, preview.data).map((warning) =>
         warning.kind === "local_changes" ? (
           <p

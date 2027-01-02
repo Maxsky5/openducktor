@@ -21,6 +21,7 @@ import {
   type RuntimeSettings,
 } from "../app-state-contexts";
 import { runtimeDefinitionsQueryOptions } from "../../queries/runtime";
+import type { RuntimeCatalogRef } from "../../queries/runtime-catalog";
 import { settingsSnapshotQueryOptions } from "../../queries/workspace";
 
 // The provider renders the whole app, so it follows only the settings that it shares.
@@ -31,7 +32,7 @@ const readRuntimeSettings = ({
 }: SettingsSnapshot): RuntimeSettings => ({ agentRuntimes, runtimeProfiles, usageSources });
 
 type AppRuntimeProviderProps = PropsWithChildren<{
-  loadRepoRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
+  loadRepoRuntimeCatalog: (runtimeRef: RuntimeCatalogRef) => Promise<AgentRuntimeCatalog>;
   loadRepoRuntimeFileSearch: (
     runtimeRef: RuntimeWorkingDirectoryRef,
     query: string,

@@ -1,8 +1,8 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useMemo } from "react";
 import { useRunners, useRunnerSelection } from "../queries/runners";
-import { useSelectedCheckout } from "../workspaces/use-workspace-checkout";
-import type { WorkspaceRunnerRef } from "../workspaces/workspace-runner";
+import { useSelectedWorkspaceAccess } from "../workspaces/use-workspace-checkout";
+import { readableCheckout, type WorkspaceRunnerRef } from "../workspaces/workspace-runner";
 import type { SessionSubject } from "./session-work-folder";
 
 /**
@@ -21,16 +21,19 @@ export function useSessionSubjectRunner(
     subject?.kind === "session" ? subject.record : null,
     removed ? null : saved,
   );
-  const checkout = useSelectedCheckout(workspace, choice);
+  const access = useSelectedWorkspaceAccess(workspace, choice);
   const { runnerId } = choice;
   const { workspaceId } = workspace;
   const target = useMemo<WorkspaceRunnerRef | null>(
-    () => checkout ?? (runnerId ? { runnerId, workspaceId, repoPath: null } : null),
-    [checkout, runnerId, workspaceId],
+    () => access ?? (runnerId ? { runnerId, workspaceId, repoPath: null } : null),
+    [access, runnerId, workspaceId],
   );
   return {
     choice,
-    checkout,
+    /** The checkout for Git work. No project has none. */
+    checkout: readableCheckout(access),
+    /** The workspace on its ready runner, for work that needs no repository. */
+    access,
     /** The chosen runner, also while it is offline, so a draft keeps its last known options. */
     target,
     removed,

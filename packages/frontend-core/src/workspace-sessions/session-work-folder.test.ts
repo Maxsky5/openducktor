@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { WorkspaceSessionLocation } from "@openducktor/contracts";
+import { NO_PROJECT_WORKSPACE_ID, type WorkspaceSessionLocation } from "@openducktor/contracts";
 import { DEFAULT_WORKSPACE_SESSION_DRAFT_OPTIONS } from "../drafts/new-workspace-session-draft-store";
 import { sessionDraftStartFolder, sessionWorkFolder } from "./session-work-folder";
 
@@ -9,6 +9,7 @@ const draftFolders = (
 ) => {
   const draft = {
     id: "draft-1",
+    workspaceId: "workspace-1",
     options: { ...DEFAULT_WORKSPACE_SESSION_DRAFT_OPTIONS, location, existingWorktreeDirectory },
   };
   return {
@@ -42,4 +43,17 @@ describe("the work folder of a session draft", () => {
       start: null,
     });
   });
+});
+
+test("a No project draft has no folder, whatever location it saved, and says when its tools open", () => {
+  const draft = {
+    id: "draft-1",
+    workspaceId: NO_PROJECT_WORKSPACE_ID,
+    options: DEFAULT_WORKSPACE_SESSION_DRAFT_OPTIONS,
+  };
+  expect(sessionWorkFolder({ kind: "draft", draft }, "")).toEqual({
+    kind: "unavailable",
+    reason: "Files and terminals open after the first message.",
+  });
+  expect(sessionDraftStartFolder(draft, "")).toBeNull();
 });

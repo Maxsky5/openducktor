@@ -12,6 +12,7 @@ import { useGitRefresh } from "../refresh/use-git-refresh";
 import { useComparisonView } from "../session-comparison-view";
 import { useGitCommentDraftValidation } from "../use-git-comment-draft-validation";
 import { useSessionComparison } from "../use-session-comparison";
+import { hasRepository } from "../../workspaces/workspace-functions";
 import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 
 /** The session directory, branch, and target that `useWorkspaceSessionGit` returns. */
@@ -36,7 +37,10 @@ export type WorkspaceSessionGitSource = {
 };
 
 export type WorkspaceSessionGitPanelInput = {
-  /** True while a Git view shows. Reads and refreshes run only then. */
+  /**
+   * True while a Git view or the files of the session show. Reads and refreshes run only then. No
+   * project refreshes its files and reads no Git.
+   */
   isVisible: boolean;
   /** The checkout of the workspace. Its workspace ID names the session owner. */
   repo: WorkspaceCheckoutRef;
@@ -68,8 +72,9 @@ export function useWorkspaceSessionGitPanel({
     [workspaceId, sessionId],
   );
   const checkoutIdentity = checkoutReadIdentity(currentBranch);
+  const showsGit = isVisible && hasRepository(repo);
   const comparison = useSessionComparison({
-    enabled: isVisible,
+    enabled: showsGit,
     viewKey: sessionKey,
     repo,
     workingDirectory,
@@ -88,7 +93,7 @@ export function useWorkspaceSessionGitPanel({
     comparisonReference: comparison.resolvedTarget,
     cacheKey: comparison.cacheKey,
     checkoutIdentity,
-    enabled: isVisible && workingDirectory !== null && branchReady,
+    enabled: showsGit && workingDirectory !== null && branchReady,
   });
   const diffData = useComparisonView(reads, comparison, {
     repo: readsRepo,

@@ -1,5 +1,7 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
+import { MessagesSquare } from "lucide-react";
 import { type ReactElement, useState } from "react";
+import { isEditableWorkspace } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import {
   isLongTileLabel,
   workspaceTileLabel,
@@ -9,8 +11,11 @@ import { cn } from "@/lib/utils";
 
 export type WorkspaceTileSource = Pick<
   WorkspaceRecord,
-  "workspaceName" | "abbreviation" | "tileColor" | "iconDataUrl"
+  "workspaceId" | "workspaceName" | "abbreviation" | "tileColor" | "iconDataUrl"
 >;
+
+/** The fixed tile of No project. */
+export const NO_PROJECT_ICON = MessagesSquare;
 
 type TileSize = {
   face: string;
@@ -41,6 +46,8 @@ function WorkspaceTileContent({
 }): ReactElement {
   const [failedIconDataUrl, setFailedIconDataUrl] = useState<string | null>(null);
   const iconDataUrl = workspace.iconDataUrl ?? null;
+
+  if (!isEditableWorkspace(workspace)) return <NO_PROJECT_ICON className={imageClassName} />;
 
   if (iconDataUrl && failedIconDataUrl !== iconDataUrl) {
     return (

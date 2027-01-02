@@ -167,6 +167,7 @@ export type SessionPanelContext = {
       }
     | undefined;
   selectionKey: SessionPanelSelectionKey;
+  /** The tab that the right panel selects first. It is open until the user closes it. */
   defaultRightSelection?: ToolTabKind | undefined;
   /** Kinds that the rules allow but that the page cannot show now, such as CI Checks without a pull request. */
   unavailableKinds: ReadonlySet<PanelTabKind>;
@@ -359,24 +360,27 @@ const sameSelection = (
   Object.keys(left).length === Object.keys(right).length &&
   Object.keys(left).every((key) => left[key] === right[key]);
 
+const isOpenByDefault = (
+  kind: ToolTabKind,
+  context: Pick<SessionPanelContext, "defaultRightSelection">,
+): boolean => PANEL_TAB_KIND_RULES[kind].openByDefault || kind === context.defaultRightSelection;
+
 /** Adds the default-open tool tabs that the layout does not have and that the user did not close. */
 const withDefaultToolTabs = (
   panels: PanelEntries,
   openKinds: Set<PanelTabKind>,
   closedKinds: readonly ToolTabKind[],
-  ownerKind: SessionOwnerKind,
-  unavailableKinds: ReadonlySet<PanelTabKind>,
+  context: Pick<SessionPanelContext, "ownerKind" | "unavailableKinds" | "defaultRightSelection">,
 ): PanelEntries => {
   let next = panels;
   for (const kind of TOOL_TAB_KINDS) {
-    const rule = PANEL_TAB_KIND_RULES[kind];
-    const panel = rule.panels[0];
+    const panel = PANEL_TAB_KIND_RULES[kind].panels[0];
     if (
-      !rule.openByDefault ||
+      !isOpenByDefault(kind, context) ||
       openKinds.has(kind) ||
       closedKinds.includes(kind) ||
-      unavailableKinds.has(kind) ||
-      !canHoldKind(kind, panel, ownerKind)
+      context.unavailableKinds.has(kind) ||
+      !canHoldKind(kind, panel, context.ownerKind)
     ) {
       continue;
     }
@@ -427,8 +431,7 @@ export const reconcileSessionPanelLayout = (
     { right: reconcilePanel("right"), bottom: reconcilePanel("bottom") },
     openKinds,
     layout.closedKinds,
-    context.ownerKind,
-    context.unavailableKinds,
+    context,
   );
   for (const kind of HOST_TAB_KINDS) {
     panels = withUnplacedHostTabs(panels, kind, context, placedTabIds[kind]);
@@ -798,7 +801,7 @@ export const appendRightPanelEntry = (
     layout.panels.bottom.length === 0 &&
     layout.closedKinds.length === 0;
   const panels = isNew
-    ? withDefaultToolTabs(layout.panels, new Set(), [], ownerKind, new Set())
+    ? withDefaultToolTabs(layout.panels, new Set(), [], { ownerKind, unavailableKinds: new Set() })
     : layout.panels;
   const selectedRight = { ...layout.selectedRight };
   for (const key of ownerKind === "chat" ? ["chat"] : selectionKeys) selectedRight[key] = entry.id;
@@ -903,7 +906,7 @@ export const closePanelTab = (
     panel,
     selected.panels[panel].filter((candidate) => candidate.id !== entryId),
   );
-  if (!isToolTabKind(entry.kind) || !PANEL_TAB_KIND_RULES[entry.kind].openByDefault) return next;
+  if (!isToolTabKind(entry.kind) || !isOpenByDefault(entry.kind, context)) return next;
   return { ...next, closedKinds: [...next.closedKinds, entry.kind] };
 };
 

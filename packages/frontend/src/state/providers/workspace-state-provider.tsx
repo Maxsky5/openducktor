@@ -13,6 +13,7 @@ import {
   WorkspacePresenceContext,
   WorkspaceStateContext,
 } from "../app-state-contexts";
+import { findSessionWorkspace } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { useRepoSettingsOperations } from "../operations/workspace/use-repo-settings-operations";
 import { useWorkspaceOperations } from "../operations/workspace/use-workspace-operations";
@@ -58,8 +59,7 @@ export function WorkspaceStateProvider({ children }: PropsWithChildren): ReactEl
   const matchedActiveWorkspace = useMemo(
     () =>
       activeWorkspace
-        ? (workspaces.find((workspace) => workspace.workspaceId === activeWorkspace.workspaceId) ??
-          null)
+        ? (findSessionWorkspace(workspaces, activeWorkspace.workspaceId) ?? null)
         : null,
     [activeWorkspace, workspaces],
   );

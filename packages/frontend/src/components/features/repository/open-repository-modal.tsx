@@ -1,3 +1,4 @@
+import { NO_PROJECT_WORKSPACE_ID } from "@openducktor/contracts";
 import { LinkWorkspaceDialog } from "@/components/features/repository/link-workspace-dialog";
 import { ArrowLeft, FolderGit2, Plus, X } from "lucide-react";
 import { type ReactElement, type ReactNode, useLayoutEffect, useRef, useState } from "react";
@@ -14,6 +15,8 @@ import {
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { cn } from "@/lib/utils";
 import { useWorkspaceState } from "@/state/app-state-provider";
+import { useOpenNewWorkspaceSession } from "@/features/session-navigation/use-open-new-workspace-session";
+import { ContinueWithoutProject } from "./continue-without-project";
 import { FooterAction } from "./footer-action";
 import { OpenRepositoryChoices } from "./open-repository-choices";
 import {
@@ -159,8 +162,10 @@ function OpenRepositoryModalSession({
     saveAgentModelFavorites,
     reopenWorkspace,
     resolveWorkspacePath,
+    selectWorkspace,
     isSwitchingWorkspace,
   } = useWorkspaceState();
+  const openNewWorkspaceSession = useOpenNewWorkspaceSession();
   const hasClosedWorkspaces = closedWorkspaces.length > 0;
   const [isCreatingWorkspace, setIsCreatingWorkspace] = useState(false);
   const { isChangingWorkspace, runWorkspaceChange } = useGuardedWorkspaceChange(requestTransition);
@@ -204,6 +209,21 @@ function OpenRepositoryModalSession({
     disabled: interactionLocked,
   });
   const closeAction = { disabled: cancellationLocked, onClose: () => void close() };
+  const continueWithoutProject = async () => {
+    if (!(await creation.abandon())) return;
+    const openDraft = () => openNewWorkspaceSession(NO_PROJECT_WORKSPACE_ID, { guard: false });
+    const changed = await runWorkspaceChange(() =>
+      selectWorkspace(NO_PROJECT_WORKSPACE_ID, openDraft, { immediate: true }),
+    );
+    if (changed) onOpenChange(false);
+  };
+  // With an open workspace, the draft of a new session offers No project.
+  const noProjectAction = workspaces.length === 0 && (
+    <ContinueWithoutProject
+      disabled={interactionLocked}
+      onClick={() => void continueWithoutProject()}
+    />
+  );
   const backToWorkspaces = async () => {
     if (await creation.abandon()) setShowCreationFlow(false);
   };
@@ -270,6 +290,7 @@ function OpenRepositoryModalSession({
                   ) : (
                     <WorkspaceCreationBackAction controller={creation} />
                   )}
+                  {creation.stage === "repository" && noProjectAction}
                   {action}
                 </OpenRepositoryModalFooter>
               </>
@@ -289,6 +310,7 @@ function OpenRepositoryModalSession({
               />
             </DialogBody>
             <OpenRepositoryModalFooter close={closeAction}>
+              {noProjectAction}
               <Button
                 type="button"
                 disabled={interactionLocked}

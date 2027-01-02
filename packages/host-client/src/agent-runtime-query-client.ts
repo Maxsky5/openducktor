@@ -1,12 +1,12 @@
 import {
   AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS,
+  type AgentRuntimeLoadCatalogInput,
   type AgentRuntimePreviewModelsInput,
   type AgentTextGenerationInput,
   type ClaudeToolCatalogInput,
   type RunnerId,
 } from "@openducktor/contracts";
 import type {
-  LoadAgentRuntimeCatalogInput,
   LoadAgentSessionHistoryInput,
   LoadAgentSessionHistoryPageInput,
   LoadAgentSessionTodosInput,
@@ -40,7 +40,7 @@ export class HostAgentRuntimeQueryClient {
     return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
-  agentRuntimeLoadCatalog(input: LoadAgentRuntimeCatalogInput) {
+  agentRuntimeLoadCatalog(input: AgentRuntimeLoadCatalogInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadCatalog;
     const parsed = contract.inputSchema.parse(input);
     return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });

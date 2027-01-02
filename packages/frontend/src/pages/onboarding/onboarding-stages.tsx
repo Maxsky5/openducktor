@@ -1,10 +1,11 @@
 import { LinkWorkspaceDialog } from "@/components/features/repository/link-workspace-dialog";
-import type {
-  AgentRuntimes,
-  WorkspaceRef,
-  NotificationSettings,
-  RuntimeDescriptor,
-  RuntimeKind,
+import {
+  type AgentRuntimes,
+  NO_PROJECT_WORKSPACE_ID,
+  type WorkspaceRef,
+  type NotificationSettings,
+  type RuntimeDescriptor,
+  type RuntimeKind,
 } from "@openducktor/contracts";
 import {
   ArrowLeft,
@@ -16,7 +17,8 @@ import {
   LoaderCircle,
   RefreshCw,
 } from "lucide-react";
-import type { ReactElement, RefObject } from "react";
+import { type ReactElement, type RefObject, useState } from "react";
+import { ContinueWithoutProject } from "@/components/features/repository/continue-without-project";
 import {
   WorkspaceCreationBackAction,
   WorkspaceCreationStepper,
@@ -386,6 +388,7 @@ export function WorkspaceStage({
   onComplete,
 }: WorkspaceStageProps): ReactElement {
   const workspaceState = useWorkspaceState();
+  const [isCreatingNoProject, setIsCreatingNoProject] = useState(false);
   const rawWorkspaceCreation = useWorkspaceCreation({
     workspaces: [
       ...workspaceState.workspaces,
@@ -397,7 +400,7 @@ export function WorkspaceStage({
     onReopenClosedWorkspace: (workspace, runnerId) =>
       workspaceState.reopenWorkspace({ workspaceId: workspace.workspaceId, runnerId }),
     onSuccess: onComplete,
-    disabled: isFinalizing,
+    disabled: isFinalizing || isCreatingNoProject,
   });
   const readsModels = rawWorkspaceCreation.stage !== "repository";
   const models = useWorkspaceCreationModels({
@@ -410,6 +413,21 @@ export function WorkspaceStage({
     models,
     readsModels,
   );
+  const continueWithoutProject = async (): Promise<void> => {
+    if (!(await workspaceCreation.abandon())) return;
+    setIsCreatingNoProject(true);
+    try {
+      await workspaceState.selectWorkspace(NO_PROJECT_WORKSPACE_ID, undefined, {
+        immediate: true,
+        createNoProject: true,
+      });
+    } catch {
+      // Selection reports the host failure.
+      setIsCreatingNoProject(false);
+      return;
+    }
+    await onComplete({ workspaceId: NO_PROJECT_WORKSPACE_ID });
+  };
 
   if (workspaceCreation.linkWorkspace)
     return (
@@ -440,7 +458,7 @@ export function WorkspaceStage({
                   <FooterAction
                     icon={ArrowLeft}
                     label="Back to notifications"
-                    disabled={workspaceCreation.busy}
+                    disabled={workspaceCreation.busy || isCreatingNoProject}
                     onClick={() => {
                       void workspaceCreation.abandon().then((done) => {
                         if (done) onBack();
@@ -450,7 +468,16 @@ export function WorkspaceStage({
                 ) : (
                   <WorkspaceCreationBackAction controller={workspaceCreation} />
                 ))}
-              {action}
+              <div className="flex min-w-0 flex-wrap justify-end gap-2">
+                {workspaceCreation.stage === "repository" && (
+                  <ContinueWithoutProject
+                    pending={isCreatingNoProject}
+                    disabled={workspaceCreation.busy || isCreatingNoProject}
+                    onClick={() => void continueWithoutProject()}
+                  />
+                )}
+                {action}
+              </div>
             </div>
           </>
         )}

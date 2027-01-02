@@ -25,6 +25,7 @@ import { useState } from "react";
 import { ProcessesProvider, useProcessesRail } from "./processes-context";
 import { ProcessesFloatingWindow, ProcessesRailButton } from "./processes-surfaces";
 import { TaskServerPortsMenu } from "./task-server-links";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import {
   TEST_RUNNER_ID,
   testRunnersList,
@@ -225,6 +226,36 @@ test("counts the running commands on the rail and lists them in a flyout", async
   expect(within(group).getByRole("button", { name: COMMAND })).toBeTruthy();
   // A checkout without processes does not show.
   expect(within(flyout).queryByRole("region", { name: "Fix logout" })).toBeNull();
+});
+
+test("the commands of a No project session show under the title of the session", async () => {
+  const noProject = { ...UNUSED_NO_PROJECT_WORKSPACE, isActive: true };
+  const { openFlyout } = mount({
+    active: noProject,
+    list: withRows((list) => {
+      const [group] = list.groups;
+      if (!group) throw new Error("The list has no group.");
+      list.groups = [
+        {
+          ...group,
+          workspaceId: noProject.workspaceId,
+          workspaceName: noProject.workspaceName,
+          checkoutPath: "/data/session-folders/notes",
+          kind: "session_folder",
+          owners: [
+            {
+              kind: "workspace_session",
+              workspaceId: noProject.workspaceId,
+              sessionId: "notes",
+              title: "Write notes",
+            },
+          ],
+        },
+      ];
+    }),
+  });
+  const group = within(await openFlyout()).getByRole("region", { name: "Write notes" });
+  expect(within(group).getByText("No project")).toBeTruthy();
 });
 
 test("the task and the Processes view keep the online checkout when the selected runner goes offline", async () => {

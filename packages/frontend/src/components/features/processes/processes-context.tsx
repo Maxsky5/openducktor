@@ -25,6 +25,7 @@ import {
 } from "react";
 import { useLocation } from "react-router";
 import { toast } from "sonner";
+import { onlineWorkspaceRunners } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useLocalHost } from "@/components/layout/host-connection";
 import { useLocalRunner } from "@/lib/use-local-runner";
 import type { FloatingWindowRect } from "@/components/ui/floating-window";
@@ -162,19 +163,15 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
   const studioTaskId = useAgentStudioTaskId();
   const choice = useRunnerSelection(activeWorkspace);
   const supported = useHostCapability(REMOTE_PROCESSES_CAPABILITY);
-  const runners = useMemo(
-    () =>
-      supported
-        ? (choice.list?.runners.filter(
-            (runner) =>
-              runner.status === "online" &&
-              workspaces.some((w) =>
-                w.checkouts.some((c) => c.runnerId === runner.runnerId && c.checkout),
-              ),
-          ) ?? [])
-        : [],
-    [choice.list, supported, workspaces],
-  );
+  const runners = useMemo(() => {
+    const registered = supported ? (choice.list?.runners ?? []) : [];
+    const serving = new Set(
+      workspaces.flatMap((workspace) =>
+        onlineWorkspaceRunners(workspace, registered).map(({ runnerId }) => runnerId),
+      ),
+    );
+    return registered.filter(({ runnerId }) => serving.has(runnerId));
+  }, [choice.list, supported, workspaces]);
   const openUrl = useProcessLink();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"flyout" | "floating">("flyout");

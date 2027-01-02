@@ -1,11 +1,7 @@
 import { RunnerTransferDialog } from "@/components/features/runners/runner-transfer-dialog";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
-import type {
-  AgentChatRef,
-  WorkspaceSession,
-  WorkspaceSessionArchiveInput,
-} from "@openducktor/contracts";
+import type { AgentChatRef, WorkspaceSession } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -36,7 +32,10 @@ import {
 } from "@/features/session-navigation/sessions-route";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
-import { WorkspaceSessionArchiveDialog } from "@/pages/workspace-sessions/workspace-session-archive-dialog";
+import {
+  type ArchiveSessionFiles,
+  WorkspaceSessionArchiveDialog,
+} from "@/pages/workspace-sessions/workspace-session-archive-dialog";
 import { WorkspaceSessionRenameDialog } from "@/pages/workspace-sessions/workspace-session-rename-dialog";
 import { useRequiredContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useArchiveWorkspaceSession } from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
@@ -264,10 +263,7 @@ function SavedSessionMenuDialogs({
   }
 
   const fromRow = dialog.source === "row";
-  const beginArchive = (
-    removeWorktree: boolean,
-    worktreeConfirmation?: WorkspaceSessionArchiveInput["worktreeConfirmation"],
-  ) => {
+  const beginArchive = (files: ArchiveSessionFiles) => {
     // A row hands the request to the guard before it can wait for file saves.
     if (fromRow) {
       confirmed.current = true;
@@ -280,8 +276,7 @@ function SavedSessionMenuDialogs({
           runnerId: record.runnerId,
           sessionId: record.id,
           confirmStop: true,
-          removeWorktree,
-          worktreeConfirmation,
+          ...files,
         },
         { workspaceLabel: workspace.workspaceName, targetLabel: workspaceSessionTitle(record) },
         archiveDrafts,

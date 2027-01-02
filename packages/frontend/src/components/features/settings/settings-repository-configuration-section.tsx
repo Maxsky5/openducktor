@@ -4,6 +4,7 @@ import {
   type SettingsRepoConfig,
   type WorkspaceRecord,
 } from "@openducktor/contracts";
+import { isEditableWorkspace } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { memo, type ReactElement, type ReactNode, useId } from "react";
 import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import { DefaultTargetBranchField } from "@/components/features/repository/default-target-branch-field";
@@ -55,10 +56,21 @@ export function RepositoryConfigurationSection({
   const isDisabled = isLoadingSettings || isSaving;
 
   const iconDataUrl = selectedWorkspace?.iconDataUrl ?? null;
+  const { workspaceId } = selectedRepoConfig;
+  // The name and the tile of No project are fixed, and it has no folders and no branches.
+  if (!isEditableWorkspace(selectedRepoConfig))
+    return (
+      <div className="grid gap-5 p-4">
+        <ConfigurationGroup title="Workspace">
+          <WorkspaceIdField workspaceId={workspaceId} />
+        </ConfigurationGroup>
+      </div>
+    );
   return (
     <div className="grid gap-5 p-4">
       <ConfigurationGroup title="Workspace">
         <WorkspaceNameField
+          workspaceId={workspaceId}
           workspaceName={selectedRepoConfig.workspaceName}
           abbreviation={selectedRepoConfig.abbreviation ?? null}
           tileColor={selectedRepoConfig.tileColor ?? null}
@@ -67,6 +79,7 @@ export function RepositoryConfigurationSection({
           onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
         />
         <WorkspaceTileFields
+          workspaceId={workspaceId}
           workspaceName={selectedRepoConfig.workspaceName}
           abbreviation={selectedRepoConfig.abbreviation ?? null}
           tileColor={selectedRepoConfig.tileColor ?? null}
@@ -74,7 +87,7 @@ export function RepositoryConfigurationSection({
           isDisabled={isDisabled}
           onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
         />
-        <WorkspaceIdField workspaceId={selectedRepoConfig.workspaceId} />
+        <WorkspaceIdField workspaceId={workspaceId} />
       </ConfigurationGroup>
 
       {repositoryRunner && <FoldersGroup {...repositoryRunner} />}
@@ -149,6 +162,7 @@ function FoldersGroup(repositoryRunner: RepositoryRunner): ReactElement {
 
 /** The workspace name, with the tile that marks the workspace in the app before it. */
 const WorkspaceNameField = memo(function WorkspaceNameField({
+  workspaceId,
   workspaceName,
   abbreviation,
   tileColor,
@@ -156,6 +170,7 @@ const WorkspaceNameField = memo(function WorkspaceNameField({
   isDisabled,
   onUpdateSelectedRepoConfig,
 }: {
+  workspaceId: string;
   workspaceName: string;
   abbreviation: string | null;
   tileColor: string | null;
@@ -169,7 +184,7 @@ const WorkspaceNameField = memo(function WorkspaceNameField({
       <div className="flex items-center gap-2">
         <WorkspaceTile
           size="md"
-          workspace={{ workspaceName, abbreviation, tileColor, iconDataUrl }}
+          workspace={{ workspaceId, workspaceName, abbreviation, tileColor, iconDataUrl }}
         />
         <Input
           id="repo-workspace-name"

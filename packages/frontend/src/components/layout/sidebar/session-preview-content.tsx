@@ -2,9 +2,12 @@ import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { RunnerOwner } from "@/components/features/runners/runner-owner";
 import { checkoutRuntimeRef } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-runtime-ref";
-import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import {
+  workspaceAccessRef,
+  workspaceCheckoutRef,
+} from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
-import type { WorkspaceSession } from "@openducktor/contracts";
+import { type WorkspaceSession, workspaceSessionReadDirectory } from "@openducktor/contracts";
 import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -297,22 +300,24 @@ function resolveSessionPreviewRuntimeRef(
     return ref;
   }
   if (entry.context.kind === "workspace") {
-    const { runnerId, runtimeKind, runtimeProfileId, executionTarget } = entry.context.session;
+    const { runnerId, runtimeKind, runtimeProfileId } = entry.context.session;
+    const workingDirectory = workspaceSessionReadDirectory(entry.context.session);
     const ref: RuntimeCatalogRef = {
       runnerId,
       workspaceId: entry.workspace.workspaceId,
       runtimeKind,
-      workingDirectory: executionTarget.workingDirectory,
     };
+    if (workingDirectory !== null) ref.workingDirectory = workingDirectory;
     if (runtimeProfileId) ref.runtimeProfileId = runtimeProfileId;
     return ref;
   }
-  const checkout = workspaceCheckoutRef(
-    entry.workspace,
-    entry.context.kind === "workspace_draft" ? entry.context.runnerId : undefined,
-  );
-  if (entry.context.kind === "workspace_draft" && draftModel?.runtimeKind && checkout) {
-    return checkoutRuntimeRef(checkout, {
+  if (entry.context.kind !== "workspace_draft" || !draftModel?.runtimeKind) return null;
+  const { runnerId } = entry.context;
+  const access = runnerId
+    ? workspaceAccessRef(entry.workspace, runnerId)
+    : workspaceCheckoutRef(entry.workspace);
+  if (access) {
+    return checkoutRuntimeRef(access, {
       runtimeKind: draftModel.runtimeKind,
       runtimeProfileId: draftModel.runtimeProfileId,
     });

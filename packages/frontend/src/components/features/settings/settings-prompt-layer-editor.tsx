@@ -331,10 +331,10 @@ function ReplaceRow({
   );
 }
 
-/** What a change of the prompt affects, in one or every repository. */
+/** What a change of the prompt affects, in one workspace or every repository. */
 const changeScope = (template: SettingsPromptTemplate, scope: PromptScope): string => {
   const repositories =
-    scope.kind === "repository" ? "in this repository only" : "in every repository";
+    scope.kind === "repository" ? "in this workspace only" : "in every repository";
   return template.appliesTo === null
     ? `Your changes apply ${repositories}.`
     : `Your changes apply to ${template.appliesTo}, ${repositories}.`;

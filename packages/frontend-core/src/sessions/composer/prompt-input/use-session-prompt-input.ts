@@ -1,4 +1,4 @@
-import type { WorkspaceCheckoutRef } from "../../../workspaces/workspace-runner";
+import type { WorkspaceAccessRef } from "../../../workspaces/workspace-runner";
 import type { ReusablePrompt, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -8,6 +8,7 @@ import {
   type ChatComposerPromptInputRuntimeSource,
   resolveChatComposerPromptInputRuntime,
 } from "./chat-composer-prompt-input-runtime";
+import { SESSION_FOLDER_MENTIONS_REASON } from "../../../workspace-sessions/session-work-folder";
 import { createChatComposerFileSearch } from "./create-chat-composer-file-search";
 import { resolveRuntimePromptInputSupport } from "./runtime-prompt-input-support";
 import { useChatComposerCatalogRefresh } from "./use-chat-composer-catalog-refresh";
@@ -33,12 +34,13 @@ export function useSessionPromptInput({
   offersGoal = true,
   sideChats,
 }: {
-  /** The checkout of the workspace, a stable object. Null without a workspace. */
-  checkout: WorkspaceCheckoutRef | null;
+  /** The workspace on its runner, a stable object. Null without a workspace. */
+  checkout: WorkspaceAccessRef | null;
   enabled?: boolean;
   runtimeKind: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | null | undefined;
-  workingDirectory: string;
+  /** The folder of the session, or null for a No project draft, which has no folder yet. */
+  workingDirectory: string | null;
   /** The runtime session, or null before the chat has one. */
   identity: AgentSessionIdentity | null;
   runtimeReadinessState: Parameters<
@@ -70,7 +72,7 @@ export function useSessionPromptInput({
       ...resolved,
       runtimeRef: {
         ...resolved.runtimeRef,
-        workingDirectory,
+        workingDirectory: workingDirectory ?? undefined,
       },
     };
   }, [
@@ -82,14 +84,14 @@ export function useSessionPromptInput({
     workingDirectory,
     enabled,
   ]);
-  const support = useMemo(
-    () =>
-      resolveRuntimePromptInputSupport({
-        runtimeDefinitions: runtime.allRuntimeDefinitions,
-        runtimeKind,
-      }),
-    [runtime.allRuntimeDefinitions, runtimeKind],
-  );
+  const hasFolder = workingDirectory !== null;
+  const support = useMemo(() => {
+    const resolved = resolveRuntimePromptInputSupport({
+      runtimeDefinitions: runtime.allRuntimeDefinitions,
+      runtimeKind,
+    });
+    return hasFolder ? resolved : { ...resolved, supportsFileSearch: false };
+  }, [hasFolder, runtime.allRuntimeDefinitions, runtimeKind]);
   const goals = useRuntimeGoalAvailability(
     runtimeKind,
     runtimeProfileId,
@@ -137,6 +139,8 @@ export function useSessionPromptInput({
   return useMemo(
     () => ({
       support,
+      /** Why the draft has no file mentions yet, or null. */
+      fileMentionsUnavailableReason: hasFolder ? null : SESSION_FOLDER_MENTIONS_REASON,
       goals,
       slashCommands,
       skills,
@@ -144,7 +148,16 @@ export function useSessionPromptInput({
       searchFiles,
       refreshCatalogIfStale,
     }),
-    [goals, refreshCatalogIfStale, searchFiles, skills, slashCommands, subagents, support],
+    [
+      goals,
+      hasFolder,
+      refreshCatalogIfStale,
+      searchFiles,
+      skills,
+      slashCommands,
+      subagents,
+      support,
+    ],
   );
 }
 

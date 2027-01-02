@@ -1,3 +1,4 @@
+import { sessionDraftLocation } from "../session-work-folder";
 import {
   type BuiltinWorkspaceSessionRoleId,
   effectiveWorkspaceSessionTargetBranch,
@@ -120,9 +121,10 @@ export function validateWorkspaceSessionDraft(
     supportsSessionMcp = true,
   } = input;
 
+  const location = sessionDraftLocation({ workspaceId, options });
   const defaultTarget = repoConfig.data?.defaultTargetBranch ?? null;
   const effectiveTargetBranch = effectiveWorkspaceSessionTargetBranch(
-    options.location,
+    location,
     options.targetBranch,
     defaultTarget,
   );
@@ -159,23 +161,25 @@ export function validateWorkspaceSessionDraft(
   }
 
   let targetBranchError: string | null = null;
-  if (
+  if (location === "session_folder") {
+    // A session folder has no branch.
+  } else if (
     options.targetBranch !== null &&
-    !workspaceSessionAllowsTargetBranch(options.location, options.targetBranch)
+    !workspaceSessionAllowsTargetBranch(location, options.targetBranch)
   ) {
     targetBranchError = "Tracked upstream is available only for the current checkout.";
   } else if (!repoConfig.isPending && repoConfigError === null && effectiveTargetBranch === null) {
     targetBranchError = "Select a target branch for this worktree.";
   }
 
-  const branchesError = branches.errorMessage;
+  const branchesError = location === "session_folder" ? null : branches.errorMessage;
 
   const localBranches = localWorktreeBranches(branches.data);
   let worktreeNameErr: string | null = null;
   let worktreeBranchErr: string | null = null;
   let existingWorktreeErr: string | null = null;
 
-  if (options.location === "local_worktree") {
+  if (location === "local_worktree") {
     worktreeNameErr = worktreeNameError(options.worktree.name, hostValidationError);
     if (options.worktree.mode === "from_name") {
       if (hostValidationError?.field === "worktree.branchName") {
@@ -212,7 +216,7 @@ export function validateWorkspaceSessionDraft(
         worktreeNameErr = "Enter a worktree directory name.";
       }
     }
-  } else if (options.location === "existing_worktree") {
+  } else if (location === "existing_worktree") {
     if (worktrees.errorMessage !== null) {
       existingWorktreeErr = worktrees.errorMessage;
     } else if (!options.existingWorktreeDirectory) {
@@ -251,12 +255,12 @@ export function validateWorkspaceSessionDraft(
   } else if (roles.isPending) {
     pendingReason = "Loading custom agent roles...";
   } else if (
-    options.location === "local_worktree" &&
+    location === "local_worktree" &&
     options.worktree.mode === "from_branch" &&
     branches.isPending
   ) {
     pendingReason = "Loading repository branches...";
-  } else if (options.location === "existing_worktree" && worktrees.isPending) {
+  } else if (location === "existing_worktree" && worktrees.isPending) {
     pendingReason = "Loading existing worktrees...";
   }
 
@@ -281,14 +285,7 @@ export function validateWorkspaceSessionDraft(
     startup,
     reservation,
   }) => {
-    if (
-      !input.runnerId ||
-      !canSubmit ||
-      !effectiveSelection?.runtimeKind ||
-      !effectiveTargetBranch
-    ) {
-      return null;
-    }
+    if (!input.runnerId || !canSubmit || !effectiveSelection?.runtimeKind) return null;
     const mcpServerOverrides = supportsSessionMcp
       ? compactSessionMcpOverrides(options.mcpServerOverrides)
       : undefined;
@@ -300,12 +297,14 @@ export function validateWorkspaceSessionDraft(
       runtimeKind: effectiveSelection.runtimeKind,
       selectedModel: { ...effectiveSelection, runtimeKind: effectiveSelection.runtimeKind },
       customAgentRoleId: options.customAgentRoleId,
-      targetBranch: effectiveTargetBranch,
       parts,
     };
     const base =
       mcpServerOverrides !== undefined ? { ...baseFields, mcpServerOverrides } : baseFields;
-    const withStartup = startup ? { ...base, startup } : base;
+    const withoutTarget = startup ? { ...base, startup } : base;
+    if (location === "session_folder") return { ...withoutTarget, location };
+    if (!effectiveTargetBranch) return null;
+    const withStartup = { ...withoutTarget, targetBranch: effectiveTargetBranch };
     if (options.location === "local_repo_root") {
       return { ...withStartup, location: "local_repo_root" };
     }

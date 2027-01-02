@@ -4,9 +4,10 @@ import type {
   AgentRuntimeCatalog,
   RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
+import type { RuntimeCatalogRef } from "../queries/runtime-catalog";
 
 export type RuntimeCatalogOperations = {
-  loadRuntimeCatalog(runtimeRef: RuntimeWorkingDirectoryRef): Promise<AgentRuntimeCatalog>;
+  loadRuntimeCatalog(runtimeRef: RuntimeCatalogRef): Promise<AgentRuntimeCatalog>;
   loadRepoRuntimeFileSearch(
     runtimeRef: RuntimeWorkingDirectoryRef,
     query: string,

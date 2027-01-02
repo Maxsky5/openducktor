@@ -109,6 +109,22 @@ describe("session panel layout", () => {
     expect(reconcileSessionPanelLayout(layout, ctx)).toBe(layout);
   });
 
+  test("a chat without Diffs opens on Files, and the user can close and reopen that tab", () => {
+    const chat = context({
+      ownerKind: "chat",
+      selectionKey: "chat",
+      defaultRightSelection: "files",
+      unavailableKinds: new Set(["diffs"]),
+    });
+    const layout = reconciled(chat);
+    expect(ids(layout, "right", chat)).toEqual(["files"]);
+    expect(selectedPanelTabId(layout, "right", chat)).toBe("files");
+    const closed = reconciled(chat, closePanelTab(layout, chat, "right", "files"));
+    expect(ids(closed, "right", chat)).toEqual([]);
+    const reopened = pickPanelTabKind(closed, chat, "right", { kind: "files" });
+    expect(ids(reconciled(chat, reopened), "right", chat)).toEqual(["files"]);
+  });
+
   test("selects Document for Spec, Planner, and QA, and Diffs for Builder and chats", () => {
     const layout = reconciled(context());
 

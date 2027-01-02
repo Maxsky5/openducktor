@@ -1,3 +1,4 @@
+import { workspaceIdLabel } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import type { StartupAttempt } from "@openducktor/frontend-core/sessions/startup/startup-attempt-store";
 import { terminalCommandSucceeded } from "@openducktor/frontend-core/terminals/terminal-command-result";
 import { actionResultText } from "./action-result-text";
@@ -71,7 +72,7 @@ export function startupTitle(attempt: StartupAttempt): string {
 
 export function startupOrigin(attempt: StartupAttempt): string {
   const scope = attempt.origin.scope;
-  const workspace = attempt.origin.workspaceId;
+  const workspace = workspaceIdLabel(attempt.origin);
   return scope.kind === "task"
     ? `${workspace} · ${scope.taskId}`
     : `${workspace} · Workspace session`;

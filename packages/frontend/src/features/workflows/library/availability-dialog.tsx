@@ -1,3 +1,4 @@
+import { useBoardWorkspaces } from "@/state/use-board-workspaces";
 import type { WorkflowAvailability, WorkflowLibraryEntry } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { Loader2, Save } from "lucide-react";
@@ -19,7 +20,6 @@ import {
 import { OptionCard, OptionCardMark } from "@/components/ui/option-card";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
-import { useWorkspaceState } from "@/state";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useSetAvailability } from "../use-workflow-library-commands";
 import { WORKFLOW_DIALOG } from "../workflow-dialog";
@@ -162,7 +162,7 @@ function AvailabilityForm({
   onClose: () => void;
 }): ReactElement {
   const id = useId();
-  const { workspaces } = useWorkspaceState();
+  const workspaces = useBoardWorkspaces();
   const setAvailability = useSetAvailability();
   const saved = entry.availability;
   const [mode, setMode] = useState<Mode>(saved.mode);

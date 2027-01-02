@@ -446,6 +446,18 @@ describe("SessionNavigationList", () => {
     );
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByText("No sessions yet. Start with New task or New session.")).toBeTruthy();
+
+    view.rerender(
+      <SessionNavigationTestProvider>
+        <SessionNavigationList
+          model={navigationModel({})}
+          onOpen={() => {}}
+          onRetry={() => {}}
+          createsTasks={false}
+        />
+      </SessionNavigationTestProvider>,
+    );
+    expect(screen.getByText("No sessions yet. Start with New session.")).toBeTruthy();
   });
 
   test("a failed source keeps the list incomplete instead of claiming there are no sessions", () => {

@@ -11,6 +11,7 @@ import {
   createLiveSessionSnapshot,
   createLiveSnapshotEnvelope,
 } from "../test-support/agent-session-live-fixture";
+import { UNUSED_NO_PROJECT_WORKSPACE } from "../workspaces/workspace-functions";
 import {
   testRunnersList,
   testTwoRunnerWorkspace,
@@ -587,6 +588,34 @@ describe("createWorkspaceActivityObserver", () => {
     });
     harness.observer.dispose();
     expect(harness.stopped).toEqual([]);
+  });
+
+  test("observes No project on each runner that runs session folders", async () => {
+    const observed: string[] = [];
+    const observer = createWorkspaceActivityObserver({
+      observe: ({ runnerId }) => {
+        observed.push(runnerId);
+        return () => {};
+      },
+      archivedSessions: {
+        load: async () => {},
+        read: () => ({ status: "ready", keys: new Set() }),
+        subscribe: () => () => {},
+      },
+    });
+    const { list, remote } = testTwoRunnerWorkspace();
+    remote.capabilities = [];
+    observer.syncWorkspaces([UNUSED_NO_PROJECT_WORKSPACE], list);
+    expect(observed).toEqual([TEST_RUNNER_ID]);
+    const states = observer
+      .getSessionLiveSnapshot()
+      .statesByWorkspaceId.get(UNUSED_NO_PROJECT_WORKSPACE.workspaceId);
+    expect(states?.get(TEST_RUNNER_ID)).toEqual({ kind: "unknown" });
+    expect(states?.get(remote.runnerId)).toMatchObject({
+      kind: "unavailable",
+      reason: "Update OpenDucktor on Studio to use No project there.",
+    });
+    observer.dispose();
   });
 
   test("keeps the state of each runner while another one connects, restarts, or fails", async () => {

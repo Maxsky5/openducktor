@@ -24,7 +24,7 @@ export function useWorkspaceDraftRunner(
   draft: WorkspaceSessionDraft,
 ) {
   const { drafts, feedback } = useClientConnection();
-  const { choice, checkout, target, removed } = useSessionSubjectRunner(workspace, {
+  const { choice, checkout, access, target, removed } = useSessionSubjectRunner(workspace, {
     kind: "draft",
     draft,
   });
@@ -62,6 +62,7 @@ export function useWorkspaceDraftRunner(
     choice,
     selectRunner,
     checkout,
+    access,
     target,
   };
 }

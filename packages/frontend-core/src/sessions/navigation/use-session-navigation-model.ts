@@ -61,6 +61,12 @@ import {
   workspaceSessionListQueryOptions,
   workspaceSessionQueryKeys,
 } from "../../queries/workspace-sessions";
+import { useRunners } from "../../queries/runners";
+import { sessionListGate } from "../../queries/session-list-gate";
+import { useIsNoProjectListed } from "../../queries/workspace";
+import { hasSavedLists } from "../../workspaces/workspace-functions";
+import { workspaceRunnerIds } from "../../workspaces/workspace-runner";
+import type { WorkspaceLiveStates } from "../../workspace-activity/workspace-activity-state";
 import { useWorkspaceSessionLiveSnapshot } from "../../workspace-activity/workspace-activity-context";
 
 export type SessionNavigationModelResult = {
@@ -75,9 +81,13 @@ export type SessionNavigationModelResult = {
   refresh: (workspaceId: string | null) => Promise<void>;
 };
 
+/** No project before its first use has no live stream. */
+const NO_LIVE_STATES: WorkspaceLiveStates = new Map();
+
 /**
  * Share query keys with the open conversation and keep scoped workspace observers mounted,
- * so live updates reach the sidebar without a page change.
+ * so live updates reach the sidebar without a page change. `workspaces` can have No project before
+ * its first use, which then has only its drafts.
  */
 export function useSessionNavigationModel(
   workspaces: readonly SessionNavigationWorkspace[],
@@ -92,10 +102,16 @@ export function useSessionNavigationModel(
   const { backgroundOperations, drafts, feedback, host } = connection;
   const store = subagentLive(connection);
   const runs = useSyncExternalStore(store.subscribe, store.getState, store.getState);
+  const isNoProjectListed = useIsNoProjectListed();
   const supportsSubagents = useHostCapability(REMOTE_SUBAGENTS_CAPABILITY);
   const subagents = useReadList(
     useQueries({
-      queries: supportsSubagents ? workspaces.map(subagentInventoryOptions) : [],
+      queries: supportsSubagents
+        ? workspaces.map((workspace) => ({
+            ...subagentInventoryOptions(workspace),
+            ...sessionListGate(workspace, isNoProjectListed),
+          }))
+        : [],
       combine: readsByIndex<SubagentLink[]>,
     }),
   );
@@ -112,7 +128,10 @@ export function useSessionNavigationModel(
 
   const workspaceSessionReads = useReadList(
     useQueries({
-      queries: workspaces.map(({ workspaceId }) => workspaceSessionListQueryOptions(workspaceId)),
+      queries: workspaces.map((workspace) => ({
+        ...workspaceSessionListQueryOptions(workspace.workspaceId),
+        ...sessionListGate(workspace, isNoProjectListed),
+      })),
       combine: readsByIndex<WorkspaceSession[]>,
     }),
   );
@@ -120,7 +139,12 @@ export function useSessionNavigationModel(
   const supportsSideChats = useHostCapability(REMOTE_SIDE_CHATS_CAPABILITY);
   const inventories = useReadList(
     useQueries({
-      queries: supportsSideChats ? workspaces.map(sideChatInventoryOptions) : [],
+      queries: supportsSideChats
+        ? workspaces.map((workspace) => ({
+            ...sideChatInventoryOptions(workspace),
+            ...sessionListGate(workspace, isNoProjectListed),
+          }))
+        : [],
       combine: readsByIndex<SideChat[]>,
     }),
   );
@@ -128,7 +152,12 @@ export function useSessionNavigationModel(
   const supportsSnoozes = useHostCapability(REMOTE_SESSION_SNOOZE_CAPABILITY);
   const snoozeReads = useReadList(
     useQueries({
-      queries: supportsSnoozes ? workspaces.map(sessionSnoozesOptions) : [],
+      queries: supportsSnoozes
+        ? workspaces.map((workspace) => ({
+            ...sessionSnoozesOptions(workspace),
+            ...sessionListGate(workspace, isNoProjectListed),
+          }))
+        : [],
       combine: readsByIndex<SessionSnooze[]>,
     }),
   );
@@ -162,6 +191,7 @@ export function useSessionNavigationModel(
     backgroundOperations.getArchivingChats,
   );
   const live = useWorkspaceSessionLiveSnapshot();
+  const { data: registry } = useRunners();
   const startupAttempts = useStartupNavigationAttempts();
   const handoffDraftKeysRef = useRef<ReadonlyMap<string, SavedDraftHandoff>>(new Map());
   const handoffDraftKeys = useMemo(
@@ -220,7 +250,7 @@ export function useSessionNavigationModel(
             sideChats: inventories[index],
             snoozes: snoozeReads[index],
             subagents: subagents[index],
-            runs: workspace.checkouts.flatMap(({ runnerId }) => {
+            runs: workspaceRunnerIds(workspace, registry?.runners ?? []).flatMap((runnerId) => {
               const liveRuns = runs.get(runnerWorkspaceKey({ runnerId, workspaceId }));
               return liveRuns?.runs.map((run) => ({ ...run, runnerId })) ?? [];
             }),
@@ -229,7 +259,9 @@ export function useSessionNavigationModel(
             ),
             workspaceDraftStartups: draftStartupsByWorkspace.get(workspaceId),
             workspaceStartupSessions: startupSessionsByWorkspace.get(workspaceId),
-            live: live.statesByWorkspaceId.get(workspaceId),
+            live:
+              live.statesByWorkspaceId.get(workspaceId) ??
+              (hasSavedLists(workspace, isNoProjectListed) ? undefined : NO_LIVE_STATES),
           };
         }),
         grouping,
@@ -244,6 +276,8 @@ export function useSessionNavigationModel(
     snoozeReads,
     subagents,
     runs,
+    registry,
+    isNoProjectListed,
     listReadByKey,
     live,
     startupSessionsByWorkspace,

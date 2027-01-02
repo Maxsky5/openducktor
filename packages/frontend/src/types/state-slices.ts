@@ -36,10 +36,14 @@ export type WorkspaceActions = {
   commitWorkspaceProviderSetup: (
     input: WorkspaceProviderSetupCommit,
   ) => Promise<WorkspaceProviderSetupProgress>;
+  /**
+   * Before the first use of No project, only this client selects it, and the host creates nothing.
+   * `createNoProject` makes the selection its first use.
+   */
   selectWorkspace: (
     workspaceId: string,
     onSelected?: () => void,
-    options?: { immediate?: boolean },
+    options?: { immediate?: boolean; createNoProject?: boolean },
   ) => Promise<void>;
   closeWorkspace: (input: WorkspaceLifecycleTargetInput) => Promise<void>;
   removeWorkspace: (input: WorkspaceRemovalInput) => Promise<void>;

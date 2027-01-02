@@ -1,7 +1,8 @@
 import { useRunnerSubagents } from "../../queries/runners";
 import { WorkspaceScopeContext } from "../../app-state/app-state-contexts";
-import { useWorkspaceCheckout } from "../../workspaces/use-workspace-checkout";
-import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
+import { useWorkspaceAccess } from "../../workspaces/use-workspace-checkout";
+import { findSessionWorkspace } from "../../workspaces/workspace-functions";
+import type { WorkspaceAccessRef } from "../../workspaces/workspace-runner";
 import { useModelMentionCatalogs, modelMentionDisplay } from "./model-mentions";
 import {
   sessionDirectoryContextSessionId,
@@ -43,7 +44,8 @@ type SessionMentionDirectory = SessionLinkScope & {
 /** Without a workspace there are no session links. An older host has no model mentions. */
 export type SessionMentionScope = {
   directory: SessionMentionDirectory | null;
-  modelCheckout?: WorkspaceCheckoutRef;
+  /** The workspace on the runner that runs the mentioned models. */
+  modelCheckout?: WorkspaceAccessRef;
   workingDirectory?: string | undefined;
 };
 
@@ -51,13 +53,13 @@ export type SessionMentionScope = {
 export const useSessionMentionScope = (
   workspaceId: string | null,
   current: SessionDirectorySearchContext | null,
-  workingDirectory?: string,
+  workingDirectory?: string | undefined,
   runnerId?: string | null,
 ): SessionMentionScope | null => {
-  const workspace = use(WorkspaceScopeContext)?.workspaces.find(
-    (item) => item.workspaceId === workspaceId,
-  );
-  const checkout = useWorkspaceCheckout(workspace, runnerId);
+  const workspaces = use(WorkspaceScopeContext)?.workspaces;
+  const workspace =
+    workspaces && workspaceId !== null ? findSessionWorkspace(workspaces, workspaceId) : undefined;
+  const checkout = useWorkspaceAccess(workspace, runnerId);
   const models = useRunnerSubagents(checkout?.runnerId);
   const kind = current?.kind ?? null;
   const taskId = current?.kind === "task" ? current.taskId.trim() : null;

@@ -25,12 +25,14 @@ export const createChatComposerFileSearch = ({
       throw new Error(promptInputRuntime.error);
     }
 
-    if (!supportsFileSearch) {
+    const { runtimeRef } = promptInputRuntime;
+    const { workingDirectory } = runtimeRef;
+    if (!supportsFileSearch || workingDirectory === undefined) {
       return [];
     }
     return queryClient.fetchQuery(
       repoRuntimeFileSearchQueryOptions(
-        promptInputRuntime.runtimeRef,
+        { ...runtimeRef, workingDirectory },
         query,
         loadFileSearchForRepo,
       ),

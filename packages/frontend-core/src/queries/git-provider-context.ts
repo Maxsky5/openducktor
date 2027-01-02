@@ -10,6 +10,7 @@ import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-q
 import { scheduleTask, type ScheduleTask } from "../lib/scheduling";
 import { connectionHost } from "../connection/client-connection";
 import { embeddedRunner } from "../connection/runner-selection";
+import { hasRepository } from "../workspaces/workspace-functions";
 import { withDiagnosticsQueryTimeout } from "./checks";
 import { useRunners } from "./runners";
 import { skippedQueryOptions } from "./skipped-query";
@@ -42,10 +43,11 @@ export const repositoryGitProviderContextQueryOptions = (
     staleTime: REPOSITORY_GIT_PROVIDER_CONTEXT_STALE_TIME_MS,
   });
 
+/** Skips the read without a scope, and for No project, which has no repository. */
 export const repositoryGitProviderContextQueryOptionsOrSkip = (
   scope: WorkspaceProviderScope | null,
 ) =>
-  scope === null
+  scope === null || !hasRepository(scope)
     ? skippedQueryOptions<RepositoryGitProviderContext, QueryKey>({
         queryKey: repositoryGitProviderContextQueryKeys.repo(null),
         staleTime: REPOSITORY_GIT_PROVIDER_CONTEXT_STALE_TIME_MS,
@@ -55,13 +57,13 @@ export const repositoryGitProviderContextQueryOptionsOrSkip = (
 /**
  * The scope of a command that the server runs, such as an issue import. The server runs on the
  * computer of its embedded runner, so a checkout there shares the provider check of the sessions.
- * Null until the runner list is known, so a load starts only one check.
+ * Null until the runner list is known, so a load starts only one check, and for No project.
  */
 export const useServerProviderScope = (
   workspace: Pick<WorkspaceRecord, "workspaceId" | "checkouts"> | null,
 ): WorkspaceProviderScope | null => {
   const { data, isPending } = useRunners();
-  if (!workspace || isPending) return null;
+  if (!workspace || !hasRepository(workspace) || isPending) return null;
   const { workspaceId } = workspace;
   const targetRunnerId = embeddedRunner(data)?.runnerId;
   return targetRunnerId && checkoutForRunner(workspace, targetRunnerId)

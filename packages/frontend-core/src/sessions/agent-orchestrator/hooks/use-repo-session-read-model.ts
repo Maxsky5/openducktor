@@ -87,7 +87,7 @@ import { useTaskSessionRecords } from "../session-read-model/use-task-session-re
 import { runOrchestratorSideEffect } from "../support/async-side-effects";
 import { useSharedValue } from "../../../lib/use-shared-value";
 import {
-  workspaceCheckoutMissingMessage,
+  missingCheckoutMessage,
   onlineWorkspaceRunners,
 } from "../../../workspaces/workspace-runner";
 import { useWorkspaceSessionRecords } from "../session-read-model/use-workspace-session-records";
@@ -606,10 +606,7 @@ export const useRepoSessionReadModel = ({
     return () => transcriptEvents.close();
   }, [commitSessionCollection, queryClient, transcriptEvents, workspaceId]);
 
-  const checkoutMissingMessage =
-    workspace && !workspace.checkouts.length
-      ? workspaceCheckoutMissingMessage(workspace.workspaceName)
-      : null;
+  const checkoutMissingMessage = workspace && missingCheckoutMessage(workspace);
 
   useEffect(() => {
     const subscriptions = subscriptionsRef.current;

@@ -1,3 +1,4 @@
+import { hasRepository } from "@openducktor/frontend-core/workspaces/workspace-functions";
 import { runnerUnavailable } from "@openducktor/frontend-core/connection/runner-selection";
 import { RunnerPicker, RunnerStatus } from "@/components/features/runners/runner-picker";
 import { RunnerSelector } from "@/components/features/runners/runner-selector";
@@ -24,8 +25,8 @@ type FileSourceProps = {
   disabled: boolean;
 };
 
-function fileSourceHint({ selectedCheckout, machineDirty, machine }: SettingsModalController) {
-  if (selectedCheckout) return null;
+function fileSourceHint({ selectedAccess, machineDirty, machine }: SettingsModalController) {
+  if (selectedAccess) return null;
   if (machineDirty) return "Save or cancel your changes to read files on another computer.";
   if (!machine.runnerId && machine.options.length) return null;
   const { runner, reason } = machine;
@@ -35,14 +36,16 @@ function fileSourceHint({ selectedCheckout, machineDirty, machine }: SettingsMod
 }
 
 export function RepositoryFileSource({ controller, disabled }: FileSourceProps) {
-  const { machine, selectedWorkspace, selectedCheckout, machineDirty } = controller;
+  const { machine, selectedWorkspace, selectedAccess, machineDirty } = controller;
   if (!selectedWorkspace || machine.isPending) return null;
   const { runner } = machine;
-  const multiple = selectedWorkspace.checkouts.length > 1;
-  if (selectedCheckout && !multiple && runner?.kind === "embedded") return null;
+  // Each runner serves No project.
+  const runners = hasRepository(selectedWorkspace) ? selectedWorkspace.checkouts : machine.options;
+  const multiple = runners.length > 1;
+  if (selectedAccess && !multiple && runner?.kind === "embedded") return null;
   const showMenu = multiple && !machineDirty;
   const hint = fileSourceHint(controller);
-  if (!showMenu && !selectedCheckout && !hint) return null;
+  if (!showMenu && !selectedAccess && !hint) return null;
   return (
     <div className="mt-auto flex min-w-0 flex-wrap items-center gap-1 border-border text-xs text-muted-foreground lg:grid lg:border-t lg:pt-3">
       <span className="px-2 font-medium">Runner</span>
@@ -55,7 +58,7 @@ export function RepositoryFileSource({ controller, disabled }: FileSourceProps) 
           onSelect={controller.chooseMachine}
           triggerClassName="h-8 border-transparent bg-transparent px-2 text-xs shadow-none"
         />
-      ) : runner && selectedCheckout ? (
+      ) : runner && selectedAccess ? (
         <RunnerStatus runner={runner} compact expanded className="px-2 py-1.5" />
       ) : null}
       {hint && (

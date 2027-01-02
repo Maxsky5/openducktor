@@ -2,11 +2,8 @@ import { catalogModel } from "@openducktor/frontend-core/test-support/shared-tes
 import { expect, mock, test } from "bun:test";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
-import type {
-  AgentModelCatalog,
-  AgentRuntimeCatalog,
-  RuntimeWorkingDirectoryRef,
-} from "@openducktor/core";
+import type { AgentModelCatalog, AgentRuntimeCatalog } from "@openducktor/core";
+import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
 import { QueryClient } from "@tanstack/react-query";
 import { waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -256,9 +253,7 @@ test("refreshes a stale session catalog when the model picker opens", async () =
     workingDirectory: "/repo/worktree",
   };
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  const loadRuntimeCatalog = mock(
-    async (_runtimeRef: RuntimeWorkingDirectoryRef) => runtimeCatalogFixture,
-  );
+  const loadRuntimeCatalog = mock(async (_runtimeRef: RuntimeCatalogRef) => runtimeCatalogFixture);
   await client.fetchQuery(runtimeCatalogQueryOptions(runtimeRef, loadRuntimeCatalog));
   client.setQueryData(runtimeCatalogQueryKeys.catalog(runtimeRef), runtimeCatalogFixture, {
     updatedAt: 0,
